@@ -1,8 +1,73 @@
+#include "ipc/candidate_translation_query.h"
 #include "ipc/translation_page_visibility.h"
 #include "tests/includes/test_framework.h"
 
 #include <string>
 #include <vector>
+
+namespace
+{
+std::string CanonicalKey(const WordItem &item)
+{
+    EnglishIme::TranslationQuery query;
+    return FanyImeIpc::CandidateTranslationQuery(item, query) ? query.key : std::string{};
+}
+
+WordItem TraditionalRow(const std::string &simplified, const std::string &traditional)
+{
+    WordItem item("", simplified, 0);
+    item.output_text = traditional;
+    return item;
+}
+} // namespace
+
+TEST_CASE(candidate_translation_query_uses_canonical_keys)
+{
+    EnglishIme::TranslationQuery query;
+
+    // Traditional display: the key is the simplified base word, never output_text.
+    REQUIRE(FanyImeIpc::CandidateTranslationQuery(TraditionalRow("马上", "馬上"), query));
+    REQUIRE_EQ(query.key, std::string("马上"));
+    REQUIRE(query.direction == EnglishIme::TranslationDirection::ChineseToEnglish);
+
+    // english.db rows key on the dictionary's own key in item.pinyin, not the displayed spelling.
+    REQUIRE(FanyImeIpc::CandidateTranslationQuery(
+        WordItem("according to", "According To", 0, CandidateSource::EnglishDictionary), query));
+    REQUIRE_EQ(query.key, std::string("according to"));
+    REQUIRE(query.direction == EnglishIme::TranslationDirection::EnglishToChinese);
+
+    // English mixed into Chinese input keys on its lowercased text.
+    REQUIRE(FanyImeIpc::CandidateTranslationQuery(WordItem("", "iPhone", 0, CandidateSource::Generated), query));
+    REQUIRE_EQ(query.key, std::string("iphone"));
+    REQUIRE(query.direction == EnglishIme::TranslationDirection::EnglishToChinese);
+
+    // Rows that never carry a gloss.
+    REQUIRE(!FanyImeIpc::CandidateTranslationQuery(WordItem("", "😀", 0, CandidateSource::Emoji), query));
+    REQUIRE(!FanyImeIpc::CandidateTranslationQuery(WordItem("", "马上", 0, CandidateSource::DateTime), query));
+    REQUIRE(!FanyImeIpc::CandidateTranslationQuery(WordItem("", "", 0), query));
+}
+
+// The repaint check must see the same keys the translation request was sent with. Comparing against displayed text
+// (page_words) missed every Traditional row and every typed-case English word.
+TEST_CASE(translation_page_visibility_matches_request_keys_for_real_rows)
+{
+    const std::vector<WordItem> items{
+        TraditionalRow("马上", "馬上"),
+        WordItem("hello", "Hello", 0, CandidateSource::EnglishDictionary),
+        WordItem("", "iPhone", 0, CandidateSource::Generated),
+        TraditionalRow("繁体", "繁體"),
+    };
+    const std::vector<std::string> page1 = FanyImeIpc::VisiblePageTranslationKeys(items, 0, 3, CanonicalKey);
+    REQUIRE(FanyImeIpc::AnyTranslatedKeyOnPage(page1, {"马上"}));
+    REQUIRE(FanyImeIpc::AnyTranslatedKeyOnPage(page1, {"hello"}));
+    REQUIRE(FanyImeIpc::AnyTranslatedKeyOnPage(page1, {"iphone"}));
+    REQUIRE(!FanyImeIpc::AnyTranslatedKeyOnPage(page1, {"馬上", "Hello", "iPhone"}));
+    REQUIRE(!FanyImeIpc::AnyTranslatedKeyOnPage(page1, {"繁体"}));
+
+    const std::vector<std::string> page2 = FanyImeIpc::VisiblePageTranslationKeys(items, 3, 3, CanonicalKey);
+    REQUIRE(FanyImeIpc::AnyTranslatedKeyOnPage(page2, {"繁体"}));
+    REQUIRE(!FanyImeIpc::AnyTranslatedKeyOnPage(page2, {"马上"}));
+}
 
 TEST_CASE(translation_page_visibility_only_sees_current_page_keys)
 {
