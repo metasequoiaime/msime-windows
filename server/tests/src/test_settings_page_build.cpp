@@ -127,13 +127,33 @@ TEST_CASE(SettingsSkinCardKeepsThePressOverFocusableContent)
         REQUIRE(card->OnMouseUp(outside, 0));
         REQUIRE_EQ(activations, 3);
 
+        // The hidden harness window never holds the real keyboard focus, so the click only
+        // made the card the focused visual; WM_SETFOCUS is what tells the card.
+        window.GiveWindowKeyboardFocus();
+        REQUIRE(card->ShowsFocus());
+
         // An unusable skin is not a focus target and takes no input.
         card->SetSelectable(false);
         REQUIRE(!card->IsFocusable());
+        REQUIRE(!card->ShowsFocus());
         REQUIRE(scene->FindFocusableAt({x, y}) == nullptr);
-        window.Click(x, y);
         window.Key(VK_RETURN);
         REQUIRE_EQ(activations, 3);
+
+        // The window still routes keys to the card, so once it is usable again Enter must
+        // come with a visible focus ring rather than switch the skin unannounced.
+        card->SetSelectable(true);
+        REQUIRE(card->ShowsFocus());
+        window.Key(VK_RETURN);
+        REQUIRE_EQ(activations, 4);
+
+        // A click on an unusable card neither activates it nor keeps the focus.
+        card->SetSelectable(false);
+        window.Click(x, y);
+        window.Key(VK_RETURN);
+        REQUIRE_EQ(activations, 4);
+        card->SetSelectable(true);
+        REQUIRE(!card->ShowsFocus());
     }
 }
 

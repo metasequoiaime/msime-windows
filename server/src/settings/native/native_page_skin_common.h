@@ -292,6 +292,8 @@ class PickCard : public FlushCard
     void SetSelectable(bool selectable);
     bool IsActive() const;
     bool IsSelectable() const;
+    // Whether the focus ring is drawn: the card holds the keyboard focus and takes keys.
+    bool ShowsFocus() const;
 
     msimeui::Visual *FindVisualAt(const PointF &point) override;
     msimeui::Visual *FindFocusableAt(const PointF &point) override;
