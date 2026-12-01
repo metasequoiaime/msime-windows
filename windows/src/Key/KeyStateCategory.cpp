@@ -96,8 +96,9 @@ HRESULT CKeyStateCategory::KeyStateHandler(KEYSTROKE_FUNCTION function, KeyHandl
         const auto payload = FanyImeVoiceInsert::Decode(dto.prefetchedText);
         if (payload.receipt == 0)
             return E_INVALIDARG;
-        const auto result = _pTextService->_HandleInsertText(dto.ec, dto.pContext, payload.text, true);
-        SendVoiceInsertReceipt(payload.receipt, result == S_OK);
+        bool written = false;
+        const auto result = _pTextService->_HandleInsertText(dto.ec, dto.pContext, payload.text, true, &written);
+        SendVoiceInsertReceipt(payload.receipt, written);
         return result;
     }
 

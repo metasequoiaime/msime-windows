@@ -21,6 +21,7 @@
 #include <vector>
 #include "FanyLog.h"
 #include "Ipc.h"
+#include "../../../engine/contracts/voice_insert_receipt.h"
 #include "CommonUtils.h"
 #include "Global/FanyDefines.h"
 #include "Utils/FanyUtils.h"
@@ -752,30 +753,46 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         {
             break;
         }
-        if (!pIME->_IsFocusSessionCurrent(request.focusToken) ||
-            !pIME->_IsCompositionEpochCurrent(request.compositionEpoch))
+        // Every exit below that never gets the edit session to run answers a
+        // voice insert with "not written", so the Server shows its card now
+        // rather than after the receipt timeout. A session that did run has
+        // already answered; an extra rejection after its accept is ignored.
+        const uint64_t voiceReceipt =
+            message == WM_InsertVoiceText ? FanyImeVoiceInsert::Decode(request.text).receipt : 0;
+        bool sessionRequested = false;
+        if (pIME->_IsFocusSessionCurrent(request.focusToken) &&
+            pIME->_IsCompositionEpochCurrent(request.compositionEpoch))
         {
-            break;
-        }
-        ITfDocumentMgr *pDocMgrFocus = nullptr;
-        ITfContext *pContext = nullptr;
+            ITfDocumentMgr *pDocMgrFocus = nullptr;
+            ITfContext *pContext = nullptr;
 
-        if (SUCCEEDED(pIME->_GetThreadMgr()->GetFocus(&pDocMgrFocus)) && pDocMgrFocus)
-        {
-            if (SUCCEEDED(pDocMgrFocus->GetTop(&pContext)) && pContext)
+            if (SUCCEEDED(pIME->_GetThreadMgr()->GetFocus(&pDocMgrFocus)) && pDocMgrFocus)
             {
-                _KEYSTROKE_STATE KeystrokeState;
-                KeystrokeState.Category = CATEGORY_COMPOSING;
-                KeystrokeState.Function =
-                    message == WM_InsertVoiceText ? FUNCTION_INSERT_VOICE_TEXT : FUNCTION_INSERT_TEXT;
-                pIME->_InvokeKeyHandler(pContext, 0, 0, 0, KeystrokeState, FANY_IME_UNSOLICITED_REQUEST_ID,
-                                        std::move(request.text), 0, request.compositionEpoch, request.focusToken);
-                pContext->Release();
+                if (SUCCEEDED(pDocMgrFocus->GetTop(&pContext)) && pContext)
+                {
+                    _KEYSTROKE_STATE KeystrokeState;
+                    KeystrokeState.Category = CATEGORY_COMPOSING;
+                    KeystrokeState.Function =
+                        message == WM_InsertVoiceText ? FUNCTION_INSERT_VOICE_TEXT : FUNCTION_INSERT_TEXT;
+                    sessionRequested = SUCCEEDED(pIME->_InvokeKeyHandler(
+                        pContext, 0, 0, 0, KeystrokeState, FANY_IME_UNSOLICITED_REQUEST_ID, std::move(request.text), 0,
+                        request.compositionEpoch, request.focusToken));
+                    pContext->Release();
+                }
+                pDocMgrFocus->Release();
             }
-            pDocMgrFocus->Release();
+        }
+        if (voiceReceipt != 0 && !sessionRequested)
+        {
+            SendVoiceInsertReceipt(voiceReceipt, false);
         }
         break;
     }
+    case WM_RejectVoiceInsert:
+        SendVoiceInsertReceipt(static_cast<uint64_t>(static_cast<uint32_t>(wParam)) |
+                                   (static_cast<uint64_t>(static_cast<uint32_t>(lParam)) << 32),
+                               false);
+        break;
     case WM_UpdateVoiceComposition:
         pIME->_DispatchUnsolicitedVoiceText(wParam, FUNCTION_UPDATE_VOICE_COMPOSITION);
         break;

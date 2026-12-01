@@ -1087,7 +1087,18 @@ void SendVoiceInsertReceipt(std::uint64_t receipt, bool accepted)
     packet.request_id = receipt;
     packet.keycode = accepted ? 1u : 0u;
     DWORD written = 0;
-    WriteFile(hPipe, &packet, sizeof(packet), &written, nullptr);
+    const BOOL writeOk = WriteFile(hPipe, &packet, sizeof(packet), &written, nullptr);
+    if (writeOk && written == sizeof(packet))
+    {
+        return;
+    }
+    // Same policy as SendToNamedpipe: a failed Main write leaves the transport
+    // ambiguous, so drop it and let the reconnect timer rebuild the session.
+    // Closing Main also tells the Server no receipt will come.
+    QueueTsfDiagnosticLog(fmt::format(L"[msime][ipc] voice-receipt write failed ok={} bytes={} gle={}", writeOk ? 1 : 0,
+                                      written, writeOk ? 0UL : static_cast<unsigned long>(GetLastError())));
+    ClosePipeHandleIfValid(hPipe);
+    RequestNamedpipeReconnect();
 }
 
 void FlushNamedpipeFocusField()

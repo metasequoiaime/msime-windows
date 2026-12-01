@@ -474,7 +474,7 @@ execute_process(COMMAND "${Python3_EXECUTABLE}" "${voice_service_generator}"
     "${voice_service_source}" "${voice_fixture_helpers}" "${CMAKE_CURRENT_BINARY_DIR}/voice_service_source.h"
     COMMAND_ERROR_IS_FATAL ANY)
 add_executable(test_voice_service_lifecycle src/test_voice_service_lifecycle.cpp)
-target_include_directories(test_voice_service_lifecycle PRIVATE ../src "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(test_voice_service_lifecycle PRIVATE ../src "${MSIME_REPO_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(test_voice_service_lifecycle PRIVATE cxx_std_17)
 add_test(NAME voice_service_lifecycle COMMAND test_voice_service_lifecycle)
 set_tests_properties(voice_service_lifecycle PROPERTIES TIMEOUT 15)

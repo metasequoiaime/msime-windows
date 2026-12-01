@@ -59,6 +59,10 @@ const DWORD WM_ApplyCapsLockEdge = WM_USER + 32;
 // Worker CancelComposition: drop the composition without committing, as Esc does.
 const DWORD WM_CancelServerComposition = WM_USER + 33;
 const DWORD WM_InsertVoiceText = WM_USER + 34;
+// The worker dropped a voice insert before it reached the owner thread; the
+// receipt (low 32 bits in wParam, high in lParam) is answered "not written"
+// from the owner thread, which holds the Main pipe.
+const DWORD WM_RejectVoiceInsert = WM_USER + 35;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -295,7 +299,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext);
     void _ClearCreatingWordState();
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
-                              bool requireConfirmedWrite = false);
+                              bool requireConfirmedWrite = false, _Out_opt_ bool *written = nullptr);
     HRESULT _HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
     HRESULT _HandleCommitCandidateAndContinue(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
     HRESULT _HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
@@ -583,6 +587,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _PostServerCandidateCommitAndContinue(_In_z_ const WCHAR *payload);
     bool _PostServerInsertText(_In_z_ const WCHAR *text);
     bool _PostServerTextDelivery(UINT windowMessage, _In_z_ const WCHAR *text, uint64_t requiredFocusToken = 0);
+    void _PostVoiceInsertRejection(uint64_t receipt);
     bool _TakeServerCandidateCommit(UINT token, _Out_ WorkerCandidateCommit &request);
     void _ResetVoiceCompositionAssemble();
     void _AssembleVoiceCompositionFrame(const FanyImeNamedpipeDataToTsfWorkerThread &buf);

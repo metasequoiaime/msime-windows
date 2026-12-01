@@ -661,6 +661,8 @@ void MainPipeClientThread(HANDLE clientPipe, uint64_t handlerId)
     if (unregisterResult.removed)
     {
         ForgetClientStatusSnapshot(clientId);
+        // Receipts travel on this Main pipe; none can arrive after it closed.
+        VoiceInput::AbandonTsfInsertReceipts(clientId);
     }
     uint64_t disconnectEpoch = unregisterResult.deactivation_epoch;
     if (disconnectEpoch == 0 && unregisterResult.removed)
