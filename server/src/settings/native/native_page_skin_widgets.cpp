@@ -668,11 +668,11 @@ void PickCard::SetSelectable(bool selectable)
         return;
     selectable_ = selectable;
     pressed_ = false;
+    // focused_ mirrors the window's focused visual and is left alone: the window keeps
+    // routing keys here, so clearing it would let Enter switch the skin with no focus ring
+    // once the card is selectable again. Render and OnKeyDown gate on selectable_ instead.
     if (!selectable_)
-    {
         hovered_ = false;
-        focused_ = false;
-    }
     InvalidateVisual();
 }
 
@@ -684,6 +684,11 @@ bool PickCard::IsActive() const
 bool PickCard::IsSelectable() const
 {
     return selectable_;
+}
+
+bool PickCard::ShowsFocus() const
+{
+    return focused_ && selectable_;
 }
 
 msimeui::Visual *PickCard::FindVisualAt(const PointF &point)
@@ -770,7 +775,7 @@ void PickCard::Render(msimeui::DeviceResources &dr)
     // the corners do not show a double line.
     if (active_)
         StrokeRounded(dr, bounds_, 8.0f, p.accent, 1.5f);
-    else if (focused_)
+    else if (ShowsFocus())
         StrokeRounded(dr, bounds_, 8.0f, p.borderStrong, 1.5f);
     else if (hovered_ && selectable_)
         StrokeRounded(dr, bounds_, 8.0f, p.accentSoftBorder, 1.5f);

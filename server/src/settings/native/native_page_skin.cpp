@@ -208,6 +208,9 @@ class SkinPage
     skinpreview::CandidateFont font_;
     std::string contentKey_;
     std::string catalogKey_ = "\x01";
+    // Bumped whenever catalogKey_ changes, so ContentKey carries a number instead of a copy
+    // of every manifest in the catalog.
+    uint64_t catalogGeneration_ = 0;
     std::string themeKey_;
     bool candLight_ = false;
     PreviewKind previewKind_ = PreviewKind::Horizontal;
@@ -412,8 +415,10 @@ void SkinPage::RefreshCards()
 std::string SkinPage::ContentKey(const skinpreview::CandidateFont &font) const
 {
     // Everything a preview reads besides the skin manifest itself: the catalog, the preview
-    // layout, the candidate font and the sample the input scheme produces.
-    std::string key = catalogKey_;
+    // layout, the candidate font and the sample the input scheme produces. The manifest is
+    // read from disk only when this key changes; 刷新皮肤 bumps the catalog revision, which
+    // is how an edited skin.toml reaches the previews.
+    std::string key = std::to_string(catalogGeneration_);
     key += "\x1f";
     key += std::to_string(static_cast<int>(previewKind_));
     key += "\x1f" + Narrow(font.primary);
@@ -449,14 +454,25 @@ void SkinPage::UpdateCurrentSkin()
     std::wstring hint;
     if (card && !card->compatible)
         hint = L"当前布局或明暗不受该皮肤支持，候选窗会回退到 Fluent";
-    else if (previewLight_ < 0)
+    else if (!card)
     {
-        hint = std::wstring(L"预览跟随候选窗口主题：") + (light ? L"浅色" : L"深色");
-        if (light != RequestedLight())
-            hint += light ? L"，这个皮肤只有浅色" : L"，这个皮肤只有深色";
+        // Built-in cards always exist, so this is an external or official skin the catalog
+        // does not list. Its layouts and decorations come from the catalog, so the preview
+        // below cannot honor them; say so rather than let it fall back silently.
+        hint = model_->GetBool("appearance.candidate_skin_catalog_scanned", false)
+                   ? L"皮肤目录里没有找到这个皮肤，下面的预览可能不准确"
+                   : L"尚未扫描皮肤目录，点击“刷新皮肤”后预览才准确";
     }
     else
-        hint = std::wstring(L"正在预览") + (light ? L"浅色" : L"深色") + L"，不影响主题设置";
+    {
+        const wchar_t *shown = light ? L"浅色" : L"深色";
+        // A skin without the requested theme previews its own; say why the choice did not take.
+        const std::wstring only = light != RequestedLight() ? std::wstring(L"，这个皮肤只有") + shown : std::wstring();
+        if (previewLight_ < 0)
+            hint = std::wstring(L"预览跟随候选窗口主题：") + shown + only;
+        else
+            hint = std::wstring(L"正在预览") + shown + only + L"，不影响主题设置";
+    }
     currentHint_->SetText(std::move(hint));
 
     std::string key = contentKey_;
@@ -636,6 +652,7 @@ void SkinPage::Sync()
     if (key != catalogKey_)
     {
         catalogKey_ = key;
+        ++catalogGeneration_;
         RebuildExternal();
     }
     const std::string directory = model_->GetString("appearance.candidate_skin_directory");
