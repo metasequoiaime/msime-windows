@@ -14,6 +14,7 @@
 #include "Compartment.h"
 #include "Ipc.h"
 #include "CommonUtils.h"
+#include "msime_i18n/i18n.h"
 #include "fmt/xchar.h"
 
 #include <atomic>
@@ -335,6 +336,28 @@ void CCompositionProcessorEngine::RefreshLanguageBarIcons()
     }
 }
 
+void CCompositionProcessorEngine::RefreshLanguageBarTexts()
+{
+    if (_pLanguageBar_IMEMode)
+    {
+        _pLanguageBar_IMEMode->SetDescriptionAndTooltip(
+            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_ime_mode_desc),
+            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_ime_mode_tooltip));
+    }
+    if (_pLanguageBar_DoubleSingleByte)
+    {
+        _pLanguageBar_DoubleSingleByte->SetDescriptionAndTooltip(
+            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_fullwidth_desc),
+            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_fullwidth_tooltip));
+    }
+    if (_pLanguageBar_Punctuation)
+    {
+        _pLanguageBar_Punctuation->SetDescriptionAndTooltip(
+            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_punctuation_desc),
+            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_punctuation_tooltip));
+    }
+}
+
 //+---------------------------------------------------------------------------
 //
 // CLangBarItemButton::ctor
@@ -592,6 +615,37 @@ void CLangBarItemButton::RefreshIcon()
     if (_pLangBarItemSink)
     {
         _pLangBarItemSink->OnUpdate(TF_LBI_ICON | TF_LBI_STATUS | TF_LBI_TOOLTIP);
+    }
+}
+
+void CLangBarItemButton::SetDescriptionAndTooltip(LPCWSTR description, LPCWSTR tooltip)
+{
+    if (description)
+    {
+        StringCchCopy(_tfLangBarItemInfo.szDescription, ARRAYSIZE(_tfLangBarItemInfo.szDescription), description);
+    }
+    if (_pTooltipText)
+    {
+        delete[] _pTooltipText;
+        _pTooltipText = nullptr;
+    }
+    if (tooltip)
+    {
+        size_t len = 0;
+        if (StringCchLength(tooltip, STRSAFE_MAX_CCH, &len) != S_OK)
+        {
+            len = 0;
+        }
+        const DWORD bufLen = static_cast<DWORD>(len) + 1;
+        _pTooltipText = (LPCWSTR) new (std::nothrow) WCHAR[bufLen];
+        if (_pTooltipText)
+        {
+            StringCchCopy((LPWSTR)_pTooltipText, bufLen, tooltip);
+        }
+    }
+    if (_pLangBarItemSink)
+    {
+        _pLangBarItemSink->OnUpdate(TF_LBI_TEXT | TF_LBI_TOOLTIP | TF_LBI_ICON);
     }
 }
 

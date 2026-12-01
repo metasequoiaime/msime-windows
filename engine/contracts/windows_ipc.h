@@ -516,7 +516,11 @@ constexpr std::uint32_t DirectHelpcodeEndTriggerChanged = 41;
 constexpr std::uint32_t CancelComposition = 42;
 // VoiceInsertReceipt capability, payload encoded by voice_insert_receipt.h.
 constexpr std::uint32_t InsertVoiceText = CancelComposition + 1;
-constexpr std::uint32_t MaxKnown = InsertVoiceText;
+// Active UI language resolved by the Server from [general].ui_language. Payload is a single character:
+// "0" zh-CN, "1" zh-TW, "2" en-US. TSF updates its in-proc i18n locale and refreshes Language Bar text/tooltips.
+// Older DLLs ignore the opcode and keep their compiled defaults.
+constexpr std::uint32_t UiLanguageChanged = InsertVoiceText + 1;
+constexpr std::uint32_t MaxKnown = UiLanguageChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

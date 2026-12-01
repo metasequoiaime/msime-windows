@@ -1,4 +1,5 @@
 #include "emoji_panel_splash.h"
+#include "msime_i18n/i18n.h"
 
 #include <d2d1.h>
 #include <d2d1helper.h>
@@ -93,9 +94,9 @@ HRESULT EnsureFactories()
     }
     if (!g_title_format)
     {
-        const HRESULT hr =
-            g_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
-                                       DWRITE_FONT_STRETCH_NORMAL, 18.0f, L"zh-cn", &g_title_format);
+        const HRESULT hr = g_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 18.0f,
+                                                      msime::i18n::ActiveDirectWriteLocale(), &g_title_format);
         if (FAILED(hr))
         {
             return hr;
@@ -105,9 +106,9 @@ HRESULT EnsureFactories()
     }
     if (!g_hint_format)
     {
-        const HRESULT hr =
-            g_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                       DWRITE_FONT_STRETCH_NORMAL, 13.0f, L"zh-cn", &g_hint_format);
+        const HRESULT hr = g_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 13.0f,
+                                                      msime::i18n::ActiveDirectWriteLocale(), &g_hint_format);
         if (FAILED(hr))
         {
             return hr;
@@ -218,8 +219,8 @@ void PaintSplash()
                           g_accent_brush.Get());
     }
 
-    const wchar_t *title = L"正在打开表情面板";
-    const wchar_t *hint = L"首次加载可能需要稍等片刻";
+    const wchar_t *title = msime::i18n::trw(msime::i18n::StringId::emoji_s_68346994);
+    const wchar_t *hint = msime::i18n::trw(msime::i18n::StringId::emoji_s_ddf72de8);
     const D2D1_RECT_F title_rect =
         D2D1::RectF(24.0f, cy + kSpinnerRadiusDip + 42.0f, size.width - 24.0f, cy + kSpinnerRadiusDip + 72.0f);
     const D2D1_RECT_F hint_rect =

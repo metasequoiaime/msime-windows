@@ -1,5 +1,6 @@
 #pragma once
 
+#include "msime_i18n/i18n.h"
 #include "settings/native/native_settings_controls.h"
 #include "settings/native/native_settings_model.h"
 
@@ -30,8 +31,9 @@ class HostServices
     virtual void ShowToast(const std::wstring &message, bool success = true) = 0;
     // `confirmDialog()`: modal with a cancel and a danger button.
     virtual void Confirm(const std::wstring &message, std::function<void(bool confirmed)> done,
-                         const std::wstring &title = L"确认删除", const std::wstring &confirmText = L"删除",
-                         const std::wstring &cancelText = L"取消") = 0;
+                         const std::wstring &title = msime::i18n::trw(msime::i18n::StringId::common_confirm),
+                         const std::wstring &confirmText = msime::i18n::trw(msime::i18n::StringId::common_delete),
+                         const std::wstring &cancelText = msime::i18n::trw(msime::i18n::StringId::common_cancel)) = 0;
     // `.dict-modal` + `.dict-dialog`: shows `dialog` centered over the content area on
     // the overlay; `onDismiss` runs when the overlay itself is clicked or Esc pressed.
     virtual void ShowModal(VisualPtr dialog, std::function<void()> onDismiss = {}) = 0;

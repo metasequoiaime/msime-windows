@@ -179,6 +179,7 @@ class DeviceResources
     struct TextFormatCacheEntry
     {
         std::wstring fontFamily;
+        std::wstring locale;
         float fontSize = 0.0f;
         DWRITE_FONT_WEIGHT fontWeight = DWRITE_FONT_WEIGHT_NORMAL;
         DWRITE_TEXT_ALIGNMENT textAlignment = DWRITE_TEXT_ALIGNMENT_LEADING;

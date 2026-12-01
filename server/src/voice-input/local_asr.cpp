@@ -1,4 +1,5 @@
 #include "local_asr.h"
+#include "msime_i18n/i18n.h"
 
 #include "local_asr_catalog.h"
 
@@ -162,7 +163,7 @@ std::string LoadRuntimeLocked()
     if (g_runtime_loaded)
         return {};
     if (!RuntimeInstalled())
-        return "本地识别运行库尚未下载，请在设置的“语音输入”里下载模型";
+        return msime::i18n::tr(msime::i18n::StringId::voice_s_53f2da1a);
     const fs::path directory = RuntimeDirectory();
     // 先把每个 DLL 以拒绝写入、删除的方式打开并校验，句柄一直留到全部载入之后：这期间文件换不掉，
     // 载入的就是校验过的那一份。
@@ -173,11 +174,13 @@ std::string LoadRuntimeLocked()
         HandleGuard file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
         if (file.get() == INVALID_HANDLE_VALUE)
-            return std::string("本地识别运行库缺少 ") + library.name + "，请在设置里重新下载";
+            return std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_c4e1a281)) + library.name +
+                   std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_9d44e3e8));
         LARGE_INTEGER size{};
         if (!GetFileSizeEx(file.get(), &size) || size.QuadPart != library.size ||
             Sha256Hex(file.get()) != library.sha256)
-            return std::string("本地识别运行库 ") + library.name + " 校验失败，请在设置里删除后重新下载";
+            return std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_37bedd71)) + library.name +
+                   std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_627335d2));
         locks.push_back(std::move(file));
     }
     HMODULE sherpa = nullptr;
@@ -187,8 +190,9 @@ std::string LoadRuntimeLocked()
         HMODULE module =
             LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
         if (!module)
-            return std::string("无法载入本地识别运行库 ") + library.name + "（错误 " + std::to_string(GetLastError()) +
-                   "）";
+            return std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_6c5c3947)) + library.name +
+                   std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_ab5a1c60)) +
+                   std::to_string(GetLastError()) + "）";
         sherpa = module; // 最后一个是 sherpa-onnx-c-api.dll
     }
     SherpaApi api;
@@ -293,7 +297,7 @@ std::shared_ptr<LoadedRecognizer> CreateRecognizer(const SherpaApi &api, const M
         loaded->online = api.SherpaOnnxCreateOnlineRecognizer(&config);
         if (!loaded->online)
         {
-            error = "本地语音模型载入失败，模型文件可能已损坏，请删除后重新下载";
+            error = msime::i18n::tr(msime::i18n::StringId::voice_s_dd62af0c);
             return nullptr;
         }
         return loaded;
@@ -349,7 +353,7 @@ std::shared_ptr<LoadedRecognizer> CreateRecognizer(const SherpaApi &api, const M
     loaded->offline = api.SherpaOnnxCreateOfflineRecognizer(&config);
     if (!loaded->offline)
     {
-        error = "本地语音模型载入失败，模型文件可能已损坏，请删除后重新下载";
+        error = msime::i18n::tr(msime::i18n::StringId::voice_s_dd62af0c);
         return nullptr;
     }
     return loaded;
@@ -765,7 +769,7 @@ std::string RecognizeOffline(const LoadedRecognizer &recognizer, const std::vect
     OfflineSegmenter segmenter(recognizer);
     if (!segmenter.Valid())
     {
-        error = "本地语音的断句模型载入失败，请在设置里删除模型后重新下载";
+        error = msime::i18n::tr(msime::i18n::StringId::voice_s_6e4a0c7c);
         return {};
     }
     segmenter.Accept(samples.data(), samples.size());
@@ -778,13 +782,14 @@ std::string ReadinessError(const std::string &model_id)
 {
     const ModelEntry *model = FindModel(model_id);
     if (!model)
-        return "请先在设置的“语音输入”里选择一个本地语音模型";
+        return msime::i18n::tr(msime::i18n::StringId::voice_s_47f58052);
     if (!ModelFilesInstalled(*model))
-        return std::string("本地语音模型“") + model->title + "”尚未下载，请在设置的“语音输入”里下载";
+        return std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_50dc7d62)) + model->title +
+               std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_d58d7dc1));
     if (!RuntimeInstalled())
-        return "本地识别运行库尚未下载，请在设置的“语音输入”里重新点一次下载";
+        return msime::i18n::tr(msime::i18n::StringId::voice_s_a22bd578);
     if (NeedsVad(*model) && !VadInstalled())
-        return "本地语音的断句模型（silero_vad）尚未下载，请在设置的“语音输入”里重新点一次下载";
+        return msime::i18n::tr(msime::i18n::StringId::voice_s_c4d61555);
     return {};
 }
 
@@ -813,7 +818,7 @@ RecognitionResult Recognize(const std::vector<float> &samples, const std::string
     }
     catch (const std::exception &)
     {
-        return {{}, "本地语音识别失败"};
+        return {{}, msime::i18n::tr(msime::i18n::StringId::voice_s_78f1bb8c)};
     }
 }
 
@@ -938,10 +943,10 @@ void StreamingSession::Run()
     }
     catch (const std::exception &)
     {
-        error = "本地语音识别失败";
+        error = msime::i18n::tr(msime::i18n::StringId::voice_s_78f1bb8c);
     }
     if (!recognizer)
-        return fail(error.empty() ? "本地语音识别失败" : error);
+        return fail(error.empty() ? msime::i18n::tr(msime::i18n::StringId::voice_s_78f1bb8c) : error);
 
     std::string shown;
     std::vector<float> chunk;
@@ -950,7 +955,7 @@ void StreamingSession::Run()
     {
         OnlineDecoder decoder(*recognizer);
         if (!decoder.Valid())
-            return fail("本地语音识别失败");
+            return fail(msime::i18n::tr(msime::i18n::StringId::voice_s_78f1bb8c));
         while (Take(chunk, finishing))
         {
             if (!chunk.empty())
@@ -971,7 +976,7 @@ void StreamingSession::Run()
     {
         OfflineSegmenter segmenter(*recognizer);
         if (!segmenter.Valid())
-            return fail("本地语音的断句模型载入失败，请在设置里删除模型后重新下载");
+            return fail(msime::i18n::tr(msime::i18n::StringId::voice_s_6e4a0c7c));
         while (Take(chunk, finishing))
         {
             if (!chunk.empty())

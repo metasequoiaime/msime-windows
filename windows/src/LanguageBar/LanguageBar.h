@@ -54,6 +54,7 @@ class CLangBarItemButton : public ITfLangBarItemButton, public ITfSource
 
     void SetStatus(DWORD dwStatus, BOOL fSet);
     void RefreshIcon();
+    void SetDescriptionAndTooltip(LPCWSTR description, LPCWSTR tooltip);
 
   private:
     ITfLangBarItemSink *_pLangBarItemSink;

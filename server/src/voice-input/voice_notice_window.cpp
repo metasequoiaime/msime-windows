@@ -1,4 +1,5 @@
 #include "voice_notice_window.h"
+#include "msime_i18n/i18n.h"
 #include "voice_overlay_layout.h"
 #include "config/ime_config.h"
 #include "settings/settings_launcher.h"
@@ -22,9 +23,6 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 constexpr wchar_t kClassName[] = L"MetasequoiaImeVoiceNoticeWindow";
-// 字体写死雅黑 + zh-cn：不随系统界面语言回退，英文系统上中文也走正常的中文字形。
-constexpr wchar_t kFontFamily[] = L"Microsoft YaHei UI";
-constexpr wchar_t kLocale[] = L"zh-cn";
 
 // 以下都是 DIP，按锚定显示器的 DPI 换算成像素。
 constexpr float kPreferredWidth = 380.0f;
@@ -119,9 +117,13 @@ class NoticeWindow
         button_format_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         button_format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
-        buttons_.push_back({Action::Dismiss, L"知道了", {}, kind_ == VoiceNoticeKind::Error});
+        buttons_.push_back({Action::Dismiss,
+                            msime::i18n::trw(msime::i18n::StringId::voice_s_cb63c62e),
+                            {},
+                            kind_ == VoiceNoticeKind::Error});
         if (kind_ == VoiceNoticeKind::SettingsNeeded)
-            buttons_.push_back({Action::OpenSettings, L"打开设置", {}, true});
+            buttons_.push_back(
+                {Action::OpenSettings, msime::i18n::trw(msime::i18n::StringId::voice_s_857329ea), {}, true});
 
         const HINSTANCE instance = GetModuleHandleW(nullptr);
         WNDCLASSW wc{};
@@ -138,8 +140,9 @@ class NoticeWindow
         const RECT target = ComputeLayout();
         // 不抢焦点：用户按下语音键时手里是别的程序的输入框，提示框只是浮在上面。
         hwnd_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, kClassName,
-                                L"水杉输入法", WS_POPUP, target.left, target.top, target.right - target.left,
-                                target.bottom - target.top, nullptr, nullptr, instance, this);
+                                msime::i18n::trw(msime::i18n::StringId::voice_s_4c79750c), WS_POPUP, target.left,
+                                target.top, target.right - target.left, target.bottom - target.top, nullptr, nullptr,
+                                instance, this);
         if (!hwnd_)
             return false;
         SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
@@ -307,9 +310,9 @@ class NoticeWindow
 
     bool CreateFormat(DWRITE_FONT_WEIGHT weight, float size, ComPtr<IDWriteTextFormat> &format)
     {
-        return SUCCEEDED(write_factory_->CreateTextFormat(kFontFamily, nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
-                                                          DWRITE_FONT_STRETCH_NORMAL, size, kLocale,
-                                                          format.ReleaseAndGetAddressOf()));
+        return SUCCEEDED(write_factory_->CreateTextFormat(
+            msime::i18n::PreferredUiFontFamily(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+            size, msime::i18n::ActiveDirectWriteLocale(), format.ReleaseAndGetAddressOf()));
     }
 
     float Scale() const
@@ -477,7 +480,9 @@ class NoticeWindow
         const float title_center = kPadding + kTitleHeight * 0.5f;
         DrawIcon(kPadding + kIconSize * 0.5f, title_center);
         const float text_left = kPadding + kIconSize + kIconGap;
-        const wchar_t *title = kind_ == VoiceNoticeKind::Error ? L"语音输入出错了" : L"语音输入还没准备好";
+        const wchar_t *title = kind_ == VoiceNoticeKind::Error
+                                   ? msime::i18n::trw(msime::i18n::StringId::voice_s_6f83e619)
+                                   : msime::i18n::trw(msime::i18n::StringId::voice_s_d02f4e9e);
         brush_->SetColor(palette_.text);
         target_->DrawTextW(title, static_cast<UINT32>(wcslen(title)), title_format_.Get(),
                            D2D1::RectF(text_left, kPadding, width_ - kPadding, kPadding + kTitleHeight), brush_.Get(),

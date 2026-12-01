@@ -1,4 +1,5 @@
 #include "settings/native/native_page_voice_fields.h"
+#include "msime_i18n/i18n.h"
 
 #include "ai/ai_provider_store.h"
 #include "config/ai_provider.h"
@@ -974,7 +975,7 @@ CredentialTest::CredentialTest(PageContext &context, std::shared_ptr<PlainButton
         Finish();
         if (!configMatches)
         {
-            status_->Set(L"配置已变更，请重新测试", "");
+            status_->Set(msime::i18n::trw(msime::i18n::StringId::settings_input_s_71283656), "");
             return;
         }
         status_->Set(Widen(message.value("message", std::string())), message.value("ok", false) ? "success" : "error");
@@ -994,11 +995,11 @@ void CredentialTest::Start()
         if (pendingId_ != requestId)
             return;
         Finish();
-        status_->Set(L"测试超时，请重试", "error");
+        status_->Set(msime::i18n::trw(msime::i18n::StringId::settings_input_s_7e0d1d3d), "error");
     });
     button_->SetDisabled(true);
-    button_->SetText(L"测试中…");
-    status_->Set(L"正在连接服务，请稍候…", "pending");
+    button_->SetText(msime::i18n::trw(msime::i18n::StringId::settings_input_s_49562bf1));
+    status_->Set(msime::i18n::trw(msime::i18n::StringId::settings_input_s_ca069145), "pending");
     context_->model.Post("apiCredentialTest",
                          Json{{"requestId", pendingId_}, {"service", pendingService_}, {"config", pendingSnapshot_}});
 }
@@ -1193,12 +1194,18 @@ namespace
 const std::map<std::string, std::wstring> &BuiltinAiNames()
 {
     static const std::map<std::string, std::wstring> names{
-        {"deepseek", L"DeepSeek"},       {"openai", L"OpenAI"},
-        {"siliconflow", L"SiliconFlow"}, {"groq", L"Groq"},
-        {"minimax", L"MiniMax"},         {"moonshot", L"Moonshot Kimi"},
-        {"zhipu", L"智谱 GLM"},          {"dashscope", L"通义千问"},
-        {"volcengine", L"火山方舟"},     {"openrouter", L"OpenRouter"},
-        {"ollama", L"Ollama"},           {"custom", L"自定义接口"},
+        {"deepseek", L"DeepSeek"},
+        {"openai", L"OpenAI"},
+        {"siliconflow", L"SiliconFlow"},
+        {"groq", L"Groq"},
+        {"minimax", L"MiniMax"},
+        {"moonshot", L"Moonshot Kimi"},
+        {"zhipu", msime::i18n::trw(msime::i18n::StringId::settings_voice_s_5e4d6369)},
+        {"dashscope", msime::i18n::trw(msime::i18n::StringId::settings_voice_s_b1663a13)},
+        {"volcengine", msime::i18n::trw(msime::i18n::StringId::settings_voice_s_8d0a89d2)},
+        {"openrouter", L"OpenRouter"},
+        {"ollama", L"Ollama"},
+        {"custom", msime::i18n::trw(msime::i18n::StringId::settings_voice_s_9d9ec9f0)},
         {"jev", L"Jev (TypeSafe)"},
     };
     return names;

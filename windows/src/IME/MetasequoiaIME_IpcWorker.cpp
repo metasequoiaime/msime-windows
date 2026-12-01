@@ -26,6 +26,7 @@
 #include "Utils/FanyUtils.h"
 #include "../Utils/PerfTimer.h"
 #include "MetasequoiaIMEInternal.h"
+#include "msime_i18n/i18n.h"
 
 using namespace metasequoia_ime_detail;
 
@@ -405,6 +406,11 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 validFrame = false;
             }
         }
+        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UiLanguageChanged)
+        {
+            msime::i18n::Locale parsedLocale = msime::i18n::Locale::ZhCn;
+            validFrame = buf.data[1] == L'\0' && msime::i18n::TryParseLocaleIpcPayload(buf.data[0], parsedLocale);
+        }
         if (validFrame &&
             (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationRepeatToChineseChanged ||
@@ -550,6 +556,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CancelVoiceComposition ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CancelComposition ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UiLessCandidatesChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UiLanguageChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateInstallerReady)
             {
                 continue;
@@ -771,6 +778,19 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             if (ownerWindow && IsWindow(ownerWindow))
             {
                 PostMessage(ownerWindow, WM_ApplyPunctuationLock, 0, 0);
+            }
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UiLanguageChanged)
+        {
+            msime::i18n::Locale parsedLocale = msime::i18n::Locale::ZhCn;
+            if (msime::i18n::TryParseLocaleIpcPayload(buf.data[0], parsedLocale))
+            {
+                msime::i18n::SetActiveLocale(parsedLocale);
+                const HWND ownerWindow = pIME->_msgWndHandle;
+                if (ownerWindow && IsWindow(ownerWindow))
+                {
+                    PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 2, 0);
+                }
             }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged)

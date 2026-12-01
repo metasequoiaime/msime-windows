@@ -1,4 +1,5 @@
 #include "settings/native/native_page_skin_common.h"
+#include "msime_i18n/i18n.h"
 
 #include "settings/native/native_page_help_widgets.h"
 #include "skin/candidate_skin_catalog.h"
@@ -424,14 +425,37 @@ namespace
 constexpr size_t kSampleCount = 9;
 
 // 拼音方案共用一组候选；辅助码取自 helpcode.txt（单字「首码+大写次码」，词取各字首码）。
-const wchar_t *kPinyinWords[kSampleCount] = {L"拼音", L"拼", L"品", L"频", L"聘", L"嫔", L"颦", L"姘", L"贫"};
+const wchar_t *kPinyinWords[kSampleCount] = {msime::i18n::trw(msime::i18n::StringId::settings_skin_s_7e0e2110),
+                                             msime::i18n::trw(msime::i18n::StringId::settings_skin_s_748084ff),
+                                             msime::i18n::trw(msime::i18n::StringId::settings_skin_s_3d385332),
+                                             msime::i18n::trw(msime::i18n::StringId::settings_skin_s_f55f362c),
+                                             msime::i18n::trw(msime::i18n::StringId::settings_skin_s_6f9f7011),
+                                             msime::i18n::trw(msime::i18n::StringId::settings_skin_s_378c6021),
+                                             msime::i18n::trw(msime::i18n::StringId::settings_skin_s_0c3c81db),
+                                             msime::i18n::trw(msime::i18n::StringId::settings_skin_s_02ad6af5),
+                                             msime::i18n::trw(msime::i18n::StringId::settings_skin_s_e0d531e1)};
 const wchar_t *kPinyinCodes[kSampleCount] = {L"(fL)", L"(fC)", L"(kK)", L"(vA)", L"(eG)",
                                              L"(nB)", L"(vU)", L"(nC)", L"(bB)"};
 // wubi86 里 ggtt 的前九个候选，按出厂权重排列。
-const wchar_t *kWubiWords[kSampleCount] = {L"五笔",     L"来来往往", L"开玩笑",   L"一笑",    L"一笔",
-                                           L"环球航行", L"事事处处", L"平平稳稳", L"事事物物"};
+const wchar_t *kWubiWords[kSampleCount] = {msime::i18n::trw(msime::i18n::StringId::tray_scheme_wubi),
+                                           msime::i18n::trw(msime::i18n::StringId::settings_skin_s_a45da81f),
+                                           msime::i18n::trw(msime::i18n::StringId::settings_skin_s_170e6d8c),
+                                           msime::i18n::trw(msime::i18n::StringId::settings_skin_s_db1fb0ea),
+                                           msime::i18n::trw(msime::i18n::StringId::settings_skin_s_6dba92dc),
+                                           msime::i18n::trw(msime::i18n::StringId::settings_skin_s_5d17cb8d),
+                                           msime::i18n::trw(msime::i18n::StringId::settings_skin_s_bbee9408),
+                                           msime::i18n::trw(msime::i18n::StringId::settings_skin_s_8a19c6de),
+                                           msime::i18n::trw(msime::i18n::StringId::settings_skin_s_3df85f71)};
 // 日文罗马音 nijigen（二次元）：首选整词，其余是日文候选源对 ni 给出的读作「に」的单字汉字，按原顺序排列。
-const wchar_t *kJapaneseWords[kSampleCount] = {L"二次元", L"似", L"煮", L"荷", L"尼", L"二", L"丹", L"児", L"仁"};
+const wchar_t *kJapaneseWords[kSampleCount] = {msime::i18n::trw(msime::i18n::StringId::settings_skin_s_45950317),
+                                               msime::i18n::trw(msime::i18n::StringId::settings_skin_s_7de477e5),
+                                               msime::i18n::trw(msime::i18n::StringId::settings_skin_s_391841be),
+                                               msime::i18n::trw(msime::i18n::StringId::settings_skin_s_be04bcfb),
+                                               msime::i18n::trw(msime::i18n::StringId::settings_skin_s_b9f88fcd),
+                                               msime::i18n::trw(msime::i18n::StringId::settings_skin_s_1d5639f7),
+                                               msime::i18n::trw(msime::i18n::StringId::settings_skin_s_330be19f),
+                                               msime::i18n::trw(msime::i18n::StringId::settings_skin_s_aa0b7629),
+                                               msime::i18n::trw(msime::i18n::StringId::settings_skin_s_0241603f)};
 
 struct PreviewSample
 {

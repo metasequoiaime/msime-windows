@@ -1,4 +1,5 @@
 #include "EmojiPanel.h"
+#include "msime_i18n/i18n.h"
 #include "emoji_panel_icons.h"
 #include "emoji_panel_splash.h"
 #include "clipboard/clipboard_history.h"
@@ -359,7 +360,7 @@ const wchar_t *IconForCategory(const std::wstring &title)
         return L"\U0001F389";
     if (title.find(L"Objects") != std::wstring::npos)
         return L"\U0001F4A1";
-    if (title.find(L"Symbols") != std::wstring::npos)
+    if (title.find(msime::i18n::trw(msime::i18n::StringId::emoji_tab_symbols)) != std::wstring::npos)
         return L"\u2764";
     if (title.find(L"Flags") != std::wstring::npos)
         return L"\U0001F3F3";
@@ -765,7 +766,7 @@ void EmojiPanel::UpdateSearchPlaceholder()
     }
     if (page_ == Page::Clipboard)
     {
-        searchBox_->SetPlaceholderText(L"搜索剪贴板");
+        searchBox_->SetPlaceholderText(msime::i18n::trw(msime::i18n::StringId::emoji_search_clipboard));
         searchBox_->SetFontSize(16.0f);
         searchBox_->SetPlaceholderFontSize(16.0f);
         return;
@@ -887,7 +888,7 @@ void EmojiPanel::LoadKaomojiCatalog()
         return;
     }
 
-    kaomojiGroups_.push_back({L"All", L";-)", {}});
+    kaomojiGroups_.push_back({msime::i18n::trw(msime::i18n::StringId::emoji_tab_all), L";-)", {}});
     Group *current = &kaomojiGroups_.back();
     size_t loaded = 0;
     while (sqlite3_step(stmt) == SQLITE_ROW)
@@ -1383,11 +1384,11 @@ void EmojiPanel::EnableClipboardHistory()
 {
     if (!ClipboardHistory::SetEnabled(true))
     {
-        ShowToast(L"无法开启剪贴板");
+        ShowToast(msime::i18n::trw(msime::i18n::StringId::emoji_s_edee7cab));
         return;
     }
     SyncClipboardState(true);
-    ShowToast(L"剪贴板已开启");
+    ShowToast(msime::i18n::trw(msime::i18n::StringId::emoji_s_38f823a3));
 }
 
 void EmojiPanel::RemoveClipboardItem(size_t index)
@@ -1467,7 +1468,8 @@ void EmojiPanel::EnsureDisplayLayout() const
             auto recent = filterItems(recentItems_);
             if (!recent.empty())
             {
-                appendGroup(L"Recently used", std::move(recent), Page::Home, false);
+                appendGroup(msime::i18n::trw(msime::i18n::StringId::emoji_tab_recent), std::move(recent), Page::Home,
+                            false);
             }
         }
 
@@ -1495,7 +1497,8 @@ void EmojiPanel::EnsureDisplayLayout() const
                 }
             }
         }
-        appendGroup(L"Emoji", std::move(emojiPreview), Page::Emoji, true);
+        appendGroup(msime::i18n::trw(msime::i18n::StringId::emoji_tab_emoji), std::move(emojiPreview), Page::Emoji,
+                    true);
 
         auto kaomojiPreview = CollectPreviewItems(kaomojiGroups_, kKaomojiPreviewLimit);
         if (searching)
@@ -1521,7 +1524,8 @@ void EmojiPanel::EnsureDisplayLayout() const
                 }
             }
         }
-        appendGroup(L"Kaomoji", std::move(kaomojiPreview), Page::Kaomoji, true);
+        appendGroup(msime::i18n::trw(msime::i18n::StringId::emoji_tab_kaomoji), std::move(kaomojiPreview),
+                    Page::Kaomoji, true);
 
         auto symbolPreview = CollectDiversePreviewItems(symbolGroups_, kPreviewLimit);
         if (searching)
@@ -1554,9 +1558,10 @@ void EmojiPanel::EnsureDisplayLayout() const
                 }
             }
         }
-        appendGroup(L"Symbols", std::move(symbolPreview), Page::Symbols, true);
+        appendGroup(msime::i18n::trw(msime::i18n::StringId::emoji_tab_symbols), std::move(symbolPreview), Page::Symbols,
+                    true);
 
-        appendGroup(L"Sticker", {}, Page::Sticker, true);
+        appendGroup(msime::i18n::trw(msime::i18n::StringId::emoji_tab_sticker), {}, Page::Sticker, true);
         appendGroup(L"GIF", {}, Page::Gif, true);
     }
     else if (page_ == Page::Emoji)
@@ -1564,7 +1569,8 @@ void EmojiPanel::EnsureDisplayLayout() const
         if (emojiSubTab_ == 0)
         {
             auto recent = filterItems(recentItems_);
-            appendGroup(L"Recent", std::move(recent), Page::Home, false);
+            appendGroup(msime::i18n::trw(msime::i18n::StringId::emoji_section_recent), std::move(recent), Page::Home,
+                        false);
         }
         else if (const Group *group = ActiveEmojiGroup())
         {
@@ -1592,7 +1598,8 @@ void EmojiPanel::EnsureDisplayLayout() const
                 auto best = CollectBestSymbolMatches(query, kColumns * 10);
                 if (!best.empty())
                 {
-                    appendGroup(L"最佳匹配", std::move(best), Page::Home, false);
+                    appendGroup(msime::i18n::trw(msime::i18n::StringId::emoji_section_best_match), std::move(best),
+                                Page::Home, false);
                 }
             }
             for (const auto &group : symbolGroups_)
@@ -2196,7 +2203,8 @@ void EmojiPanel::ActivateItem(size_t index)
     preview.erase(std::remove(preview.begin(), preview.end(), L'\n'), preview.end());
     if (preview.size() > 24)
         preview = preview.substr(0, 24) + L"...";
-    ShowToast(copied ? (L"Copied  " + preview) : L"Could not access the clipboard");
+    ShowToast(copied ? (std::wstring(msime::i18n::trw(msime::i18n::StringId::emoji_copied_prefix)) + preview)
+                     : L"Could not access the clipboard");
     if (page_ != Page::Clipboard)
     {
         recentItems_.erase(std::remove_if(recentItems_.begin(), recentItems_.end(),
@@ -2299,15 +2307,15 @@ void EmojiPanel::Render(DeviceResources &resources)
             // which the tabs fall back to when no icon font has the glyph.
             const wchar_t *title = L"";
             if (page_ == Page::Sticker)
-                title = L"贴纸";
+                title = msime::i18n::trw(msime::i18n::StringId::emoji_tab_sticker);
             else if (page_ == Page::Gif)
                 title = L"GIF";
             else if (page_ == Page::Kaomoji)
-                title = L"颜文字";
+                title = msime::i18n::trw(msime::i18n::StringId::emoji_tab_kaomoji);
             else if (page_ == Page::Symbols)
-                title = L"符号";
+                title = msime::i18n::trw(msime::i18n::StringId::emoji_tab_symbols);
             else if (page_ == Page::Clipboard)
-                title = L"剪贴板";
+                title = msime::i18n::trw(msime::i18n::StringId::emoji_tab_clipboard);
             DrawText(resources, title, {bounds_.x + 70.0f, bounds_.y + kNavTop, 280.0f, kNavHeight}, kNavTitleFontSize,
                      text, CjkUiFont(), DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         }
@@ -2512,10 +2520,10 @@ void EmojiPanel::Render(DeviceResources &resources)
 
     if (page_ == Page::Clipboard && !clipboardEnabled_)
     {
-        DrawWrappedText(resources, L"开启剪贴板后",
+        DrawWrappedText(resources, msime::i18n::trw(msime::i18n::StringId::emoji_s_2dbc429c),
                         {bounds_.x + 40.0f, bounds_.y + kContentTop + 48.0f, bounds_.width - 80.0f, 44.0f},
                         kClipboardHintFontSize, mutedText, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_FONT_WEIGHT_NORMAL);
-        DrawWrappedText(resources, L"复制过的内容将在这里展示",
+        DrawWrappedText(resources, msime::i18n::trw(msime::i18n::StringId::emoji_s_d66cbaad),
                         {bounds_.x + 40.0f, bounds_.y + kContentTop + 96.0f, bounds_.width - 80.0f, 44.0f},
                         kClipboardHintFontSize, mutedText, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_FONT_WEIGHT_NORMAL);
         const RectF enable = EnableClipboardButtonRect();
@@ -2524,12 +2532,12 @@ void EmojiPanel::Render(DeviceResources &resources)
             : enableClipboardHovered_ ? (lightTheme_ ? D2D1::ColorF(0xB07CC4) : D2D1::ColorF(0xE2A8E8))
                                       : accent;
         FillRect(resources, enable, purple, 12.0f);
-        DrawText(resources, L"开启剪贴板", enable, kClipboardButtonFontSize, D2D1::ColorF(0xFFFFFF), CjkUiFont(),
-                 DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        DrawText(resources, msime::i18n::trw(msime::i18n::StringId::emoji_s_57ee8902), enable, kClipboardButtonFontSize,
+                 D2D1::ColorF(0xFFFFFF), CjkUiFont(), DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     }
     else if (layoutGroups_.empty() || cachedItemCount_ == 0)
     {
-        std::wstring emptyText = L"No results";
+        std::wstring emptyText = msime::i18n::trw(msime::i18n::StringId::emoji_no_results);
         const wchar_t *emptyFont = L"Segoe UI";
         float emptySize = 20.0f;
         if (page_ == Page::Home && searchText_.empty() && recentItems_.empty() && emojiGroups_.empty())
@@ -2540,7 +2548,8 @@ void EmojiPanel::Render(DeviceResources &resources)
             emptyText = L"GIF sources can be connected here";
         else if (page_ == Page::Clipboard)
         {
-            emptyText = searchText_.empty() ? L"暂无剪贴板记录" : L"没有匹配的剪贴板记录";
+            emptyText = searchText_.empty() ? msime::i18n::trw(msime::i18n::StringId::emoji_s_c9128da9)
+                                            : msime::i18n::trw(msime::i18n::StringId::emoji_s_d72d0c14);
             emptyFont = CjkUiFont();
             emptySize = kClipboardEmptyFontSize;
         }

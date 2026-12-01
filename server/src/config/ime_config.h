@@ -293,6 +293,8 @@ int GetConfiguredCandidateFontSize();
 bool SetConfiguredCandidateFontSize(int font_size);
 int GetConfiguredCandidateWindowPreeditFontSize();
 bool SetConfiguredCandidateWindowPreeditFontSize(int font_size);
+const std::string &GetConfiguredUiLanguage();
+bool SetConfiguredUiLanguage(const std::string &language);
 bool GetConfiguredDiagnosticLogEnabled();
 bool SetConfiguredDiagnosticLogEnabled(bool enabled);
 bool GetConfiguredTsfDiagnosticLogEnabled();

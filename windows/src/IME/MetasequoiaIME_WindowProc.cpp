@@ -1171,6 +1171,14 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_RefreshLanguageBarTheme: {
+        if (wParam == 2)
+        {
+            if (CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine())
+            {
+                engine->RefreshLanguageBarTexts();
+            }
+            break;
+        }
         if (wParam != 0)
         {
             pIME->_RefreshLanguageBarThemeIcons();

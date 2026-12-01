@@ -60,7 +60,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged == 36);
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::InsertVoiceText);
+    CHECK(FanyImeWorkerReplyType::UiLanguageChanged == 44);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::UiLanguageChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -272,7 +273,9 @@ int main()
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::DirectHelpcodeEndTriggerChanged == 41);
     CHECK(FanyImeWorkerReplyType::CancelComposition == 42);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::InsertVoiceText);
+    CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
+    CHECK(FanyImeWorkerReplyType::UiLanguageChanged == 44);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::UiLanguageChanged);
     // EnumerationCommaKeysChanged 的载荷：\ 和 / 各一位，两个都没勾按只有 \ 发。
     CHECK(FanyImeEnumerationComma::PayloadFor(true, false) == L'1' &&
           FanyImeEnumerationComma::PayloadFor(false, true) == L'2' &&

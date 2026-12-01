@@ -1,4 +1,5 @@
 #include "window/candidate_presenter.h"
+#include "msime_i18n/i18n.h"
 
 #include "config/ime_config.h"
 #include "defines/defines.h"
@@ -587,7 +588,7 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     };
 
     auto stack = std::make_shared<msimeui::StackPanel>(0.0f);
-    auto pin = makeItem(L"置顶", false, [this, oneBased]() {
+    auto pin = makeItem(msime::i18n::trw(msime::i18n::StringId::candidate_s_7bcf1864), false, [this, oneBased]() {
         CloseContextMenu(true);
         PostMessageW(hwnd_, WM_PIN_TO_TOP_CANDIDATE, oneBased, 0);
     });
@@ -597,7 +598,7 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
             CloseFixSubmenu();
         }
     });
-    impl_->fixPositionItem = makeItem(L"固定排位", true, {});
+    impl_->fixPositionItem = makeItem(msime::i18n::trw(msime::i18n::StringId::candidate_s_7e138264), true, {});
     impl_->fixPositionItem->SetOnHover([this](bool hovered) {
         if (hovered)
         {
@@ -608,7 +609,7 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     stack->AddChild(impl_->fixPositionItem);
     if (showDelete)
     {
-        auto del = makeItem(L"删除", false, [this, oneBased]() {
+        auto del = makeItem(msime::i18n::trw(msime::i18n::StringId::common_delete), false, [this, oneBased]() {
             CloseContextMenu(true);
             PostMessageW(hwnd_, WM_DELETE_CANDIDATE, oneBased, 0);
         });
@@ -623,7 +624,7 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     // DR Dict 词典联动：查的是右键时看见的这个候选。点击点就是鼠标位置，弹窗开在它旁边。
     if (GetConfiguredDrDictEnabled() && !word.empty())
     {
-        auto lookup = makeItem(L"查词典", false, [this, word]() {
+        auto lookup = makeItem(msime::i18n::trw(msime::i18n::StringId::candidate_s_ac93bc8f), false, [this, word]() {
             POINT at{};
             GetCursorPos(&at);
             // 关菜单会销毁这一项连同这个 lambda，先把要用的值拷出来。
@@ -643,7 +644,9 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     auto subStack = std::make_shared<msimeui::StackPanel>(0.0f);
     for (int position = 1; position <= 5; ++position)
     {
-        const std::wstring label = L"第 " + std::to_wstring(position) + L" 位";
+        const std::wstring label = std::wstring(msime::i18n::trw(msime::i18n::StringId::candidate_s_f495347d)) +
+                                   std::to_wstring(position) +
+                                   std::wstring(msime::i18n::trw(msime::i18n::StringId::candidate_s_1a7d612c));
         subStack->AddChild(makeItem(label, false, [this, oneBased, position]() {
             CloseContextMenu(true);
             PostMessageW(hwnd_, WM_FIX_CANDIDATE_POSITION, oneBased, position);
@@ -652,10 +655,11 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     auto separator = std::make_shared<msimeui::MenuSeparator>();
     separator->SetColor(D2D1::ColorF(impl_->menuText.r, impl_->menuText.g, impl_->menuText.b, 0.125f));
     subStack->AddChild(separator);
-    subStack->AddChild(makeItem(L"取消固定", false, [this, oneBased]() {
-        CloseContextMenu(true);
-        PostMessageW(hwnd_, WM_CLEAR_CANDIDATE_POSITION, oneBased, 0);
-    }));
+    subStack->AddChild(
+        makeItem(msime::i18n::trw(msime::i18n::StringId::candidate_s_09250f2c), false, [this, oneBased]() {
+            CloseContextMenu(true);
+            PostMessageW(hwnd_, WM_CLEAR_CANDIDATE_POSITION, oneBased, 0);
+        }));
 
     impl_->contextMenu = std::make_shared<msimeui::Popup>(stack);
     StyleContextPopup(*impl_->contextMenu, impl_->menuFill, impl_->menuBorder, kContextMenuWidthDip);

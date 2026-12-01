@@ -31,6 +31,8 @@ jobs:
         run: python3 scripts/check-dictionary-contract.py
       - name: Check product-lock contract
         run: python3 scripts/check-product-lock-contract.py
+      - name: Check i18n locale contract
+        run: python3 scripts/check-i18n-contract.py
       # The voice activity detector is committed rather than downloaded, and it is executed inside
       # the IME process. The engine's own voice.yml used to re-check its digest; that workflow left
       # with the submodule, so the check moves here rather than disappearing.

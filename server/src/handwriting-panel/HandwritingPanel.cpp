@@ -1,4 +1,5 @@
 #include "HandwritingPanel.h"
+#include "msime_i18n/i18n.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
@@ -58,8 +59,8 @@ void Text(DeviceResources &resources, const std::wstring &text, const RectF &rec
           DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL)
 {
     auto *target = resources.GetRenderTarget();
-    auto *format = resources.GetTextFormat(L"Noto Sans SC", size, weight, alignment, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-                                           DWRITE_WORD_WRAPPING_NO_WRAP);
+    auto *format = resources.GetTextFormat(msime::i18n::PreferredSansFallbackFontFamily(), size, weight, alignment,
+                                           DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP);
     auto *brush = resources.GetSolidColorBrush(color);
     if (target && format && brush)
         target->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()), format, D2DRect(rect), brush,
@@ -213,7 +214,7 @@ void HandwritingPanel::Render(DeviceResources &resources)
     const D2D1_COLOR_F mutedText = D2D1::ColorF(lightTheme_ ? 0x686873 : 0xB8B8C0);
     Fill(resources, bounds_, background);
     Fill(resources, headerRect_, background);
-    Text(resources, L"\u6c34\u6749\u624b\u5199\u8bc6\u522b\u677f",
+    Text(resources, msime::i18n::trw(msime::i18n::StringId::handwriting_s_aa6d2462),
          {headerRect_.x + 14.0f, headerRect_.y, 220.0f, headerRect_.height}, 14.0f, text, DWRITE_TEXT_ALIGNMENT_LEADING,
          DWRITE_FONT_WEIGHT_NORMAL);
     if (closeHovered_ || closePressed_)
@@ -230,10 +231,11 @@ void HandwritingPanel::Render(DeviceResources &resources)
             DrawInkStroke(resources, stroke, inkBrush);
     }
     if (strokes_.empty())
-        Text(resources, L"\u8bf7\u5728\u8fd9\u91cc\u4e66\u5199", canvasRect_, 18.0f, mutedText);
+        Text(resources, msime::i18n::trw(msime::i18n::StringId::handwriting_s_4085dfbc), canvasRect_, 18.0f, mutedText);
 
-    Text(resources, L"\u8bc6\u522b\u7ed3\u679c", {resultsRect_.x, resultsRect_.y, resultsRect_.width, 30.0f}, 18.0f,
-         text, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    Text(resources, msime::i18n::trw(msime::i18n::StringId::handwriting_s_569255dc),
+         {resultsRect_.x, resultsRect_.y, resultsRect_.width, 30.0f}, 18.0f, text, DWRITE_TEXT_ALIGNMENT_LEADING,
+         DWRITE_FONT_WEIGHT_SEMI_BOLD);
     for (size_t i = 0; i < candidateRects_.size(); ++i)
     {
         const bool hovered = i == hoveredCandidate_;
@@ -259,8 +261,9 @@ void HandwritingPanel::Render(DeviceResources &resources)
     Fill(resources, clearRect_, surface, 6.0f);
     Outline(resources, undoRect_, border, 1.0f, 6.0f);
     Outline(resources, clearRect_, border, 1.0f, 6.0f);
-    IconButtonContent(resources, undoRect_, 0xE7A7, L"\u64a4\u9500", text);
-    IconButtonContent(resources, clearRect_, 0xE711, L"\u91cd\u5199", text);
+    IconButtonContent(resources, undoRect_, 0xE7A7, msime::i18n::trw(msime::i18n::StringId::shortcut_warn_undo), text);
+    IconButtonContent(resources, clearRect_, 0xE711, msime::i18n::trw(msime::i18n::StringId::handwriting_s_53d2dd4c),
+                      text);
 }
 
 bool HandwritingPanel::HitTest(const PointF &point) const
@@ -369,7 +372,7 @@ void HandwritingPanel::Recognize()
     candidates_.clear();
     if (strokes_.empty())
     {
-        hint_ = L"\u5728\u5de6\u4fa7\u4e66\u5199\uff0c\u677e\u5f00\u9f20\u6807\u540e\u81ea\u52a8\u8bc6\u522b";
+        hint_ = msime::i18n::trw(msime::i18n::StringId::handwriting_s_6a1c5594);
         return;
     }
     std::wstring error;
@@ -395,7 +398,7 @@ void HandwritingPanel::Recognize()
             }
             if (!hasChineseRecognizer)
             {
-                error = L"\u672a\u627e\u5230\u7b80\u4f53\u4e2d\u6587\u624b\u5199\u8bc6\u522b\u5668";
+                error = msime::i18n::trw(msime::i18n::StringId::handwriting_s_5f53d7b8);
                 return;
             }
 
@@ -438,11 +441,10 @@ void HandwritingPanel::Recognize()
     worker.join();
 
     if (!error.empty())
-        hint_ = L"Windows Ink \u8bc6\u522b\u5931\u8d25\uff1a" + error;
+        hint_ = std::wstring(msime::i18n::trw(msime::i18n::StringId::handwriting_s_419fce9f)) + error;
     else
-        hint_ = candidates_.empty() ? L"\u672a\u8bc6\u522b\u5230\u5185\u5bb9\uff0c\u8bf7\u786e\u8ba4\u5df2\u5b89\u88c5"
-                                      L"\u4e2d\u6587\u624b\u5199\u5305"
-                                    : L"\u70b9\u51fb\u5019\u9009\u7ed3\u679c\u5373\u53ef\u590d\u5236";
+        hint_ = candidates_.empty() ? msime::i18n::trw(msime::i18n::StringId::handwriting_s_afb8e45a)
+                                    : msime::i18n::trw(msime::i18n::StringId::handwriting_s_202922c1);
 }
 
 void HandwritingPanel::CopyCandidate(size_t index)
@@ -466,14 +468,14 @@ void HandwritingPanel::CopyCandidate(size_t index)
             GlobalFree(memory);
     }
     CloseClipboard();
-    hint_ = L"\u5df2\u590d\u5236\uff1a" + candidates_[index];
+    hint_ = std::wstring(msime::i18n::trw(msime::i18n::StringId::handwriting_s_ee64186c)) + candidates_[index];
 }
 
 void HandwritingPanel::Clear()
 {
     strokes_.clear();
     candidates_.clear();
-    hint_ = L"\u5df2\u6e05\u7a7a\uff0c\u8bf7\u91cd\u65b0\u4e66\u5199";
+    hint_ = msime::i18n::trw(msime::i18n::StringId::handwriting_s_304b6616);
 }
 
 HCURSOR HandwritingPanel::GetCursor() const

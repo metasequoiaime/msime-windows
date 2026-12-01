@@ -1,4 +1,5 @@
 #include "settings/native/native_page_voice_fields.h"
+#include "msime_i18n/i18n.h"
 #include "settings/native/native_settings_pages.h"
 
 #include "cloud/bilibili_translation.h"
@@ -240,8 +241,8 @@ class RichText : public msimeui::Visual
             text += Text(i);
         ComPtr<IDWriteTextFormat> format;
         if (FAILED(factory->CreateTextFormat(UiFontFamily().c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-                                             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, baseSize_, L"zh-cn",
-                                             format.GetAddressOf())))
+                                             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, baseSize_,
+                                             msime::i18n::ActiveDirectWriteLocale(), format.GetAddressOf())))
             return nullptr;
         msimeui::ApplyUiFontFallback(factory, format.Get());
         if (FAILED(factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format.Get(), width,
@@ -559,7 +560,7 @@ class TestButton : public msimeui::Visual
     void SetBusy(bool busy)
     {
         busy_ = busy;
-        text_ = busy ? L"测试中…" : idle_;
+        text_ = busy ? msime::i18n::trw(msime::i18n::StringId::settings_input_s_49562bf1) : idle_;
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -1054,7 +1055,7 @@ class CredentialTest
                    std::function<ConfigMap()> snapshot)
         : context_(context), service_(std::move(service)), config_(std::move(config)), snapshot_(std::move(snapshot))
     {
-        button_ = std::make_shared<TestButton>(L"测试配置");
+        button_ = std::make_shared<TestButton>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_42f67e46));
         TextStyle style = CaptionStyle();
         style.lineHeight = 1.45f;
         style.wrap = true;
@@ -1110,10 +1111,10 @@ class CredentialTest
                 return;
             timer_ = 0;
             Finish();
-            SetStatus(L"测试超时，请重试", -1);
+            SetStatus(msime::i18n::trw(msime::i18n::StringId::settings_input_s_7e0d1d3d), -1);
         });
         button_->SetBusy(true);
-        SetStatus(L"正在连接服务，请稍候…", 0);
+        SetStatus(msime::i18n::trw(msime::i18n::StringId::settings_input_s_ca069145), 0);
         context_.model.Post("apiCredentialTest",
                             Json{{"requestId", requestId_}, {"service", pendingService_}, {"config", config}});
     }
@@ -1126,7 +1127,7 @@ class CredentialTest
         Finish();
         if (!matches)
         {
-            SetStatus(L"配置已变更，请重新测试", 0);
+            SetStatus(msime::i18n::trw(msime::i18n::StringId::settings_input_s_71283656), 0);
             return;
         }
         SetStatus(Widen(message.value("message", std::string())), message.value("ok", false) ? 1 : -1);
@@ -1168,24 +1169,28 @@ bool UpdateAvailable(const Json *status)
 std::wstring StatusText(const Json *status)
 {
     if (UpdatePending(status))
-        return L"新版本已下载，点「重启输入法」生效";
+        return msime::i18n::trw(msime::i18n::StringId::settings_input_s_2999e733);
     const std::string state = status && status->is_object() ? status->value("state", std::string("absent")) : "absent";
     if (state == "ready")
-        return UpdateAvailable(status) ? L"有新版本可用" : L"模型已就绪";
+        return UpdateAvailable(status) ? msime::i18n::trw(msime::i18n::StringId::settings_input_s_5a1be6b7)
+                                       : msime::i18n::trw(msime::i18n::StringId::settings_input_s_94f1f1b3);
     if (state == "downloading")
     {
         const int progress =
             status->contains("progress") && (*status)["progress"].is_number() ? (*status)["progress"].get<int>() : 0;
-        return L"下载中 " + std::to_wstring(progress) + L"%";
+        return std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_1982152e)) +
+               std::to_wstring(progress) + L"%";
     }
     if (state == "importing")
-        return L"导入并校验中…";
+        return msime::i18n::trw(msime::i18n::StringId::settings_input_s_5f8da80b);
     if (state == "error")
     {
         std::string error = status->value("error", std::string());
-        return L"下载失败：" + (error.empty() ? std::wstring(L"未知原因") : Widen(error));
+        return std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_b0578cac)) +
+               (error.empty() ? std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_b98c9d9d))
+                              : Widen(error));
     }
-    return L"未下载";
+    return msime::i18n::trw(msime::i18n::StringId::settings_input_s_01984cff);
 }
 
 std::string StateOf(const Json *status)
@@ -1217,7 +1222,7 @@ std::vector<Span> NameSpans(const std::wstring &name, const std::wstring &meta, 
     if (!meta.empty())
         spans.push_back({L" " + meta, kFontCaption, Muted()});
     if (showLink)
-        spans.push_back({L" 浏览器下载",
+        spans.push_back({msime::i18n::trw(msime::i18n::StringId::settings_input_s_eb0e7472),
                          kFontCaption,
                          [] { return CurrentPalette().accentStrong; },
                          {},
@@ -1239,7 +1244,7 @@ ModelRow MakeModelRow(PageContext &context, const std::string &id, const std::ws
     row.name->SetSpans(NameSpans(name, meta, !link.empty(), [model, link]() { model->Post("openExternalUrl", link); }));
     auto info = std::make_shared<Column>(0.0f);
     info->Add(row.name);
-    row.status = Description(L"未下载");
+    row.status = Description(msime::i18n::trw(msime::i18n::StringId::settings_input_s_01984cff));
     info->Add(row.status);
 
     auto actions = std::make_shared<Row>(8.0f);
@@ -1251,17 +1256,20 @@ ModelRow MakeModelRow(PageContext &context, const std::string &id, const std::ws
         row.radio->SetOnSelected([model, id]() { model->Update("association.sentence_collocation_model", id); });
         actions->Add(row.radio);
     }
-    row.download = std::make_shared<Button>(L"下载", ButtonKind::Secondary);
+    row.download = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_2b9d0131),
+                                            ButtonKind::Secondary);
     row.downloadAction = [model, downloadType, data]() { model->Post(downloadType, data); };
     // 待重启时同一个按钮换成「重启」，直接走设置页已有的 restartServer 动作。
     row.restartAction = [model]() { model->Post("restartServer"); };
     row.download->SetOnClick(row.downloadAction);
     actions->Add(row.download);
-    row.import = std::make_shared<Button>(L"导入", ButtonKind::Secondary);
+    row.import = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_60e2bcad),
+                                          ButtonKind::Secondary);
     row.import->SetOnClick([model, importType, data]() { model->Post(importType, data); });
     row.importBox = std::make_shared<Hideable>(row.import, true);
     actions->Add(row.importBox);
-    auto remove = std::make_shared<Button>(L"删除", ButtonKind::Secondary);
+    auto remove =
+        std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::common_delete), ButtonKind::Secondary);
     remove->SetOnClick([model, deleteType, data]() { model->Post(deleteType, data); });
     row.removeBox = std::make_shared<Hideable>(remove, false);
     actions->Add(row.removeBox);
@@ -1391,26 +1399,26 @@ struct TranslationServicePanel
         {
             // 选择器模式下这里的 provider 已经解析成「生成式上次用的那家」，所以不再是 jev。
             // AI 联想总开关与这里无关，只要凭据齐就能用。
-            text = L"请先在「整句与云候选」页面填写当前服务商的接口地址、模型和 Token（Ollama 不需要）";
+            text = msime::i18n::trw(msime::i18n::StringId::settings_input_s_da306cb0);
             return AiState().usable;
         }
         if (provider == "custom")
         {
-            text = L"请填写以 http:// 或 https:// 开头的完整接口地址";
+            text = msime::i18n::trw(msime::i18n::StringId::settings_input_s_9b7e63a2);
             static const std::regex url(R"(^https?://\S+$)", std::regex::icase);
             return std::regex_match(Field("customTranslationEndpoint"), url);
         }
         if (provider == "aliyun")
         {
-            text = L"请填写 AccessKey ID 和 AccessKey Secret 后使用阿里云翻译";
+            text = msime::i18n::trw(msime::i18n::StringId::settings_input_s_bbeeca05);
             return !Field("aliyunAccessKeyId").empty() && !Field("aliyunAccessKeySecret").empty();
         }
         if (provider == "niutrans")
         {
-            text = L"请填写 APP ID 和 API Key 后使用小牛翻译";
+            text = msime::i18n::trw(msime::i18n::StringId::settings_input_s_b42f5f8a);
             return !Field("niutransAppId").empty() && !Field("niutransApiKey").empty();
         }
-        text = L"请填写 SecretId 和 SecretKey 后使用云端翻译";
+        text = msime::i18n::trw(msime::i18n::StringId::settings_input_s_fb0fe76b);
         return !Field("tencentTmtSecretId").empty() && !Field("tencentTmtSecretKey").empty();
     }
 
@@ -1532,7 +1540,8 @@ std::shared_ptr<Label> DisabledHint()
 {
     TextStyle style;
     style.size = kFontCaption;
-    auto label = std::make_shared<Label>(L"开启总开关后生效", style, TextRole::Muted);
+    auto label = std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_d751ffaf), style,
+                                         TextRole::Muted);
     label->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
     return label;
 }
@@ -1600,15 +1609,15 @@ VisualPtr WithMarginTop(VisualPtr visual, float top)
 
 std::vector<DropdownOption> BuiltinShuangpin()
 {
-    return Options({{"xiaohe", L"小鹤双拼"},
-                    {"ziranma", L"自然码双拼"},
-                    {"shoudao", L"首道双拼"},
-                    {"microsoft", L"微软双拼"},
-                    {"sogou", L"搜狗双拼"},
-                    {"ziguang", L"紫光双拼"},
-                    {"zhinengabc", L"智能ABC"},
-                    {"guobiao", L"国标双拼"},
-                    {"pinyinjiajia", L"拼音加加"}});
+    return Options({{"xiaohe", msime::i18n::trw(msime::i18n::StringId::settings_input_s_03aaaf27)},
+                    {"ziranma", msime::i18n::trw(msime::i18n::StringId::settings_input_s_c059effa)},
+                    {"shoudao", msime::i18n::trw(msime::i18n::StringId::settings_input_s_4b057250)},
+                    {"microsoft", msime::i18n::trw(msime::i18n::StringId::settings_input_s_932e9ad1)},
+                    {"sogou", msime::i18n::trw(msime::i18n::StringId::settings_input_s_6c6cb823)},
+                    {"ziguang", msime::i18n::trw(msime::i18n::StringId::settings_input_s_e418e89a)},
+                    {"zhinengabc", msime::i18n::trw(msime::i18n::StringId::settings_input_s_936710a1)},
+                    {"guobiao", msime::i18n::trw(msime::i18n::StringId::settings_input_s_37afe6b3)},
+                    {"pinyinjiajia", msime::i18n::trw(msime::i18n::StringId::settings_input_s_9945c716)}});
 }
 
 VisualPtr ItemSetting(std::wstring title, std::wstring description, VisualPtr control, bool first, bool last)
@@ -1628,12 +1637,13 @@ VisualPtr BuildInputPage(PageContext &context)
     InputPage *s = state.get();
     SettingsModel *model = &context.model;
     HostServices *host = &context.host;
-    PageBuilder page(L"输入");
+    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_input));
 
     // ---- 输入模式 ----
     {
-        auto chinese = s->modeGroup->Add(L"中文", "chinese");
-        auto japanese = s->modeGroup->Add(L"日文", "japanese");
+        auto chinese = s->modeGroup->Add(msime::i18n::trw(msime::i18n::StringId::tray_chinese), "chinese");
+        auto japanese =
+            s->modeGroup->Add(msime::i18n::trw(msime::i18n::StringId::settings_input_s_8e457b2e), "japanese");
         s->modeGroup->SetValue("chinese");
         s->modeGroup->SetOnChanged([s, model](const std::string &mode) {
             s->mode = mode;
@@ -1641,15 +1651,17 @@ VisualPtr BuildInputPage(PageContext &context)
             model->Update("input.mode", mode);
         });
         auto grid = std::make_shared<TwoColumns>(chinese, japanese);
-        page.AddSection(Col({MakeTitleBlock(L"输入模式", L"切换中文或日文输入，并保留各模式上次选择的方案"),
+        page.AddSection(Col({MakeTitleBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_4b06c1bc),
+                                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_41702e04)),
                              WithMarginTop(grid, 12.0f)}));
     }
 
     // ---- 输入方案 ----
     {
-        auto quanpin = s->schemeGroup->Add(L"全拼", "quanpin");
-        auto shuangpin = s->schemeGroup->Add(L"双拼", "shuangpin");
-        auto wubi = s->schemeGroup->Add(L"五笔", "wubi");
+        auto quanpin = s->schemeGroup->Add(msime::i18n::trw(msime::i18n::StringId::tray_scheme_quanpin), "quanpin");
+        auto shuangpin =
+            s->schemeGroup->Add(msime::i18n::trw(msime::i18n::StringId::tray_scheme_shuangpin), "shuangpin");
+        auto wubi = s->schemeGroup->Add(msime::i18n::trw(msime::i18n::StringId::tray_scheme_wubi), "wubi");
         s->schemeGroup->SetValue("quanpin");
         s->schemeGroup->SetOnChanged([s, model](const std::string &value) {
             s->schema = value;
@@ -1661,7 +1673,8 @@ VisualPtr BuildInputPage(PageContext &context)
                             std::make_shared<Divider>(Divider::Kind::Option), wubi},
                            8.0f);
         options->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
-        s->chineseSections.push_back(AddHideableSection(page, Col({MakeTitle(L"输入方案"), options})));
+        s->chineseSections.push_back(AddHideableSection(
+            page, Col({MakeTitle(msime::i18n::trw(msime::i18n::StringId::tray_s_98a699fd)), options})));
     }
 
     // ---- 候选词调频 ----
@@ -1676,13 +1689,13 @@ VisualPtr BuildInputPage(PageContext &context)
         frequency.menuMinWidth = 110.0f;
         auto trigger = std::make_shared<Hideable>(
             Col({std::make_shared<Divider>(Divider::Kind::Option),
-                 FrequencyRow(MakeSubTitle(L"触发频次(第几次上屏触发)"),
+                 FrequencyRow(MakeSubTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_557fc01b)),
                               BindDropdown(context, "frequency_adjustment.trigger_count", NumberOptions(1, 6),
                                            frequency, ValueKind::Integer))}),
             false);
         auto step = std::make_shared<Hideable>(
             Col({std::make_shared<Divider>(Divider::Kind::Option),
-                 FrequencyRow(MakeSubTitle(L"线性调频步长"),
+                 FrequencyRow(MakeSubTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_3f9adb29)),
                               BindDropdown(context, "frequency_adjustment.linear_step", NumberOptions(1, 6), frequency,
                                            ValueKind::Integer))}),
             false);
@@ -1693,21 +1706,23 @@ VisualPtr BuildInputPage(PageContext &context)
             if (auto box = weakStep.lock())
                 box->SetVisible(mode == "linear");
         };
-        auto mode = BindDropdown(context, modePath,
-                                 Options({{"disabled", L"关闭"},
-                                          {"pin", L"一次置顶"},
-                                          {"halve", L"折半调频"},
-                                          {"linear", L"线性调频"},
-                                          {"promote", L"一次置前"}}),
-                                 frequency, ValueKind::String, sync);
+        auto mode =
+            BindDropdown(context, modePath,
+                         Options({{"disabled", msime::i18n::trw(msime::i18n::StringId::common_close)},
+                                  {"pin", msime::i18n::trw(msime::i18n::StringId::settings_input_s_73156904)},
+                                  {"halve", msime::i18n::trw(msime::i18n::StringId::settings_input_s_5b9ee893)},
+                                  {"linear", msime::i18n::trw(msime::i18n::StringId::settings_input_s_446173d9)},
+                                  {"promote", msime::i18n::trw(msime::i18n::StringId::settings_input_s_e29c4787)}}),
+                         frequency, ValueKind::String, sync);
         context.OnConfig(
             [sync, model = &context.model, path = std::string(modePath)]() { sync(model->GetString(path)); });
-        auto content = Col({FrequencyRow(MakeSubTitle(L"调频方式"), mode), trigger, step});
+        auto content =
+            Col({FrequencyRow(MakeSubTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_b1fb2bf1)), mode),
+                 trigger, step});
         content->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         return Col({MakeTitleBlock(std::move(title), std::move(description)), content});
     };
-    const std::wstring pinyinFrequencyNote =
-        L"选中非首选的候选后怎样调整它的位置；全拼与双拼共用同一种调频方式，触发频次与线性调频步长三个方案共用";
+    const std::wstring pinyinFrequencyNote = msime::i18n::trw(msime::i18n::StringId::settings_input_s_7ea0793a);
 
     // ---- 双拼方案 ----
     {
@@ -1716,7 +1731,9 @@ VisualPtr BuildInputPage(PageContext &context)
         settings.minWidth = 110.0f;
         settings.menuMinWidth = 110.0f;
         s->shuangpin = BindDropdown(context, "input.shuangpin_schema", BuiltinShuangpin(), settings);
-        s->shuangpinSections.push_back(AddHideableSection(page, MakeRow(L"双拼方案", L"", s->shuangpin), false));
+        s->shuangpinSections.push_back(AddHideableSection(
+            page, MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_e84f0c32), L"", s->shuangpin),
+            false));
     }
 
     // ---- 自定义双拼 ----
@@ -1724,23 +1741,24 @@ VisualPtr BuildInputPage(PageContext &context)
         // The NSimSun runs make each line box taller than 1.6 x 12px (31 device px at 150%).
         auto description = std::make_shared<RichText>(kFontCaption, 20.67f / kFontCaption, DWRITE_WORD_WRAPPING_WRAP);
         description->SetSpans(
-            {Plain(L"把 UTF-8 编码的 "), Code(L".toml"),
-             Plain(L" 双拼方案文件放进下面的文件夹，点击“刷新方案”后即可在上方双拼方案中选择。 文件里用 "),
-             Code(L"zero_initial_rule"), Plain(L" 选择零声母规则，在 "), Code(L"[initials]"), Plain(L" 和 "),
-             Code(L"[finals]"), Plain(L" 中写声母、韵母对应的按键，完整写法见项目文档中的 "),
+            {Plain(msime::i18n::trw(msime::i18n::StringId::settings_input_s_d18e3b4a)), Code(L".toml"),
+             Plain(msime::i18n::trw(msime::i18n::StringId::settings_input_s_4fe34ca3)), Code(L"zero_initial_rule"),
+             Plain(msime::i18n::trw(msime::i18n::StringId::settings_input_s_af98980f)), Code(L"[initials]"),
+             Plain(msime::i18n::trw(msime::i18n::StringId::settings_input_s_a68f4d32)), Code(L"[finals]"),
+             Plain(msime::i18n::trw(msime::i18n::StringId::settings_input_s_3c7ea596)),
              Code(L"docs/custom-shuangpin.example.toml"),
-             Plain(L"。 "
-                   L"有错误的方案会显示为灰色，鼠标悬停可查看原因。修改正在使用的方案文件后，需要切换一次方案或重启输入"
-                   L"法才会生效。")});
+             Plain(msime::i18n::trw(msime::i18n::StringId::settings_input_s_5b0c8de5))});
         description->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         s->shuangpinDirectory = std::make_shared<Label>(L"", CaptionStyle(), TextRole::Muted);
         s->shuangpinDirectory->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         s->shuangpinDirectoryBox = std::make_shared<Hideable>(s->shuangpinDirectory, false);
-        auto left = Col({MakeTitle(L"自定义双拼"), description, s->shuangpinDirectoryBox});
+        auto left = Col({MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_e51605bd)), description,
+                         s->shuangpinDirectoryBox});
 
-        auto open = std::make_shared<GhostButton>(L"打开目录");
+        auto open = std::make_shared<GhostButton>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_031c1055));
         open->SetOnClick([model]() { model->Post("openShuangpinDirectory"); });
-        auto refresh = std::make_shared<GhostButton>(L"刷新方案");
+        auto refresh =
+            std::make_shared<GhostButton>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_40d9a495));
         refresh->SetOnClick([s, model, host]() {
             // Wait for the rescanned snapshot; report a failure if it does not come back.
             PageTimers::Stop(s->shuangpinRefreshTimer);
@@ -1750,7 +1768,7 @@ VisualPtr BuildInputPage(PageContext &context)
                 if (!s->shuangpinRefreshPending)
                     return;
                 s->shuangpinRefreshPending = false;
-                host->ShowToast(L"刷新失败，请稍后重试", false);
+                host->ShowToast(msime::i18n::trw(msime::i18n::StringId::settings_input_s_c0d1b824), false);
             });
             model->Post("configRequest");
         });
@@ -1767,8 +1785,11 @@ VisualPtr BuildInputPage(PageContext &context)
     }
 
     // ---- 双拼候选词调频 ----
-    s->shuangpinSections.push_back(AddHideableSection(
-        page, frequencySection(L"双拼候选词调频", pinyinFrequencyNote, "frequency_adjustment.mode"), false));
+    s->shuangpinSections.push_back(
+        AddHideableSection(page,
+                           frequencySection(msime::i18n::trw(msime::i18n::StringId::settings_input_s_2dea6f0f),
+                                            pinyinFrequencyNote, "frequency_adjustment.mode"),
+                           false));
 
     // ---- 五笔方案 ----
     {
@@ -1776,9 +1797,12 @@ VisualPtr BuildInputPage(PageContext &context)
         settings.paddingLeft = 9.0f;
         settings.minWidth = 110.0f;
         settings.menuMinWidth = 110.0f;
-        auto scheme = BindDropdown(
-            context, "input.wubi_schema",
-            Options({{"wubi86", L"86 五笔"}, {"wubi98", L"98 五笔"}, {"wubixsj", L"新世纪五笔"}}), settings);
+        auto scheme =
+            BindDropdown(context, "input.wubi_schema",
+                         Options({{"wubi86", msime::i18n::trw(msime::i18n::StringId::settings_input_s_b706fcfe)},
+                                  {"wubi98", msime::i18n::trw(msime::i18n::StringId::settings_input_s_4d0a5ac0)},
+                                  {"wubixsj", msime::i18n::trw(msime::i18n::StringId::settings_input_s_fdbd6bf0)}}),
+                         settings);
         // z 键只剩通配两态，配置值仍是字符串 off | wildcard。
         auto zMode = std::make_shared<ToggleSwitch>(false);
         zMode->SetOnChanged([model](bool on) { model->Update("input.wubi_z_mode", on ? "wildcard" : "off"); });
@@ -1789,37 +1813,36 @@ VisualPtr BuildInputPage(PageContext &context)
         });
         s->wubiSections.push_back(AddHideableSection(
             page,
-            Col({MakeRow(L"五笔方案", L"", scheme),
-                 ItemSetting(L"拼音混输", L"同一串字母同时给五笔码表和全拼，五笔候选在前",
+            Col({MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_98f3434e), L"", scheme),
+                 ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_b65677e7),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_0b372f4b),
                              Toggle(context, "input.wubi_mixed_pinyin"), true, false),
-                 ItemSetting(L"拼音候选显示五笔码",
-                             L"混输时在拼音打出的候选后显示该词的五笔全码（如「中 khk」），边打拼音边看五笔怎么敲；"
-                             L"只改候选窗显示，不影响排序与上屏",
+                 ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_95801bb3),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_90caaab3),
                              Toggle(context, "input.wubi_code_hint"), false, false),
-                 ItemSetting(L"z 键通配", L"开启后 z 可匹配码表中该位置的任意字母（含首位），常用于首码不确定时起头",
-                             zMode, false, false),
-                 ItemSetting(L"四码唯一时自动上屏",
-                             L"敲满四码且码表只给一个候选时第四键直接上屏，不必再按空格；关闭后候选窗停留，等你选",
+                 ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_354cea3d),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_88953c4f), zMode, false, false),
+                 ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_d8d16f36),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_b35f2e4e),
                              Toggle(context, "input.wubi_four_code_auto_commit"), false, false),
-                 ItemSetting(L"第五码将首选上屏",
-                             L"完整四码后再敲字母时上屏首选，并把该字母留作下一组合开头；关闭只在拼音混输开启时生效，"
-                             L"这个字母并入混输串；混输关闭时仍按顶字上屏，不会丢字",
+                 ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_0ed32125),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_027b85d5),
                              Toggle(context, "input.wubi_fifth_code_top_commit"), false, true)}),
             false));
     }
 
     // ---- 五笔候选词调频 ----
-    s->wubiSections.push_back(AddHideableSection(
-        page,
-        frequencySection(L"五笔候选词调频",
-                         L"选中非首选的五笔候选后怎样调整码表顺序；默认关闭，保持固定码序便于盲打。拼音混输追加的"
-                         L"拼音候选按全拼、双拼的调频方式；触发频次与线性调频步长三个方案共用",
-                         "frequency_adjustment.wubi_mode"),
-        false));
+    s->wubiSections.push_back(
+        AddHideableSection(page,
+                           frequencySection(msime::i18n::trw(msime::i18n::StringId::settings_input_s_70dc5293),
+                                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_bae6966b),
+                                            "frequency_adjustment.wubi_mode"),
+                           false));
 
     // ---- 日语方案 ----
     {
-        auto romaji = s->japaneseGroup->Add(L"罗马音", "romaji");
+        auto romaji =
+            s->japaneseGroup->Add(msime::i18n::trw(msime::i18n::StringId::settings_input_s_ec316108), "romaji");
         s->japaneseGroup->SetValue("romaji");
         s->japaneseGroup->SetOnChanged([model](const std::string &value) {
             if (value == "romaji")
@@ -1827,31 +1850,33 @@ VisualPtr BuildInputPage(PageContext &context)
         });
         auto options = Col({romaji}, 8.0f);
         options->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
-        s->japaneseSection =
-            AddHideableSection(page,
-                               Col({MakeTitle(L"日语方案"), options,
-                                    Description(L"直接输入罗马音，提供平假名、片假名及日语词库候选", 10.0f)}),
-                               false);
+        s->japaneseSection = AddHideableSection(
+            page,
+            Col({MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_c187cc7e)), options,
+                 Description(msime::i18n::trw(msime::i18n::StringId::settings_input_s_f9a165ad), 10.0f)}),
+            false);
     }
 
     // ---- 输入纠错 ----
     // 与模糊音同一种折叠标题，默认收起；它没有总开关，五个开关都在展开的内容里。
     {
-        auto details = Col(
-            {Description(
-                 L"全拼输错时按误键类型给出纠正候选，默认关闭；开启后预编辑始终显示原始输入，纠正结果仅出现在候选中",
-                 0.0f),
-             ItemSetting(L"乱序纠错", L"相邻字母顺序打错时纠正，如 sahng → shang（上）；默认关闭",
-                         Toggle(context, "quanpin.autocorrect_transposition"), true, false),
-             ItemSetting(L"邻键纠错", L"误触相邻按键时纠正，如 shabg → shang（上）；默认关闭",
-                         Toggle(context, "quanpin.autocorrect_neighbor"), false, false),
-             ItemSetting(L"漏字纠错", L"漏敲一个字母时纠正，如 shng → shang（上）；默认关闭",
-                         Toggle(context, "quanpin.autocorrect_deletion"), false, false),
-             ItemSetting(L"多字纠错", L"多敲一个相邻按键时纠正，如 sjhang → shang（上）；默认关闭",
-                         Toggle(context, "quanpin.autocorrect_insertion"), false, false),
-             ItemSetting(L"显示纠错标记", L"纠错得到的候选末尾显示 * 号，便于和正常候选区分；不影响上屏文字",
-                         Toggle(context, "quanpin.autocorrect_marker"), false, true)});
-        auto section = MakeToggleSection(L"输入纠错", details);
+        auto details = Col({Description(msime::i18n::trw(msime::i18n::StringId::settings_input_s_2bc63dc7), 0.0f),
+                            ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_f583a061),
+                                        msime::i18n::trw(msime::i18n::StringId::settings_input_s_81065a08),
+                                        Toggle(context, "quanpin.autocorrect_transposition"), true, false),
+                            ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_f6003867),
+                                        msime::i18n::trw(msime::i18n::StringId::settings_input_s_5b615d2b),
+                                        Toggle(context, "quanpin.autocorrect_neighbor"), false, false),
+                            ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_78051018),
+                                        msime::i18n::trw(msime::i18n::StringId::settings_input_s_619a102a),
+                                        Toggle(context, "quanpin.autocorrect_deletion"), false, false),
+                            ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_6d95e07e),
+                                        msime::i18n::trw(msime::i18n::StringId::settings_input_s_79f43798),
+                                        Toggle(context, "quanpin.autocorrect_insertion"), false, false),
+                            ItemSetting(msime::i18n::trw(msime::i18n::StringId::settings_input_s_c397932c),
+                                        msime::i18n::trw(msime::i18n::StringId::settings_input_s_c03d32b5),
+                                        Toggle(context, "quanpin.autocorrect_marker"), false, true)});
+        auto section = MakeToggleSection(msime::i18n::trw(msime::i18n::StringId::settings_input_s_3bc98f88), details);
         s->quanpinSections.push_back(AddHideableSection(page, Col({section.expander, section.details})));
     }
 
@@ -1876,19 +1901,22 @@ VisualPtr BuildInputPage(PageContext &context)
         auto finalList = OptionList(finals);
         s->fuzzyRules = {std::make_shared<Dimmable>(initialList), std::make_shared<Dimmable>(finalList)};
         s->fuzzyHint = std::make_shared<Hideable>(DisabledHint(), false);
-        auto details = Col({Description(L"开启后两个读音互相匹配，如输入 zhang 也可命中 zang "
-                                        L"开头的词；全拼与双拼均生效。每页首个模糊音候选只在读音不同的字后显示正确拼写",
-                                        0.0f),
-                            Padded(MakeSubTitle(L"声母"), {0.0f, 2.0f, 0.0f, 2.0f}), s->fuzzyRules[0],
-                            Padded(MakeSubTitle(L"韵母"), {0.0f, 2.0f, 0.0f, 2.0f}), s->fuzzyRules[1], s->fuzzyHint});
-        auto section = MakeToggleSection(L"模糊音", details);
+        auto details = Col({Description(msime::i18n::trw(msime::i18n::StringId::settings_input_s_b7afce66), 0.0f),
+                            Padded(MakeSubTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_f58a76b8)),
+                                   {0.0f, 2.0f, 0.0f, 2.0f}),
+                            s->fuzzyRules[0],
+                            Padded(MakeSubTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_2cb90386)),
+                                   {0.0f, 2.0f, 0.0f, 2.0f}),
+                            s->fuzzyRules[1], s->fuzzyHint});
+        auto section = MakeToggleSection(msime::i18n::trw(msime::i18n::StringId::settings_input_s_64fe6835), details);
         s->quanpinSections.push_back(
             AddHideableSection(page, Col({std::make_shared<SettingRow>(section.expander, master), section.details})));
     }
 
     // ---- 全拼候选词调频 ----
-    s->quanpinSections.push_back(AddHideableSection(
-        page, frequencySection(L"全拼候选词调频", pinyinFrequencyNote, "frequency_adjustment.mode")));
+    s->quanpinSections.push_back(
+        AddHideableSection(page, frequencySection(msime::i18n::trw(msime::i18n::StringId::settings_input_s_3f8d451e),
+                                                  pinyinFrequencyNote, "frequency_adjustment.mode")));
 
     // ---- 以词定字 ----
     {
@@ -1899,42 +1927,52 @@ VisualPtr BuildInputPage(PageContext &context)
         s->wordKeys->SetOnChanged(
             [model](const std::string &value) { model->Update("input.word_to_character_keys", value); });
         auto keys = std::make_shared<TopRuled>(
-            Col({MakeSubTitle(L"以词定字快捷键"), OptionList({s->wordKeysBrackets, s->wordKeysMinusEqual})}), 16.0f);
+            Col({MakeSubTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_9bc8ec2b)),
+                 OptionList({s->wordKeysBrackets, s->wordKeysMinusEqual})}),
+            16.0f);
         keys->SetMargin({0.0f, 18.0f, 0.0f, 0.0f});
-        page.AddSection(Col({MakeRow(L"以词定字", L"开启后，按所选键组的左键上屏高亮候选的首个汉字，右键上屏末个汉字",
+        page.AddSection(Col({MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_26a02e22),
+                                     msime::i18n::trw(msime::i18n::StringId::settings_input_s_2ccb01db),
                                      Toggle(context, "input.word_to_character")),
                              keys}));
     }
 
-    page.AddSection(MakeRow(L"Esc 保留已选词",
-                            L"造词时按 Esc 只清除还没选的拼音、保留已选的词，再按一次 Esc 整体取消（小狼毫风格）",
+    page.AddSection(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_218962a0),
+                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_ae09ff42),
                             Toggle(context, "input.escape_keeps_selected_word")));
-    page.AddSection(MakeRow(L"回车上屏英文时入库",
-                            L"按回车上屏输入的英文时，把这个单词写入英文词库，之后可作为候选出现",
+    page.AddSection(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_6de176c9),
+                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_35a8daed),
                             Toggle(context, "input.enter_learns_english_word")));
     // 英文候选模式的补空格、音标与释义在「翻译与英文候选」页。
 
     // ---- 固定标点 ----
     {
-        auto follow = PaddedRadio(s->punctuationLock->Add(L"跟随中英文状态", "follow"));
-        auto chinese = PaddedRadio(s->punctuationLock->Add(L"始终使用中文标点", "chinese"));
-        auto english = PaddedRadio(s->punctuationLock->Add(L"始终使用英文标点", "english"));
+        auto follow = PaddedRadio(
+            s->punctuationLock->Add(msime::i18n::trw(msime::i18n::StringId::settings_input_s_eab67e84), "follow"));
+        auto chinese = PaddedRadio(
+            s->punctuationLock->Add(msime::i18n::trw(msime::i18n::StringId::settings_input_s_150f4889), "chinese"));
+        auto english = PaddedRadio(
+            s->punctuationLock->Add(msime::i18n::trw(msime::i18n::StringId::settings_input_s_48eab3b8), "english"));
         s->punctuationLock->SetValue("follow");
         s->punctuationLock->SetOnChanged(
             [model](const std::string &value) { model->Update("input.punctuation_lock", value); });
-        page.AddSection(Col({MakeTitle(L"固定标点"), Description(L"切换中英文时的标点形态，三者互斥"),
+        page.AddSection(Col({MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_656a41cf)),
+                             Description(msime::i18n::trw(msime::i18n::StringId::settings_input_s_3513672d)),
                              OptionList({follow, chinese, english})}));
     }
 
     // ---- 顿号自定义 ----
     {
         std::vector<VisualPtr> keys;
-        for (auto &check : AtLeastOneChecks(context, {{L"\\ 反斜杠", "input.enumeration_comma_backslash"},
-                                                      {L"/ 斜杠", "input.enumeration_comma_slash"}}))
+        for (auto &check :
+             AtLeastOneChecks(context, {{msime::i18n::trw(msime::i18n::StringId::settings_input_s_55978026),
+                                         "input.enumeration_comma_backslash"},
+                                        {msime::i18n::trw(msime::i18n::StringId::settings_input_s_79a8b6e5),
+                                         "input.enumeration_comma_slash"}}))
             keys.push_back(check);
-        page.AddSection(Col({MakeTitle(L"顿号自定义"),
-                             Description(L"中文标点状态下用哪些键输出顿号「、」，至少保留一个；未勾选的键按原样输出"),
-                             OptionList(keys)}));
+        page.AddSection(
+            Col({MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_551a3c72)),
+                 Description(msime::i18n::trw(msime::i18n::StringId::settings_input_s_bfcef6e5)), OptionList(keys)}));
     }
 
     // ---- 智能标点 ----
@@ -1946,32 +1984,42 @@ VisualPtr BuildInputPage(PageContext &context)
             return toggle;
         };
         s->smartHint = std::make_shared<Hideable>(DisabledHint(), false);
-        auto details = Col({Description(L"中文标点模式下的标点自动转换", 0.0f),
-                            DetailsRow(L"中文标点后按空格转换",
-                                       L"。，！？；：、 以及单独出现的 “ ” 【 】 《 》 （ ） 转为对应英文标点",
+        auto details = Col({Description(msime::i18n::trw(msime::i18n::StringId::settings_input_s_1af2e95a), 0.0f),
+                            DetailsRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_02c2a61e),
+                                       msime::i18n::trw(msime::i18n::StringId::settings_input_s_27218531),
                                        option("input.smart_punctuation_space_convert")),
-                            DetailsRow(L"同键转回中文", L"转换或直出的英文标点，2 秒内再按同一标点键转回中文",
+                            DetailsRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_af9d8a7d),
+                                       msime::i18n::trw(msime::i18n::StringId::settings_input_s_669307c9),
                                        option("input.smart_punctuation_repeat_to_chinese")),
-                            DetailsRow(L"数字后直出", L"数字后输入 , . : 直接输出英文标点（如 3.14）",
+                            DetailsRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_320c6b8e),
+                                       msime::i18n::trw(msime::i18n::StringId::settings_input_s_a0f7f0e9),
                                        option("input.smart_punctuation_direct_digit")),
-                            DetailsRow(L"字母后直出", L"字母后输入 , . : 直接输出英文标点",
+                            DetailsRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_000533b7),
+                                       msime::i18n::trw(msime::i18n::StringId::settings_input_s_b14b1e4f),
                                        option("input.smart_punctuation_direct_letter")),
                             s->smartHint});
-        auto section = MakeToggleSection(L"智能标点", details);
+        auto section = MakeToggleSection(msime::i18n::trw(msime::i18n::StringId::settings_input_s_3e51e72f), details);
         page.AddSection(Col({std::make_shared<SettingRow>(section.expander, master), section.details}));
     }
 
-    page.AddSection(MakeRow(L"成对标点自动补全", L"输入左侧符号时自动补全右侧符号，并将光标置于中间",
+    page.AddSection(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_d63d08df),
+                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_589d5561),
                             Toggle(context, "input.paired_punctuation")));
+    page.AddSection(
+        MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_9415bbe1), L"",
+                BindDropdown(context, "input.default_ime_mode",
+                             Options({{"chinese", msime::i18n::trw(msime::i18n::StringId::tray_chinese)},
+                                      {"english", msime::i18n::trw(msime::i18n::StringId::tray_english)}}))));
     page.AddSection(MakeRow(
-        L"默认中英文", L"",
-        BindDropdown(context, "input.default_ime_mode", Options({{"chinese", L"中文"}, {"english", L"英文"}}))));
-    page.AddSection(MakeRow(
-        L"中英文状态", L"",
-        BindDropdown(context, "input.ime_mode_scope", Options({{"app", L"按应用记忆"}, {"global", L"全局统一"}}))));
-    page.AddSection(MakeRow(
-        L"简繁输入", L"",
-        BindDropdown(context, "input.character_set", Options({{"simplified", L"简体"}, {"traditional", L"繁体"}}))));
+        msime::i18n::trw(msime::i18n::StringId::settings_input_s_a63172c4), L"",
+        BindDropdown(context, "input.ime_mode_scope",
+                     Options({{"app", msime::i18n::trw(msime::i18n::StringId::settings_input_s_9221581b)},
+                              {"global", msime::i18n::trw(msime::i18n::StringId::settings_input_s_f6ad2504)}}))));
+    page.AddSection(
+        MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_329d4a1c), L"",
+                BindDropdown(context, "input.character_set",
+                             Options({{"simplified", msime::i18n::trw(msime::i18n::StringId::tray_simplified)},
+                                      {"traditional", msime::i18n::trw(msime::i18n::StringId::tray_traditional)}}))));
 
     // ---- Snapshot -> page (config-sync.ts) ----
     context.OnConfig([s, state, model, host]() {
@@ -2014,19 +2062,29 @@ VisualPtr BuildInputPage(PageContext &context)
                 s->shuangpinRefreshPending = false;
                 PageTimers::Stop(s->shuangpinRefreshTimer);
                 if (count == 0)
-                    host->ShowToast(L"刷新成功，文件夹里还没有自定义双拼方案", true);
+                    host->ShowToast(msime::i18n::trw(msime::i18n::StringId::settings_input_s_833a2382), true);
                 else if (broken > 0)
-                    host->ShowToast(L"找到 " + std::to_wstring(count) + L" 个自定义方案，其中 " +
-                                        std::to_wstring(broken) + L" 个有错误，悬停在灰色方案上可查看原因",
-                                    false);
+                    host->ShowToast(
+                        std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_9ea6b41a)) +
+                            std::to_wstring(count) +
+                            std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_befb2a37)) +
+                            std::to_wstring(broken) +
+                            std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_1ee1b6ad)),
+                        false);
                 else
-                    host->ShowToast(L"刷新成功，找到 " + std::to_wstring(count) + L" 个自定义方案", true);
+                    host->ShowToast(
+                        std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_a8292e6d)) +
+                            std::to_wstring(count) +
+                            std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_75b9c1cf)),
+                        true);
             }
         }
         if (const Json *directory = model->Find("input.custom_shuangpin_directory");
             directory && directory->is_string())
         {
-            s->shuangpinDirectory->SetText(L"文件夹：" + Widen(directory->get<std::string>()));
+            s->shuangpinDirectory->SetText(
+                std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_38ab33bf)) +
+                Widen(directory->get<std::string>()));
             s->shuangpinDirectoryBox->SetVisible(true);
         }
 
@@ -2094,23 +2152,31 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
     };
 
     auto tencent = Col(
-        {heading(L"腾讯云 API 凭据", L"用于在线机器翻译，凭据仅保存在本机配置文件中"),
+        {heading(msime::i18n::trw(msime::i18n::StringId::settings_input_s_885b0ee0),
+                 msime::i18n::trw(msime::i18n::StringId::settings_input_s_10dd4e77)),
          grid({{field("tencentTmtSecretId", "tencent_tmt.secret_id", L"SecretId", L"AKID...", false), false},
                {field("tencentTmtSecretKey", "tencent_tmt.secret_key", L"SecretKey", L"SecretKey", true), false}})});
     auto aliyun = Col(
-        {heading(L"阿里云 API 凭据", L"在阿里云控制台「AccessKey 管理」中查看，凭据仅保存在本机配置文件中"),
+        {heading(msime::i18n::trw(msime::i18n::StringId::settings_input_s_214ad9f8),
+                 msime::i18n::trw(msime::i18n::StringId::settings_input_s_fa793fe7)),
          grid({{field("aliyunAccessKeyId", "aliyun_mt.secret_id", L"AccessKey ID", L"LTAI...", false), false},
                {field("aliyunAccessKeySecret", "aliyun_mt.secret_key", L"AccessKey Secret", L"AccessKey Secret", true),
                 false}})});
-    auto niutrans = Col({heading(L"小牛翻译 API 凭据", L"在“控制台—>API应用”中查看，凭据仅保存在本机配置文件中"),
-                         grid({{field("niutransAppId", "niutrans.app_id", L"APP ID", L"应用唯一标识", false), false},
+    auto niutrans = Col({heading(msime::i18n::trw(msime::i18n::StringId::settings_input_s_74cb3fcb),
+                                 msime::i18n::trw(msime::i18n::StringId::settings_input_s_c3ed2688)),
+                         grid({{field("niutransAppId", "niutrans.app_id", L"APP ID",
+                                      msime::i18n::trw(msime::i18n::StringId::settings_input_s_7d72f7ed), false),
+                                false},
                                {field("niutransApiKey", "niutrans.apikey", L"API Key", L"apikey", true), false}})});
-    auto custom = Col({heading(L"自定义 DeepLX 服务", L"填写完整的 POST 接口地址；API Key 可留空"),
-                       grid({{field("customTranslationEndpoint", "custom_translation.endpoint", L"接口地址",
+    auto custom = Col({heading(msime::i18n::trw(msime::i18n::StringId::settings_input_s_33e71100),
+                               msime::i18n::trw(msime::i18n::StringId::settings_input_s_c617df35)),
+                       grid({{field("customTranslationEndpoint", "custom_translation.endpoint",
+                                    msime::i18n::trw(msime::i18n::StringId::settings_input_s_29f5babe),
                                     L"https://example.com/translate", false),
                               true},
                              {field("customTranslationApiKey", "custom_translation.api_key",
-                                    L"API Key（可选，以 Bearer Token 发送）", L"留空表示不鉴权", true),
+                                    msime::i18n::trw(msime::i18n::StringId::settings_input_s_0bd35ce7),
+                                    msime::i18n::trw(msime::i18n::StringId::settings_input_s_8b03f365), true),
                               true}})});
     std::vector<DropdownOption> bilibiliModels;
     for (const auto &info : BilibiliTranslation::Models())
@@ -2119,16 +2185,17 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
     modelWidth.minWidth = 240.0f;
     modelWidth.menuMinWidth = 240.0f;
     auto bilibiliModel = BindDropdown(context, "bilibili_translate.model", std::move(bilibiliModels), modelWidth);
-    auto bilibili = Col({heading(L"哔哩哔哩 Index-Translate",
-                                 L"哔哩哔哩开源翻译模型的免费接口，无需注册或填写凭据；本地词库未命中的候选词会发送到 "
-                                 L"index-translate.bilibili.com 翻译"),
-                         std::make_shared<Divider>(Divider::Kind::Option),
-                         LanguageRow(L"翻译模型", L"默认 2B；更大的模型译文通常更准确，响应可能稍慢", bilibiliModel)});
-    p->aiSummary = std::make_shared<ApiField>(L"当前服务商与模型", L"未配置", false, true);
-    auto ai = Col({heading(L"复用 AI 辅助配置",
-                           L"使用「整句与云候选」页 AI 联想里生成式服务商的接口地址、Token 与模型，无需在此重复填写。"
-                           L"那边选了「从候选里挑」也照样能用，翻译会用生成式那一家。"
-                           L"不依赖「启用 AI 联想」开关，凭据填好就能用于翻译。"),
+    auto bilibili =
+        Col({heading(msime::i18n::trw(msime::i18n::StringId::settings_input_s_e11dd840),
+                     msime::i18n::trw(msime::i18n::StringId::settings_input_s_a741d92e)),
+             std::make_shared<Divider>(Divider::Kind::Option),
+             LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_87502f39),
+                         msime::i18n::trw(msime::i18n::StringId::settings_input_s_f591d8b9), bilibiliModel)});
+    p->aiSummary =
+        std::make_shared<ApiField>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_8c0a7000),
+                                   msime::i18n::trw(msime::i18n::StringId::settings_input_s_63595e95), false, true);
+    auto ai = Col({heading(msime::i18n::trw(msime::i18n::StringId::settings_input_s_55e8d2c4),
+                           msime::i18n::trw(msime::i18n::StringId::settings_input_s_1ff542c2)),
                    grid({{p->aiSummary, true}})});
     p->providerFields["bilibili"] = std::make_shared<Hideable>(bilibili, true);
     p->providerFields["tencent"] = std::make_shared<Hideable>(tencent, false);
@@ -2139,7 +2206,8 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
 
     TextStyle warningStyle;
     warningStyle.size = kFontCaption;
-    p->warning = std::make_shared<Label>(L"请填写 SecretId 和 SecretKey 后使用云端翻译", warningStyle);
+    p->warning =
+        std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_fb0fe76b), warningStyle);
     p->warning->SetColor(Hex(0xD7A64A));
     p->warning->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
     p->warningBox = std::make_shared<Hideable>(p->warning, false);
@@ -2167,22 +2235,20 @@ VisualPtr BuildTranslationPage(PageContext &context)
     auto state = std::make_shared<TranslationPage>();
     TranslationPage *s = state.get();
     SettingsModel *model = &context.model;
-    PageBuilder page(L"翻译与英文候选");
+    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_translation));
 
     Dropdown::Options language;
     language.minWidth = 140.0f;
     language.menuMinWidth = 140.0f;
     const auto providerOptions = [] {
-        return Options({{"bilibili", L"哔哩哔哩"},
-                        {"tencent", L"腾讯云"},
-                        {"aliyun", L"阿里云"},
-                        {"niutrans", L"小牛翻译"},
-                        {"custom", L"自定义 DeepLX"},
-                        {"ai", L"AI 辅助"}});
+        return Options({{"bilibili", msime::i18n::trw(msime::i18n::StringId::settings_input_s_da1fd957)},
+                        {"tencent", msime::i18n::trw(msime::i18n::StringId::settings_input_s_88f4c71e)},
+                        {"aliyun", msime::i18n::trw(msime::i18n::StringId::settings_input_s_20ef379b)},
+                        {"niutrans", msime::i18n::trw(msime::i18n::StringId::settings_input_s_cfdf20f3)},
+                        {"custom", msime::i18n::trw(msime::i18n::StringId::settings_input_s_08ac80a6)},
+                        {"ai", msime::i18n::trw(msime::i18n::StringId::settings_input_s_9efe3ead)}});
     };
-    const std::wstring serviceHint = L"默认使用免费的哔哩哔哩 Index-Translate；也可使用腾讯云、阿里云、小牛翻译、"
-                                     L"自己部署的 DeepLX 兼容接口，或复用 AI 辅助的配置。凭据在下方填写，"
-                                     L"中文候选与英文候选选了同一家时共用同一份凭据";
+    const std::wstring serviceHint = msime::i18n::trw(msime::i18n::StringId::settings_input_s_7a2fa67d);
     const auto option = [] { return std::make_shared<Divider>(Divider::Kind::Option); };
     // 两边选了同一家时，一边改了凭据，另一边的输入框和提示跟着变。
     s->chinese.onFieldCommitted = [s](const std::string &id, const std::wstring &text) {
@@ -2201,16 +2267,16 @@ VisualPtr BuildTranslationPage(PageContext &context)
         auto master = std::make_shared<ToggleSwitch>(false);
         auto target =
             BindDropdown(context, "tencent_tmt.target_language",
-                         Options({{"en", L"英语"},
-                                  {"fr", L"法语"},
-                                  {"ja", L"日语"},
-                                  {"es", L"西班牙语"},
-                                  {"ru", L"俄语"},
-                                  {"de", L"德语"},
-                                  {"ko", L"韩语"},
-                                  {"th", L"泰语"},
-                                  {"vi", L"越南语"},
-                                  {"it", L"意大利语"}}),
+                         Options({{"en", msime::i18n::trw(msime::i18n::StringId::settings_input_s_e2c72f15)},
+                                  {"fr", msime::i18n::trw(msime::i18n::StringId::settings_input_s_c50fca21)},
+                                  {"ja", msime::i18n::trw(msime::i18n::StringId::settings_input_s_cb145f80)},
+                                  {"es", msime::i18n::trw(msime::i18n::StringId::settings_input_s_89a1c93f)},
+                                  {"ru", msime::i18n::trw(msime::i18n::StringId::settings_input_s_39fd386a)},
+                                  {"de", msime::i18n::trw(msime::i18n::StringId::settings_input_s_ba99e16a)},
+                                  {"ko", msime::i18n::trw(msime::i18n::StringId::settings_input_s_ed5ea6fe)},
+                                  {"th", msime::i18n::trw(msime::i18n::StringId::settings_input_s_6236a5cc)},
+                                  {"vi", msime::i18n::trw(msime::i18n::StringId::settings_input_s_c560bc11)},
+                                  {"it", msime::i18n::trw(msime::i18n::StringId::settings_input_s_cf53b21a)}}),
                          language, ValueKind::String, [s](const std::string &value) { s->SyncTarget(value); });
         auto provider = BindDropdown(context, "translation.provider", providerOptions(), language, ValueKind::String,
                                      [s](const std::string &value) {
@@ -2218,76 +2284,86 @@ VisualPtr BuildTranslationPage(PageContext &context)
                                          s->chinese.Sync();
                                      });
         s->chinesePhoneticsRow = std::make_shared<Hideable>(
-            Col({option(), LanguageRow(L"显示音标", L"在英文译文前显示它的音标，取自 CMU 发音词典（CMUdict）",
+            Col({option(), LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_d41b1cc1),
+                                       msime::i18n::trw(msime::i18n::StringId::settings_input_s_176b9eb1),
                                        BindToggle(context, "general.candidate_translation_phonetics"))}),
             true);
         s->chineseOptionsBlock = std::make_shared<Dimmable>(
-            Col({LanguageRow(L"目标语种", L"英语优先使用本地词库；本地未命中时使用所选在线翻译服务", target),
+            Col({LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_43cc55b8),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_f7fbef5b), target),
                  s->chinesePhoneticsRow, option(),
-                 LanguageRow(L"显示词性", L"显示译文中的 n.、v. 等词性标记，关闭后仅显示释义",
+                 LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_f2973531),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_7d3af794),
                              BindToggle(context, "general.candidate_translation_show_pos")),
                  option(),
-                 LanguageRow(L"只显示单条释义", L"每个候选只显示第一条译文释义；Ctrl+Enter 仍可选择全部释义上屏",
+                 LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_dbc15f46),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_19681a46),
                              BindToggle(context, "general.candidate_translation_single_sense")),
-                 option(), LanguageRow(L"在线翻译服务", serviceHint, provider), s->chinese.view}));
+                 option(),
+                 LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_a218f8ea), serviceHint, provider),
+                 s->chinese.view}));
         s->translationsToggle = master;
         master->SetOnChanged([s, model](bool on) {
             model->Update("general.candidate_translations", on);
             s->Sync();
         });
-        page.AddSection(
-            Col({MakeRow(L"中文候选翻译", L"在候选窗口中把中文候选译成所选语种，每项最多两个简短释义", master),
-                 option(), s->chineseOptionsBlock}));
+        page.AddSection(Col({MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_e4c17395),
+                                     msime::i18n::trw(msime::i18n::StringId::settings_input_s_1e05f942), master),
+                             option(), s->chineseOptionsBlock}));
     }
 
     // ---- 英文候选翻译 ----
     {
         auto master = std::make_shared<ToggleSwitch>(false);
         // 英文候选可选的目标语种：中文，加上中文候选那边除英语外的语种。
-        auto target = BindDropdown(context, "translation.english_target_language",
-                                   Options({{"zh", L"中文"},
-                                            {"fr", L"法语"},
-                                            {"ja", L"日语"},
-                                            {"es", L"西班牙语"},
-                                            {"ru", L"俄语"},
-                                            {"de", L"德语"},
-                                            {"ko", L"韩语"},
-                                            {"th", L"泰语"},
-                                            {"vi", L"越南语"},
-                                            {"it", L"意大利语"}}),
-                                   language);
+        auto target =
+            BindDropdown(context, "translation.english_target_language",
+                         Options({{"zh", msime::i18n::trw(msime::i18n::StringId::tray_chinese)},
+                                  {"fr", msime::i18n::trw(msime::i18n::StringId::settings_input_s_c50fca21)},
+                                  {"ja", msime::i18n::trw(msime::i18n::StringId::settings_input_s_cb145f80)},
+                                  {"es", msime::i18n::trw(msime::i18n::StringId::settings_input_s_89a1c93f)},
+                                  {"ru", msime::i18n::trw(msime::i18n::StringId::settings_input_s_39fd386a)},
+                                  {"de", msime::i18n::trw(msime::i18n::StringId::settings_input_s_ba99e16a)},
+                                  {"ko", msime::i18n::trw(msime::i18n::StringId::settings_input_s_ed5ea6fe)},
+                                  {"th", msime::i18n::trw(msime::i18n::StringId::settings_input_s_6236a5cc)},
+                                  {"vi", msime::i18n::trw(msime::i18n::StringId::settings_input_s_c560bc11)},
+                                  {"it", msime::i18n::trw(msime::i18n::StringId::settings_input_s_cf53b21a)}}),
+                         language);
         auto provider = BindDropdown(context, "translation.english_provider", providerOptions(), language,
                                      ValueKind::String, [s](const std::string &value) {
                                          s->english.provider = TranslationServicePanel::KnownProvider(value);
                                          s->english.Sync();
                                      });
         s->englishOptionsBlock = std::make_shared<Dimmable>(
-            Col({LanguageRow(L"目标语种", L"中文优先使用本地词库；本地未命中时使用所选在线翻译服务", target), option(),
-                 LanguageRow(L"显示词性", L"显示译文中的 n.、v. 等词性标记，关闭后仅显示释义",
+            Col({LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_43cc55b8),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_c5e9122d), target),
+                 option(),
+                 LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_f2973531),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_7d3af794),
                              BindToggle(context, "general.english_candidate_translation_show_pos")),
                  option(),
-                 LanguageRow(L"只显示单条释义", L"每个候选只显示第一条译文释义；Ctrl+Enter 仍可选择全部释义上屏",
+                 LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_dbc15f46),
+                             msime::i18n::trw(msime::i18n::StringId::settings_input_s_19681a46),
                              BindToggle(context, "general.english_candidate_translation_single_sense")),
-                 option(), LanguageRow(L"在线翻译服务", serviceHint, provider), s->english.view}));
+                 option(),
+                 LanguageRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_a218f8ea), serviceHint, provider),
+                 s->english.view}));
         s->englishTranslationsToggle = master;
         master->SetOnChanged([s, model](bool on) {
             model->Update("general.english_candidate_translations", on);
             s->Sync();
         });
-        page.AddSection(Col({MakeRow(L"英文候选翻译",
-                                     L"把英文候选模式（Ctrl+Shift+E）的候选和中文候选里混输的英文译成所选语种", master),
+        page.AddSection(Col({MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_d81cd738),
+                                     msime::i18n::trw(msime::i18n::StringId::settings_input_s_45fb121a), master),
                              option(), s->englishOptionsBlock}));
     }
 
     // ---- 英文候选模式 ----
-    page.AddSection(MakeRow(L"英文候选显示音标",
-                            L"在英文候选（含中文候选里混输的英文）旁显示音标，取自 CMU 发音词典（CMUdict），"
-                            L"不依赖英文候选翻译开关。词典里的音标与释义可由停靠在候选窗旁的 "
-                            L"DR Dict 弹窗显示，见「高级」里的 DR Dict 词典联动",
+    page.AddSection(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_645a1efd),
+                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_35d663e4),
                             Toggle(context, "general.english_candidate_phonetics")));
-    page.AddSection(MakeRow(L"英文上屏后自动补空格",
-                            L"英文候选模式（Ctrl+Shift+E）下用空格、数字键或鼠标上屏英文单词后自动补一个空格；"
-                            L"回车与标点上屏不补",
+    page.AddSection(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_input_s_be3c8fce),
+                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_68170fa2),
                             Toggle(context, "input.english_commit_with_space")));
 
     context.OnConfig([s, state, model]() {
@@ -2335,87 +2411,69 @@ void AddSentenceSection(PageBuilder &page, PageContext &context)
             return Padded(Col({expander, details}), {0.0f, 0.0f, 0.0f, 10.0f});
         };
 
-        s->lattice = MakeModelRow(context, "", L"词格语言模型 sc.lm", L"约 35 MB · LGPL-2.1", "", false,
+        s->lattice = MakeModelRow(context, "", msime::i18n::trw(msime::i18n::StringId::settings_input_s_89069b03),
+                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_a4439c8c), "", false,
                                   "latticeModelDownload", "latticeModelImport", "latticeModelDelete");
-        auto latticeSection = downloadSection(
-            L"Trigram 模型下载",
-            L"三元语言模型不随安装包分发，下载后才能开启上面的 Trigram 整句开关，可随时删除；神经网络整句也会用它"
-            L"给备选句打分。应用内下载较慢时，可点「浏览器下载」用浏览器下好，再点「导入」选中该 sc.lm 文件；"
-            L"也可以在「高级」页设置网络代理",
-            s->lattice);
+        auto latticeSection =
+            downloadSection(msime::i18n::trw(msime::i18n::StringId::settings_input_s_d03eae48),
+                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_3d721861), s->lattice);
         s->latticeToggle = BindToggle(context, "association.sentence_wordlattice");
 
-        s->neural = MakeModelRow(context, "", L"chinese-ime-lm 效果优先模型", L"约 26 MB · Apache-2.0", "", false,
+        s->neural = MakeModelRow(context, "", msime::i18n::trw(msime::i18n::StringId::settings_input_s_419bd3e6),
+                                 msime::i18n::trw(msime::i18n::StringId::settings_input_s_820b76bf), "", false,
                                  "neuralModelDownload", "neuralModelImport", "neuralModelDelete");
         auto neuralSection =
-            downloadSection(L"神经网络模型（效果优先）下载",
-                            L"效果优先模型不随安装包分发，下载后才能开启上面的整句开关，可随时删除。"
-                            L"应用内下载较慢时，可点「浏览器下载」用浏览器下好，再点「导入」选中该 .safetensors 文件；"
-                            L"也可以在「高级」页设置网络代理",
-                            s->neural);
+            downloadSection(msime::i18n::trw(msime::i18n::StringId::settings_input_s_6124cd78),
+                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_dd03f48a), s->neural);
         s->neuralToggle = BindToggle(context, "association.sentence_neural_desktop");
 
         s->collocationList = std::make_shared<Column>(10.0f);
         s->collocationList->SetMargin({0.0f, 6.0f, 0.0f, 0.0f});
-        auto collocationBlock =
-            Col({MakeSubTitle(L"octagram 语法模型（八股文，需先下载）"),
-                 MakeDescription(
-                     L"内置目录里的模型包各自下载、状态独立，激活其中一个用于整句加成；默认未选择任何模型"
-                     L"（整句加成保持关闭），下载后单选激活，可随时切换或删除。应用内下载较慢时，可点「浏览器下载」"
-                     L"用浏览器下好，再点「导入」选中该 .gram 文件；也可以在「高级」页设置网络代理"),
-                 s->collocationList});
+        auto collocationBlock = Col(
+            {MakeSubTitle(msime::i18n::trw(msime::i18n::StringId::settings_input_s_9172bb8e)),
+             MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_input_s_f7a92980)), s->collocationList});
         collocationBlock->SetMargin({0.0f, 0.0f, 10.0f, 0.0f});
         s->collocationToggle = BindToggle(context, "association.sentence_collocation_enabled");
 
-        auto content = Col(
-            {FrequencyRow(SubBlock(L"Trigram 模型整句", L"本地生成，下载模型后可用：使用三元语言模型生成整句候选"),
-                          s->latticeToggle),
-             latticeSection,
-             FrequencyRow(SubBlock(L"Unigram 模型整句", L"本地生成，使用一元语言模型生成整句候选"),
-                          Toggle(context, "association.sentence_google")),
-             FrequencyRow(
-                 SubBlock(
-                     L"神经网络模型整句（效果优先）",
-                     L"本地生成，下载模型后可用：结合已上屏的前文，从内部生成的最多 12 个备选句中选择，处理时间较长"),
-                 s->neuralToggle),
-             neuralSection,
-             FrequencyRow(SubBlock(L"神经网络模型整句（速度优先）",
-                                   L"本地生成，使用轻量模型从最多 12 个备选句中选择；两种模式可同时独立给出结果"),
-                          Toggle(context, "association.sentence_neural_keyboard")),
-             FrequencyRow(
-                 SubBlock(
-                     L"上文词库重排（实验）",
-                     L"使用轻量神经模型，根据本次输入的上文调整单字和词组顺序，例如“冬天会下大”后输入 xue 优先选“雪”"),
-                 Toggle(context, "association.context_candidate_rerank")),
-             FrequencyRow(SubBlock(L"长词前缀补全",
-                                   L"本地处理，首选已有 4 个字以上时，把词库里以它开头的最可能的长词放在第二位，例如"
-                                   L"“中华人民”补出“中华人民共和国”；下载万象或 Trigram 模型后排得更准"),
-                          Toggle(context, "association.prefix_completion")),
-             FrequencyRow(SubBlock(L"去重后补充次选",
-                                   L"本地处理，某个模型的首选与已有候选重复时，显示该模型排名最高的下一条不同结果"),
-                          Toggle(context, "association.sentence_show_next_on_duplicate")),
-             FrequencyRow(SubBlock(L"显示整句来源标签",
-                                   L"本地处理，在整句候选后显示〔Trigram〕〔Unigram〕〔神经D〕〔神经K〕〔万象〕"
-                                   L"〔八股〕〔墨奇〕等来源标签"),
-                          Toggle(context, "association.sentence_source_badge")),
-             Padded(collocationBlock, {0.0f, 10.0f, 0.0f, 10.0f}),
-             FrequencyRow(
-                 SubBlock(L"octagram 语法整句",
-                          L"本地生成，下载模型后可用：一并接入该模型的全部能力——解码时按字级搭配分选出更准的首选，"
-                          L"并把搭配紧密的整句提到前面，以所选模型自己的来源行显示（万象〔万象〕、八股文〔"
-                          L"八股〕、白霜〔墨奇〕）"),
-                 s->collocationToggle),
-             // 这一节里唯一联网的一项。它跟 AI 联想无关：不要 Token，也不用选服务商，
-             // 默认还开着，所以必须留一个能点得到的地方。
-             FrequencyRow(
-                 SubBlock(L"云候选",
-                          L"联网，把当前的全拼（双拼会先还原成全拼，日文输入时是罗马字）发送到 Google 的 inputtools "
-                          L"服务换取一个候选。对方会收到拼音、你的 IP 地址和请求元数据，不会收到已上屏的文字、"
-                          L"词库或设置。默认开启，无需账号；需要走代理时在「高级」页设置。"),
-                 Toggle(context, "general.cloud_candidates"))});
+        auto content = Col({FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_46ac6d83),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_36e98d92)),
+                                         s->latticeToggle),
+                            latticeSection,
+                            FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_81fd8c2c),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_0e155018)),
+                                         Toggle(context, "association.sentence_google")),
+                            FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_019b6c82),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_6974bd24)),
+                                         s->neuralToggle),
+                            neuralSection,
+                            FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_9095e25d),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_3328844a)),
+                                         Toggle(context, "association.sentence_neural_keyboard")),
+                            FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_f4a92c7c),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_1a5415ba)),
+                                         Toggle(context, "association.context_candidate_rerank")),
+                            FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_ba8c9783),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_30bc187e)),
+                                         Toggle(context, "association.prefix_completion")),
+                            FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_7bc45306),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_d7b75803)),
+                                         Toggle(context, "association.sentence_show_next_on_duplicate")),
+                            FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_f98fd576),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_e9952ad9)),
+                                         Toggle(context, "association.sentence_source_badge")),
+                            Padded(collocationBlock, {0.0f, 10.0f, 0.0f, 10.0f}),
+                            FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_7bcc3d79),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_d466513f)),
+                                         s->collocationToggle),
+                            // 这一节里唯一联网的一项。它跟 AI 联想无关：不要 Token，也不用选服务商，
+                            // 默认还开着，所以必须留一个能点得到的地方。
+                            FrequencyRow(SubBlock(msime::i18n::trw(msime::i18n::StringId::settings_input_s_3f133a54),
+                                                  msime::i18n::trw(msime::i18n::StringId::settings_input_s_4d4e569e)),
+                                         Toggle(context, "general.cloud_candidates"))});
         content->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
-        page.AddSection(
-            Col({MakeTitleBlock(L"整句与云候选", L"输入多个拼音音节时，额外提供整句或云端给出的候选"), content}));
+        page.AddSection(Col({MakeTitleBlock(msime::i18n::trw(msime::i18n::StringId::settings_nav_ai),
+                                            msime::i18n::trw(msime::i18n::StringId::settings_input_s_8900b46d)),
+                             content}));
     }
 
     context.OnConfig([s, state, model, host, &context]() {
@@ -2427,8 +2485,12 @@ void AddSentenceSection(PageBuilder &page, PageContext &context)
             const std::string stateName = StateOf(status);
             const bool busy = IsBusy(stateName);
             const bool deletePending = status && status->is_object() && status->value("deletePending", false);
-            s->lattice.status->SetText(deletePending ? L"已删除，重启输入法后释放文件" : StatusText(status));
-            s->lattice.download->SetText(deletePending ? L"重启输入法" : L"下载");
+            s->lattice.status->SetText(deletePending
+                                           ? msime::i18n::trw(msime::i18n::StringId::settings_input_s_7acbdadb)
+                                           : StatusText(status));
+            s->lattice.download->SetText(deletePending
+                                             ? msime::i18n::trw(msime::i18n::StringId::tray_restart)
+                                             : msime::i18n::trw(msime::i18n::StringId::settings_input_s_2b9d0131));
             s->lattice.download->SetOnClick(deletePending ? s->lattice.restartAction : s->lattice.downloadAction);
             s->lattice.download->SetDisabled(!deletePending && (stateName == "ready" || busy));
             s->lattice.importBox->SetVisible(stateName != "ready" && !deletePending);
@@ -2440,8 +2502,9 @@ void AddSentenceSection(PageBuilder &page, PageContext &context)
             {
                 s->latticeLinkShown = showLink;
                 s->latticeUrl = url;
-                s->lattice.name->SetSpans(NameSpans(L"词格语言模型 sc.lm", L"约 35 MB · LGPL-2.1", showLink,
-                                                    [model, url]() { model->Post("openExternalUrl", url); }));
+                s->lattice.name->SetSpans(NameSpans(msime::i18n::trw(msime::i18n::StringId::settings_input_s_89069b03),
+                                                    msime::i18n::trw(msime::i18n::StringId::settings_input_s_a4439c8c),
+                                                    showLink, [model, url]() { model->Post("openExternalUrl", url); }));
             }
             // 模型没就绪时开关置灰并显示为关：Server 那边同样只在模型在时才出 Trigram 整句。
             // 绑定已按配置值设过一次，这里在它之后跑，只需在未就绪时覆盖成关。
@@ -2469,9 +2532,13 @@ void AddSentenceSection(PageBuilder &page, PageContext &context)
             std::wstring statusText = StatusText(status);
             if (update_available && !busy)
                 statusText =
-                    stateName == "error" ? statusText + L"（仍在使用旧版）" : L"有新版本可用，下载前继续使用旧版";
+                    stateName == "error"
+                        ? statusText + std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_b8c48d2b))
+                        : msime::i18n::trw(msime::i18n::StringId::settings_input_s_1b3e451e);
             s->neural.status->SetText(statusText);
-            s->neural.download->SetText(update_available ? L"更新" : L"下载");
+            s->neural.download->SetText(update_available
+                                            ? msime::i18n::trw(msime::i18n::StringId::settings_input_s_d9db02d0)
+                                            : msime::i18n::trw(msime::i18n::StringId::settings_input_s_2b9d0131));
             s->neural.download->SetDisabled(stateName == "ready" || busy);
             s->neural.importBox->SetVisible(stateName != "ready");
             s->neural.import->SetDisabled(busy);
@@ -2482,8 +2549,9 @@ void AddSentenceSection(PageBuilder &page, PageContext &context)
             {
                 s->neuralLinkShown = showLink;
                 s->neuralUrl = url;
-                s->neural.name->SetSpans(NameSpans(L"chinese-ime-lm 效果优先模型", L"约 26 MB · Apache-2.0", showLink,
-                                                   [model, url]() { model->Post("openExternalUrl", url); }));
+                s->neural.name->SetSpans(NameSpans(msime::i18n::trw(msime::i18n::StringId::settings_input_s_419bd3e6),
+                                                   msime::i18n::trw(msime::i18n::StringId::settings_input_s_820b76bf),
+                                                   showLink, [model, url]() { model->Post("openExternalUrl", url); }));
             }
             // 同 Trigram：没有可用模型时置灰并显示为关，引擎在模型缺席时本来也不重排。
             s->neuralToggle->SetDisabled(!usable);
@@ -2547,7 +2615,10 @@ void AddSentenceSection(PageBuilder &page, PageContext &context)
                 row.status->SetText(StatusText(status));
                 // 每次快照都重设按钮文本和动作，避免上一次的「更新 / 重启」残留到别的状态。
                 // 待重启时按钮直接变成可点的「重启」，点下去走设置页已有的 restartServer。
-                row.download->SetText(pending ? L"重启输入法" : (update_available ? L"更新" : L"下载"));
+                row.download->SetText(
+                    pending ? msime::i18n::trw(msime::i18n::StringId::tray_restart)
+                            : (update_available ? msime::i18n::trw(msime::i18n::StringId::settings_input_s_d9db02d0)
+                                                : msime::i18n::trw(msime::i18n::StringId::settings_input_s_2b9d0131)));
                 row.download->SetOnClick(pending ? row.restartAction : row.downloadAction);
                 row.download->SetDisabled(pending ? false : ((stateName == "ready" && !update_available) || anyBusy));
                 row.importBox->SetVisible(stateName != "ready");

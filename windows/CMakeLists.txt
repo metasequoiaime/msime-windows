@@ -22,11 +22,17 @@ if(MSVC)
 endif()
 
 include(CTest)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../i18n" "${CMAKE_BINARY_DIR}/i18n" EXCLUDE_FROM_ALL)
 if(BUILD_TESTING)
     add_executable(test_windows_ipc_contract
         ../engine/contracts/tests/windows_ipc_contract.cpp)
     target_compile_features(test_windows_ipc_contract PRIVATE cxx_std_17)
     add_test(NAME windows_ipc_contract COMMAND test_windows_ipc_contract)
+
+    add_executable(test_i18n ../i18n/tests/test_i18n.cpp)
+    target_link_libraries(test_i18n PRIVATE MetasequoiaIme::I18n)
+    add_test(NAME i18n COMMAND test_i18n)
+
     add_subdirectory(tests)
 endif()
 
@@ -194,7 +200,7 @@ add_library(${PROJECT_NAME} SHARED
     "./src/Server.cpp"
 )
 
-target_link_libraries(${PROJECT_NAME} PRIVATE fmt::fmt-header-only)
+target_link_libraries(${PROJECT_NAME} PRIVATE fmt::fmt-header-only MetasequoiaIme::I18n)
 
 set_property(TARGET ${PROJECT_NAME} PROPERTY
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

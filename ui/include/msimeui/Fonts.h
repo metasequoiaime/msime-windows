@@ -2,10 +2,17 @@
 
 #include <dwrite.h>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace msimeui
 {
+// Sets the active BCP-47 UI locale (e.g. L"zh-CN", L"zh-TW", L"en-US").
+// Used for DirectWrite glyph-variant selection and CJK font fallback preference.
+void SetUiLocale(std::wstring_view locale);
+const wchar_t *UiLocale();
+bool IsTraditionalChineseUiLocale();
+
 const wchar_t *UiFontFamily();
 const wchar_t *UiFontFallbackFamily();
 void ApplyUiFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format);

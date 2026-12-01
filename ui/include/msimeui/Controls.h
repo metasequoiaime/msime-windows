@@ -93,6 +93,7 @@ class TextBox : public Visual
     // Replaces the text without reporting it through the text-changed handler: that
     // handler is for edits the user makes.
     void SetText(const std::wstring &text);
+    void SetPlaceholder(std::wstring placeholder);
     void SetPasswordMode(bool password);
     void SetMultiline(bool multiline);
     void SetEnabled(bool enabled);
@@ -405,6 +406,8 @@ class ComboBox : public Visual
     void SetSelectedIndex(size_t index);
     size_t GetSelectedIndex() const;
     const std::wstring &GetSelectedText() const;
+    void SetPlaceholderText(std::wstring text);
+    static void SetDefaultPlaceholderText(std::wstring text);
     void SetOnSelectionChanged(SelectionChangedHandler handler);
 
     SizeF Measure(const SizeF &availableSize) override;
@@ -427,6 +430,7 @@ class ComboBox : public Visual
     void SyncPopupState();
 
     std::vector<std::wstring> items_;
+    std::wstring placeholderText_;
     float preferredHeight_ = 44.0f;
     bool focused_ = false;
     bool pressed_ = false;

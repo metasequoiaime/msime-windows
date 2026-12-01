@@ -1,4 +1,5 @@
 #include "settings/user_data_backup.h"
+#include "msime_i18n/i18n.h"
 
 #include "config/ime_config.h"
 #include "config/credential_protection.h"
@@ -114,7 +115,8 @@ std::uint32_t CurrentProcessId32()
 
 std::string ErrorSuffix(DWORD error)
 {
-    return "（错误码 " + std::to_string(error) + "）";
+    return std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_95973163)) + std::to_string(error) +
+           "）";
 }
 
 bool EnsureDirectory(const std::filesystem::path &path, std::string &message)
@@ -125,7 +127,8 @@ bool EnsureDirectory(const std::filesystem::path &path, std::string &message)
     std::filesystem::create_directories(path, ec);
     if (ec)
     {
-        message = "无法创建目录：" + PathToUtf8(path) + "（" + ec.message() + "）";
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_20decc03)) + PathToUtf8(path) +
+                  "（" + ec.message() + "）";
         return false;
     }
     return true;
@@ -146,7 +149,8 @@ bool CopyFileAtomic(const std::filesystem::path &source, const std::filesystem::
                                                                     std::to_wstring(CurrentProcessId32()) + L".tmp");
     if (!CopyFileW(source.c_str(), temporary.c_str(), FALSE))
     {
-        message = "无法复制文件：" + PathToUtf8(source) + ErrorSuffix(GetLastError());
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c8405bef)) + PathToUtf8(source) +
+                  ErrorSuffix(GetLastError());
         return false;
     }
     ClearReadOnly(target);
@@ -154,7 +158,8 @@ bool CopyFileAtomic(const std::filesystem::path &source, const std::filesystem::
     {
         const DWORD error = GetLastError();
         DeleteFileW(temporary.c_str());
-        message = "无法替换文件：" + PathToUtf8(target) + ErrorSuffix(error);
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_b5b4c8af)) + PathToUtf8(target) +
+                  ErrorSuffix(error);
         return false;
     }
     return true;
@@ -274,7 +279,7 @@ bool WaitForProcessesToExit(const std::vector<DWORD> &process_ids, DWORD timeout
         {
             if (std::chrono::steady_clock::now() >= deadline)
             {
-                message = "等待输入法进程退出超时。请稍后重试。";
+                message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_2861be4a);
                 return false;
             }
             Sleep(100);
@@ -292,7 +297,7 @@ bool WaitForServerToStart(const std::filesystem::path &image, DWORD timeout_ms, 
             return true;
         if (std::chrono::steady_clock::now() >= deadline)
         {
-            message = "等待输入法后台启动超时。请稍后重试。";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_f0081dd6);
             return false;
         }
         Sleep(100);
@@ -304,7 +309,7 @@ bool StopServer(std::string &message)
     const std::filesystem::path directory = CurrentExecutableDirectory();
     if (directory.empty())
     {
-        message = "无法确定设置程序所在目录。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_6aaa12e2);
         return false;
     }
     const std::filesystem::path server_image = directory / L"MetasequoiaImeServer.exe";
@@ -321,7 +326,7 @@ bool StopServer(std::string &message)
         std::string wait_message;
         if (!WaitForServerToStart(server_image, kServerStartTimeoutMs, wait_message))
         {
-            message = "输入法后台正在启动，请稍后重试。";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_325e6039);
             return false;
         }
         server_processes = FindProcesses(server_image);
@@ -330,7 +335,7 @@ bool StopServer(std::string &message)
     const bool notified = NotifyImeServerStopForBackup();
     if (!notified && !server_processes.empty())
     {
-        message = "无法通知输入法后台停止，导入未开始。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_761fa49d);
         return false;
     }
     if (!WaitForProcessesToExit(server_processes, kProcessExitTimeoutMs, message))
@@ -345,14 +350,14 @@ bool StartWatchdog(std::string &message)
     const std::filesystem::path directory = CurrentExecutableDirectory();
     if (directory.empty())
     {
-        message = "无法确定设置程序所在目录，输入法未自动启动。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_77f0ee3c);
         return false;
     }
     const std::filesystem::path image = directory / L"MetasequoiaImeWatchdog.exe";
     const std::filesystem::path server_image = directory / L"MetasequoiaImeServer.exe";
     if (!std::filesystem::is_regular_file(image))
     {
-        message = "找不到 MetasequoiaImeWatchdog.exe，输入法未自动启动。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_ebd389a0);
         return false;
     }
     if (FindProcesses(image).empty())
@@ -365,7 +370,9 @@ bool StartWatchdog(std::string &message)
         info.nShow = SW_SHOWNORMAL;
         if (!ShellExecuteExW(&info))
         {
-            message = "启动输入法失败" + ErrorSuffix(GetLastError()) + "，请手动启动水杉输入法。";
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_84ec7a88)) +
+                      ErrorSuffix(GetLastError()) +
+                      std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c6b0837b));
             return false;
         }
         if (info.hProcess)
@@ -374,7 +381,7 @@ bool StartWatchdog(std::string &message)
     std::string wait_message;
     if (!WaitForServerToStart(server_image, kProcessExitTimeoutMs, wait_message))
     {
-        message = "输入法后台没有启动，请手动启动水杉输入法。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_82db138c);
         return false;
     }
     return true;
@@ -393,13 +400,15 @@ bool ExportDictionaryViaSettings(const std::string &dictionary, std::string &con
         if (!ok || !ok->is_bool() || !ok->as_bool())
         {
             const boost::json::value *error = response.if_contains("message");
-            message = error && error->is_string() ? std::string(error->as_string()) : std::string("词库导出失败");
+            message = error && error->is_string()
+                          ? std::string(error->as_string())
+                          : std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_033007fc));
             return false;
         }
         const boost::json::value *value = response.if_contains("content");
         if (!value || !value->is_string())
         {
-            message = "词库导出没有返回内容";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_059a3167);
             return false;
         }
         content.assign(value->as_string().data(), value->as_string().size());
@@ -407,7 +416,7 @@ bool ExportDictionaryViaSettings(const std::string &dictionary, std::string &con
     }
     catch (...)
     {
-        message = "词库导出失败";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_033007fc);
         return false;
     }
 }
@@ -425,15 +434,16 @@ bool ImportDictionaryViaSettings(const std::string &dictionary, const std::strin
         const boost::json::object response = SettingsDictionary::HandleRequest(request);
         const boost::json::value *ok = response.if_contains("ok");
         const boost::json::value *response_message = response.if_contains("message");
-        message =
-            response_message && response_message->is_string()
-                ? std::string(response_message->as_string())
-                : (ok && ok->is_bool() && ok->as_bool() ? std::string("词库导入成功") : std::string("词库导入失败"));
+        message = response_message && response_message->is_string()
+                      ? std::string(response_message->as_string())
+                      : (ok && ok->is_bool() && ok->as_bool()
+                             ? std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_14bfc28d))
+                             : std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_554199c7)));
         return ok && ok->is_bool() && ok->as_bool();
     }
     catch (...)
     {
-        message = "词库导入失败";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_554199c7);
         return false;
     }
 }
@@ -448,7 +458,8 @@ bool SnapshotSqlite(const std::filesystem::path &source, const std::filesystem::
         if (header.gcount() != static_cast<std::streamsize>(magic.size()) ||
             std::memcmp(magic.data(), "SQLite format 3\0", magic.size()) != 0)
         {
-            message = std::string(source_name) + "不是有效的 SQLite 文件，未导出备份。";
+            message = std::string(source_name) +
+                      std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_966aa1e7));
             return false;
         }
     }
@@ -465,10 +476,13 @@ bool SnapshotSqlite(const std::filesystem::path &source, const std::filesystem::
     if (sqlite3_open_v2(source_path.c_str(), &raw_source, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nullptr) !=
         SQLITE_OK)
     {
-        const std::string error = raw_source ? sqlite3_errmsg(raw_source) : std::string("无法打开") + source_name;
+        const std::string error =
+            raw_source ? sqlite3_errmsg(raw_source)
+                       : std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c804173e)) + source_name;
         if (raw_source)
             sqlite3_close(raw_source);
-        message = std::string("打开") + source_name + "失败：" + error;
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::common_open)) + source_name +
+                  std::string(msime::i18n::tr(msime::i18n::StringId::settings_voice_s_8703d7ba)) + error;
         return false;
     }
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(raw_source, &sqlite3_close);
@@ -476,10 +490,14 @@ bool SnapshotSqlite(const std::filesystem::path &source, const std::filesystem::
                         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK)
     {
         const std::string error =
-            raw_destination ? sqlite3_errmsg(raw_destination) : std::string("无法创建") + source_name + "快照";
+            raw_destination
+                ? sqlite3_errmsg(raw_destination)
+                : std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c2888349)) + source_name +
+                      std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_83caf1ba));
         if (raw_destination)
             sqlite3_close(raw_destination);
-        message = std::string("创建") + source_name + "快照失败：" + error;
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_fcbd0932)) + source_name +
+                  std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c9a96c79)) + error;
         return false;
     }
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> snapshot(raw_destination, &sqlite3_close);
@@ -488,7 +506,9 @@ bool SnapshotSqlite(const std::filesystem::path &source, const std::filesystem::
     sqlite3_backup *backup = sqlite3_backup_init(raw_destination, "main", raw_source, "main");
     if (!backup)
     {
-        message = std::string(source_name) + "快照初始化失败：" + sqlite3_errmsg(raw_destination);
+        message = std::string(source_name) +
+                  std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_32e4c334)) +
+                  sqlite3_errmsg(raw_destination);
         return false;
     }
     int result = SQLITE_OK;
@@ -508,7 +528,9 @@ bool SnapshotSqlite(const std::filesystem::path &source, const std::filesystem::
     const int finish_result = sqlite3_backup_finish(backup);
     if (result != SQLITE_DONE || finish_result != SQLITE_OK)
     {
-        message = std::string(source_name) + "快照失败：" + sqlite3_errmsg(raw_destination);
+        message = std::string(source_name) +
+                  std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c9a96c79)) +
+                  sqlite3_errmsg(raw_destination);
         std::filesystem::remove(destination, ec);
         return false;
     }
@@ -537,10 +559,13 @@ bool CheckpointLiveDatabase(const std::filesystem::path &path, const char *label
     const std::string path_utf8 = PathToUtf8(path);
     if (sqlite3_open_v2(path_utf8.c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK)
     {
-        const std::string reason = raw ? sqlite3_errmsg(raw) : std::string("无法打开") + label;
+        const std::string reason =
+            raw ? sqlite3_errmsg(raw)
+                : std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c804173e)) + label;
         if (raw)
             sqlite3_close(raw);
-        message = std::string("无法整理现有") + label + "：" + reason;
+        message =
+            std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_4ed03255)) + label + "：" + reason;
         return false;
     }
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(raw, &sqlite3_close);
@@ -549,7 +574,8 @@ bool CheckpointLiveDatabase(const std::filesystem::path &path, const char *label
     const int result = sqlite3_exec(raw, "PRAGMA wal_checkpoint(TRUNCATE);", nullptr, nullptr, &error_text);
     if (result != SQLITE_OK)
     {
-        message = std::string("无法整理现有") + label + "：" + (error_text ? error_text : sqlite3_errmsg(raw));
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_4ed03255)) + label + "：" +
+                  (error_text ? error_text : sqlite3_errmsg(raw));
     }
     sqlite3_free(error_text);
     return result == SQLITE_OK;
@@ -562,13 +588,13 @@ bool ReadSmallFile(const std::filesystem::path &path, std::uint64_t max_size, st
     const std::uint64_t size = std::filesystem::file_size(path, ec);
     if (ec || size > max_size)
     {
-        message = "文件过大或无法读取：" + PathToUtf8(path);
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_08e42171)) + PathToUtf8(path);
         return false;
     }
     std::ifstream file(path, std::ios::binary);
     if (!file)
     {
-        message = "无法读取文件：" + PathToUtf8(path);
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_24204e54)) + PathToUtf8(path);
         return false;
     }
     content.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
@@ -581,18 +607,18 @@ bool ParseManifest(const std::string &text, std::vector<ManifestItem> &items, st
     const boost::json::value root = boost::json::parse(text, error);
     if (error)
     {
-        message = "manifest.json 不是有效的 JSON。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_fc737652);
         return false;
     }
     if (!root.is_object())
     {
-        message = "manifest.json 顶层不是对象。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c8679e49);
         return false;
     }
     const boost::json::object &object = root.as_object();
     if (object.size() != 3)
     {
-        message = "manifest.json 包含未知字段。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_5a7f0b30);
         return false;
     }
     const boost::json::value *format = object.if_contains("format");
@@ -600,17 +626,17 @@ bool ParseManifest(const std::string &text, std::vector<ManifestItem> &items, st
     const boost::json::value *list = object.if_contains("items");
     if (!format || !format->is_string() || std::string(format->as_string()) != kFormat)
     {
-        message = "不是水杉用户数据备份。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_3eca34c4);
         return false;
     }
     if (!version || !version->is_int64() || version->as_int64() != kFormatVersion)
     {
-        message = "备份格式版本不受支持。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_27a2feb4);
         return false;
     }
     if (!list || !list->is_array() || list->as_array().size() > kMaxEntries)
     {
-        message = "manifest.json 的 items 不合法。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_b755bfe3);
         return false;
     }
 
@@ -621,7 +647,7 @@ bool ParseManifest(const std::string &text, std::vector<ManifestItem> &items, st
     {
         if (!value.is_object() || value.as_object().size() != 3)
         {
-            message = "manifest.json 的条目格式不合法。";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_bef99c34);
             return false;
         }
         const boost::json::object &item = value.as_object();
@@ -632,13 +658,13 @@ bool ParseManifest(const std::string &text, std::vector<ManifestItem> &items, st
             (!size_value->is_int64() && !size_value->is_uint64()) || !crc_value ||
             (!crc_value->is_int64() && !crc_value->is_uint64()))
         {
-            message = "manifest.json 的条目字段不合法。";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_5d27feeb);
             return false;
         }
         const std::string path(path_value->as_string().data(), path_value->as_string().size());
         if (!IsAllowedDataPath(path))
         {
-            message = "备份包含不允许的路径：" + path;
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_de833f40)) + path;
             return false;
         }
         const std::int64_t declared_size =
@@ -648,19 +674,19 @@ bool ParseManifest(const std::string &text, std::vector<ManifestItem> &items, st
         if (declared_size < 0 || static_cast<std::uint64_t>(declared_size) > kMaxEntrySize || declared_crc < 0 ||
             static_cast<std::uint64_t>(declared_crc) > 0xFFFFFFFFull)
         {
-            message = "manifest.json 的条目大小或校验值不合法。";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_b31609cd);
             return false;
         }
         const std::uint64_t size = static_cast<std::uint64_t>(declared_size);
         if (size > kMaxTotalSize - total_size)
         {
-            message = "备份解压后总大小超过上限。";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_87c58594);
             return false;
         }
         total_size += size;
         if (!seen.emplace(CaseFoldPath(path), true).second)
         {
-            message = "manifest.json 包含重复路径：" + path;
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_de5023e5)) + path;
             return false;
         }
         items.push_back({path, size, static_cast<std::uint32_t>(declared_crc)});
@@ -701,7 +727,7 @@ bool ValidateArchive(const std::filesystem::path &archive, std::vector<ManifestI
     const user_data_zip::Entry *manifest_entry = reader.Find(kManifestPath);
     if (!manifest_entry)
     {
-        message = "备份缺少 manifest.json。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_5e131d17);
         return false;
     }
     std::string manifest_text;
@@ -719,7 +745,7 @@ bool ValidateArchive(const std::filesystem::path &archive, std::vector<ManifestI
         {
             if (entry.path != kManifestPath)
             {
-                message = "备份包含大小写冲突的 manifest 路径。";
+                message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_91c7a0cd);
                 return false;
             }
             ++manifest_count;
@@ -727,24 +753,24 @@ bool ValidateArchive(const std::filesystem::path &archive, std::vector<ManifestI
         }
         if (!IsAllowedDataPath(entry.path))
         {
-            message = "备份包含不允许的路径：" + entry.path;
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_de833f40)) + entry.path;
             return false;
         }
         const std::string key = CaseFoldPath(entry.path);
         if (!entries.emplace(key, &entry).second)
         {
-            message = "备份包含重复或大小写冲突的路径：" + entry.path;
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_8f7c6d0e)) + entry.path;
             return false;
         }
     }
     if (manifest_count != 1)
     {
-        message = "备份包含重复的 manifest.json。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_db6c52fd);
         return false;
     }
     if (entries.size() != parsed.size())
     {
-        message = "manifest.json 与备份实际内容不一致。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_a11ba52d);
         return false;
     }
 
@@ -753,13 +779,13 @@ bool ValidateArchive(const std::filesystem::path &archive, std::vector<ManifestI
         const auto found = entries.find(CaseFoldPath(item.path));
         if (found == entries.end())
         {
-            message = "备份缺少 manifest 中列出的文件：" + item.path;
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_5b30cb04)) + item.path;
             return false;
         }
         const user_data_zip::Entry &entry = *found->second;
         if (entry.size != item.size || entry.crc != item.crc)
         {
-            message = "备份条目与 manifest 记录不一致：" + item.path;
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c493d352)) + item.path;
             return false;
         }
         // Import skips this full pass because it extracts every entry into the
@@ -777,7 +803,7 @@ bool ValidateArchive(const std::filesystem::path &archive, std::vector<ManifestI
         {
             if (entries.find(path.substr(0, position)) != entries.end())
             {
-                message = "备份包含文件与目录同名冲突：" + path;
+                message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_855987db)) + path;
                 return false;
             }
             ++position;
@@ -838,14 +864,15 @@ bool AddDirectoryToArchive(user_data_zip::Writer &writer, const std::filesystem:
     {
         // An unreadable directory must not look like a missing one: the archive
         // would silently lose every skin or model below it.
-        message = "无法读取备份目录：" + PathToUtf8(root) + "（" + error.message() + "）";
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_8bdb0b4b)) + PathToUtf8(root) +
+                  "（" + error.message() + "）";
         return false;
     }
     if (!present)
         return true;
     if (!std::filesystem::is_directory(root, error))
     {
-        message = "备份源不是目录：" + PathToUtf8(root);
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_7ba0dcba)) + PathToUtf8(root);
         return false;
     }
     std::filesystem::recursive_directory_iterator iterator(root, std::filesystem::directory_options::none, error);
@@ -854,14 +881,16 @@ bool AddDirectoryToArchive(user_data_zip::Writer &writer, const std::filesystem:
     {
         if (error)
         {
-            message = "读取目录失败：" + PathToUtf8(root) + "（" + error.message() + "）";
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_8f69c41a)) +
+                      PathToUtf8(root) + "（" + error.message() + "）";
             return false;
         }
         const std::filesystem::directory_entry &entry = *iterator;
         const std::filesystem::file_status status = entry.symlink_status(error);
         if (error)
         {
-            message = "读取文件状态失败：" + PathToUtf8(entry.path());
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_9e0952a2)) +
+                      PathToUtf8(entry.path());
             return false;
         }
         if (std::filesystem::is_symlink(status) || IsReparsePoint(entry.path()))
@@ -881,7 +910,8 @@ bool AddDirectoryToArchive(user_data_zip::Writer &writer, const std::filesystem:
         {
             if (error)
             {
-                message = "读取文件状态失败：" + PathToUtf8(entry.path());
+                message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_9e0952a2)) +
+                          PathToUtf8(entry.path());
                 return false;
             }
             iterator.increment(error);
@@ -912,7 +942,7 @@ bool AddDirectoryToArchive(user_data_zip::Writer &writer, const std::filesystem:
         const std::string archive_path = prefix + relative;
         if (!user_data_zip::IsSafeArchivePath(archive_path))
         {
-            message = "文件名无法安全写入备份：" + archive_path;
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_18fd88a4)) + archive_path;
             return false;
         }
         user_data_zip::Entry added;
@@ -923,7 +953,8 @@ bool AddDirectoryToArchive(user_data_zip::Writer &writer, const std::filesystem:
     }
     if (error)
     {
-        message = "读取目录失败：" + PathToUtf8(root) + "（" + error.message() + "）";
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_8f69c41a)) + PathToUtf8(root) +
+                  "（" + error.message() + "）";
         return false;
     }
     return true;
@@ -1044,7 +1075,7 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
     message.clear();
     if (destination.empty() || context.data_dir.empty())
     {
-        message = "备份路径无效。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_db32d69c);
         return false;
     }
     // Never let a backup replace the live configuration or statistics database; the
@@ -1053,7 +1084,7 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
         SameNormalizedPath(destination, context.data_dir / L"msime_user.db") ||
         SameNormalizedPath(destination, context.config_dir / L"config.toml"))
     {
-        message = "不能把备份写到正在使用的配置文件、统计数据库或用户词库上。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_ad476a2a);
         return false;
     }
     if (!EnsureDirectory(destination.parent_path(), message))
@@ -1099,7 +1130,8 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
     if (std::filesystem::is_regular_file(stats, error) && !error)
     {
         const std::filesystem::path snapshot = staging.path / L"stats.db";
-        if (!SnapshotSqlite(stats, snapshot, "统计数据库", message))
+        if (!SnapshotSqlite(stats, snapshot, msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c8f81309),
+                            message))
             return false;
         if (!writer.AddFile("stats.db", snapshot, message, &added))
             return false;
@@ -1116,7 +1148,8 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
         if (std::filesystem::is_regular_file(user_database, error) && !error)
         {
             const std::filesystem::path snapshot = staging.path / L"msime_user.db";
-            if (!SnapshotSqlite(user_database, snapshot, "用户词库", message))
+            if (!SnapshotSqlite(user_database, snapshot,
+                                msime::i18n::tr(msime::i18n::StringId::backend_backup_s_f2849a04), message))
                 return false;
             if (!writer.AddFile("msime_user.db", snapshot, message, &added))
                 return false;
@@ -1138,8 +1171,11 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
                 // asked to back up, so fail the export instead.
                 if (dictionary_message.rfind("当前没有可导出", 0) == 0)
                     continue;
-                message = std::string("导出") + dictionary + "词库失败：" +
-                          (dictionary_message.empty() ? "未知错误" : dictionary_message);
+                message =
+                    std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_18889679)) + dictionary +
+                    std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_58d9d648)) +
+                    (dictionary_message.empty() ? msime::i18n::tr(msime::i18n::StringId::backend_backup_s_5f76edc5)
+                                                : dictionary_message);
                 return false;
             }
             if (content.empty())
@@ -1176,7 +1212,8 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
     {
         const DWORD move_error = GetLastError();
         std::filesystem::remove(temporary, error);
-        message = "无法写入备份文件：" + PathToUtf8(destination) + ErrorSuffix(move_error);
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_d8cd87ea)) +
+                  PathToUtf8(destination) + ErrorSuffix(move_error);
         return false;
     }
     if (!Validate(destination, message))
@@ -1184,7 +1221,9 @@ bool ExportImpl(const Context &context, const std::filesystem::path &destination
         std::filesystem::remove(destination, error);
         return false;
     }
-    message = "已导出用户数据备份（" + std::to_string(items.size()) + " 个文件）。";
+    message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_3945260d)) +
+              std::to_string(items.size()) +
+              std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_7f526033));
     return true;
 }
 } // namespace
@@ -1310,7 +1349,7 @@ bool ReplayUserDictionary(const Context &context, MergeImportReport *report, std
         user_dictionary::replay(user_db, PathToUtf8(main_database), PathToUtf8(english_database));
     if (result.failed || !result.error.empty())
     {
-        message = "词库日志已合并，但回放失败：" + result.error;
+        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_600b72ac)) + result.error;
         return false;
     }
     message.clear();
@@ -1398,7 +1437,7 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
         }
         catch (const toml::parse_error &)
         {
-            message = "config.toml 不是有效的 TOML 配置，导入已取消。";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_7d48da5a);
             return false;
         }
         if (merge)
@@ -1435,7 +1474,7 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
                 std::ofstream out(staged_config, std::ios::binary | std::ios::trunc);
                 if (!out)
                 {
-                    message = "无法写入合并后的配置。";
+                    message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_34025e6c);
                     return false;
                 }
                 out << result;
@@ -1466,7 +1505,7 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
                     out << patched;
                 if (!out)
                 {
-                    message = "无法写入保留本机凭据后的配置，导入已取消。";
+                    message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_7f00247c);
                     return false;
                 }
             }
@@ -1483,7 +1522,7 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
         if (header.gcount() != static_cast<std::streamsize>(magic.size()) ||
             std::memcmp(magic.data(), "SQLite format 3\0", magic.size()) != 0)
         {
-            message = "stats.db 不是有效的 SQLite 文件，导入已取消。";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_7b9db45e);
             return false;
         }
     }
@@ -1506,7 +1545,7 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
         if (header.gcount() != static_cast<std::streamsize>(magic.size()) ||
             std::memcmp(magic.data(), "SQLite format 3\0", magic.size()) != 0)
         {
-            message = "备份里的 msime_user.db 不是有效的 SQLite 文件，恢复已取消。";
+            message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_4afb8974);
             return false;
         }
     }
@@ -1524,7 +1563,8 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
                 std::string ignored;
                 (void)hooks.start_server(ignored);
             }
-            message = stop_message.empty() ? "停止输入法失败，导入未开始。" : stop_message;
+            message =
+                stop_message.empty() ? msime::i18n::tr(msime::i18n::StringId::backend_backup_s_512893f9) : stop_message;
             return false;
         }
     }
@@ -1535,7 +1575,8 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
     // the database while that WAL is still on disk would let SQLite replay the old pages into it.
     if (FindItem(items, "stats.db") != nullptr)
     {
-        if (!CheckpointLiveDatabase(context.data_dir / L"stats.db", "统计数据库", message))
+        if (!CheckpointLiveDatabase(context.data_dir / L"stats.db",
+                                    msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c8f81309), message))
         {
             if (stop_attempted && hooks.start_server)
             {
@@ -1547,7 +1588,8 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
     }
     if (FindItem(items, "msime_user.db") != nullptr)
     {
-        if (!CheckpointLiveDatabase(context.data_dir / L"msime_user.db", "用户词库", message))
+        if (!CheckpointLiveDatabase(context.data_dir / L"msime_user.db",
+                                    msime::i18n::tr(msime::i18n::StringId::backend_backup_s_f2849a04), message))
         {
             if (stop_attempted && hooks.start_server)
             {
@@ -1565,7 +1607,8 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
         std::filesystem::remove_all(backup_root, error);
         if (error)
         {
-            message = "无法清理旧的导入前副本：" + PathToUtf8(backup_root) + "（" + error.message() + "）";
+            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_51cc9961)) +
+                      PathToUtf8(backup_root) + "（" + error.message() + "）";
             if (stop_attempted && hooks.start_server)
             {
                 std::string ignored;
@@ -1600,7 +1643,8 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
         }
         else if (std::filesystem::exists(target, error))
         {
-            failures.push_back("目标路径不是普通文件：" + PathToUtf8(target));
+            failures.push_back(std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_4a445369)) +
+                               PathToUtf8(target));
             break;
         }
         error.clear();
@@ -1622,7 +1666,8 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
             std::error_code copy_error;
             if (!std::filesystem::is_regular_file(live_path, copy_error))
                 continue;
-            const char *label = name[0] == L'm' ? "拼音/五笔词库" : "英文词库";
+            const char *label = name[0] == L'm' ? msime::i18n::tr(msime::i18n::StringId::backend_backup_s_e5ba0e09)
+                                                : msime::i18n::tr(msime::i18n::StringId::settings_dict_s_4f550070);
             if (!SnapshotSqlite(live_path, backup_root / name, label, message))
             {
                 failures.push_back(message);
@@ -1730,12 +1775,16 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
                 }
                 if (!hooks.import_dictionary)
                 {
-                    failures.push_back(std::string("缺少词库导入接口：") + dictionary);
+                    failures.push_back(std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c1e27e55)) +
+                                       dictionary);
                     continue;
                 }
                 if (!hooks.import_dictionary(dictionary, content, dictionary_message))
-                    failures.push_back(dictionary_message.empty() ? std::string("词库导入失败：") + dictionary
-                                                                  : dictionary_message);
+                    failures.push_back(
+                        dictionary_message.empty()
+                            ? std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_c86b628c)) +
+                                  dictionary
+                            : dictionary_message);
             }
         }
     }
@@ -1749,7 +1798,7 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
             // A stop without a matching start leaves the input method down; that
             // must never be reported as a successful import.
             start_ok = false;
-            start_message = "导入后无法重新启动输入法，请手动启动水杉输入法。";
+            start_message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_b5e294bf);
         }
         else
         {
@@ -1759,22 +1808,24 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
 
     if (start_ok && failures.empty())
     {
-        message = "用户数据已导入。";
+        message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_fcbbbdfb);
         if (replay_skipped)
-            message += "部分词条改动要等下次安装时才生效。";
+            message += msime::i18n::tr(msime::i18n::StringId::backend_backup_s_1129d926);
         return true;
     }
 
     if (!start_ok)
-        failures.push_back(start_message.empty() ? "输入法未自动启动，请手动启动水杉输入法。" : start_message);
-    message = "导入未完全成功：";
+        failures.push_back(start_message.empty() ? msime::i18n::tr(msime::i18n::StringId::backend_backup_s_4f970f26)
+                                                 : start_message);
+    message = msime::i18n::tr(msime::i18n::StringId::backend_backup_s_4af75e27);
     for (std::size_t index = 0; index < failures.size(); ++index)
     {
         if (index)
             message += "；";
         message += failures[index];
     }
-    message += "。导入前副本保留在 " + PathToUtf8(backup_root) + "。";
+    message +=
+        std::string(msime::i18n::tr(msime::i18n::StringId::backend_backup_s_64f74061)) + PathToUtf8(backup_root) + "。";
     return false;
 }
 } // namespace

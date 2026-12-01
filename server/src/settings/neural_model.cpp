@@ -1,4 +1,5 @@
 #include "neural_model.h"
+#include "msime_i18n/i18n.h"
 
 #include "model_download.h"
 
@@ -9,7 +10,7 @@ namespace
 {
 
 // 与 neural-model/lock.json 的 desktop 条目一致。
-constexpr model_download::ModelSpec kSpec{
+const model_download::ModelSpec kSpec{
     kModelDirectoryName,
     kModelFileName,
     L"github.com",
@@ -17,12 +18,12 @@ constexpr model_download::ModelSpec kSpec{
     25710000,
     "94f76e88f8a3fca46c8b1e704f189ce32fedd24d1ea281508733ee3cab986b84",
     "chinese-ime-lm rerank-v2-safetensors",
-    "chinese-ime-lm 神经整句模型（效果优先，rerank-8x448 v2）",
+    msime::i18n::tr(msime::i18n::StringId::backend_model_s_e2ed2b80),
     "Apache-2.0",
     "",
-    L"神经整句模型 (*.safetensors)",
+    msime::i18n::trw(msime::i18n::StringId::backend_model_s_020888d7),
     L"*.safetensors",
-    L"选择已下载的 rerank-8x448.safetensors",
+    msime::i18n::trw(msime::i18n::StringId::backend_model_s_dc08ddf4),
     // 模型被 Server 读进内存后不占文件句柄，随时删得掉。
     false,
     kLegacyModelFileName,

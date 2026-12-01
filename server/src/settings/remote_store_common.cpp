@@ -1,4 +1,5 @@
 #include "settings/remote_store_internal.h"
+#include "msime_i18n/i18n.h"
 
 #include "utils/network_proxy.h"
 
@@ -75,7 +76,7 @@ std::size_t ReadCallback(char *buffer, std::size_t size, std::size_t count, void
     // 短读会被 curl 当成 EOF，请求体被截断却照样发完；读错必须显式中止。
     if (read < wanted && std::ferror(context->file))
     {
-        context->error = "读取待上传文件失败";
+        context->error = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_5c61d6af);
         return CURL_READFUNC_ABORT;
     }
     return read;
@@ -99,7 +100,7 @@ std::size_t WriteCallback(char *data, std::size_t size, std::size_t count, void 
         return 0;
     if (context->file && std::fwrite(data, 1, bytes, context->file) != bytes)
     {
-        context->error = "写入下载文件失败";
+        context->error = msime::i18n::tr(msime::i18n::StringId::settings_update_s_3ad76c83);
         return 0;
     }
     if (context->capture && context->capture->size() < context->capture_limit)
@@ -551,13 +552,13 @@ HttpResponse Perform(const HttpRequest &request, const ProgressCallback &progres
     HttpResponse response;
     if (!IsSupportedUrl(request.url))
     {
-        response.error = "只支持 http 与 https 地址";
+        response.error = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_32fdd4f4);
         return response;
     }
     CURL *curl = curl_easy_init();
     if (!curl)
     {
-        response.error = "无法初始化网络会话";
+        response.error = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_ee4c4ca4);
         return response;
     }
     char error_buffer[CURL_ERROR_SIZE] = {};
@@ -568,7 +569,7 @@ HttpResponse Perform(const HttpRequest &request, const ProgressCallback &progres
         curl_slist *appended = curl_slist_append(headers.list, header.c_str());
         if (!appended)
         {
-            response.error = "无法构造请求头";
+            response.error = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_eea0ef8d);
             curl_easy_cleanup(curl);
             return response;
         }
@@ -609,7 +610,7 @@ HttpResponse Perform(const HttpRequest &request, const ProgressCallback &progres
         upload_file = _wfopen(request.upload_file.c_str(), L"rb");
         if (!upload_file)
         {
-            response.error = "无法打开待上传文件";
+            response.error = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_44da66c8);
             curl_easy_cleanup(curl);
             return response;
         }
@@ -619,7 +620,7 @@ HttpResponse Perform(const HttpRequest &request, const ProgressCallback &progres
         upload.total = std::filesystem::file_size(request.upload_file, ec);
         if (ec)
         {
-            response.error = "无法读取待上传文件的大小";
+            response.error = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_104091e9);
             std::fclose(upload_file);
             curl_easy_cleanup(curl);
             return response;
@@ -644,7 +645,7 @@ HttpResponse Perform(const HttpRequest &request, const ProgressCallback &progres
         download_file = _wfopen(request.download_file.c_str(), L"wb");
         if (!download_file)
         {
-            response.error = "无法创建下载文件";
+            response.error = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_63d66615);
             if (upload_file)
                 std::fclose(upload_file);
             curl_easy_cleanup(curl);

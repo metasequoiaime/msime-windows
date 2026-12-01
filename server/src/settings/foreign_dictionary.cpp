@@ -11,6 +11,7 @@
 // 本项目同样以 GPL-3.0 发布，见仓库根目录 LICENSE 与 THIRD_PARTY_NOTICES.txt。
 
 #include "settings/foreign_dictionary.h"
+#include "msime_i18n/i18n.h"
 
 #include <windows.h>
 #include <zstd.h>
@@ -473,7 +474,7 @@ std::string DecompressZstd(std::string_view input)
 {
     std::unique_ptr<ZSTD_DCtx, size_t (*)(ZSTD_DCtx *)> context(ZSTD_createDCtx(), ZSTD_freeDCtx);
     if (!context)
-        throw ParseFailure("解压失败");
+        throw ParseFailure(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_ea9b2d05));
     std::string out;
     std::vector<char> buffer(ZSTD_DStreamOutSize());
     ZSTD_inBuffer in{input.data(), input.size(), 0};
@@ -485,10 +486,11 @@ std::string DecompressZstd(std::string_view input)
         const size_t before = in.pos;
         pending = ZSTD_decompressStream(context.get(), &outBuffer, &in);
         if (ZSTD_isError(pending))
-            throw ParseFailure(std::string("解压失败：") + ZSTD_getErrorName(pending));
+            throw ParseFailure(std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_ca1c68e4)) +
+                               ZSTD_getErrorName(pending));
         out.append(buffer.data(), outBuffer.pos);
         if (out.size() > kMaxDecompressedSize)
-            throw ParseFailure("文件解压后过大");
+            throw ParseFailure(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_9dc3e62d));
         if (in.pos == before && outBuffer.pos == 0)
         {
             if (pending != 0)
@@ -729,7 +731,7 @@ void ParseLibimeBinary(const std::string &bytes, std::vector<Entry> &entries)
 {
     Reader reader(bytes);
     if (reader.Size() < 8 || reader.U32BE() != 0x000fc613)
-        throw ParseFailure("不是 LibIME 二进制拼音词库（.dict）");
+        throw ParseFailure(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_9dd632c5));
     const uint32_t version = reader.U32BE();
     const std::string_view payload = reader.Take(reader.Remaining());
     std::string decompressed;
@@ -738,7 +740,8 @@ void ParseLibimeBinary(const std::string &bytes, std::vector<Entry> &entries)
     else if (version == 0x1)
         decompressed = std::string(payload);
     else
-        throw ParseFailure("不支持的 LibIME 词库版本：" + std::to_string(version));
+        throw ParseFailure(std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_f511f27e)) +
+                           std::to_string(version));
 
     CedarTrie trie(decompressed);
     trie.Enumerate([&entries](const std::string &key, int32_t bits) {
@@ -761,9 +764,12 @@ void ParseLibimeBinary(const std::string &bytes, std::vector<Entry> &entries)
 const std::vector<Format> &Formats()
 {
     static const std::vector<Format> formats = {
-        {"rime", L"Rime 中州韵（rime）", L"Rime 词库 (*.txt;*.yaml)", L"*.txt;*.yaml;*.yml"},
-        {"libimetxt", L"LibIME 拼音文本（libimetxt）", L"文本文件 (*.txt)", L"*.txt"},
-        {"libimebin", L"LibIME 拼音二进制（libimebin）", L"LibIME 词库 (*.dict)", L"*.dict"},
+        {"rime", msime::i18n::trw(msime::i18n::StringId::backend_dict_s_9f27040b),
+         msime::i18n::trw(msime::i18n::StringId::backend_dict_s_343e605e), L"*.txt;*.yaml;*.yml"},
+        {"libimetxt", msime::i18n::trw(msime::i18n::StringId::backend_dict_s_5e74195f),
+         msime::i18n::trw(msime::i18n::StringId::settings_dict_s_a472d26f), L"*.txt"},
+        {"libimebin", msime::i18n::trw(msime::i18n::StringId::backend_dict_s_e1fa6a31),
+         msime::i18n::trw(msime::i18n::StringId::backend_dict_s_50bfadc9), L"*.dict"},
     };
     return formats;
 }
@@ -790,7 +796,7 @@ bool Parse(const std::string &format, const std::string &bytes, std::vector<Entr
             ParseLibimeBinary(bytes, entries);
         else
         {
-            error = "不支持的词库格式";
+            error = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1ab8ec6e);
             return false;
         }
     }
@@ -803,7 +809,7 @@ bool Parse(const std::string &format, const std::string &bytes, std::vector<Entr
     catch (const std::exception &)
     {
         entries.clear();
-        error = "词库文件解析失败";
+        error = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_79c6d2b0);
         return false;
     }
     return true;

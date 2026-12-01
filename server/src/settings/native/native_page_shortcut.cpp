@@ -1,4 +1,5 @@
 #include "settings/native/native_settings_pages.h"
+#include "msime_i18n/i18n.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Window.h"
@@ -324,16 +325,17 @@ class SystemGuide : public msimeui::Container
     SystemGuide()
     {
         auto column = std::make_shared<Column>(0.0f);
-        auto title = std::make_shared<Label>(L"修改或关闭 Ctrl+Space（系统）",
+        auto title = std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_f7573da9),
                                              Font(13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1.7f, true));
         title->SetMargin({0.0f, 0.0f, 0.0f, 4.0f});
-        IndexSettingTitle(title, L"修改或关闭 Ctrl+Space（系统）");
+        IndexSettingTitle(title, msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_f7573da9));
         column->Add(title);
-        column->Add(std::make_shared<Label>(L"请前往 Windows 系统设置修改“输入法 / 非输入法切换”的按键顺序：", Body(),
-                                            TextRole::Secondary));
-        const wchar_t *steps[] = {L"打开“设置”，进入“时间和语言” → “输入”。", L"选择“高级键盘设置” → “输入语言热键”。",
-                                  L"选中“中文（简体）输入法 - 输入法 / 非输入法切换”，点击“更改按键顺序”。",
-                                  L"关闭该按键顺序，或将 Ctrl+Space 改为其他不常用组合。"};
+        column->Add(std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_986e48d8),
+                                            Body(), TextRole::Secondary));
+        const wchar_t *steps[] = {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_aa8d69a7),
+                                  msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_167f2ad7),
+                                  msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_95878a05),
+                                  msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_309b00ca)};
         auto list = std::make_shared<Column>(0.0f);
         // ol { margin: 9px 0 8px; padding-left: 22px }, li + li { margin-top: 3px }
         list->SetMargin({0.0f, 9.0f, 0.0f, 8.0f});
@@ -345,9 +347,8 @@ class SystemGuide : public msimeui::Container
             list->Add(item);
         }
         column->Add(list);
-        column->Add(std::make_shared<Label>(
-            L"不同 Windows 版本的选项名称可能略有差异；修改后如未立即生效，请重新登录或重启电脑。", Body(),
-            TextRole::Muted));
+        column->Add(std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_4778e2a9),
+                                            Body(), TextRole::Muted));
         SetChild(column);
         // margin: 16px 22px 20px
         SetMargin({22.0f, 16.0f, 22.0f, 20.0f});
@@ -475,7 +476,7 @@ struct RecorderState
     std::wstring Format(const std::string &binding) const
     {
         if (binding.empty())
-            return L"未绑定";
+            return msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_3bf179d8);
         std::wstring result;
         size_t start = 0;
         while (start <= binding.size())
@@ -674,10 +675,11 @@ class ShortcutEditor : public msimeui::Container
     ShortcutEditor(std::string editorId, std::wstring initialBinding) : editorId_(std::move(editorId))
     {
         record_ = std::make_shared<RecordButton>(std::move(initialBinding));
-        clear_ = std::make_shared<ActionButton>(L"清空");
-        reset_ = std::make_shared<ActionButton>(L"恢复默认");
-        confirm_ = std::make_shared<ActionButton>(L"仍然绑定");
-        cancel_ = std::make_shared<ActionButton>(L"取消");
+        clear_ = std::make_shared<ActionButton>(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_84fcd70d));
+        reset_ = std::make_shared<ActionButton>(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_a191935b));
+        confirm_ =
+            std::make_shared<ActionButton>(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_f2c311b9));
+        cancel_ = std::make_shared<ActionButton>(msime::i18n::trw(msime::i18n::StringId::common_cancel));
         for (ActionButton *button : {static_cast<ActionButton *>(record_.get()), clear_.get(), reset_.get()})
             button->SetDisabled(true);
 
@@ -805,8 +807,8 @@ class ShortcutEditor : public msimeui::Container
         Finish();
         state.active = this;
         recording_ = true;
-        record_->SetText(L"请按下快捷键");
-        SetStatus(L"Ctrl + 字母、数字、F1–F12、标点、Space，可加 Shift；Esc 取消，Tab 离开。");
+        record_->SetText(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_f25cab99));
+        SetStatus(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_685c34be));
     }
 
     // KeyboardEvent.code for the key, like eventCode(): '' for keys that never bind.
@@ -871,7 +873,7 @@ class ShortcutEditor : public msimeui::Container
             named = named || key.code == code;
         if (meta || !ctrl || alt || code.empty() || (!std::regex_match(code, simple) && !named))
         {
-            SetStatus(L"请选择 Ctrl + 字母、数字、F1–F12、标点、Space，可加 Shift。");
+            SetStatus(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_de8a92e7));
             return true;
         }
         Save(std::string("Ctrl+") + (shift ? "Shift+" : "") + code);
@@ -893,7 +895,9 @@ class ShortcutEditor : public msimeui::Container
         {
             pending_.reset();
             confirmationBox_->SetVisible(false);
-            SetStatus(state.Format(binding) + L" 用于" + owner + L"。");
+            SetStatus(state.Format(binding) +
+                      std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_33f90747)) + owner +
+                      L"。");
             return;
         }
         std::wstring warning;
@@ -904,15 +908,16 @@ class ShortcutEditor : public msimeui::Container
         }
         if (!warning.empty() && !confirmed)
         {
-            Finish(state.Format(binding) + L" 与常用的“" + warning +
-                   L"”快捷键冲突，绑定后会覆盖当前软件的这项操作。仍要绑定吗？");
+            Finish(state.Format(binding) +
+                   std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_f6328d76)) + warning +
+                   std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_4f6fa097)));
             pending_ = binding;
             state.active = this;
             confirmationBox_->SetVisible(true);
             return;
         }
         const std::string key = action->key;
-        Finish(L"正在保存…");
+        Finish(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_9ca32f98));
         state.saving = true;
         // The host echoes a snapshot after every write; without one, give the editors back.
         state.timer = SetTimer(nullptr, 0, 5000, &SaveTimeout);
@@ -965,12 +970,13 @@ void CALLBACK SaveTimeout(HWND, UINT, UINT_PTR id, DWORD)
         (void)editor;
     }
     if (state.active)
-        state.active->Finish(L"保存未完成，请重试。");
+        state.active->Finish(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_e9ddd7c3));
 }
 
 std::wstring Problem(const ShortcutAction &action)
 {
-    return L"此快捷键已停用：" + action.problem + L"。请重新绑定。";
+    return std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_d47f6aba)) + action.problem +
+           std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_b5c8b6c8));
 }
 
 bool ParseMetadata(const Json &value, ShortcutMetadata &out)
@@ -1013,11 +1019,11 @@ bool ParseMetadata(const Json &value, ShortcutMetadata &out)
 
 VisualPtr BuildShortcutPage(PageContext &context)
 {
-    PageBuilder page(L"快捷键");
+    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_shortcut));
     SettingsModel *model = &context.model;
 
     // .shortcut-intro: 13px / 1.6, muted, margin -4px 8px 18px
-    auto intro = std::make_shared<Label>(L"各快捷键的生效范围见下方说明。",
+    auto intro = std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_5132e772),
                                          Font(13.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.6f, true), TextRole::Muted);
     page.AddRaw(intro, 18.0f);
     intro->SetMargin({8.0f, -4.0f, 8.0f, 18.0f});
@@ -1025,7 +1031,8 @@ VisualPtr BuildShortcutPage(PageContext &context)
     // 简繁切换
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(Heading(L"简繁切换", L"仅在中文输入状态生效，切换时保留正在输入的内容"));
+        column->Add(Heading(msime::i18n::trw(msime::i18n::StringId::shortcut_reserved_charset),
+                            msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_d9011d4d)));
         column->Add(
             Options({BindCheck(context, L"Ctrl + Shift + F", "keybindings.toggle_character_set_ctrl_shift_f")}));
         page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
@@ -1034,15 +1041,16 @@ VisualPtr BuildShortcutPage(PageContext &context)
     // 中英文切换
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(Heading(L"中英文切换", L"勾选启用对应快捷键；Ctrl+Space 由 Windows 系统管理，此处不控制"));
+        column->Add(Heading(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_234582b1),
+                            msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_e563fad5)));
         column->Add(Options({BindCheck(context, L"Shift", "keybindings.switch_language_shift"),
                              BindCheck(context, L"Ctrl", "keybindings.switch_language_ctrl"),
                              BindCheck(context, L"Ctrl + Alt + Space", "keybindings.switch_language_ctrl_alt_space")}));
-        auto cycle = Heading(L"", L"开启后，上面勾选的快捷键按 中文 → 日文 → 英文 → 中文 "
-                                  L"依次切换；有输入时先上屏原始字母，中文和日文分别保留各自的输入方案");
+        auto cycle = Heading(L"", msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_4b49d95b));
         cycle->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
         column->Add(cycle);
-        column->Add(Options({BindCheck(context, L"允许中日英循环切换", "keybindings.trilingual_cycle")}));
+        column->Add(Options({BindCheck(context, msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_337beb07),
+                                       "keybindings.trilingual_cycle")}));
         auto guide = std::make_shared<TopRule>(std::make_shared<SystemGuide>());
         guide->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
         column->Add(guide);
@@ -1055,12 +1063,13 @@ VisualPtr BuildShortcutPage(PageContext &context)
         state = RecorderState{};
         state.model = model;
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(Heading(L"输入状态切换",
-                            L"支持 Ctrl 或 Ctrl+Shift 组合。英文候选模式仅在中文输入状态生效，再按一次回到拼音输入"));
+        column->Add(Heading(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_3a2e6026),
+                            msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_17798ccf)));
         auto list = std::make_shared<Column>(0.0f);
-        const std::pair<const char *, const wchar_t *> rows[] = {{"englishCandidatesHotkey", L"切换英文候选模式"},
-                                                                 {"fullWidthHotkey", L"全角 / 半角切换"},
-                                                                 {"punctuationHotkey", L"中文 / 英文标点切换"}};
+        const std::pair<const char *, const wchar_t *> rows[] = {
+            {"englishCandidatesHotkey", msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_837ccf6e)},
+            {"fullWidthHotkey", msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_86fa1cfd)},
+            {"punctuationHotkey", msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_becd8b12)}};
         const wchar_t *defaults[] = {L"Ctrl + Shift + E", L"Ctrl + Shift + Space", L"Ctrl + ."};
         for (size_t i = 0; i < std::size(rows); ++i)
         {
@@ -1069,8 +1078,7 @@ VisualPtr BuildShortcutPage(PageContext &context)
             list->Add(RuledRow(RowLabel(rows[i].second), editor, false, i > 0));
         }
         column->Add(std::make_shared<TopRule>(list));
-        column->Add(MakeDescription(L"全半角和标点快捷键在中英文状态下均生效。绑定后会占用当前软件的同名快捷键；"
-                                    L"标点模式锁定时，仍接收标点快捷键，标点模式保持锁定。"));
+        column->Add(MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_2967b23d)));
         page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
 
         // applyInputStateShortcuts()
@@ -1109,35 +1117,37 @@ VisualPtr BuildShortcutPage(PageContext &context)
     // 提交
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(Heading(L"提交", L"双拼方案下，Enter 提交原始输入，Shift + Enter 提交转换后的全拼。"
-                                     L"敲大写字母时 Shift 常常没松开就按了回车，容易误触，可在此关闭"));
-        column->Add(
-            Options({BindCheck(context, L"Shift + Enter 提交转换后的全拼", "keybindings.commit_pinyin_shift_enter")}));
+        column->Add(Heading(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_09cbc97a),
+                            msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_2364a175)));
+        column->Add(Options({BindCheck(context, msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_30e5a56f),
+                                       "keybindings.commit_pinyin_shift_enter")}));
         page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
     }
 
     // 翻页方式
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(Heading(L"翻页方式", L"勾选启用对应的候选翻页键。左 / 右只在候选窗为横排时生效：光标在拼音末尾时"
-                                         L"右键移动高亮，左键回到第一个候选后再按才移动光标。滚轮翻页依赖系统设置"
-                                         L"「当我悬停在非活动窗口上方时滚动它们」，该项关闭时滚轮不会到达候选窗口"));
-        column->Add(Options(
-            {BindCheck(context, L"- / =", "general.paging_minus_equal"),
-             BindCheck(context, L", / .", "general.paging_comma_period"),
-             BindCheck(context, L"[ / ]", "general.paging_brackets"),
-             BindCheck(context, L"Shift+Tab / Tab", "general.paging_tab"),
-             BindCheck(context, L"PageUp / PageDown", "general.paging_page_up_down"),
-             BindCheck(context, L"上 / 下（移动候选项）", "general.candidate_arrow_navigation"),
-             BindCheck(context, L"左 / 右（横排时移动候选项）", "general.candidate_horizontal_arrow_navigation"),
-             BindCheck(context, L"鼠标滚轮", "general.paging_mouse_wheel")}));
+        column->Add(Heading(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_f5a46ef2),
+                            msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_b16d2d44)));
+        column->Add(Options({BindCheck(context, L"- / =", "general.paging_minus_equal"),
+                             BindCheck(context, L", / .", "general.paging_comma_period"),
+                             BindCheck(context, L"[ / ]", "general.paging_brackets"),
+                             BindCheck(context, L"Shift+Tab / Tab", "general.paging_tab"),
+                             BindCheck(context, L"PageUp / PageDown", "general.paging_page_up_down"),
+                             BindCheck(context, msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_9d1c3bfe),
+                                       "general.candidate_arrow_navigation"),
+                             BindCheck(context, msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_c1610a2c),
+                                       "general.candidate_horizontal_arrow_navigation"),
+                             BindCheck(context, msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_d7dc2a60),
+                                       "general.paging_mouse_wheel")}));
         page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
     }
 
     // 候选操作
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(Heading(L"候选操作", L"输入和选取候选词时使用"));
+        column->Add(Heading(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_206821bd),
+                            msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_e186937c)));
         auto list = std::make_shared<Column>(0.0f);
         struct Entry
         {
@@ -1145,22 +1155,28 @@ VisualPtr BuildShortcutPage(PageContext &context)
             VisualPtr keys;
         };
         const std::vector<Entry> entries = {
-            {L"选择候选（小键盘数字同样可用）", Keys({L"Space", L"~或", L"1", L"|–", L"9"})},
-            {L"向前 / 向后翻页", Keys({L"-", L"|/", L"="})},
-            {L"向前 / 向后翻页", Keys({L",", L"|/", L"."})},
-            {L"向前 / 向后翻页", Keys({L"Shift", L"|+", L"Tab", L"|/", L"Tab"})},
-            {L"向前 / 向后翻页", Keys({L"Page Up", L"|/", L"Page Down"})},
-            {L"移动候选项", Keys({L"↑", L"|/", L"↓"})},
-            {L"编辑输入串", Keys({L"←", L"|/", L"→", L"~、", L"Backspace"})},
-            {L"按音节删除 / 按音节移动光标",
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_0b368abc),
+             Keys(
+                 {L"Space", msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_da662420), L"1", L"|–", L"9"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_1fba9308), Keys({L"-", L"|/", L"="})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_1fba9308), Keys({L",", L"|/", L"."})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_1fba9308),
+             Keys({L"Shift", L"|+", L"Tab", L"|/", L"Tab"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_1fba9308),
+             Keys({L"Page Up", L"|/", L"Page Down"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_540be674), Keys({L"↑", L"|/", L"↓"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_ef82cb57),
+             Keys({L"←", L"|/", L"→", L"~、", L"Backspace"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_ff25476a),
              Keys({L"Ctrl", L"|+", L"Backspace", L"~、", L"Ctrl", L"|+", L"←", L"|/", L"→"})},
-            {L"删除光标后的字母", Keys({L"Delete"})},
-            {L"手动分隔拼音（如 xi'an）", Keys({L"'"})},
-            {L"以词定字：上屏高亮候选的首字 / 末字（可在“输入”中改为 - / =）", Keys({L"[", L"|/", L"]"})},
-            {L"上屏高亮候选的译文（需开启候选中英互译；有多条释义时再选一条）", Keys({L"Ctrl", L"|+", L"Enter"})},
-            {L"上屏指定序号候选的译文（需开启候选中英互译）", Keys({L"Ctrl", L"|+", L"1", L"|–", L"9"})},
-            {L"提交原始输入 / 取消输入", Keys({L"Enter", L"|/", L"Esc"})},
-            {L"提交拼音（双拼方案下提交转换后的全拼，可在上方关闭）", Keys({L"Shift", L"|+", L"Enter"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_184fc01c), Keys({L"Delete"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_d35fdfca), Keys({L"'"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_7ec25f7c), Keys({L"[", L"|/", L"]"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_b4b99133), Keys({L"Ctrl", L"|+", L"Enter"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_8d71d173),
+             Keys({L"Ctrl", L"|+", L"1", L"|–", L"9"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_a095821d), Keys({L"Enter", L"|/", L"Esc"})},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_561dc18d), Keys({L"Shift", L"|+", L"Enter"})},
         };
         for (size_t i = 0; i < entries.size(); ++i)
             list->Add(RuledRow(RowLabel(entries[i].label), entries[i].keys, true, i > 0));
@@ -1171,8 +1187,9 @@ VisualPtr BuildShortcutPage(PageContext &context)
     // 全局快捷键
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(Heading(L"全局快捷键", L"程序运行时全局生效；重启、退出和清缓存主要用于维护与调试",
-                            std::make_shared<Badge>(L"高级")));
+        column->Add(Heading(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_a2c39c2d),
+                            msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_aeeb2d01),
+                            std::make_shared<Badge>(msime::i18n::trw(msime::i18n::StringId::settings_nav_advanced))));
         auto list = std::make_shared<Column>(0.0f);
         struct Entry
         {
@@ -1181,11 +1198,16 @@ VisualPtr BuildShortcutPage(PageContext &context)
             bool danger;
         };
         const std::vector<Entry> entries = {
-            {L"打开屏幕键盘", Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Win", L"|+", L"K"}), false},
-            {L"删除当前候选窗口中的第 1–8 项", Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"1–8"}), false},
-            {L"清除输入法引擎缓存", Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"C"}), false},
-            {L"重启输入法服务", Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"R"}), false},
-            {L"立即退出输入法服务", Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"T"}), true},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_c7780601),
+             Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Win", L"|+", L"K"}), false},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_6feb1b76),
+             Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"1–8"}), false},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_1ece6394),
+             Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"C"}), false},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_d15994dc),
+             Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"R"}), false},
+            {msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_1a93fbf2),
+             Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"T"}), true},
         };
         for (size_t i = 0; i < entries.size(); ++i)
             list->Add(RuledRow(RowLabel(entries[i].label, entries[i].danger ? TextRole::Danger : TextRole::Primary),
