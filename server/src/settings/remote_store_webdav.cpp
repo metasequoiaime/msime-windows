@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace user_data_sync
@@ -27,13 +28,6 @@ using detail::JoinUrl;
 using detail::Perform;
 using detail::Retry;
 using detail::UrlRoot;
-
-std::string CollectionUrl(std::string url)
-{
-    if (!url.empty() && url.back() != '/')
-        url.push_back('/');
-    return url;
-}
 
 std::string NormalizeBase(std::string base)
 {
@@ -294,10 +288,36 @@ std::string WebDavHrefToKey(const std::string &href, const std::string &base_url
         path.erase(path.begin());
     return path;
 }
+
+std::string CollectionUrl(std::string url)
+{
+    if (!url.empty() && url.back() != '/')
+        url.push_back('/');
+    return url;
+}
+
+HttpResponse PerformOnCollection(HttpRequest request, const HttpPerformer &perform)
+{
+    const auto send = [&](const HttpRequest &r) { return perform ? perform(r) : Perform(r); };
+    // 只有斜杠是这里补上的才回退；调用方本来就带斜杠的地址没有「另一种写法」可试。
+    const bool slash_added = !request.url.empty() && request.url.back() != '/';
+    request.url = CollectionUrl(std::move(request.url));
+    HttpResponse first = send(request);
+    if (!slash_added || !(IsNotFound(first.status) || first.status == 409))
+        return first;
+    // 409 也可能只是上一级还没建，这时两种写法都会 409，多花一次请求，换来对两类服务端都不用猜。
+    request.url.pop_back();
+    HttpResponse second = send(request);
+    if (IsSuccess(second.status) || (request.method == "MKCOL" && second.status == 405))
+        return second;
+    return first;
+}
 } // namespace detail
 
 namespace
 {
+using detail::CollectionUrl;
+using detail::PerformOnCollection;
 using detail::WebDavHrefToKey;
 
 std::int64_t ParseHttpDate(const std::string &text)
@@ -477,13 +497,13 @@ class WebDavStore final : public RemoteStore
             [&](std::string &attempt_message) {
                 HttpRequest request;
                 request.method = "PROPFIND";
-                request.url = CollectionUrl(JoinUrl(options_.base_url, prefix));
+                request.url = JoinUrl(options_.base_url, prefix);
                 request.headers = BaseHeaders(options_);
                 request.headers.push_back("Depth: 1");
                 request.headers.push_back("Content-Type: application/xml; charset=utf-8");
                 request.body = request_body;
                 request.timeout_seconds = 120;
-                const HttpResponse response = Perform(request);
+                HttpResponse response = PerformOnCollection(std::move(request));
                 if (!IsSuccess(response.status))
                 {
                     // 目录还不存在时 PROPFIND 会 404。首次使用就是这种状态，按空列表处理，
@@ -593,7 +613,7 @@ class WebDavStore final : public RemoteStore
         // 探测数据实际落点的基址（默认是用户填的目录下面的 msime）。这样 404 的含义就
         // 正好是「msime 这一层还没建」，与 EnsureDirectory 从这一级开始 MKCOL 的行为对得上：
         // 那一级上不去的话上传同样建不出来，探测不能给出一个必然失败的承诺。
-        const HttpResponse response = PropfindDepth0(CollectionUrl(options_.base_url), 30);
+        const HttpResponse response = PerformOnCollection(PropfindDepth0Request(options_.base_url, 30));
         if (IsSuccess(response.status))
             return true; // 文案由 SyncService::Probe 统一兜底，这里不再写一份。
         if (response.status == 401 || response.status == 403)
@@ -685,16 +705,13 @@ class WebDavStore final : public RemoteStore
             accumulated += segments[index];
             HttpRequest request;
             request.method = "MKCOL";
-            request.url = CollectionUrl(JoinUrl(UrlRoot(options_.base_url), accumulated));
+            request.url = JoinUrl(UrlRoot(options_.base_url), accumulated);
             request.headers = BaseHeaders(options_);
             request.timeout_seconds = 60;
-            HttpResponse response = Perform(request);
+            // 每一级都走同一套斜杠回退：只在最后一级回退的话，只认无斜杠写法的服务端上中间层级
+            // 会以 409 被放过却没建出来，最后一级随之两种写法都 409。
+            const HttpResponse response = PerformOnCollection(std::move(request));
             const bool is_leaf = index + 1 == segments.size();
-            if (is_leaf && response.status == 409 && request.url.size() > 1 && request.url.back() == '/')
-            {
-                request.url.pop_back();
-                response = Perform(request);
-            }
             // 201 新建、405 已存在。中间层级再放过 409（上级还没建，下一段会补上）与 403
             // （服务端已有的根集合不许 MKCOL，坚果云的 /dav 就是）。最后一级必须真的存在：
             // 它若是 403 / 409，后面的 PUT 一定失败，在这里报出来比让 PUT 回一个 409 好懂。
@@ -721,6 +738,11 @@ class WebDavStore final : public RemoteStore
     // 超时只用改这里。
     HttpResponse PropfindDepth0(const std::string &url, long timeout_seconds = 60)
     {
+        return Perform(PropfindDepth0Request(url, timeout_seconds));
+    }
+
+    HttpRequest PropfindDepth0Request(const std::string &url, long timeout_seconds)
+    {
         HttpRequest request;
         request.method = "PROPFIND";
         request.url = url;
@@ -731,7 +753,7 @@ class WebDavStore final : public RemoteStore
                        "<D:resourcetype/><D:getcontentlength/><D:getlastmodified/><D:getetag/>"
                        "</D:prop></D:propfind>";
         request.timeout_seconds = timeout_seconds;
-        return Perform(request);
+        return request;
     }
 
     // 用户填的那个目录的上一级能不能访问。只用来区分「msime 这层还没建」和「地址填错了」，
@@ -741,7 +763,7 @@ class WebDavStore final : public RemoteStore
         const std::string parent = detail::ParentOf(options_.base_url);
         if (parent.empty())
             return 0;
-        return PropfindDepth0(CollectionUrl(parent), 30).status;
+        return PerformOnCollection(PropfindDepth0Request(parent, 30)).status;
     }
 
     // HEAD 不可靠时用 PROPFIND Depth: 0 取单个对象的元信息。失败不改变已找到的结论：

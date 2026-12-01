@@ -64,6 +64,14 @@ std::string XmlDecodeEntities(const std::string &value);
 // 把 PROPFIND 返回的 href（完整 URL、绝对路径，编码与否都行）换算成相对于 base_url 的 key。
 // 两边都先解码再比前缀；href 不在 base 之下时返回它的完整解码路径（含 /，调用方据此跳过）。
 std::string WebDavHrefToKey(const std::string &href, const std::string &base_url);
+// 集合（目录）地址补上尾斜杠。RFC 4918 里集合的规范写法带斜杠，nginx 的 dav 模块对不带斜杠的
+// MKCOL 直接回 409。已经带斜杠的原样返回。
+std::string CollectionUrl(std::string url);
+using HttpPerformer = std::function<HttpResponse(const HttpRequest &)>;
+// 对集合发一条请求：先用带尾斜杠的规范写法；回 404 / 409 时再用不带斜杠的写法试一次，兼容只认
+// 后一种的服务端。第二次成功（MKCOL 的 405「已存在」也算）才采用它的响应，否则返回第一次的，
+// 报错以规范写法的响应为准。perform 留给测试替换，不传就走 Perform。
+HttpResponse PerformOnCollection(HttpRequest request, const HttpPerformer &perform = {});
 // 把 base_url 规范成「路径只编码一次」的写法：原文和已编码的输入都先解码再统一编码，
 // 末尾斜杠去掉。后面 JoinUrl 拼 key 因此不会出现 %25 二次编码。
 std::string CanonicalBaseUrl(const std::string &url);
