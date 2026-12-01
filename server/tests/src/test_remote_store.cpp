@@ -2,6 +2,7 @@
 #include "settings/remote_store_internal.h"
 #include "tests/includes/test_framework.h"
 
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -221,6 +222,73 @@ TEST_CASE(webdav_href_to_key_decodes_both_sides)
     REQUIRE_EQ(WebDavHrefToKey("/dav/%E6%88%91%E7%9A%84%E5%9D%9A%E6%9E%9C%E4%BA%91/msime/", raw_base), std::string());
     // 只共享前缀字符、不在 base 之下的（msime-old）不能被当成 base 里的东西。
     REQUIRE(WebDavHrefToKey("/dav/x/msime-old/a.zip", "https://h/dav/x/msime").find('/') != std::string::npos);
+}
+
+// 集合地址先发带尾斜杠的规范写法（nginx 的 dav 模块只认这种 MKCOL），回 404 / 409 再试无斜杠写法。
+TEST_CASE(webdav_collection_request_falls_back_without_trailing_slash)
+{
+    using user_data_sync::detail::CollectionUrl;
+    using user_data_sync::detail::HttpRequest;
+    using user_data_sync::detail::HttpResponse;
+    using user_data_sync::detail::PerformOnCollection;
+
+    REQUIRE_EQ(CollectionUrl("https://h/dav/msime"), std::string("https://h/dav/msime/"));
+    REQUIRE_EQ(CollectionUrl("https://h/dav/msime/"), std::string("https://h/dav/msime/"));
+
+    std::vector<std::string> urls;
+    const auto fake = [&](std::map<std::string, long> statuses) {
+        return [&urls, statuses](const HttpRequest &request) {
+            urls.push_back(request.url);
+            HttpResponse response;
+            const auto found = statuses.find(request.url);
+            response.status = found == statuses.end() ? 500 : found->second;
+            response.body = request.url;
+            return response;
+        };
+    };
+    HttpRequest mkcol;
+    mkcol.method = "MKCOL";
+    mkcol.url = "https://h/dav/msime";
+
+    // nginx：带斜杠一次成功，不再多发。
+    urls.clear();
+    REQUIRE_EQ(PerformOnCollection(mkcol, fake({{"https://h/dav/msime/", 201}})).status, 201L);
+    REQUIRE_EQ(urls.size(), std::size_t(1));
+
+    // 只认无斜杠写法的服务端：回退后成功；405「已存在」也算。
+    urls.clear();
+    REQUIRE_EQ(PerformOnCollection(mkcol, fake({{"https://h/dav/msime/", 409}, {"https://h/dav/msime", 201}})).status,
+               201L);
+    REQUIRE_EQ(urls.size(), std::size_t(2));
+    REQUIRE_EQ(urls[1], std::string("https://h/dav/msime"));
+    REQUIRE_EQ(PerformOnCollection(mkcol, fake({{"https://h/dav/msime/", 409}, {"https://h/dav/msime", 405}})).status,
+               405L);
+
+    // 两种都失败时保留规范写法的响应，报错以它为准。
+    const HttpResponse both =
+        PerformOnCollection(mkcol, fake({{"https://h/dav/msime/", 409}, {"https://h/dav/msime", 403}}));
+    REQUIRE_EQ(both.status, 409L);
+    REQUIRE_EQ(both.body, std::string("https://h/dav/msime/"));
+
+    // PROPFIND 的 405 不是成功；401 之类不回退。
+    HttpRequest propfind;
+    propfind.method = "PROPFIND";
+    propfind.url = "https://h/dav/msime";
+    REQUIRE_EQ(
+        PerformOnCollection(propfind, fake({{"https://h/dav/msime/", 404}, {"https://h/dav/msime", 405}})).status,
+        404L);
+    REQUIRE_EQ(
+        PerformOnCollection(propfind, fake({{"https://h/dav/msime/", 404}, {"https://h/dav/msime", 207}})).status,
+        207L);
+    urls.clear();
+    REQUIRE_EQ(PerformOnCollection(propfind, fake({{"https://h/dav/msime/", 401}})).status, 401L);
+    REQUIRE_EQ(urls.size(), std::size_t(1));
+
+    // 调用方本来就带斜杠的地址没有另一种写法可试。
+    propfind.url = "https://h/dav/msime/";
+    urls.clear();
+    REQUIRE_EQ(PerformOnCollection(propfind, fake({{"https://h/dav/msime/", 404}})).status, 404L);
+    REQUIRE_EQ(urls.size(), std::size_t(1));
 }
 
 TEST_CASE(xml_entities_decode_in_one_pass)
