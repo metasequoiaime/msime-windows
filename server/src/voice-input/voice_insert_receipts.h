@@ -63,6 +63,24 @@ class VoiceInsertReceipts
         pending_.erase(first);
     }
 
+    // The client's Main pipe is gone, so no receipt can arrive any more.
+    // Settle its pending deliveries as rejected instead of running out the wait.
+    void Abandon(std::uint64_t client)
+    {
+        std::lock_guard lock(mutex_);
+        bool changed = false;
+        for (auto &[first, delivery] : pending_)
+        {
+            if (delivery.client == client && !delivery.rejected)
+            {
+                delivery.rejected = true;
+                changed = true;
+            }
+        }
+        if (changed)
+            changed_.notify_all();
+    }
+
   private:
     struct Pending
     {

@@ -281,8 +281,12 @@ HRESULT CMetasequoiaIME::_HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *
 }
 
 HRESULT CMetasequoiaIME::_HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
-                                           bool requireConfirmedWrite)
+                                           bool requireConfirmedWrite, _Out_opt_ bool *written)
 {
+    if (written)
+    {
+        *written = false;
+    }
     if (text.empty())
     {
         return S_OK;
@@ -294,6 +298,12 @@ HRESULT CMetasequoiaIME::_HandleInsertText(TfEditCookie ec, _In_ ITfContext *pCo
     if (FAILED(hr) || (requireConfirmedWrite && hr != S_OK))
     {
         return hr;
+    }
+    // The text is in the document now. A composition that then fails to end
+    // still holds it, so the write itself is what the caller reports.
+    if (written)
+    {
+        *written = true;
     }
     return _HandleCompleteCommitFirst(ec, pContext, requireConfirmedWrite);
 }
