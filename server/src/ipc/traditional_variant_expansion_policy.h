@@ -31,7 +31,7 @@ enum class VariantExpansion
 
 inline VariantExpansion VariantExpansionFor(const WordItem &item)
 {
-    if (item.scheme == SchemeType::JapaneseRomaji)
+    if (item.scheme == SchemeType::JapaneseRomaji || item.scheme == SchemeType::Zhuyin)
         return VariantExpansion::Unchanged;
     switch (item.source)
     {
@@ -345,8 +345,7 @@ struct CandidateSpellingSettings
  */
 inline WordItem WithFirstTraditionalSpellingOf(WordItem item, const CandidateSpellingSettings &settings)
 {
-    if (!ShouldConvertCandidateTextToTraditional(settings.traditional_character_set,
-                                                 settings.scheme == SchemeType::JapaneseRomaji,
+    if (!ShouldConvertCandidateTextToTraditional(settings.traditional_character_set, settings.scheme,
                                                  settings.radical_candidate_list))
         return item;
     auto spelled = ExpandTraditionalVariants({item}, settings.index, settings.region, NoRememberedSpellings());

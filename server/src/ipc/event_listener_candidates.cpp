@@ -27,6 +27,7 @@
 #include "engine/quanpin/quanpin_query.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "cloud/cloud_translation.h"
+#include "conversion/chinese_converter.h"
 #include "english/english_ime.h"
 #include "config/ime_config.h"
 #include "ai/jev_candidate_policy.h"
@@ -830,6 +831,15 @@ std::pair<std::string, std::string> RankingKeysForCandidate(const WordItem &item
             item.pinyin.empty() && g_inputSession ? g_inputSession->get_pinyin_sequence() : item.pinyin;
         return {WubiRankingContextKey(key), item.pinyin};
     }
+    if (item.scheme == SchemeType::Zhuyin)
+    {
+        const std::string key = !item.canonical_pinyin.empty()
+                                    ? item.canonical_pinyin
+                                    : (!item.pinyin.empty()
+                                           ? item.pinyin
+                                           : (g_inputSession ? g_inputSession->get_pinyin_sequence() : std::string{}));
+        return {"zhuyin:" + key, key};
+    }
     const std::string context_key = CurrentRankingContextKey();
     return {context_key, CandidateDatabaseKey(item, context_key)};
 }
@@ -1262,7 +1272,7 @@ bool RespellCandidatesForCharacterSetChange()
         g_candidate_list_character_set == GetConfiguredCharacterSet())
         return false;
     if (!FanyImeIpc::CandidateListFollowsCharacterSet(
-            /*japanese_scheme=*/g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji,
+            g_inputSession->current_scheme_type(),
             /*radical_candidate_list=*/IsRadicalCandidateListActive(), /*english_input_mode=*/g_english_input_mode))
         return false;
     const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();

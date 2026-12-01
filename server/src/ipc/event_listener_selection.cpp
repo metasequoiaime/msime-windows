@@ -361,14 +361,15 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             mid_sentence_ranking_candidates = g_inputSession->candidates_without_mid_sentence_helpcode();
         }
         const bool mid_sentence_ranking = !mid_sentence_ranking_candidates.empty();
-        // 日文候选的键是罗马音，不在拼音词库里：调频、造词、云候选落库都会把它当拼音键写进日志，
-        // 升级回放时日文词就成了中文候选（#869）。日文候选一律不往拼音词库写。
+        // 日文与注音候选均不写入拼音词库（msime.db）：日文键是罗马音，注音读只读的 msime-zhuyin.db
+        //（初版 kNoMutation），写入拼音日志会在升级回放时污染中文拼音词库（#869）。
         const bool japanese_candidate = curWordItem.scheme == SchemeType::JapaneseRomaji;
+        const bool readonly_scheme_candidate = japanese_candidate || curWordItem.scheme == SchemeType::Zhuyin;
         // 字母词（T恤）也不调频：拼音分表里没有它的行，调频改不到，只会白记选择计数（#1340）。
         // 长词前缀补全（#1343）的键比首选长，和同页候选不是一个读音，不按排位挪位置，选中时只在它自己的
         // 键下加权（见下面 EnqueueBumpPinyinWeightTask）。
-        bool needs_ranking_update = !japanese_candidate && !curWordItem.latin_word && !curWordItem.prefix_completion &&
-                                    (mid_sentence_ranking || !is_first_page_first);
+        bool needs_ranking_update = !readonly_scheme_candidate && !curWordItem.latin_word &&
+                                    !curWordItem.prefix_completion && (mid_sentence_ranking || !is_first_page_first);
         isNeedUpdateWeight = can_confirm_temporary_word || needs_ranking_update;
         if (curWordItem.prefix_completion && !curWordItem.canonical_pinyin.empty())
         {

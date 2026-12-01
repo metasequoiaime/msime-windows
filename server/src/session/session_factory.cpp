@@ -36,6 +36,8 @@ std::string ResolveEffectiveBackend(std::string configured_backend, SchemeType s
             return "engine-wubi";
         case SchemeType::JapaneseRomaji:
             return "engine-japanese-romaji";
+        case SchemeType::Zhuyin:
+            return "engine-zhuyin";
         default:
             throw std::runtime_error("Unknown input scheme.");
         }

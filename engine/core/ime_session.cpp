@@ -412,6 +412,9 @@ void ImeSession::replace_active_raw_input(const std::string &raw_input, const st
     case SchemeType::JapaneseRomaji:
         replace_japanese_raw_input(raw_input, raw_input_with_cases);
         return;
+    case SchemeType::Zhuyin:
+        // ZhuyinScheme input handling is introduced in PR3; keep switch exhaustive here.
+        return;
     }
 }
 

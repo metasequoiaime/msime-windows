@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/scheme_type.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -110,23 +112,39 @@ inline bool IsRadicalCandidateList(bool radical_mode_triggered, bool translation
 
 /**
  * 候选文字显示与上屏前要不要做简转繁。
- * 日语方案的候选是假名与日文汉字，原样输出；U 模式拆字结果（见 IsRadicalCandidateList）是字表里
+ * 日语方案的候选是假名与日文汉字，注音方案的候选直接来自原生台湾繁体词库（msime-zhuyin.db），
+ * 两者均原样输出、不走 OpenCC 简转繁；U 模式拆字结果（见 IsRadicalCandidateList）是字表里
  * 确定的字形，同样原样输出，否则「干」「台」这类简繁同形字会被换成用户没有选的字。
  */
 inline bool ShouldConvertCandidateTextToTraditional(bool traditional_character_set, bool japanese_scheme,
+                                                    bool radical_candidate_list, bool zhuyin_scheme = false)
+{
+    return traditional_character_set && !japanese_scheme && !zhuyin_scheme && !radical_candidate_list;
+}
+
+inline bool ShouldConvertCandidateTextToTraditional(bool traditional_character_set, SchemeType scheme,
                                                     bool radical_candidate_list)
 {
-    return traditional_character_set && !japanese_scheme && !radical_candidate_list;
+    return ShouldConvertCandidateTextToTraditional(traditional_character_set, scheme == SchemeType::JapaneseRomaji,
+                                                   radical_candidate_list, scheme == SchemeType::Zhuyin);
 }
 
 /**
- * 当前候选列表的内容会不会随简繁字形变：英文状态（english_input_mode）、日语方案、U 模式拆字列表下不变，
- * 切换字形后不必换写法。
+ * 当前候选列表的内容会不会随简繁字形变：英文状态（english_input_mode）、日语方案、注音方案、
+ * U 模式拆字列表下不变，切换字形后不必换写法。
  */
-inline bool CandidateListFollowsCharacterSet(bool japanese_scheme, bool radical_candidate_list, bool english_input_mode)
+inline bool CandidateListFollowsCharacterSet(bool japanese_scheme, bool radical_candidate_list, bool english_input_mode,
+                                             bool zhuyin_scheme = false)
 {
     return !english_input_mode && ShouldConvertCandidateTextToTraditional(/*traditional_character_set=*/true,
-                                                                          japanese_scheme, radical_candidate_list);
+                                                                          japanese_scheme, radical_candidate_list,
+                                                                          zhuyin_scheme);
+}
+
+inline bool CandidateListFollowsCharacterSet(SchemeType scheme, bool radical_candidate_list, bool english_input_mode)
+{
+    return CandidateListFollowsCharacterSet(scheme == SchemeType::JapaneseRomaji, radical_candidate_list,
+                                            english_input_mode, scheme == SchemeType::Zhuyin);
 }
 
 /**

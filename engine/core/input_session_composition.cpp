@@ -1422,6 +1422,8 @@ void InputSession::apply_pending_sequence()
     case SchemeType::JapaneseRomaji:
         engine_.replace_japanese_raw_input(raw_input, raw_input_with_cases);
         break;
+    case SchemeType::Zhuyin:
+        break;
     }
     clear_pending_sequence();
     online_requests_.invalidate();

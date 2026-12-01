@@ -801,8 +801,8 @@ namespace
 {
 bool ShouldConvertCandidateTextIn(const std::string &character_set, bool radical_candidate_list)
 {
-    const bool japanese_scheme = g_inputSession && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji;
-    return FanyImeIpc::ShouldConvertCandidateTextToTraditional(character_set == "traditional", japanese_scheme,
+    const SchemeType scheme = g_inputSession ? g_inputSession->current_scheme_type() : SchemeType::Quanpin;
+    return FanyImeIpc::ShouldConvertCandidateTextToTraditional(character_set == "traditional", scheme,
                                                                radical_candidate_list);
 }
 
@@ -921,7 +921,11 @@ FanyImeIpc::VariantChoiceScope CurrentVariantChoiceScope(const WordItem &item)
     const bool japanese_scheme =
         item.scheme == SchemeType::JapaneseRomaji ||
         (g_inputSession && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji);
-    return {ShownCandidateCharacterSet() == "traditional", japanese_scheme, IsRadicalCandidateListActive()};
+    const bool zhuyin_scheme =
+        item.scheme == SchemeType::Zhuyin ||
+        (g_inputSession && g_inputSession->current_scheme_type() == SchemeType::Zhuyin);
+    return {ShownCandidateCharacterSet() == "traditional", japanese_scheme, IsRadicalCandidateListActive(),
+            zhuyin_scheme};
 }
 
 WordItem WithFirstTraditionalSpelling(WordItem item)
