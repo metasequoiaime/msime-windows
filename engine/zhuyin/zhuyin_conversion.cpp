@@ -113,8 +113,8 @@ std::vector<Span> convert_filtered(std::size_t count, const std::vector<Span> &p
 
         for (std::size_t end = start + 1; end <= count; ++end)
         {
-            const bool crosses_pin =
-                std::any_of(pins.begin(), pins.end(), [start, end](const Span &pin) { return pin.overlaps(start, end); });
+            const bool crosses_pin = std::any_of(pins.begin(), pins.end(),
+                                                 [start, end](const Span &pin) { return pin.overlaps(start, end); });
             if (crosses_pin)
                 break;
 
@@ -127,8 +127,8 @@ std::vector<Span> convert_filtered(std::size_t count, const std::vector<Span> &p
             if (lookup.status == LookupStatus::Found)
             {
                 const std::int64_t weight = lookup.entry.weight;
-                ConsiderSpan(paths, score,
-                             Span{start, end, std::move(lookup.key), std::move(lookup.entry.text)}, weight);
+                ConsiderSpan(paths, score, Span{start, end, std::move(lookup.key), std::move(lookup.entry.text)},
+                             weight);
             }
             else if (lookup.status == LookupStatus::Missing && end == start + 1)
             {

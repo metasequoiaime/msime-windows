@@ -199,8 +199,7 @@ int ZhuyinCandidateProvider::delete_by_pinyin_and_word(SchemeType, std::string, 
 int ZhuyinCandidateProvider::cache_dynamic_candidate(SchemeType scheme, const std::string &pinyin,
                                                      const std::string &word, CandidateSource source)
 {
-    if (scheme != SchemeType::Zhuyin || pinyin.empty() || word.empty() ||
-        source != CandidateSource::CloudSuggestion)
+    if (scheme != SchemeType::Zhuyin || pinyin.empty() || word.empty() || source != CandidateSource::CloudSuggestion)
     {
         return -1;
     }

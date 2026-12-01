@@ -362,7 +362,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         }
         const bool mid_sentence_ranking = !mid_sentence_ranking_candidates.empty();
         // 日文与注音候选均不写入拼音词库（msime.db）：日文键是罗马音，注音读只读的 msime-zhuyin.db
-        //（初版 kNoMutation），写入拼音日志会在升级回放时污染中文拼音词库（#869）。
+        // （初版 kNoMutation），写入拼音日志会在升级回放时污染中文拼音词库（#869）。
         const bool japanese_candidate = curWordItem.scheme == SchemeType::JapaneseRomaji;
         const bool readonly_scheme_candidate = japanese_candidate || curWordItem.scheme == SchemeType::Zhuyin;
         // 字母词（T恤）也不调频：拼音分表里没有它的行，调频改不到，只会白记选择计数（#1340）。

@@ -136,9 +136,9 @@ inline bool ShouldConvertCandidateTextToTraditional(bool traditional_character_s
 inline bool CandidateListFollowsCharacterSet(bool japanese_scheme, bool radical_candidate_list, bool english_input_mode,
                                              bool zhuyin_scheme = false)
 {
-    return !english_input_mode && ShouldConvertCandidateTextToTraditional(/*traditional_character_set=*/true,
-                                                                          japanese_scheme, radical_candidate_list,
-                                                                          zhuyin_scheme);
+    return !english_input_mode &&
+           ShouldConvertCandidateTextToTraditional(/*traditional_character_set=*/true, japanese_scheme,
+                                                   radical_candidate_list, zhuyin_scheme);
 }
 
 inline bool CandidateListFollowsCharacterSet(SchemeType scheme, bool radical_candidate_list, bool english_input_mode)

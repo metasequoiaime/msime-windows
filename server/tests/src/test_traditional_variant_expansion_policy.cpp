@@ -621,9 +621,9 @@ TEST_CASE(async_insertion_without_conversion_compares_words_only)
     WordItem fu("fu", "复", 8);
     fu.output_text = "復";
     const std::vector<WordItem> items = {tai, fu};
-    for (const auto &settings : {Settings(false), Settings(true, SchemeType::JapaneseRomaji),
-                                 Settings(true, SchemeType::Zhuyin),
-                                 Settings(true, SchemeType::Quanpin, /*radical_candidate_list=*/true)})
+    for (const auto &settings :
+         {Settings(false), Settings(true, SchemeType::JapaneseRomaji), Settings(true, SchemeType::Zhuyin),
+          Settings(true, SchemeType::Quanpin, /*radical_candidate_list=*/true)})
     {
         for (const auto source : kAsyncSources)
         {

@@ -833,11 +833,11 @@ std::pair<std::string, std::string> RankingKeysForCandidate(const WordItem &item
     }
     if (item.scheme == SchemeType::Zhuyin)
     {
-        const std::string key = !item.canonical_pinyin.empty()
-                                    ? item.canonical_pinyin
-                                    : (!item.pinyin.empty()
-                                           ? item.pinyin
-                                           : (g_inputSession ? g_inputSession->get_pinyin_sequence() : std::string{}));
+        const std::string key =
+            !item.canonical_pinyin.empty()
+                ? item.canonical_pinyin
+                : (!item.pinyin.empty() ? item.pinyin
+                                        : (g_inputSession ? g_inputSession->get_pinyin_sequence() : std::string{}));
         return {"zhuyin:" + key, key};
     }
     const std::string context_key = CurrentRankingContextKey();
@@ -1271,9 +1271,9 @@ bool RespellCandidatesForCharacterSetChange()
     if (!g_inputSession || Global::candidate_ui.items.empty() || IsCandidateSubPageActive() ||
         g_candidate_list_character_set == GetConfiguredCharacterSet())
         return false;
-    if (!FanyImeIpc::CandidateListFollowsCharacterSet(
-            g_inputSession->current_scheme_type(),
-            /*radical_candidate_list=*/IsRadicalCandidateListActive(), /*english_input_mode=*/g_english_input_mode))
+    if (!FanyImeIpc::CandidateListFollowsCharacterSet(g_inputSession->current_scheme_type(),
+                                                      /*radical_candidate_list=*/IsRadicalCandidateListActive(),
+                                                      /*english_input_mode=*/g_english_input_mode))
         return false;
     const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();
     if (!owner || !IsPipeActivationCurrent(owner.client_id, owner.activation_epoch))

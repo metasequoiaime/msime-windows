@@ -921,9 +921,8 @@ FanyImeIpc::VariantChoiceScope CurrentVariantChoiceScope(const WordItem &item)
     const bool japanese_scheme =
         item.scheme == SchemeType::JapaneseRomaji ||
         (g_inputSession && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji);
-    const bool zhuyin_scheme =
-        item.scheme == SchemeType::Zhuyin ||
-        (g_inputSession && g_inputSession->current_scheme_type() == SchemeType::Zhuyin);
+    const bool zhuyin_scheme = item.scheme == SchemeType::Zhuyin ||
+                               (g_inputSession && g_inputSession->current_scheme_type() == SchemeType::Zhuyin);
     return {ShownCandidateCharacterSet() == "traditional", japanese_scheme, IsRadicalCandidateListActive(),
             zhuyin_scheme};
 }

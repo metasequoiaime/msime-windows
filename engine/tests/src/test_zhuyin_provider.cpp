@@ -67,8 +67,8 @@ void BuildSampleDb(const std::filesystem::path &path, const std::string &format_
                    const std::vector<const char *> &syllables, const std::vector<RawEntry> &entries)
 {
     sqlite3 *db = nullptr;
-    REQUIRE(sqlite3_open_v2(metasequoia::path_to_utf8(path).c_str(), &db,
-                            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) == SQLITE_OK);
+    REQUIRE(sqlite3_open_v2(metasequoia::path_to_utf8(path).c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
+                            nullptr) == SQLITE_OK);
     char *err = nullptr;
     REQUIRE(sqlite3_exec(db, kSchemaSql, nullptr, nullptr, &err) == SQLITE_OK);
     if (err)
@@ -142,8 +142,7 @@ void TestDictionaryOpenValidationAndQueries()
     REQUIRE(!dict.open(metasequoia::path_to_utf8(no_version), &err));
 
     const auto valid = dir.path / kDefaultFilename;
-    BuildSampleDb(valid, "1",
-                  {"ㄋㄧˇ", "ㄏㄠˇ", "ㄇㄚ˙", "ㄊㄞˊ", "ㄨㄢ"},
+    BuildSampleDb(valid, "1", {"ㄋㄧˇ", "ㄏㄠˇ", "ㄇㄚ˙", "ㄊㄞˊ", "ㄨㄢ"},
                   {
                       {"ㄋㄧˇ", "你", 89941},
                       {"ㄋㄧˇ", "妳", 16127},
@@ -188,13 +187,8 @@ void TestDictionaryOpenValidationAndQueries()
 void TestViterbiConversionRules()
 {
     const std::vector<RawEntry> sample_entries = {
-        {"ㄋㄧˇ", "你", 1000},
-        {"ㄏㄠˇ", "好", 2000},
-        {"ㄋㄧˇ ㄏㄠˇ", "你好", 10},
-        {"ㄇㄚ˙", "嗎", 800},
-        {"ㄊㄞˊ", "臺", 400},
-        {"ㄨㄢ", "灣", 300},
-        {"ㄊㄞˊ ㄨㄢ", "臺灣", 800},
+        {"ㄋㄧˇ", "你", 1000}, {"ㄏㄠˇ", "好", 2000}, {"ㄋㄧˇ ㄏㄠˇ", "你好", 10}, {"ㄇㄚ˙", "嗎", 800},
+        {"ㄊㄞˊ", "臺", 400},  {"ㄨㄢ", "灣", 300},   {"ㄊㄞˊ ㄨㄢ", "臺灣", 800},
     };
 
     auto run = [&](const std::vector<std::string> &syllables, const std::vector<Span> &pins,
@@ -230,7 +224,10 @@ void TestViterbiConversionRules()
     // 2. Equal-length paths decided by summed weight.
     {
         const std::vector<RawEntry> entries = {
-            {"a", "A", 1}, {"b c", "BC", 5}, {"a b", "AB", 9}, {"c", "C", 1},
+            {"a", "A", 1},
+            {"b c", "BC", 5},
+            {"a b", "AB", 9},
+            {"c", "C", 1},
         };
         const auto spans = run({"a", "b", "c"}, {}, entries);
         REQUIRE(spans.size() == 2);
@@ -293,8 +290,7 @@ void TestProviderAndRegistryIntegration()
 {
     TempDir dir("provider_registry");
     const auto db_path = dir.path / kDefaultFilename;
-    BuildSampleDb(db_path, "1",
-                  {"ㄋㄧˇ", "ㄏㄠˇ", "ㄇㄚ˙", "ㄊㄞˊ", "ㄨㄢ"},
+    BuildSampleDb(db_path, "1", {"ㄋㄧˇ", "ㄏㄠˇ", "ㄇㄚ˙", "ㄊㄞˊ", "ㄨㄢ"},
                   {
                       {"ㄋㄧˇ", "你", 89941},
                       {"ㄋㄧˇ", "妳", 16127},

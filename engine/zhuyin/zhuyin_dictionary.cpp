@@ -46,9 +46,9 @@ bool ZhuyinDictionary::open(const std::string &path, std::string *error)
             SQLITE_OK ||
         sqlite3_prepare_v2(db_, "SELECT 1 FROM syllables WHERE syllable = ?1", -1, &has_syllable_stmt_, nullptr) !=
             SQLITE_OK ||
-        sqlite3_prepare_v2(
-            db_, "SELECT text, weight FROM entries WHERE key = ?1 ORDER BY weight DESC, text ASC LIMIT ?2", -1,
-            &lookup_stmt_, nullptr) != SQLITE_OK ||
+        sqlite3_prepare_v2(db_,
+                           "SELECT text, weight FROM entries WHERE key = ?1 ORDER BY weight DESC, text ASC LIMIT ?2",
+                           -1, &lookup_stmt_, nullptr) != SQLITE_OK ||
         sqlite3_prepare_v2(db_, "SELECT 1 FROM entries WHERE key = ?1 AND text = ?2 LIMIT 1", -1, &contains_stmt_,
                            nullptr) != SQLITE_OK)
     {
