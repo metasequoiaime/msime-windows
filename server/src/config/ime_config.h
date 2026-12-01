@@ -318,6 +318,7 @@ SchemeType GetConfiguredInputScheme();
 SchemeType GetConfiguredActiveInputScheme();
 std::string GetConfiguredInputSchemeName();
 bool SetConfiguredInputScheme(const std::string &scheme);
+bool IsZhuyinDictionaryAvailable();
 const std::string &GetConfiguredInputMode();
 bool SetConfiguredInputMode(const std::string &mode);
 bool GetConfiguredTrilingualCycleEnabled();

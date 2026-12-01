@@ -3,6 +3,7 @@
 #include "../schemes/shuangpin_scheme.h"
 #include "../schemes/wubi_scheme.h"
 #include "../schemes/japanese_romaji_scheme.h"
+#include "../schemes/zhuyin_scheme.h"
 #include "../quanpin/quanpin_utils.h"
 #include "../shuangpin/shuangpin_query.h"
 #include "../contracts/direct_helpcode.h"
@@ -48,6 +49,7 @@ ImeSession::ImeSession(SchemeType scheme_type, const ShuangpinProfile &shuangpin
     bind_wubi_scheme();
     bind_shuangpin_scheme();
     bind_quanpin_scheme();
+    bind_zhuyin_scheme();
 }
 
 void ImeSession::configure_shuangpin_scheme(IInputScheme *scheme) const
@@ -78,6 +80,24 @@ void ImeSession::bind_shuangpin_scheme()
 void ImeSession::bind_quanpin_scheme()
 {
     configure_quanpin_scheme(scheme_.get());
+}
+
+void ImeSession::bind_zhuyin_scheme()
+{
+    zhuyin_scheme_ = dynamic_cast<ZhuyinScheme *>(scheme_.get());
+}
+
+bool ImeSession::select_zhuyin_candidate(std::size_t index)
+{
+    if (!zhuyin_scheme_ || !zhuyin_scheme_->select_candidate(index))
+        return false;
+    refresh_candidates();
+    return true;
+}
+
+std::string ImeSession::take_zhuyin_committed()
+{
+    return zhuyin_scheme_ ? zhuyin_scheme_->take_committed() : std::string{};
 }
 
 void ImeSession::set_direct_helpcode_enabled(bool enabled)
@@ -225,6 +245,7 @@ void ImeSession::switch_scheme(SchemeType scheme_type)
     bind_wubi_scheme();
     bind_shuangpin_scheme();
     bind_quanpin_scheme();
+    bind_zhuyin_scheme();
     state_ = CompositionState{};
 }
 
@@ -396,6 +417,14 @@ void ImeSession::replace_japanese_raw_input(const std::string &raw_input, const 
     refresh_candidates();
 }
 
+void ImeSession::replace_zhuyin_raw_input(const std::string &raw_input, const std::string &raw_input_with_cases)
+{
+    if (!zhuyin_scheme_)
+        return;
+    zhuyin_scheme_->set_raw_input(raw_input, raw_input_with_cases);
+    refresh_candidates();
+}
+
 void ImeSession::replace_active_raw_input(const std::string &raw_input, const std::string &raw_input_with_cases)
 {
     switch (scheme_->type())
@@ -413,7 +442,7 @@ void ImeSession::replace_active_raw_input(const std::string &raw_input, const st
         replace_japanese_raw_input(raw_input, raw_input_with_cases);
         return;
     case SchemeType::Zhuyin:
-        // ZhuyinScheme input handling is introduced in PR3; keep switch exhaustive here.
+        replace_zhuyin_raw_input(raw_input, raw_input_with_cases);
         return;
     }
 }
@@ -530,6 +559,20 @@ void ImeSession::refresh_candidates()
         return;
     }
 
+    if (zhuyin_scheme_ != nullptr && zhuyin_scheme_->list_open())
+    {
+        state_.candidates.clear();
+        const auto &rows = zhuyin_scheme_->candidates();
+        state_.candidates.reserve(rows.size());
+        for (const auto &row : rows)
+        {
+            WordItem item(row.key, row.text, 0, CandidateSource::Database, row.key);
+            item.scheme = SchemeType::Zhuyin;
+            state_.candidates.push_back(std::move(item));
+        }
+        return;
+    }
+
     state_.candidates = provider_registry_.resolve(state_.request.scheme).query(state_.request);
     if (wubi_scheme_ == nullptr)
     {
@@ -602,7 +645,7 @@ void ImeSession::refresh_candidates()
     state_.candidates = std::move(leading);
 }
 
-std::unique_ptr<IInputScheme> ImeSession::create_scheme(SchemeType scheme_type) const
+std::unique_ptr<IInputScheme> ImeSession::create_scheme(SchemeType scheme_type)
 {
     switch (scheme_type)
     {
@@ -614,6 +657,8 @@ std::unique_ptr<IInputScheme> ImeSession::create_scheme(SchemeType scheme_type) 
         return std::make_unique<WubiScheme>();
     case SchemeType::JapaneseRomaji:
         return std::make_unique<JapaneseRomajiScheme>();
+    case SchemeType::Zhuyin:
+        return std::make_unique<ZhuyinScheme>(&provider_registry_.zhuyin_provider());
     default:
         throw std::runtime_error("Unknown scheme type.");
     }
