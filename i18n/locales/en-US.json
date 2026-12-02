@@ -460,6 +460,7 @@
   "common.cancel": "Cancel",
   "common.close": "Close",
   "common.confirm": "Confirm",
+  "common.confirm_delete": "Confirm Delete",
   "common.copy": "Copy",
   "common.dark": "Dark",
   "common.delete": "Delete",
@@ -1733,6 +1734,14 @@
   "tsf.langbar.punctuation_desc": "Punctuation",
   "tsf.langbar.punctuation_tooltip": "Chinese/English punctuation",
   "ui.combobox.placeholder": "Select an option",
+  "voice.error_sentence": "{0}.",
+  "voice.error_with_code": "{0} (code {1})",
+  "voice.recognition_failed": "Voice recognition failed: {0}",
+  "voice.request_failed": "Voice recognition request failed: {0}",
+  "voice.runtime_load_failed": "Failed to load local recognition runtime {0} (error {1})",
+  "voice.runtime_missing_file": "Local recognition runtime is missing {0}. Please re-download it in Settings",
+  "voice.runtime_missing_symbol": "Local recognition runtime is missing symbol {0}",
+  "voice.runtime_verify_failed": "Local recognition runtime {0} failed integrity check. Please remove and re-download it in Settings",
   "voice.s_031c1592": "錄音資料無效或超過 20 MiB 上傳限制。",
   "voice.s_04f8cce1": "Recognizing...",
   "voice.s_0537c44c": " 追蹤 ID：",
@@ -1777,5 +1786,7 @@
   "voice.s_e381a576": "已複製",
   "voice.s_e4437cd6": "ASR 模型名為空。",
   "voice.s_ecb629bb": "複製全文",
-  "voice.s_eeb05c74": "重試複製"
+  "voice.s_eeb05c74": "重試複製",
+  "voice.siliconflow_server_error": "{0}. This is an internal SiliconFlow server error; model {1} is officially supported.",
+  "voice.trace_id_suffix": "{0} Trace ID: {1}."
 }

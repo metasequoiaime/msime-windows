@@ -31,24 +31,22 @@ namespace collocation
 const std::vector<CatalogEntry> &Catalog()
 {
     static const std::vector<CatalogEntry> kCatalog = {
-        {kRecommendedModelId, msime::i18n::tr(msime::i18n::StringId::backend_model_s_aa9eb313),
-         msime::i18n::tr(msime::i18n::StringId::backend_model_s_d351915c), L"github.com",
+        {kRecommendedModelId, msime::i18n::StringId::backend_model_s_aa9eb313,
+         msime::i18n::StringId::backend_model_s_d351915c, L"github.com",
          L"/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram",
-         msime::i18n::tr(msime::i18n::StringId::backend_model_s_d0bddc4f), "CC-BY-4.0",
-         msime::i18n::tr(msime::i18n::StringId::backend_model_s_a7041eee), true, L"cnb.cool",
-         L"/amzxyz/rime-wanxiang/-/releases/download/model/wanxiang-lts-zh-hans.gram"},
-        {"zh-hans-t-essay-bgw", msime::i18n::tr(msime::i18n::StringId::backend_model_s_154c2ddc),
-         msime::i18n::tr(msime::i18n::StringId::backend_model_s_aceaf1e3), L"github.com",
+         msime::i18n::StringId::backend_model_s_d0bddc4f, "CC-BY-4.0", msime::i18n::StringId::backend_model_s_a7041eee,
+         true, L"cnb.cool", L"/amzxyz/rime-wanxiang/-/releases/download/model/wanxiang-lts-zh-hans.gram"},
+        {"zh-hans-t-essay-bgw", msime::i18n::StringId::backend_model_s_154c2ddc,
+         msime::i18n::StringId::backend_model_s_aceaf1e3, L"github.com",
          L"/lotem/rime-octagram-data/releases/download/20260712/zh-hans-t-essay-bgw.gram",
-         msime::i18n::tr(msime::i18n::StringId::backend_model_s_9c441196), "LGPL", ""},
-        {"zh-hans-t-essay-bgw-compact", msime::i18n::tr(msime::i18n::StringId::backend_model_s_630302a8),
-         msime::i18n::tr(msime::i18n::StringId::backend_model_s_aceaf1e3), L"github.com",
+         msime::i18n::StringId::backend_model_s_9c441196, "LGPL", std::nullopt},
+        {"zh-hans-t-essay-bgw-compact", msime::i18n::StringId::backend_model_s_630302a8,
+         msime::i18n::StringId::backend_model_s_aceaf1e3, L"github.com",
          L"/lotem/rime-octagram-data/releases/download/20260712/zh-hans-t-essay-bgw-compact.gram",
-         msime::i18n::tr(msime::i18n::StringId::backend_model_s_adc994b0), "LGPL", ""},
-        {"zh-moqi", msime::i18n::tr(msime::i18n::StringId::backend_model_s_ae914074),
-         msime::i18n::tr(msime::i18n::StringId::backend_model_s_9313ebbd), L"raw.githubusercontent.com",
-         L"/gaboolic/rime-frost/master/zh-moqi.gram", msime::i18n::tr(msime::i18n::StringId::backend_model_s_0ae65c9b),
-         "GPL-3.0", msime::i18n::tr(msime::i18n::StringId::backend_model_s_129ebdb8)},
+         msime::i18n::StringId::backend_model_s_adc994b0, "LGPL", std::nullopt},
+        {"zh-moqi", msime::i18n::StringId::backend_model_s_ae914074, msime::i18n::StringId::backend_model_s_9313ebbd,
+         L"raw.githubusercontent.com", L"/gaboolic/rime-frost/master/zh-moqi.gram",
+         msime::i18n::StringId::backend_model_s_0ae65c9b, "GPL-3.0", msime::i18n::StringId::backend_model_s_129ebdb8},
     };
     return kCatalog;
 }
@@ -628,8 +626,8 @@ void WriteNotice(const CatalogEntry &entry, bool imported)
     std::ofstream notice(ModelDirectory(entry.id) / "NOTICE.md", std::ios::binary | std::ios::trunc);
     if (!notice)
         return;
-    const std::string note = entry.license_note == nullptr ? std::string() : std::string(entry.license_note);
-    notice << "# " << entry.display_name << "（" << entry.id << "）\n\n"
+    const std::string note = entry.license_note();
+    notice << "# " << entry.display_name() << "（" << entry.id << "）\n\n"
            << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896) << SourceUrl(entry)
            << (imported ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_71374d01) : "") << "\n"
            << msime::i18n::tr(msime::i18n::StringId::backend_model_s_d2429560) << entry.license
@@ -1121,12 +1119,10 @@ void ApplyPendingUpdates()
 
 // 手填的 id（自备模型、目录收录前就装好的包）不在目录里。八股是 octagram 这套格式的通称，
 // 不属于任何一家，用它兜底比挂一个猜出来的品牌名诚实。
-constexpr const char *kGenericBadge = "八股";
-
 const char *BadgeForModel(const std::string &model_id)
 {
     const CatalogEntry *entry = FindEntry(model_id);
-    return entry == nullptr ? kGenericBadge : entry->badge;
+    return entry == nullptr ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_aceaf1e3) : entry->badge();
 }
 
 bool StartDownload(const std::string &model_id)

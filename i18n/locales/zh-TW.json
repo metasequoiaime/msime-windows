@@ -460,6 +460,7 @@
   "common.cancel": "取消",
   "common.close": "關閉",
   "common.confirm": "確認",
+  "common.confirm_delete": "確認刪除",
   "common.copy": "複製",
   "common.dark": "深色",
   "common.delete": "刪除",
@@ -1733,6 +1734,14 @@
   "tsf.langbar.punctuation_desc": "中英文標點",
   "tsf.langbar.punctuation_tooltip": "中英文標點切換",
   "ui.combobox.placeholder": "請選擇",
+  "voice.error_sentence": "{0}。",
+  "voice.error_with_code": "{0}（錯誤碼 {1}）",
+  "voice.recognition_failed": "語音辨識失敗：{0}",
+  "voice.request_failed": "語音辨識請求失敗：{0}",
+  "voice.runtime_load_failed": "無法載入本機辨識執行庫 {0}（錯誤 {1}）",
+  "voice.runtime_missing_file": "本機辨識執行庫缺少 {0}，請在設定中重新下載",
+  "voice.runtime_missing_symbol": "本機辨識執行庫缺少介面 {0}",
+  "voice.runtime_verify_failed": "本機辨識執行庫 {0} 驗證失敗，請在設定中刪除後重新下載",
   "voice.s_031c1592": "錄音資料無效或超過 20 MiB 上傳限制。",
   "voice.s_04f8cce1": "辨識中...",
   "voice.s_0537c44c": " 追蹤 ID：",
@@ -1777,5 +1786,7 @@
   "voice.s_e381a576": "已複製",
   "voice.s_e4437cd6": "ASR 模型名為空。",
   "voice.s_ecb629bb": "複製全文",
-  "voice.s_eeb05c74": "重試複製"
+  "voice.s_eeb05c74": "重試複製",
+  "voice.siliconflow_server_error": "{0}。這是矽基流動伺服器端內部錯誤，模型名稱 {1} 本身受官方支援。",
+  "voice.trace_id_suffix": "{0} 追蹤 ID：{1}。"
 }

@@ -1,4 +1,4 @@
-; *** Inno Setup Traditional Chinese (Taiwan) overlay on compiler:Default.isl ***
+﻿; *** Inno Setup Traditional Chinese (Taiwan) overlay on compiler:Default.isl ***
 ; UTF-8 without needing external download on CI runners.
 
 [LangOptions]

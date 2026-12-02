@@ -218,7 +218,7 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
 
         std::vector<DropdownOption> options;
         for (const auto &format : ForeignDictionary::Formats())
-            options.push_back({format.label, format.id});
+            options.push_back({format.label(), format.id});
         Dropdown::Options settings;
         settings.minWidth = 200.0f;
         settings.menuAlignLeft = true;

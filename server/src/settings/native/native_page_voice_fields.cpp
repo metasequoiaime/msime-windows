@@ -1191,9 +1191,10 @@ std::wstring AiDefaultModel(const std::string &provider)
 namespace
 {
 // 内置服务商的显示名。注册表里内置项的 name 就是 id，所以这里单独维护一份。
-const std::map<std::string, std::wstring> &BuiltinAiNames()
+// 不缓存已翻译的指针，每次按当前语言解析，确保免重启切换语言后立即同步。
+std::map<std::string, std::wstring> BuiltinAiNames()
 {
-    static const std::map<std::string, std::wstring> names{
+    return {
         {"deepseek", L"DeepSeek"},
         {"openai", L"OpenAI"},
         {"siliconflow", L"SiliconFlow"},
@@ -1208,7 +1209,6 @@ const std::map<std::string, std::wstring> &BuiltinAiNames()
         {"custom", msime::i18n::trw(msime::i18n::StringId::settings_voice_s_9d9ec9f0)},
         {"jev", L"Jev (TypeSafe)"},
     };
-    return names;
 }
 
 // 出厂默认值来自 ai_provider_store，配置层与设置页读同一份表。
@@ -1257,8 +1257,9 @@ std::wstring AiProviderLabel(const std::string &provider, const Json *providers)
         if (!text.empty() && text != provider)
             return Widen(text);
     }
-    const auto known = BuiltinAiNames().find(provider);
-    return known != BuiltinAiNames().end() ? known->second : Widen(provider);
+    const auto names = BuiltinAiNames();
+    const auto known = names.find(provider);
+    return known != names.end() ? known->second : Widen(provider);
 }
 
 std::vector<std::pair<std::string, std::wstring>> AiProviderChoices(const Json *providers, const std::string &mode)
@@ -1268,7 +1269,8 @@ std::vector<std::pair<std::string, std::wstring>> AiProviderChoices(const Json *
         // Jev 是另一种联想模式，不参与生成式服务商列表。
         return id == "jev" && mode == "generate";
     };
-    for (const auto &[id, name] : BuiltinAiNames())
+    const auto names = BuiltinAiNames();
+    for (const auto &[id, name] : names)
     {
         if (skip(id))
             continue;
@@ -1281,7 +1283,7 @@ std::vector<std::pair<std::string, std::wstring>> AiProviderChoices(const Json *
             if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_string())
                 continue;
             const std::string id = entry["id"].get<std::string>();
-            if (id.empty() || skip(id) || BuiltinAiNames().count(id) != 0)
+            if (id.empty() || skip(id) || names.count(id) != 0)
                 continue;
             choices.emplace_back(id, AiProviderLabel(id, providers));
         }

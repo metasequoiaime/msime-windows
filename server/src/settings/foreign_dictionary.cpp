@@ -764,12 +764,12 @@ void ParseLibimeBinary(const std::string &bytes, std::vector<Entry> &entries)
 const std::vector<Format> &Formats()
 {
     static const std::vector<Format> formats = {
-        {"rime", msime::i18n::trw(msime::i18n::StringId::backend_dict_s_9f27040b),
-         msime::i18n::trw(msime::i18n::StringId::backend_dict_s_343e605e), L"*.txt;*.yaml;*.yml"},
-        {"libimetxt", msime::i18n::trw(msime::i18n::StringId::backend_dict_s_5e74195f),
-         msime::i18n::trw(msime::i18n::StringId::settings_dict_s_a472d26f), L"*.txt"},
-        {"libimebin", msime::i18n::trw(msime::i18n::StringId::backend_dict_s_e1fa6a31),
-         msime::i18n::trw(msime::i18n::StringId::backend_dict_s_50bfadc9), L"*.dict"},
+        {"rime", msime::i18n::StringId::backend_dict_s_9f27040b, msime::i18n::StringId::backend_dict_s_343e605e,
+         L"*.txt;*.yaml;*.yml"},
+        {"libimetxt", msime::i18n::StringId::backend_dict_s_5e74195f, msime::i18n::StringId::settings_dict_s_a472d26f,
+         L"*.txt"},
+        {"libimebin", msime::i18n::StringId::backend_dict_s_e1fa6a31, msime::i18n::StringId::backend_dict_s_50bfadc9,
+         L"*.dict"},
     };
     return formats;
 }

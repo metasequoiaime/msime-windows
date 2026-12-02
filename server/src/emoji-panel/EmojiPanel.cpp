@@ -360,7 +360,7 @@ const wchar_t *IconForCategory(const std::wstring &title)
         return L"\U0001F389";
     if (title.find(L"Objects") != std::wstring::npos)
         return L"\U0001F4A1";
-    if (title.find(msime::i18n::trw(msime::i18n::StringId::emoji_tab_symbols)) != std::wstring::npos)
+    if (title.find(L"Symbols") != std::wstring::npos)
         return L"\u2764";
     if (title.find(L"Flags") != std::wstring::npos)
         return L"\U0001F3F3";

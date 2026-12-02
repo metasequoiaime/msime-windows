@@ -153,9 +153,37 @@ chinesesimplified.DictBuildStartFailed=无法启动词库生成程序。请确�
 chinesetraditional.DictBuildStartFailed=無法啟動詞庫建置程式。請確認安裝檔完整後重試。
 english.DictBuildStartFailed=Failed to start the dictionary builder. Please verify the installer integrity and retry.
 
+chinesesimplified.DictBuildFailedRetry=生成词库失败（退出码：%1）。%n%n原因写在 %2 的最后一行。常见的是数据目录里的词库文件正被其他程序占用，或磁盘空间不足（约需 350 MB）。%n%n点「重试」重新生成；点「取消」放弃，输入法将没有词库可用。
+chinesetraditional.DictBuildFailedRetry=建置詞庫失敗（結束碼：%1）。%n%n原因記錄於 %2 的最後一行。常見原因為資料目錄中的詞庫檔案正被其他程式佔用，或磁碟空間不足（約需 350 MB）。%n%n點選「重試」重新建置；點選「取消」放棄，輸入法將沒有詞庫可用。
+english.DictBuildFailedRetry=Failed to build dictionaries (exit code: %1).%n%nSee the last line of %2 for details. Common causes include dictionary files in the data folder being locked by another process, or insufficient disk space (about 350 MB required).%n%nClick Retry to try again, or Cancel to abort (the IME will have no dictionaries available).
+
+chinesesimplified.DictBuildFailedAbort=生成词库失败（退出码：%1），详情见 %2。%n请重新运行安装程序。
+chinesetraditional.DictBuildFailedAbort=建置詞庫失敗（結束碼：%1），詳情請見 %2。%n請重新執行安裝程式。
+english.DictBuildFailedAbort=Failed to build dictionaries (exit code: %1). See %2 for details.%nPlease run the installer again.
+
 chinesesimplified.DictReplayStartFailed=无法启动用户词库回放程序。请确认安装文件完整后重试。
 chinesetraditional.DictReplayStartFailed=無法啟動使用者詞庫重播程式。請確認安裝檔完整後重試。
 english.DictReplayStartFailed=Failed to start the user dictionary replay tool. Please verify the installer integrity and retry.
+
+chinesesimplified.DictReplayFailed=用户词库回放失败（退出码：%1）。安装已停止，以避免启动未恢复用户词库的新版本。
+chinesetraditional.DictReplayFailed=使用者詞庫重播失敗（結束碼：%1）。安裝已停止，以避免啟動尚未還原使用者詞庫的新版本。
+english.DictReplayFailed=Failed to replay the user dictionary (exit code: %1). Installation was stopped to avoid launching the new version without restoring your user dictionary.
+
+chinesesimplified.VCRuntimeHeader=这台电脑缺少输入法用到的系统组件，或版本过旧：%n%n● Visual C++ 2015-2022 可再发行组件包（x64），需要 14.%1 或更高版本%n
+chinesetraditional.VCRuntimeHeader=這台電腦缺少輸入法所需的系統元件，或版本過舊：%n%n● Visual C++ 2015-2022 可轉散發套件（x64），需要 14.%1 或更新版本%n
+english.VCRuntimeHeader=This computer is missing a required system component, or the installed version is too old:%n%n● Visual C++ 2015-2022 Redistributable (x64), version 14.%1 or later is required%n
+
+chinesesimplified.VCRuntimeOutdated=   当前已安装 %1，版本过旧，设置页等程序会启动即闪退。%n
+chinesetraditional.VCRuntimeOutdated=   目前已安裝 %1，版本過舊，設定視窗等程式可能會於啟動時閃退。%n
+english.VCRuntimeOutdated=   Currently installed version %1 is outdated; Settings and other components may crash on startup.%n
+
+chinesesimplified.VCRuntimeMissing=   缺少它输入法主程序根本无法启动（提示找不到 VCRUNTIME140.dll 之类）。%n
+chinesetraditional.VCRuntimeMissing=   缺少此元件將導致輸入法主程式無法啟動（提示找不到 VCRUNTIME140.dll 等錯誤）。%n
+english.VCRuntimeMissing=   Without it, the IME cannot start (for example, missing VCRUNTIME140.dll).%n
+
+chinesesimplified.VCRuntimeFooter=   直接下载：%1%n   说明页面：%2%n%n点击「是」直接下载该组件并结束本次安装，装好后重新运行本安装程序；%n点击「否」继续安装（装完仍需自行补齐该组件，输入法才能正常使用）。
+chinesetraditional.VCRuntimeFooter=   直接下載：%1%n   說明頁面：%2%n%n點選「是」直接下載此元件並結束本次安裝，安裝完成後請重新執行本安裝程式；%n點選「否」繼續安裝（完成後仍須自行安裝此元件，輸入法才能正常運作）。
+english.VCRuntimeFooter=   Direct download: %1%n   Info page: %2%n%nClick Yes to download the component and exit setup (re-run this installer afterwards);%nClick No to continue installing (you will still need to install the component before using the IME).
 
 chinesesimplified.ConfigConflictMsg=目标数据目录已有 config.toml，不能覆盖原有配置。请选择其他数据目录。
 chinesetraditional.ConfigConflictMsg=目標資料目錄已有 config.toml，無法覆蓋原有設定。請選擇其他資料目錄。
@@ -446,20 +474,12 @@ begin
   if not NeedsVCRuntime then
     exit;
 
-  Prompt := '这台电脑缺少输入法用到的系统组件，或版本过旧：' + #13#10 + #13#10 +
-    '● Visual C++ 2015-2022 可再发行组件包（x64），需要 14.' +
-    IntToStr(VCRuntimeMinMinor) + ' 或更高版本' + #13#10;
+  Prompt := FmtMessage(CustomMessage('VCRuntimeHeader'), [IntToStr(VCRuntimeMinMinor)]);
   if VCRuntimeVersion <> '' then
-    Prompt := Prompt +
-      '   当前已安装 ' + VCRuntimeVersion + '，版本过旧，设置页等程序会启动即闪退。' + #13#10
+    Prompt := Prompt + FmtMessage(CustomMessage('VCRuntimeOutdated'), [VCRuntimeVersion])
   else
-    Prompt := Prompt +
-      '   缺少它输入法主程序根本无法启动（提示找不到 VCRUNTIME140.dll 之类）。' + #13#10;
-  Prompt := Prompt +
-    '   直接下载：' + VCRuntimeDirectUrl + #13#10 +
-    '   说明页面：' + VCRuntimeDownloadUrl + #13#10 + #13#10 +
-    '点击「是」直接下载该组件并结束本次安装，装好后重新运行本安装程序；' + #13#10 +
-    '点击「否」继续安装（装完仍需自行补齐该组件，输入法才能正常使用）。';
+    Prompt := Prompt + CustomMessage('VCRuntimeMissing');
+  Prompt := Prompt + FmtMessage(CustomMessage('VCRuntimeFooter'), [VCRuntimeDirectUrl, VCRuntimeDownloadUrl]);
 
   { 静默安装（CI、企业批量部署）不该被一个对话框卡住：默认继续，缺什么已经写进日志了。}
   if
@@ -1559,8 +1579,7 @@ begin
       WizardForm.ProgressGauge.Style := npbstNormal;
     end;
     if not Started then
-      RaiseException(
-        '无法启动词库生成程序。请确认安装文件完整后重试。');
+      RaiseException(CustomMessage('DictBuildStartFailed'));
     if ResultCode = 0 then
     begin
       Log('Dictionary build completed successfully.');
@@ -1569,14 +1588,10 @@ begin
     Log('Dictionary build failed with exit code ' + IntToStr(ResultCode) + '.');
   { 静默安装没人点按钮，默认取消，不能无限重试。}
   until SuppressibleMsgBox(
-    '生成词库失败（退出码：' + IntToStr(ResultCode) + '）。' + #13#10 + #13#10 +
-    '原因写在 ' + LogPath + ' 的最后一行。常见的是数据目录里的词库文件正被其他程序占用，' +
-    '或磁盘空间不足（约需 350 MB）。' + #13#10 + #13#10 +
-    '点「重试」重新生成；点「取消」放弃，输入法将没有词库可用。',
+    FmtMessage(CustomMessage('DictBuildFailedRetry'), [IntToStr(ResultCode), LogPath]),
     mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY;
   RaiseException(
-    '生成词库失败（退出码：' + IntToStr(ResultCode) + '），详情见 ' + LogPath + '。' + #13#10 +
-    '请重新运行安装程序。');
+    FmtMessage(CustomMessage('DictBuildFailedAbort'), [IntToStr(ResultCode), LogPath]));
 end;
 
 procedure ReplayUserDictionary;
@@ -1603,13 +1618,11 @@ begin
     ewWaitUntilTerminated,
     ResultCode
   ) then
-    RaiseException(
-      '无法启动用户词库回放程序。请确认安装文件完整后重试。');
+    RaiseException(CustomMessage('DictReplayStartFailed'));
 
   if ResultCode <> 0 then
     RaiseException(
-      '用户词库回放失败（退出码：' + IntToStr(ResultCode) +
-      '）。安装已停止，以避免启动未恢复用户词库的新版本。');
+      FmtMessage(CustomMessage('DictReplayFailed'), [IntToStr(ResultCode)]));
   Log('User dictionary replay completed successfully.');
 end;
 

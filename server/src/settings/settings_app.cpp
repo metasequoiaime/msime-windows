@@ -413,7 +413,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
     for (const auto &preset : VoiceInput::BuiltinPolishPromptPresets())
     {
         polish_presets.push_back({{"id", std::string(preset.id)},
-                                  {"name", std::string(preset.name)},
+                                  {"name", std::string(preset.name())},
                                   {"prompt", std::string(preset.prompt)}});
     }
     // 规则位取不门控视图：总开关关闭时复选框仍要展示用户已存的勾选；
@@ -548,8 +548,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
                  for (const auto &entry : collocation::Catalog())
                  {
                      catalog.push_back(nlohmann::json{{"id", entry.id},
-                                                      {"displayName", entry.display_name},
-                                                      {"sizeHint", entry.size_hint},
+                                                      {"displayName", entry.display_name()},
+                                                      {"sizeHint", entry.size_hint()},
                                                       {"license", entry.license},
                                                       {"url", collocation::SourceUrl(entry)}});
                  }

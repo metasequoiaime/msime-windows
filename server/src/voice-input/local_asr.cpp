@@ -174,13 +174,11 @@ std::string LoadRuntimeLocked()
         HandleGuard file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
         if (file.get() == INVALID_HANDLE_VALUE)
-            return std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_c4e1a281)) + library.name +
-                   std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_9d44e3e8));
+            return msime::i18n::format(msime::i18n::StringId::voice_runtime_missing_file, {library.name});
         LARGE_INTEGER size{};
         if (!GetFileSizeEx(file.get(), &size) || size.QuadPart != library.size ||
             Sha256Hex(file.get()) != library.sha256)
-            return std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_37bedd71)) + library.name +
-                   std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_627335d2));
+            return msime::i18n::format(msime::i18n::StringId::voice_runtime_verify_failed, {library.name});
         locks.push_back(std::move(file));
     }
     HMODULE sherpa = nullptr;
@@ -190,16 +188,15 @@ std::string LoadRuntimeLocked()
         HMODULE module =
             LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
         if (!module)
-            return std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_6c5c3947)) + library.name +
-                   std::string(msime::i18n::tr(msime::i18n::StringId::voice_s_ab5a1c60)) +
-                   std::to_string(GetLastError()) + "）";
+            return msime::i18n::format(msime::i18n::StringId::voice_runtime_load_failed,
+                                       {library.name, std::to_string(GetLastError())});
         sherpa = module; // 最后一个是 sherpa-onnx-c-api.dll
     }
     SherpaApi api;
 #define MSIME_SHERPA_BIND(name)                                                                                        \
     api.name = reinterpret_cast<decltype(api.name)>(GetProcAddress(sherpa, #name));                                    \
     if (!api.name)                                                                                                     \
-        return std::string("本地识别运行库缺少接口 ") + #name;
+        return msime::i18n::format(msime::i18n::StringId::voice_runtime_missing_symbol, { #name });
     MSIME_SHERPA_FUNCTIONS(MSIME_SHERPA_BIND)
 #undef MSIME_SHERPA_BIND
     g_api = api;

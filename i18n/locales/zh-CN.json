@@ -460,6 +460,7 @@
   "common.cancel": "取消",
   "common.close": "关闭",
   "common.confirm": "确认",
+  "common.confirm_delete": "确认删除",
   "common.copy": "复制",
   "common.dark": "深色",
   "common.delete": "删除",
@@ -1733,6 +1734,14 @@
   "tsf.langbar.punctuation_desc": "中英文标点",
   "tsf.langbar.punctuation_tooltip": "中英文标点切换",
   "ui.combobox.placeholder": "请选择",
+  "voice.error_sentence": "{0}。",
+  "voice.error_with_code": "{0}（code {1}）",
+  "voice.recognition_failed": "语音识别失败：{0}",
+  "voice.request_failed": "语音识别请求失败：{0}",
+  "voice.runtime_load_failed": "无法载入本地识别运行库 {0}（错误 {1}）",
+  "voice.runtime_missing_file": "本地识别运行库缺少 {0}，请在设置里重新下载",
+  "voice.runtime_missing_symbol": "本地识别运行库缺少接口 {0}",
+  "voice.runtime_verify_failed": "本地识别运行库 {0} 校验失败，请在设置里删除后重新下载",
   "voice.s_031c1592": "录音数据无效或超过 20 MiB 上传限制。",
   "voice.s_04f8cce1": "识别中...",
   "voice.s_0537c44c": " 追踪 ID：",
@@ -1777,5 +1786,7 @@
   "voice.s_e381a576": "已复制",
   "voice.s_e4437cd6": "ASR 模型名为空。",
   "voice.s_ecb629bb": "复制全文",
-  "voice.s_eeb05c74": "重试复制"
+  "voice.s_eeb05c74": "重试复制",
+  "voice.siliconflow_server_error": "{0}。这是硅基流动服务端内部错误，模型名 {1} 本身是官方支持的。",
+  "voice.trace_id_suffix": "{0} 追踪 ID：{1}。"
 }

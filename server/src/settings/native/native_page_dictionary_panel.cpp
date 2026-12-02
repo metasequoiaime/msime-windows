@@ -1630,8 +1630,8 @@ void DictionaryPanel::ImportForeign(const std::string &format, const std::string
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
         return;
     const std::wstring title =
-        std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_70b20820)) + info->label;
-    const COMDLG_FILTERSPEC filters[] = {{info->filterName, info->filterPattern},
+        std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_70b20820)) + info->label();
+    const COMDLG_FILTERSPEC filters[] = {{info->filterName(), info->filterPattern},
                                          {msime::i18n::trw(msime::i18n::StringId::common_all_files), L"*.*"}};
     dialog->SetTitle(title.c_str());
     dialog->SetFileTypes(ARRAYSIZE(filters), filters);

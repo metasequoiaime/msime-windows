@@ -339,10 +339,10 @@ std::string ResolvePolishModel(const VoiceInputConfig &config)
 const std::vector<PolishPromptPreset> &BuiltinPolishPromptPresets()
 {
     static const std::vector<PolishPromptPreset> presets = {
-        {"cleanup", msime::i18n::tr(msime::i18n::StringId::voice_s_879f033d), kCleanupPrompt},
-        {"faithful", msime::i18n::tr(msime::i18n::StringId::voice_s_d1fc81f6), kFaithfulPrompt},
-        {"zh2en", msime::i18n::tr(msime::i18n::StringId::voice_s_8d3a9608), kZh2enPrompt},
-        {"casual", msime::i18n::tr(msime::i18n::StringId::voice_s_98c20a29), kCasualPrompt},
+        {"cleanup", msime::i18n::StringId::voice_s_879f033d, kCleanupPrompt},
+        {"faithful", msime::i18n::StringId::voice_s_d1fc81f6, kFaithfulPrompt},
+        {"zh2en", msime::i18n::StringId::voice_s_8d3a9608, kZh2enPrompt},
+        {"casual", msime::i18n::StringId::voice_s_98c20a29, kCasualPrompt},
     };
     return presets;
 }

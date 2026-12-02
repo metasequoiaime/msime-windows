@@ -1188,21 +1188,21 @@ class DetailTable : public msimeui::Visual
     void Render(msimeui::DeviceResources &dr) override
     {
         const Palette &p = CurrentPalette();
-        static const wchar_t *kHeaders[] = {msime::i18n::trw(msime::i18n::StringId::settings_stats_s_b6fed9af),
-                                            msime::i18n::trw(msime::i18n::StringId::settings_stats_s_10f48e5a),
-                                            msime::i18n::trw(msime::i18n::StringId::tray_chinese),
-                                            msime::i18n::trw(msime::i18n::StringId::tray_english),
-                                            msime::i18n::trw(msime::i18n::StringId::settings_stats_s_7a4dc825),
-                                            msime::i18n::trw(msime::i18n::StringId::settings_stats_s_fb470f9c),
-                                            msime::i18n::trw(msime::i18n::StringId::settings_stats_s_1a26edf9),
-                                            msime::i18n::trw(msime::i18n::StringId::settings_stats_s_8c0daf7f),
-                                            msime::i18n::trw(msime::i18n::StringId::settings_stats_s_f2fdffbb),
-                                            msime::i18n::trw(msime::i18n::StringId::settings_stats_s_42b15c31)};
+        static constexpr msime::i18n::StringId kHeaderIds[] = {msime::i18n::StringId::settings_stats_s_b6fed9af,
+                                                               msime::i18n::StringId::settings_stats_s_10f48e5a,
+                                                               msime::i18n::StringId::tray_chinese,
+                                                               msime::i18n::StringId::tray_english,
+                                                               msime::i18n::StringId::settings_stats_s_7a4dc825,
+                                                               msime::i18n::StringId::settings_stats_s_fb470f9c,
+                                                               msime::i18n::StringId::settings_stats_s_1a26edf9,
+                                                               msime::i18n::StringId::settings_stats_s_8c0daf7f,
+                                                               msime::i18n::StringId::settings_stats_s_f2fdffbb,
+                                                               msime::i18n::StringId::settings_stats_s_42b15c31};
         constexpr size_t kColumns = 10;
         // Column widths: max-content plus a share of the spare width.
         float widths[kColumns] = {};
         for (size_t c = 0; c < kColumns; ++c)
-            widths[c] = MeasureTextWidth(kHeaders[c], HeaderStyle()) + 16.0f;
+            widths[c] = MeasureTextWidth(msime::i18n::trw(kHeaderIds[c]), HeaderStyle()) + 16.0f;
         for (const auto &row : rows_)
         {
             for (size_t c = 0; c < kColumns && c < row.size(); ++c)
@@ -1225,7 +1225,8 @@ class DetailTable : public msimeui::Visual
         const float header = HeaderHeight();
         for (size_t c = 0; c < kColumns; ++c)
         {
-            DrawTextInRect(dr, kHeaders[c], HeaderStyle(), {x + 8.0f, y, widths[c], header - border}, p.textSubtle);
+            DrawTextInRect(dr, msime::i18n::trw(kHeaderIds[c]), HeaderStyle(),
+                           {x + 8.0f, y, widths[c], header - border}, p.textSubtle);
             x += widths[c];
         }
         FillRect(dr, {bounds_.x, y + header - border, bounds_.width, border}, p.tableBorder);
@@ -1496,11 +1497,10 @@ struct StatsState
         const int64_t values[] = {JsonInt(categoriesJson, "cjk"), JsonInt(categoriesJson, "latin"),
                                   JsonInt(categoriesJson, "digit"), JsonInt(categoriesJson, "punct"),
                                   JsonInt(categoriesJson, "other")};
-        static const wchar_t *kNames[] = {msime::i18n::trw(msime::i18n::StringId::tray_chinese),
-                                          msime::i18n::trw(msime::i18n::StringId::tray_english),
-                                          msime::i18n::trw(msime::i18n::StringId::settings_stats_s_7a4dc825),
-                                          msime::i18n::trw(msime::i18n::StringId::settings_stats_s_fb470f9c),
-                                          msime::i18n::trw(msime::i18n::StringId::settings_stats_s_1a26edf9)};
+        static constexpr msime::i18n::StringId kNameIds[] = {
+            msime::i18n::StringId::tray_chinese, msime::i18n::StringId::tray_english,
+            msime::i18n::StringId::settings_stats_s_7a4dc825, msime::i18n::StringId::settings_stats_s_fb470f9c,
+            msime::i18n::StringId::settings_stats_s_1a26edf9};
         int64_t total = 0;
         for (int64_t v : values)
             total += v;
@@ -1510,7 +1510,7 @@ struct StatsState
             const float fraction = total > 0 ? static_cast<float>(values[i]) / static_cast<float>(total) : 0.0f;
             const int64_t percent = total > 0 ? static_cast<int64_t>(std::floor(fraction * 100.0f + 0.5f)) : 0;
             categoryRows.push_back(
-                {kNames[i], total > 0 ? fraction : 0.0f,
+                {msime::i18n::trw(kNameIds[i]), total > 0 ? fraction : 0.0f,
                  FormatNumber(static_cast<double>(values[i])) +
                      std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_33d5038a)) +
                      std::to_wstring(percent) + L"%"});
