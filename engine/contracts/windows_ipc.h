@@ -373,7 +373,8 @@ constexpr std::uint32_t CompositionRestored = 14;
 constexpr std::uint32_t TrilingualCycle = 15;
 // Highest opcode a live Server may send. Local-only sentinels are larger and
 // must never be accepted as a Server frame.
-constexpr std::uint32_t MaxKnown = TrilingualCycle;
+constexpr std::uint32_t QuickPhraseFrame = 16;
+constexpr std::uint32_t MaxKnown = QuickPhraseFrame;
 // Local-only result. It is never sent over the pipe and must never be
 // interpreted as candidate text to commit.
 constexpr std::uint32_t TransportUnavailable = static_cast<std::uint32_t>(-1);
@@ -516,7 +517,8 @@ constexpr std::uint32_t DirectHelpcodeEndTriggerChanged = 41;
 constexpr std::uint32_t CancelComposition = 42;
 // VoiceInsertReceipt capability, payload encoded by voice_insert_receipt.h.
 constexpr std::uint32_t InsertVoiceText = CancelComposition + 1;
-constexpr std::uint32_t MaxKnown = InsertVoiceText;
+constexpr std::uint32_t QuickPhraseFrame = 44;
+constexpr std::uint32_t MaxKnown = QuickPhraseFrame;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

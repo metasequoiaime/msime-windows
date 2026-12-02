@@ -12,6 +12,14 @@ part of the same contract, rather than being re-created in each host.
 `product_lock.py` contains the shared product-lock primitives used by the three platform locks.
 See [`product_lock.md`](product_lock.md) for the vendoring and byte-equality rule.
 
+## Long quick phrases
+
+`LongQuickPhrase` negotiates UTF-8 candidate commits up to 65,536 bytes. LFs count after newline normalization.
+Replies and worker clicks keep their original envelopes. A short selection uses the ordinary UTF-16 commit.
+A `QuickPhraseFrame` carries a transfer ID, focus token, total byte length, byte offset and payload. Receivers
+acknowledge each window on the same reverse pipe and decode UTF-8 only after reassembly. A keyboard
+transfer also retains its original request ID. See `quick_phrase_pipe.h` for the binary layout and limits.
+
 ## Main handshake
 
 Reverse endpoints retain their 16-byte hello and PipeReady acknowledgement. Once both endpoints are registered, the new client sends the existing 304-byte ClientHello with:
