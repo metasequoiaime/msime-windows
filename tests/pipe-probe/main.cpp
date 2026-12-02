@@ -1,5 +1,8 @@
 #include <Windows.h>
 #include "ipc_negotiation.h"
+#include "quick_phrase_pipe.h"
+
+#include <cstring>
 
 #include <iostream>
 #include <stdexcept>
@@ -73,7 +76,56 @@ void Require(bool condition, const char *message)
         throw std::runtime_error(message);
 }
 
-void Probe(unsigned sequence, bool legacy, bool incompatible, bool character_set_shortcut = false)
+// CI seeds its staging copy of msime.db with two phrases under the same code.
+void ProbeQuickPhrase(Pipe &main, Pipe &replies, uint64_t client, uint64_t focus, bool allow_long)
+{
+    FanyImeNamedpipeData key{};
+    key.client_id = client;
+    key.request_id = focus;
+    for (const char ch : std::string("Kmsimeqptest"))
+    {
+        ++key.request_id;
+        key.keycode = ch == 'K' ? 'K' : ch - 'a' + 'A';
+        key.wch = ch;
+        key.modifiers_down = FanyImePipeFlags::UiLess | (ch == 'K' ? 1u : 0u);
+        main.Write(key);
+        const auto reply = replies.Read<FanyImeNamedpipeDataToTsf>();
+        Require(reply.msg_type == FanyImeReplyType::UiLessComposition && reply.request_id == key.request_id,
+                "Quick phrase preedit or candidate page missing");
+    }
+
+    ++key.request_id;
+    key.keycode = VK_SPACE;
+    key.wch = L' ';
+    main.Write(key);
+    QuickPhrasePipe::Receiver receiver;
+    for (;;)
+    {
+        const auto reply = replies.Read<FanyImeNamedpipeDataToTsf>();
+        Require(reply.request_id == key.request_id, "Quick phrase commit lost its request ID");
+        if (!allow_long)
+        {
+            Require(reply.msg_type == FanyImeReplyType::Normal && std::wstring(reply.candidate_string) == L"short",
+                    "Client without long commits could not select the short phrase");
+            return;
+        }
+        Require(reply.msg_type == FanyImeReplyType::QuickPhraseFrame, "Missing long quick phrase commit frame");
+        QuickPhrasePipe::Frame frame;
+        std::memcpy(&frame, reply.candidate_string, sizeof(frame));
+        const auto state = receiver.Append(frame, focus, GetTickCount64());
+        Require(state != QuickPhrasePipe::Result::Invalid, "Invalid long quick phrase commit frame");
+        if (state == QuickPhrasePipe::Result::Complete || state == QuickPhrasePipe::Result::AckWindow)
+            replies.Write(receiver.Acknowledge());
+        if (state == QuickPhrasePipe::Result::Complete)
+        {
+            const std::string tail = "\t\n\xF0\x9F\x98\x80\xE6\x9C\xAB";
+            Require(receiver.Bytes() == std::string(65536 - tail.size(), 'a') + tail, "Full quick phrase differs");
+            return;
+        }
+    }
+}
+
+void Probe(unsigned sequence, bool legacy, bool incompatible, uint32_t optional_caps = 0, bool phrase_fixture = false)
 {
     const auto client = (static_cast<std::uint64_t>(GetCurrentProcessId()) << 32) | sequence;
     Pipe replies(FANY_IME_TO_TSF_NAMED_PIPE);
@@ -90,9 +142,7 @@ void Probe(unsigned sequence, bool legacy, bool incompatible, bool character_set
             "Worker endpoint was not registered");
 
     Pipe main(FANY_IME_NAMED_PIPE);
-    auto hello = FanyImeProtocol::Hello(
-        client, sequence,
-        FanyImeProtocol::Capabilities | (character_set_shortcut ? FanyImeProtocol::CharacterSetShortcut : 0u));
+    auto hello = FanyImeProtocol::Hello(client, sequence, FanyImeProtocol::Capabilities | optional_caps);
     if (legacy)
     {
         hello = {};
@@ -113,9 +163,9 @@ void Probe(unsigned sequence, bool legacy, bool incompatible, bool character_set
             return;
         }
         Require(FanyImeProtocol::AcceptReply(acknowledgement, sequence), "Versioned registration failed");
-        Require(((FanyImeProtocol::ReplyCapabilities(acknowledgement) & FanyImeProtocol::CharacterSetShortcut) != 0) ==
-                    character_set_shortcut,
-                "Character-set shortcut capability was not negotiated correctly");
+        constexpr auto optional = FanyImeProtocol::CharacterSetShortcut | FanyImeProtocol::LongQuickPhrase;
+        Require((FanyImeProtocol::ReplyCapabilities(acknowledgement) & optional) == optional_caps,
+                "Optional probe capabilities were not negotiated correctly");
     }
 
     FanyImeNamedpipeData activation{};
@@ -135,11 +185,14 @@ void Probe(unsigned sequence, bool legacy, bool incompatible, bool character_set
         }
     }
     Require(activated, "Compatible client did not reach the active session barrier");
+    if (phrase_fixture)
+        ProbeQuickPhrase(main, replies, client, activation.request_id,
+                         (optional_caps & FanyImeProtocol::LongQuickPhrase) != 0);
     activation.event_type = FanyImePipeEventType::ClientDeactivated;
     main.Write(activation);
 }
 
-int main()
+int main(int argc, char **argv)
 {
     try
     {
@@ -147,7 +200,13 @@ int main()
         Probe(2, true, false);
         Probe(3, false, true);
         Probe(4, false, false); // reconnect after the rejected client
-        Probe(5, false, false, true);
+        Probe(5, false, false, FanyImeProtocol::CharacterSetShortcut);
+        if (argc == 2 && std::string(argv[1]) == "--quick-phrase")
+        {
+            Probe(6, false, false, FanyImeProtocol::LongQuickPhrase, true);
+            Probe(7, false, false, 0, true);
+            std::cout << "65,536-byte quick phrase and short-only client passed\n";
+        }
         std::cout << "Real Server: new client, legacy client, version rejection, reconnect and optional shortcut capability passed\n";
         return 0;
     }
