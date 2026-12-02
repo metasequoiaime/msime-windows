@@ -347,6 +347,10 @@ jobs:
         run: ./installer/tests/cloud-choice.ps1
       - name: Test that bundled skins back up changed user copies before overwriting
         run: ./installer/tests/bundled-skins.ps1
+      - name: Check that uninstall asks by default and keeps data for reinstall
+        run: python ./installer/tests/test_uninstall_keep_data.py
+      - name: Test that silent uninstall keeps user data only with /KEEPDATA
+        run: ./installer/tests/uninstall-keep-data.ps1
       - name: Test that upgrades keep the desktop neural model and sc.lm older packages shipped
         run: ./installer/tests/retired-models.ps1
       - name: Stop local packaging after failed component builds

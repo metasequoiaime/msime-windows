@@ -125,6 +125,7 @@ pwsh -File ./Prepare-PackageFiles.ps1 -TargetVersion 1.2.3 -RepoRoot .. `
 - 旧版安装器不管目录里原来有什么都写标记，所以只有旧标记（没有那一行）的目录不能再信：覆盖安装、换目录和卸载都只按 `IsShippedAppDataItem` / `IsRuntimeAppDataItem` / `IsPreservedAppDataItem` 名单删输入法自己的条目，`assets`、`logs`、`skins` 这种通用目录名（以及已退役的 `html`）只删输入法写进去的部分，最后目录空了才删目录。包里新增顶层文件要同步 `IsShippedAppDataItem`，`tests/package-files.ps1` 会拿真实打出的 `app_data` 核对；Server 在数据目录根下新写文件要同步 `IsRuntimeAppDataItem`
 - 仓库 `skins\` 下的外部皮肤（除 `default\` 和素材授权为 `UNVERIFIED*` 的）随包装到 `skins\<id>`，完整包和轻量包都带，卸载不删。`Prepare-PackageFiles.ps1` 同时写出 `bundled_skins.manifest`（每行 `id|相对路径|sha256`），安装器在 `PrepareToInstall` 里拿它核对用户机器上的同名目录：文件集合和内容完全一致就直接覆盖，否则先改名成 `<id>.bak`（已有就 `<id>.2.bak`……，不覆盖旧备份）再装。Server 扫描皮肤时跳过 `*.bak` 目录。`tests/bundled-skins.ps1` 把这段 Pascal 编进探针安装器真跑一遍
 - 静默安装用 `/DATADIR="D:\MetasequoiaIME"` 指定；该值在 `PrepareToInstall` 里和向导页走同一套换子目录和校验
+- 卸载时先问要不要同时删除用户数据，默认「否」保留：不调用 `RemoveDataDir`，改由 `RemoveRuntimeAppDataItems` 只删 `IsRuntimeAppDataItem` 名单上的运行期条目（剪贴板历史、诊断日志、数据库日志文件等；只有旧标记的目录里，`logs` 只删诊断日志），用户数据、出厂词库和名单外的文件原样留下（默认位置下旧版 WebView2 的缓存目录照旧清掉），注册表里的 `DataDir` 照旧由 `uninsdeletevalue` 删掉。静默卸载（`/SILENT`、`/VERYSILENT`）不问，照旧删除；要保留就加 `/KEEPDATA`（不分大小写），交互卸载带它也直接保留。保留后重装：数据在默认位置时自动接上；在别处时，要在向导的「选择数据位置」页选回那个目录，静默重装要带 `/DATADIR=`。`tests/uninstall-keep-data.ps1` 用探针安装器真跑静默卸载和保留后的重装，按相对路径与 SHA256 核对目录前后是否一致；交互卸载的弹框点不了，由 `tests/test_uninstall_keep_data.py` 守住默认按钮和生产接线
 
 ### 云候选安装矩阵
 
