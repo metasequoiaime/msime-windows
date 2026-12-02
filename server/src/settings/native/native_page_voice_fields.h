@@ -329,4 +329,5 @@ struct ActiveAiConfig
 };
 ActiveAiConfig ReadActiveAiConfig(const SettingsModel &model);
 bool AiProviderIsJev(const std::string &provider);
+std::wstring AiTokenPlaceholder(const std::string &provider);
 } // namespace native_settings::voice_fields

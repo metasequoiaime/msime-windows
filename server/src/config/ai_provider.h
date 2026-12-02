@@ -23,6 +23,13 @@ inline bool ProviderUsesToken(std::string_view provider)
     return provider != "ollama";
 }
 
+// Key 为空时必须拦下、不发请求的服务商。ollama 不用 Token；custom 的 Token 可选，留空时请求不带 Authorization 头。
+// jev 的 Token 也可选，但官方端点必须带 Token，由 Jev::Client 判断，所以调用方都先单独处理 jev。
+inline bool ProviderRequiresToken(std::string_view provider)
+{
+    return provider != "ollama" && provider != "custom";
+}
+
 // 实际随请求发出的 Token。不用 Token 的服务商一律为空，配置里残留的旧值不会被发出去。
 inline std::string RequestToken(std::string_view provider, const std::string &token)
 {
