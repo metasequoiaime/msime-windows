@@ -12,6 +12,7 @@
 #include "ipc/candidate_translation_policy.h"
 #include "ipc/candidate_commit_guard_policy.h"
 #include "ipc/input_key_policy.h"
+#include "ipc/original_input_candidate_policy.h"
 #include "engine/contracts/date_time_input.h"
 #include "engine/contracts/dictionary_lookup_keys.h"
 #include "engine/local_modes/v_mode_query.h"
@@ -1679,8 +1680,11 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                 // 造词途中按标点收尾时，前面各段也要都是首位才算命中（同 ProcessSelectionKey）。
                 const auto &creating_word = GlobalIme::composition.creating_word;
                 const bool prior_segments_first = !creating_word.active || creating_word.all_segments_first;
-                MsimeStats::RecordCandidateSelection(prior_segments_first && ui.page_index == 0 &&
-                                                     committed_index_in_page == 0);
+                const bool original_row_first =
+                    !ui.items.empty() && FanyImeIpc::IsOriginalInputCandidate(ui.items.front());
+                MsimeStats::RecordCandidateSelection(prior_segments_first &&
+                                                     FanyImeIpc::IsFirstPageFirstBehindOriginalRow(
+                                                         original_row_first, ui.page_index, committed_index_in_page));
             }
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
         }

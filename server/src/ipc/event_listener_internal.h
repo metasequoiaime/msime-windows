@@ -174,11 +174,6 @@ std::string CandidateOutputText(const WordItem &item);
 std::vector<WordItem> WithTraditionalVariants(std::vector<WordItem> items);
 // 同 WithTraditionalVariants，字形取 character_set（"traditional" 或 "simplified"），不读配置。
 std::vector<WordItem> WithTraditionalVariantsFor(std::vector<WordItem> items, const std::string &character_set);
-// 在每组写法只占一项的列表上做 reorder（apply_fixed_positions、place_quick_phrases 这类按 word 删插的
-// 重排），再按组页时的字形重新展开（规则见 FanyImeIpc::ReorderAsOneItemPerWord）。items 可以是已展开的
-// ui.items；不做简转繁时等于直接 reorder(items)。
-void ReorderCandidatesAsOneItemPerWord(std::vector<WordItem> &items,
-                                       const std::function<void(std::vector<WordItem> &)> &reorder);
 // 当前候选列表组页时的字形、方案、U 模式拆字列表状态与繁体写法地区，交给 FanyImeIpc 里填写法与判定
 // 异步插入的纯函数。
 FanyImeIpc::CandidateSpellingSettings CandidateListSpellingSettings();
@@ -297,7 +292,7 @@ void EnqueueLearnQuickPhraseOrderTask(const std::string &code, const std::string
 // 混输英文槽位的调频。selected_index 为空：选中了占槽位的英文（english_index），按名次前移；
 // 否则越过了英文选了 selected_index 处的候选，英文后退一位。
 void EnqueueLearnEnglishSlotTask(const std::string &code, int english_index, std::optional<int> selected_index,
-                                 uint64_t client_id, uint64_t activation_epoch);
+                                 int max_slot, uint64_t client_id, uint64_t activation_epoch);
 // 日期时间格式的调频：选中了 format_id（WordItem::pinyin）那种格式。
 void EnqueueLearnDateTimeOrderTask(const std::string &format_id, uint64_t client_id, uint64_t activation_epoch);
 // 从用户日志库查繁体写法记录的查询函数。每次调用都在调用线程上查日志库。

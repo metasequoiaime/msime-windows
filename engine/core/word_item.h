@@ -95,6 +95,8 @@ struct WordItem
     // 同一个底词展开出的第几项：0 是这个底词在列表里留下的第一项，大于 0 是紧跟在它后面的其余写法。
     // 由同一处展开填，槽位计数、异步候选插入位置与调频前的过滤据此把一组写法当成一个候选。
     int variant_rank = 0;
+    // 大写字母开头时放在首位的原样输入那一行。只有它置位；排位、写法展开、调频与首词统计据此把它排除在外。
+    bool original_input = false;
 
     WordItem() = default;
     WordItem(std::string pinyin_value, std::string word_value, std::int64_t weight_value,
