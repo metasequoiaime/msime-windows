@@ -1731,6 +1731,78 @@ TEST_CASE(floating_toolbar_auto_hide_defaults_and_round_trips)
     fs::remove_all(unique_root, ec);
 }
 
+TEST_CASE(floating_toolbar_handwriting_defaults_off_in_both_templates)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto working_path =
+        std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+        "server/assets/config/config.toml";
+    std::ifstream development(working_path, std::ios::binary);
+    REQUIRE(static_cast<bool>(development));
+    const std::string working((std::istreambuf_iterator<char>(development)), {});
+    for (const std::string *text : {&installed, &working})
+    {
+        const auto parsed = toml::parse(*text);
+        REQUIRE(!parsed["general"]["floating_toolbar_handwriting"].value_or(true));
+    }
+}
+
+TEST_CASE(floating_toolbar_handwriting_item_defaults_off_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        WriteText(data_dir / L"config.toml", "[general]\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarItems().handwriting);
+
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("screen_keyboard", true));
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("settings", false));
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("handwriting", true));
+        REQUIRE(GetConfiguredFloatingToolbarItems().handwriting);
+        REQUIRE(toml::parse(ReadText(data_dir / L"config.toml"))["general"]["floating_toolbar_handwriting"].value_or(
+            false));
+
+        InitImeConfig();
+        REQUIRE(GetConfiguredFloatingToolbarItems().handwriting);
+        REQUIRE(GetConfiguredFloatingToolbarItems().screen_keyboard);
+        REQUIRE(!GetConfiguredFloatingToolbarItems().settings);
+        REQUIRE(GetConfiguredFloatingToolbarItems().fullwidth);
+        REQUIRE(GetConfiguredFloatingToolbarItems().punctuation);
+        REQUIRE(GetConfiguredFloatingToolbarItems().character_set);
+        REQUIRE(GetConfiguredFloatingToolbarItems().emoji);
+
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("handwriting", false));
+        REQUIRE(!toml::parse(ReadText(data_dir / L"config.toml"))["general"]["floating_toolbar_handwriting"].value_or(
+            true));
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarItems().handwriting);
+        REQUIRE(GetConfiguredFloatingToolbarItems().screen_keyboard);
+        REQUIRE(!GetConfiguredFloatingToolbarItems().settings);
+
+        WriteText(data_dir / L"config.toml", "[general]\nfloating_toolbar_handwriting = true\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredFloatingToolbarItems().handwriting);
+
+        WriteText(data_dir / L"config.toml", "[general]\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarItems().handwriting);
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 // DeepSeek 思考强度：两个出厂模板都带键且默认 disabled（缺键会在升级合并时丢掉用户的选择），
 // 缺键和非法值回退到 disabled，非法写入被拒且不落盘，合法值能往返。
 TEST_CASE(deepseek_thinking_levels_default_disabled_and_round_trip)

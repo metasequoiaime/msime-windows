@@ -86,6 +86,7 @@ constexpr ToolbarIcon kIconSimplified = {0xE88D, L"简"};
 constexpr ToolbarIcon kIconTraditional = {0xE88C, L"繁"};
 constexpr ToolbarIcon kIconEmoji = {0xE76E, L"表"};
 constexpr ToolbarIcon kIconKeyboard = {0xE765, L"键"};
+constexpr ToolbarIcon kIconHandwriting = {0xEE56, L"手"};
 constexpr ToolbarIcon kIconSettings = {0xE713, L"设"};
 
 float ToolbarUserScale()
@@ -666,6 +667,10 @@ void FloatingToolbarPresenter::RebuildScene()
     if (items.screen_keyboard)
     {
         specs.push_back(GlyphSpec("screen_keyboard", "", kIconKeyboard, []() { OpenKeyboardPanelApplication(); }));
+    }
+    if (items.handwriting)
+    {
+        specs.push_back(GlyphSpec("handwriting", "", kIconHandwriting, []() { OpenHandwritingPanelApplication(); }));
     }
     if (items.settings)
     {

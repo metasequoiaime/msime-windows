@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <type_traits>
 
 // partials/floating-toolbar.html + modules/floating-toolbar.ts + floating-toolbar.css.
 namespace native_settings
@@ -13,8 +15,10 @@ namespace
 using skinpreview::Band;
 using skinpreview::FlushCard;
 
-const char *const kToolbarItems[6] = {"fullwidth", "punctuation",     "character_set",
-                                      "emoji",     "screen_keyboard", "settings"};
+const char *const kToolbarItems[] = {"fullwidth",       "punctuation", "character_set", "emoji",
+                                     "screen_keyboard", "handwriting", "settings"};
+static_assert(std::size(kToolbarItems) == std::extent_v<decltype(skinpreview::ToolbarPreview::Options::items)>,
+              "toolbar item keys and preview item flags must have the same length");
 
 D2D1_COLOR_F DividerColor()
 {
@@ -231,8 +235,11 @@ VisualPtr BuildFloatingToolbarPage(PageContext &context)
     components->Add(MakeRow(L"工具栏组件", L"勾选要显示在悬浮工具栏中的功能", nullptr));
     auto list = std::make_shared<Column>(0.0f);
     list->Add(std::make_shared<RequiredOption>());
-    const wchar_t *labels[6] = {L"全角 / 半角", L"中英文标点", L"简繁切换", L"表情与符号", L"屏幕键盘", L"设置"};
-    for (int i = 0; i < 6; ++i)
+    const wchar_t *labels[] = {L"全角 / 半角", L"中英文标点", L"简繁切换", L"表情与符号",
+                               L"屏幕键盘",    L"手写识别板", L"设置"};
+    static_assert(std::size(labels) == std::size(kToolbarItems),
+                  "toolbar labels and toolbar item keys must have the same length");
+    for (size_t i = 0; i < std::size(labels); ++i)
     {
         list->Add(std::make_shared<Divider>(Divider::Kind::Option));
         list->Add(BindCheck(context, labels[i], std::string("general.floating_toolbar_") + kToolbarItems[i]));
@@ -253,7 +260,7 @@ VisualPtr BuildFloatingToolbarPage(PageContext &context)
         options.iconSize = iconSize > 0.0 ? static_cast<float>(iconSize) : 22.0f;
         options.shadow = model->GetBool("general.floating_toolbar_shadow", true);
         options.centered = true;
-        for (int i = 0; i < 6; ++i)
+        for (size_t i = 0; i < std::size(kToolbarItems); ++i)
             options.items[i] =
                 model->GetBool(std::string("general.floating_toolbar_") + kToolbarItems[i], options.items[i]);
         toolbar->Set(skinpreview::ResolveToolbarLook(*model, skin,
