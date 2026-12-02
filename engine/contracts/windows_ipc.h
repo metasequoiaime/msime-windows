@@ -182,6 +182,14 @@ constexpr std::uint32_t HorizontalArrowSelection = 0x01000000u;
 // turned the feature on and CompositionRestore was negotiated; the Server strips it before any key-modifier policy
 // runs.
 constexpr std::uint32_t DirectHelpcodeEndTriggerRewrite = 0x00800000u;
+// KeyEvent only: a letter typed right after a paging key whose group turns on the paging helpcode trigger
+// (PagingHelpcodeKeysChanged), or Backspace over a short end helpcode block (FanyImePagingHelpcode::
+// IsHelpcodeBackspaceAt). The DLL does not edit its buffer for such a key and applies the reply instead. The Server
+// then always answers CompositionRestored: the letter either opened an end helpcode block or was inserted as usual;
+// the Backspace either went back to the spelling and page the paging trigger left, or deleted one character. The DLL
+// only sets it after the Server turned the feature on and CompositionRestore was negotiated; the Server strips it
+// before any key-modifier policy runs.
+constexpr std::uint32_t PagingHelpcodeRewrite = 0x00400000u;
 
 constexpr std::uint32_t EncodeImeSwitchCapsLockSnapshot(bool enabled)
 {
@@ -516,7 +524,14 @@ constexpr std::uint32_t DirectHelpcodeEndTriggerChanged = 41;
 constexpr std::uint32_t CancelComposition = 42;
 // VoiceInsertReceipt capability, payload encoded by voice_insert_receipt.h.
 constexpr std::uint32_t InsertVoiceText = CancelComposition + 1;
-constexpr std::uint32_t MaxKnown = InsertVoiceText;
+// Which paging key groups turn the next letter into an end helpcode (helpcode.paging_helpcode_*, intersected with
+// the enabled general.paging_* groups). Payload one character, FanyImePagingHelpcode::PayloadFor: '0' plus bit 1
+// '-'/'=', bit 2 ','/'.', bit 4 '['/']', bit 8 Tab, bit 16 PageUp/PageDown; "0" when the active scheme has no
+// helpcode to filter with. The DLL then sends the letter right after such a paging key, and Backspace over a short end
+// block, with FanyImePipeFlags::PagingHelpcodeRewrite and rebuilds its buffer from the CompositionRestored reply.
+// Older DLLs ignore the opcode and keep treating the letter as pinyin.
+constexpr std::uint32_t PagingHelpcodeKeysChanged = 44;
+constexpr std::uint32_t MaxKnown = PagingHelpcodeKeysChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

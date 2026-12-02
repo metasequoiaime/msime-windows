@@ -497,6 +497,17 @@ quanpin_helpcode = true
 quanpin_helpcode_schema = "ziranma"
 # 是否在候选窗口中显示全拼辅助码
 show_qp_helpcode_in_candidate_window = true
+# 翻页键触发辅助码：翻过页（不在第一页）之后接着敲的字母不再当拼音，而是末尾辅助码，相当于在输入末尾补了
+# 末尾辅助码的引导键（如 ulpb 翻页后敲 x 就是 ulpb|x），一码重排、两码筛选。按翻页键分组各一个开关，只在
+# 对应的翻页键本身开着（上面的 paging_*）时生效。与末尾、句中、直接辅助码的触发方式独立，可以同时开着：
+# 双拼要开着双拼辅助码或直接辅助码，前面是一个个完整音节（直接触发时末尾已有的单码会挪进来当第一码，万象式
+# 直接辅助码下各音节的辅码会先删掉）；全拼要开着全拼辅助码，每一节都是完整拼音。退格删掉这个辅码时回到翻页
+# 时的输入和那一页
+paging_helpcode_minus_equal = false
+paging_helpcode_comma_period = false
+paging_helpcode_brackets = false
+paging_helpcode_tab = false
+paging_helpcode_page_up_down = false
 
 #
 # Quanpin

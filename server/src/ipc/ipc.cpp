@@ -1881,6 +1881,9 @@ void BroadcastConfiguredInputModeState(uint64_t excluded_input_mode_client_id)
     BroadcastToTsfWorkerThreadViaNamedpipe(
         Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeEndTriggerChanged,
         FormatDirectHelpcodeEndTriggerWorkerPayload());
+    // 生效的翻页触发组随方案变（日语模式、换到五笔时为 0），切换输入模式时一并重发。
+    BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::PagingHelpcodeKeysChanged,
+                                           FormatPagingHelpcodeWorkerPayload());
     BroadcastToTsfWorkerThreadViaNamedpipe(
         Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeUppercaseChanged,
         FormatMidSentenceHelpcodeUppercaseWorkerPayload());

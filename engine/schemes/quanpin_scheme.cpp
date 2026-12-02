@@ -1,5 +1,6 @@
 #include "quanpin_scheme.h"
 #include "../common/helpcode_utils.h"
+#include "../contracts/mid_sentence_helpcode.h"
 #include "../quanpin/quanpin_query.h"
 #include "../quanpin/quanpin_utils.h"
 #include "../shuangpin/shuangpin_query.h"
@@ -85,9 +86,50 @@ QueryRequest QuanpinScheme::build_request() const
 {
     QueryRequest request;
     request.scheme = type();
-    request.raw_input_with_cases = raw_input_;
-    request.raw_input.reserve(raw_input_.size());
-    for (const char ch : raw_input_)
+    // 翻页键触发辅助码写进来的末尾段（kEndMarker + 至多两个辅码，见 engine/contracts/paging_helpcode.h）：
+    // 在输入末尾时辅码交给请求按词的首末字筛，段本身从查询用的串里去掉，显示时接回切分末尾；后面又接了
+    // 拼音时只当分隔符。原串留在 raw_input_with_syllable_helpcodes 里给宿主回读，与双拼的末尾段同一约定。
+    std::string typed = raw_input_;
+    const std::size_t marker = raw_input_.find(FanyImeMidSentenceHelpcode::kEndMarker);
+    if (marker != std::string::npos && marker > 0)
+    {
+        std::size_t codes_end = marker + 1;
+        while (codes_end < raw_input_.size() && codes_end - marker - 1 < 2 &&
+               FanyImeMidSentenceHelpcode::IsAsciiLetter(raw_input_[codes_end]))
+        {
+            ++codes_end;
+        }
+        std::string base = raw_input_.substr(0, marker);
+        std::string rest = raw_input_.substr(codes_end);
+        if (rest.empty())
+        {
+            for (std::size_t index = marker + 1; index < codes_end; ++index)
+            {
+                request.end_helpcodes.push_back(
+                    static_cast<char>(std::tolower(static_cast<unsigned char>(raw_input_[index]))));
+            }
+            typed = std::move(base);
+        }
+        else
+        {
+            for (char &ch : rest)
+            {
+                if (ch == FanyImeMidSentenceHelpcode::kEndMarker)
+                {
+                    ch = '\'';
+                }
+            }
+            if (!base.empty() && base.back() != '\'' && rest.front() != '\'')
+            {
+                base.push_back('\'');
+            }
+            typed = base + rest;
+        }
+        request.raw_input_with_syllable_helpcodes = raw_input_;
+    }
+    request.raw_input_with_cases = typed;
+    request.raw_input.reserve(typed.size());
+    for (const char ch : typed)
     {
         request.raw_input.push_back(ch == '\'' ? ch : static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
     }
@@ -144,6 +186,7 @@ QueryRequest QuanpinScheme::build_request() const
         request.raw_segmentation +=
             request.raw_input_with_cases.substr(request.raw_input_with_cases.size() - helpcode_length, helpcode_length);
     }
+    // 末尾段不进切分：显示时由 InputSession 接回（见 QuanpinEndBlock），这里接上会被按首选重建显示的路径再接一遍。
     request.segmentation = request.normalized_segmentation;
 
     request.valid = !request.normalized_input.empty();

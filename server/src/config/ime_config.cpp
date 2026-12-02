@@ -120,6 +120,11 @@ bool g_shuangpin_direct_helpcode_slash = true;
 bool g_shuangpin_direct_helpcode_uppercase = false;
 bool g_shuangpin_direct_helpcode_end_trigger = false;
 bool g_quanpin_helpcode_enabled = true;
+bool g_paging_helpcode_minus_equal = false;
+bool g_paging_helpcode_comma_period = false;
+bool g_paging_helpcode_brackets = false;
+bool g_paging_helpcode_tab = false;
+bool g_paging_helpcode_page_up_down = false;
 std::string g_shuangpin_helpcode_schema = "lantian";
 std::string g_quanpin_helpcode_schema = "lantian";
 bool g_show_shuangpin_helpcode_in_candidate_window = true;
@@ -605,6 +610,11 @@ bool LoadImeConfig()
             g_shuangpin_mid_sentence_helpcode_enabled = false;
         }
         g_quanpin_helpcode_enabled = tbl["helpcode"]["quanpin_helpcode"].value_or(true);
+        g_paging_helpcode_minus_equal = tbl["helpcode"]["paging_helpcode_minus_equal"].value_or(false);
+        g_paging_helpcode_comma_period = tbl["helpcode"]["paging_helpcode_comma_period"].value_or(false);
+        g_paging_helpcode_brackets = tbl["helpcode"]["paging_helpcode_brackets"].value_or(false);
+        g_paging_helpcode_tab = tbl["helpcode"]["paging_helpcode_tab"].value_or(false);
+        g_paging_helpcode_page_up_down = tbl["helpcode"]["paging_helpcode_page_up_down"].value_or(false);
         const std::string shuangpin_helpcode_schema =
             tbl["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string("lantian"));
         g_shuangpin_helpcode_schema =

@@ -4,6 +4,7 @@
 #include "src/config/ime_config.h"
 #include "src/config/ime_config_internal.h"
 #include "engine/common/helpcode_utils.h"
+#include "engine/contracts/paging_helpcode.h"
 #include "engine/quanpin/quanpin_query.h"
 #include "engine/shuangpin/shuangpin_dictionary.h"
 #include "src/ipc/candidate_selection_policy.h"
@@ -1965,6 +1966,195 @@ TEST_CASE(EngineShuangpinDirectHelpcodeEndTriggerRewritesToPlainShuangpin)
     REQUIRE_EQ(FormatDirectHelpcodeEndTriggerWorkerPayload(), std::wstring(L"0"));
     apply(typed);
     REQUIRE(!session.direct_helpcode_end_trigger_prefix(typed).has_value());
+}
+
+TEST_CASE(EnginePagingHelpcodeShuangpinCoexistsWithEveryTrigger)
+{
+    // 翻页键触发辅助码与末尾辅助码（紧跟、引导键）、句中辅助码、万象式直接辅助码都能同时开着：Server 问会话翻页后的
+    // 字母要接在哪个串后面，写进去的末尾段按末尾辅助码筛，选词时整段消耗。
+    struct ReloadConfigOnExit
+    {
+        ~ReloadConfigOnExit()
+        {
+            InitImeConfig();
+        }
+    } reload;
+    ScopedConfigRoot config_root;
+    InitImeConfig();
+    REQUIRE(SetConfiguredInputScheme("shuangpin"));
+    REQUIRE(SetConfiguredShuangpinHelpcodeEnabled(true));
+    REQUIRE(SetConfiguredShuangpinHelpcodeSchema("xiaohe"));
+    REQUIRE(SetConfiguredShuangpinDirectHelpcodeEnabled(false));
+    REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeEnabled(false));
+
+    EngineInputSession session(SchemeType::Shuangpin, GetXiaoheShuangpinProfile());
+    const auto apply = [&session](const std::string &raw) {
+        session.set_pinyin_sequence(raw);
+        session.set_pinyin_sequence_with_cases(raw);
+        session.recompute_candidates();
+    };
+    const auto has_word = [&session](const char *word) {
+        const auto &candidates = session.get_candidates();
+        return std::any_of(candidates.begin(), candidates.end(),
+                           [word](const auto &item) { return item.word == word; });
+    };
+
+    // 出厂全关：TSF 收到 "0"，会话也不收。
+    REQUIRE_EQ(GetConfiguredPagingHelpcodeActiveGroups(), 0u);
+    REQUIRE_EQ(FormatPagingHelpcodeWorkerPayload(), std::wstring(L"0"));
+    apply("nihc");
+    REQUIRE(!session.paging_helpcode_prefix("nihc").has_value());
+
+    // 每组各自开关，翻页键本身关着的组不生效（[ ] 翻页出厂关）。
+    REQUIRE(SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kPageUpDown, true));
+    REQUIRE(SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kBrackets, true));
+    REQUIRE_EQ(GetConfiguredPagingHelpcodeActiveGroups(), FanyImePagingHelpcode::kPageUpDown);
+    REQUIRE(IsConfiguredPagingHelpcodeKey(VK_NEXT) && IsConfiguredPagingHelpcodeKey(VK_PRIOR));
+    REQUIRE(!IsConfiguredPagingHelpcodeKey(VK_OEM_6) && !IsConfiguredPagingHelpcodeKey(VK_OEM_PLUS));
+    REQUIRE(SetConfiguredPagingBracketsEnabled(true));
+    REQUIRE_EQ(GetConfiguredPagingHelpcodeActiveGroups(),
+               FanyImePagingHelpcode::kPageUpDown | FanyImePagingHelpcode::kBrackets);
+    REQUIRE_EQ(FormatPagingHelpcodeWorkerPayload(),
+               std::wstring(1, FanyImePagingHelpcode::PayloadFor<wchar_t>(FanyImePagingHelpcode::kPageUpDown |
+                                                                          FanyImePagingHelpcode::kBrackets)));
+
+    for (const bool direct : {true, false})
+    {
+        // 末尾辅助码紧跟式与引导键式。
+        REQUIRE(SetConfiguredShuangpinHelpcodeDirect(direct));
+        apply("nihc");
+        REQUIRE_EQ(session.paging_helpcode_prefix("nihc").value_or("?"), std::string("nihc|"));
+        // 半个音节：紧跟式下末尾这一键本来就是单码，挪进末尾段当第一码；引导键式下它是声母，不进辅助码。
+        apply("nih");
+        if (direct)
+            REQUIRE_EQ(session.paging_helpcode_prefix("nih").value_or("?"), std::string("ni|h"));
+        else
+            REQUIRE(!session.paging_helpcode_prefix("nih").has_value());
+        // 末尾已经有一段末尾段：接着敲的是它的第二码，不再开新的一段。
+        apply("nihc|f");
+        REQUIRE(!session.paging_helpcode_prefix("nihc|f").has_value());
+
+        // 写进来的末尾段在两种方式下都按末尾辅助码筛，选词时整段消耗。
+        REQUIRE(has_word("拟"));
+        const auto &items = session.get_candidates();
+        const auto found = std::find_if(items.begin(), items.end(), [](const auto &item) { return item.word == "拟"; });
+        const auto picked = *found;
+        const auto transition = session.advance_composition_after_selection(picked.pinyin, picked.word,
+                                                                            picked.canonical_pinyin, picked.scheme);
+        REQUIRE(transition.continues_composition);
+        REQUIRE_EQ(transition.consumed_terminal_helpcode_with_cases, std::string("|f"));
+        REQUIRE_EQ(session.get_pinyin_sequence_with_cases(), std::string("hc"));
+    }
+
+    // 句中辅助码同时开着：前面的句中段照常约束，末尾段接在后面。
+    REQUIRE(SetConfiguredShuangpinHelpcodeDirect(false));
+    REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeEnabled(true));
+    apply("ni`fhc");
+    REQUIRE_EQ(session.paging_helpcode_prefix("ni`fhc").value_or("?"), std::string("ni`fhc|"));
+
+    // 万象式直接辅助码：不需要引导键的开关，前面整理成纯双拼再接末尾段；写进来的末尾段不再交给直接辅助码的解析器。
+    REQUIRE(SetConfiguredShuangpinDirectHelpcodeEnabled(true));
+    REQUIRE(!GetConfiguredShuangpinDirectHelpcodeEndTrigger());
+    REQUIRE(!session.direct_helpcode_end_trigger_prefix("uiui").has_value());
+    apply("uiui");
+    REQUIRE_EQ(session.paging_helpcode_prefix("uiui").value_or("?"), std::string("uiui|"));
+    apply("u");
+    REQUIRE(!session.paging_helpcode_prefix("u").has_value());
+    apply("nihc|f");
+    REQUIRE_EQ(session.get_pinyin_sequence_with_cases(), std::string("nihc|f"));
+    REQUIRE(has_word("拟"));
+
+    // 双拼辅助码与直接辅助码都关掉时没有辅码可筛，整个功能不生效。
+    REQUIRE(SetConfiguredShuangpinDirectHelpcodeEnabled(false));
+    REQUIRE(SetConfiguredShuangpinHelpcodeEnabled(false));
+    REQUIRE_EQ(GetConfiguredPagingHelpcodeActiveGroups(), 0u);
+    apply("nihc");
+    REQUIRE(!session.paging_helpcode_prefix("nihc").has_value());
+}
+
+TEST_CASE(EnginePagingHelpcodeQuanpinRequiresCompletePinyin)
+{
+    // 全拼只有每一节都是完整拼音时才进辅助码；末尾段按辅码筛候选，显示接在切分后面，选词时整段消耗。
+    struct ReloadConfigOnExit
+    {
+        ~ReloadConfigOnExit()
+        {
+            InitImeConfig();
+        }
+    } reload;
+    ScopedConfigRoot config_root;
+    InitImeConfig();
+    REQUIRE(SetConfiguredInputScheme("quanpin"));
+    REQUIRE(SetConfiguredQuanpinHelpcodeEnabled(true));
+    REQUIRE(SetConfiguredQuanpinHelpcodeSchema("xiaohe"));
+    REQUIRE(SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kMinusEqual, true));
+    REQUIRE_EQ(GetConfiguredPagingHelpcodeActiveGroups(), FanyImePagingHelpcode::kMinusEqual);
+
+    EngineInputSession session(SchemeType::Quanpin);
+    const auto apply = [&session](const std::string &raw) {
+        session.set_pinyin_sequence(raw);
+        session.set_pinyin_sequence_with_cases(raw);
+        session.recompute_candidates();
+    };
+    const auto first_code = [&session](const std::string &hanzi) {
+        const std::string annotation = session.get_helpcode_annotation(hanzi, true);
+        return annotation.size() > 1 ? static_cast<char>(std::tolower(static_cast<unsigned char>(annotation[1])))
+                                     : '\0';
+    };
+
+    apply("nihao");
+    REQUIRE_EQ(session.paging_helpcode_prefix("nihao").value_or("?"), std::string("nihao|"));
+    apply("ni'hao");
+    REQUIRE_EQ(session.paging_helpcode_prefix("ni'hao").value_or("?"), std::string("ni'hao|"));
+    // 有一节不是完整拼音（简拼、半个音节、结尾的 '）：字母仍是拼音。
+    for (const std::string partial : {"nih", "ni'h", "nh", "nihao'"})
+    {
+        apply(partial);
+        REQUIRE(!session.paging_helpcode_prefix(partial).has_value());
+    }
+    // 末尾的大写单码挪进末尾段当第一码；已经两码不收；已经有末尾段不收。
+    apply("nihaoX");
+    REQUIRE_EQ(session.paging_helpcode_prefix("nihaoX").value_or("?"), std::string("nihao|x"));
+    apply("nihaoXY");
+    REQUIRE(!session.paging_helpcode_prefix("nihaoXY").has_value());
+
+    // 末尾段：宿主回读原串，显示是切分接上段，候选按「你」的第一码重排（首字或末字对上）。
+    const char code = first_code("你");
+    REQUIRE(code != '\0');
+    const std::string block = std::string("|") + code;
+    apply("nihao" + block);
+    REQUIRE(!session.paging_helpcode_prefix("nihao" + block).has_value());
+    REQUIRE_EQ(session.get_pinyin_sequence_with_cases(), "nihao" + block);
+    REQUIRE_EQ(session.get_pinyin_segmentation_with_cases(), "ni'hao" + block);
+    REQUIRE(session.has_active_helpcode());
+    const auto &reordered = session.get_candidates();
+    REQUIRE(!reordered.empty());
+    const std::string &front = reordered.front().word;
+    REQUIRE(first_code(HelpcodeUtils::get_first_han_char(front)) == code ||
+            first_code(HelpcodeUtils::get_last_han_char(front)) == code);
+
+    // 造词：选「你」消耗末尾段，剩下的拼音不再带着它。
+    const auto found =
+        std::find_if(reordered.begin(), reordered.end(), [](const auto &item) { return item.word == "你"; });
+    REQUIRE(found != reordered.end());
+    const auto picked = *found;
+    const auto transition =
+        session.advance_composition_after_selection(picked.pinyin, picked.word, picked.canonical_pinyin, picked.scheme);
+    REQUIRE(transition.continues_composition);
+    REQUIRE_EQ(transition.consumed_terminal_helpcode_with_cases, block);
+    REQUIRE_EQ(session.get_pinyin_sequence_with_cases(), std::string("hao"));
+    REQUIRE(!session.has_active_helpcode());
+
+    // 末尾段后面又接了拼音：段只当分隔符，后面的拼音照常查。
+    apply("nihao" + block + "ma");
+    REQUIRE_EQ(session.get_pinyin_sequence_with_cases(), "nihao" + block + "ma");
+    REQUIRE(!session.get_candidates().empty());
+
+    // 全拼辅助码关掉时整个功能不生效。
+    REQUIRE(SetConfiguredQuanpinHelpcodeEnabled(false));
+    REQUIRE_EQ(GetConfiguredPagingHelpcodeActiveGroups(), 0u);
+    apply("nihao");
+    REQUIRE(!session.paging_helpcode_prefix("nihao").has_value());
 }
 
 TEST_CASE(EngineShuangpinMidSentenceHelpcodeConstrainsSentenceSources)
