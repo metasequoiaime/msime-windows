@@ -170,7 +170,7 @@ struct Task
     bool session_phrase_permanent = false;
     std::shared_ptr<IInputSession> phrase_session;
     int candidate_one_based_index = 0;
-    // UiCommitCandidateAt：卷轴展开面板里点中的候选的绝对下标与绘制页代次。
+    // UiCommitCandidateAt carries the absolute index and painted page generation from the expanded panel.
     int candidate_absolute_index = 0;
     uint64_t candidate_generation = 0;
     int fixed_position = 0;

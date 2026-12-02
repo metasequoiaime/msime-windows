@@ -136,7 +136,7 @@ TEST_CASE(QuickPhraseImportExportEscapesRoundTrip)
 
 TEST_CASE(QuickPhraseCapacityCountsNewlineCharacters)
 {
-    // 归一化后的 LF 占一个 UTF-8 字节。
+    // Each normalized LF counts as one UTF-8 byte.
     REQUIRE(SettingsDictionary::Validation::ValidQuickPhraseBody(std::string(65534, 'a') + "\n\n"));
     REQUIRE(!SettingsDictionary::Validation::ValidQuickPhraseBody(std::string(65535, 'a') + "\n\n"));
 }
