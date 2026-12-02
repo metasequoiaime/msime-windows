@@ -13,6 +13,15 @@ TEST_CASE(quick_phrase_display_keeps_first_line_and_marks_the_rest)
     REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(std::string("\nabc")), std::string(" \xE2\x86\xB5"));
 }
 
+TEST_CASE(long_quick_phrase_preview_preserves_complete_code_points)
+{
+    const std::string head(197, 'a');
+    const std::string emoji = "\xF0\x9F\x98\x80";
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(head + emoji), head + emoji);
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(head + emoji + "z\nrest"), head + "\xE2\x80\xA6 \xE2\x86\xB5");
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(std::wstring(65536, L'x')), std::wstring(198, L'x') + L"\u2026");
+}
+
 TEST_CASE(radical_reading_annotation_splits_multiple_readings)
 {
     REQUIRE_EQ(FanyImeIpc::ReadingAnnotation("jīng"), std::string("jīng"));

@@ -170,9 +170,9 @@ struct Task
     bool session_phrase_permanent = false;
     std::shared_ptr<IInputSession> phrase_session;
     int candidate_one_based_index = 0;
-    // UiCommitCandidateAt：卷轴展开面板里点中的候选的绝对下标与显示文字。
+    // UiCommitCandidateAt：卷轴展开面板里点中的候选的绝对下标与绘制页代次。
     int candidate_absolute_index = 0;
-    std::wstring candidate_expected_text;
+    uint64_t candidate_generation = 0;
     int fixed_position = 0;
     int page_steps = 0;
     // UiCandidatePageFitted：量的是哪一版候选页、它从哪个绝对下标开始、一行放下了几个。
@@ -774,7 +774,7 @@ void WorkerThread()
             int index_in_page = task.candidate_one_based_index - 1;
             if (task.type == TaskType::UiCommitCandidateAt)
             {
-                index_in_page = MoveToExpandedCandidate(task.candidate_absolute_index, task.candidate_expected_text);
+                index_in_page = MoveToExpandedCandidate(task.candidate_absolute_index, task.candidate_generation);
                 if (index_in_page < 0)
                 {
                     break;
@@ -1675,9 +1675,9 @@ void EnqueueCandidateUiPaging(CandidateUiAction action, int steps)
     pipe_queueCv.notify_one();
 }
 
-void EnqueueCandidateUiCommitAt(int absolute_index, std::wstring expected_text)
+void EnqueueCandidateUiCommitAt(int absolute_index, uint64_t generation)
 {
-    if (!pipe_running || absolute_index < 0 || expected_text.empty())
+    if (!pipe_running || absolute_index < 0 || !generation)
     {
         return;
     }
@@ -1693,7 +1693,7 @@ void EnqueueCandidateUiCommitAt(int absolute_index, std::wstring expected_text)
         task.client_id = owner.client_id;
         task.activation_epoch = owner.activation_epoch;
         task.candidate_absolute_index = absolute_index;
-        task.candidate_expected_text = std::move(expected_text);
+        task.candidate_generation = generation;
         PushTaskLocked(std::move(task));
     }
     pipe_queueCv.notify_one();

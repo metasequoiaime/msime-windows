@@ -90,6 +90,24 @@ std::unique_ptr<CandidatePages> MakePages(FakeSurface &surface, milliseconds wai
 }
 } // namespace
 
+TEST_CASE(expanded_click_resolves_the_full_phrase_from_the_displayed_generation)
+{
+    FakeSurface surface;
+    auto pages = MakePages(surface);
+    const std::string common(512, 'a');
+    auto page = MakePage("template", {common + "1", common + "2"});
+    auto snapshot = std::make_shared<Global::CandidatePageSnapshot>(*page.snapshot);
+    snapshot->expanded_words = {L"a…", L"a…"};
+    page.snapshot = snapshot;
+    pages->Publish(std::move(page));
+    const auto generation = surface.last.generation;
+    auto selected = pages->ExpandedItem(generation, 1);
+    REQUIRE(selected && selected->word == common + "2");
+    REQUIRE(!pages->ExpandedItem(generation, 2));
+    pages->Publish(MakePage("next", {"new"}));
+    REQUIRE(!pages->ExpandedItem(generation, 1));
+}
+
 TEST_CASE(candidate_pages_show_publishes_first_frame)
 {
     FakeSurface surface;

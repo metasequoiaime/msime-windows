@@ -71,8 +71,9 @@ bool BuildTranslationQueryForAnySource(const WordItem &item, EnglishIme::Transla
 {
     // Dictionary keys remain simplified even when the visible candidate is
     // converted to traditional Chinese at render/commit time.
-    const std::string visible = item.word;
-    if (visible.empty())
+    const std::string &visible = item.word;
+    // Dictionary glosses are word lookups. A template body can span a whole document.
+    if (visible.empty() || (item.source == CandidateSource::QuickPhrase && QuickPhraseText::NeedsLongCommit(visible)))
         return false;
     if (item.source == CandidateSource::Emoji || item.source == CandidateSource::Kaomoji ||
         item.source == CandidateSource::Symbol || item.source == CandidateSource::DateTime)
@@ -255,7 +256,7 @@ void EnsureCandidatePageReady()
     BuildCurrentCandidatePage();
 }
 
-std::wstring BuildUiLessCandidatePageW()
+std::wstring BuildUiLessCandidatePageW(size_t budget)
 {
     EnsureCandidatePageReady();
     auto &ui = Global::candidate_ui;
@@ -264,13 +265,30 @@ std::wstring BuildUiLessCandidatePageW()
         BuildCurrentCandidatePage();
     }
     std::wstring page;
-    for (size_t i = 0; i < ui.page_words.size(); ++i)
+    const size_t count = ui.page_words.size();
+    std::vector<std::wstring> previews;
+    size_t needed = count ? count - 1 : 0;
+    for (const auto &word : ui.page_words)
     {
-        if (i != 0)
-        {
+        auto preview = FanyImeIpc::QuickPhraseDisplayText(word);
+        // A literal delimiter would become an extra host-drawn candidate or payload field.
+        std::replace(preview.begin(), preview.end(), L',', L'，');
+        std::replace(preview.begin(), preview.end(), L'\t', L' ');
+        needed += preview.size();
+        previews.push_back(std::move(preview));
+    }
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (i)
             page += L',';
+        if (needed <= budget)
+            page += previews[i];
+        else
+        {
+            const size_t separators = count - i - 1;
+            const size_t left = budget > page.size() + separators ? budget - page.size() - separators : 0;
+            page += FanyImeIpc::ClipPreview(previews[i], left / (count - i));
         }
-        page += FanyImeIpc::QuickPhraseDisplayText(ui.page_words[i]);
     }
     return page;
 }
@@ -811,16 +829,17 @@ PageMoveResult MoveCandidatePage(int offset)
     return PageMoveResult::Unchanged;
 }
 
-int MoveToExpandedCandidate(int absolute_index, const std::wstring &expected_text)
+int MoveToExpandedCandidate(int absolute_index, uint64_t generation)
 {
     auto &ui = Global::candidate_ui;
-    if (ui.page_size <= 0 || expected_text.empty())
+    const auto expected = ExpandedItem(generation, absolute_index);
+    if (ui.page_size <= 0 || !expected)
         return -1;
     const auto matches = [&](size_t index) {
-        return string_to_wstring(FanyImeIpc::QuickPhraseDisplayText(CandidateOutputText(ui.items[index]))) ==
-               expected_text;
+        const auto &item = ui.items[index];
+        return item.source == expected->source && item.pinyin == expected->pinyin && item.word == expected->word &&
+               item.output_text == expected->output_text;
     };
-    // 点下去之后候选可能被异步结果插队；下标对不上时按显示文字重新定位，同字取最靠前的那个。
     size_t index = static_cast<size_t>((std::max)(absolute_index, 0));
     if (index >= ui.items.size() || !matches(index))
     {

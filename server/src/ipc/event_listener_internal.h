@@ -208,7 +208,7 @@ void SyncShuangpinPreeditForms();
 
 // event_listener_candidates.cpp
 void EnsureCandidatePageReady();
-std::wstring BuildUiLessCandidatePageW();
+std::wstring BuildUiLessCandidatePageW(size_t budget = FanyImePipeLimits::CandidateTextMaxLength);
 // 当前页可见候选用于查译文的规范键（与 BuildTranslationQuery 一致：简体底词 / 归一化英文），
 // 供 ApplyCandidateTranslations 判断本批译文改动是否落在当前页上；不能拿已做繁简或大小写转换的
 // page_words 直接比对。
@@ -237,6 +237,7 @@ bool HasCandidatePage();
 void NoteCandidatePagePainted(std::uint64_t generation, bool visible, int shown_count = -1);
 // 最近发布的那一版候选页的代次；还没有发布过时为 0。
 std::uint64_t PublishedCandidatePageGeneration();
+std::optional<WordItem> ExpandedItem(uint64_t generation, int absolute_index);
 void NoteCandidatePageGesture(std::uint64_t generation);
 void NoteCandidatePageVisibility(bool visible);
 
@@ -269,7 +270,7 @@ bool CanExpandCandidatesKeepingPagePosition();
 bool ExpandCandidatesKeepingPagePosition();
 PageMoveResult MoveCandidatePage(int offset);
 // 把当前页挪到卷轴展开面板里点中的那个候选所在的页，返回它在页内的下标；核对不上返回 -1。
-int MoveToExpandedCandidate(int absolute_index, const std::wstring &expected_text);
+int MoveToExpandedCandidate(int absolute_index, uint64_t generation);
 std::pair<std::string, std::string> RankingKeysForCandidate(const WordItem &item);
 // 当前码表版本（input.wubi_schema）对应的调频词库：98、新世纪写自己的表，不能落到 86 表上。
 user_dictionary::DictionaryKind ConfiguredWubiDictionaryKind();
