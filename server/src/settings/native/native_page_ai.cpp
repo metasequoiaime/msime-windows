@@ -95,6 +95,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
     std::shared_ptr<Hideable> providerField;
     std::shared_ptr<Dimmable> limitDimmable;
     std::shared_ptr<Dimmable> thinkingDimmable;
+    std::shared_ptr<Dimmable> candidatePositionDimmable;
     std::shared_ptr<Hideable> promptSection;
     std::shared_ptr<Dropdown> promptSlot;
     std::shared_ptr<InputBox> prompt;
@@ -236,8 +237,8 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         const bool select = mode == "select";
         if (providerField)
             providerField->SetVisible(!select);
-        // Jev 只吃 Token、模型与接口地址；候选数量与思考强度对它没有意义，置灰并挡住输入。
-        for (const auto &dim : {limitDimmable, thinkingDimmable})
+        // Jev 只吃 Token、模型与接口地址；候选数量、思考强度与候选位置对它没有意义，置灰并挡住输入。
+        for (const auto &dim : {limitDimmable, thinkingDimmable, candidatePositionDimmable})
         {
             if (dim)
                 dim->SetDisabled(select || (dim == thinkingDimmable && !ThinkingAvailable()));
@@ -543,6 +544,18 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             MakeDescription(L"请求里是否带 response_format。自动档对本机地址与未知服务不带，"
                             L"只对 OpenAI、DeepSeek 这类原生实现带上。本地模型报 400 时改成兼容模式。"));
         grid->Add(jsonModeColumn);
+
+        auto candidatePosition = BindDropdown(context, "ai_assistant.candidate_position",
+                                              Options({{"page_end", L"首页末尾"}, {"second", L"首选之后"}}));
+        candidatePosition->SetHeight(40.0f);
+        auto candidatePositionColumn = std::make_shared<Field>(L"候选位置", candidatePosition);
+        candidatePositionColumn->Add(
+            MakeDescription(L"AI 联想候选在列表里的位置。首页末尾：放在第一页最后一个普通候选的位置，"
+                            L"第一页末格是表情时紧挨表情前面，第一页没有空位时排到第二页；首选之后：紧跟首选，有云候选"
+                            L"时排在云候选后面，"
+                            L"没有云候选但有英文候选时排在英文后面。"));
+        candidatePositionDimmable = std::make_shared<Dimmable>(candidatePositionColumn);
+        grid->Add(candidatePositionDimmable);
 
         endpoint = GridInput();
         endpoint->SetOnEdited([this](const std::wstring &) { ClearFeedback(); });

@@ -717,6 +717,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"models", ai.models},
             {"providers", ProviderEntriesJson(ai)},
             {"candidate_limit", ai.candidate_limit},
+            {"candidate_position", ai.candidate_position},
             {"thinking", ai.thinking},
             {"json_mode", ai.json_mode},
             {"prompt", ai.prompt},

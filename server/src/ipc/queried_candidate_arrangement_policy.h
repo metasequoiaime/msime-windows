@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/word_item.h"
+#include "candidate_selection_policy.h"
 #include "ordinary_slot_placement_policy.h"
 
 #include <cstddef>
@@ -26,5 +27,15 @@ std::vector<WordItem> ArrangeQueriedCandidates(std::vector<WordItem> items, bool
     items = expand_spellings(std::move(items));
     PlaceQueriedLatinWords(items, page_size);
     return items;
+}
+
+template <typename SpellingExpansion>
+std::vector<WordItem> ArrangeQueriedCandidatesForPage(std::vector<WordItem> items, bool single_letter_input,
+                                                      SpellingExpansion expand_spellings,
+                                                      const EnglishPlacement &placement)
+{
+    return ArrangeWithAiPlacement(
+        ArrangeQueriedCandidates(std::move(items), single_letter_input, expand_spellings, placement.page_size),
+        placement);
 }
 } // namespace FanyImeIpc

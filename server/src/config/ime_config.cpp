@@ -24,6 +24,7 @@
 #include "engine/contracts/input_state_shortcuts.h"
 #include "statistics/stats_store.h"
 #include "voice-input/voice_providers.h"
+#include "ai/ai_candidate_position.h"
 #include "ai/chat_request_params.h"
 #include "cloud/bilibili_translation.h"
 
@@ -1140,6 +1141,9 @@ bool LoadImeConfig()
                                                   g_ai_assistant.provider, g_ai_assistant.providers);
         const int ai_limit = tbl["ai_assistant"]["candidate_limit"].value_or(3);
         g_ai_assistant.candidate_limit = ai_limit >= 1 && ai_limit <= 10 ? ai_limit : 3;
+        g_ai_assistant.candidate_position =
+            std::string(AiAssistant::CandidatePositionSetting(AiAssistant::ParseCandidatePosition(
+                tbl["ai_assistant"]["candidate_position"].value_or(std::string("page_end")))));
         g_ai_assistant.thinking = tbl["ai_assistant"]["thinking"].value_or(std::string("disabled"));
         if (!VoiceInput::IsValidThinkingLevel(g_ai_assistant.thinking))
             g_ai_assistant.thinking = "disabled";

@@ -653,10 +653,10 @@ int EnglishSlotMaximum()
 
 FanyImeIpc::EnglishPlacement CurrentEnglishPlacement(const std::vector<WordItem> &items)
 {
-    FanyImeIpc::EnglishPlacement placement;
     // 每页候选数没有英文时也要给：混输 emoji 的首个靠它放到首页末位。
-    placement.page_size = static_cast<size_t>(EnglishSlotMaximum()) + 1;
-    placement.first_page_count = static_cast<size_t>(GetConfiguredEnglishMixedInputFirstPageCount());
+    FanyImeIpc::EnglishPlacement placement = FanyImeIpc::EnglishPlacementFromSettings(
+        GetConfiguredAiAssistant().candidate_position, GetConfiguredCandidatePageSize(),
+        GetConfiguredEnglishMixedInputFirstPageCount());
     // 没有英文候选就用不上，省掉一次用户库查询。
     if (!g_inputSession || std::none_of(items.begin(), items.end(), [](const WordItem &item) {
             return item.source == CandidateSource::EnglishDictionary;
@@ -1053,14 +1053,14 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
         ApplyFixedPositionsToQueriedCandidates(items);
         PlaceQuickPhrases(items, current_input);
         fixedPosMs = segment.Split();
-        // 异步候选还没回来，字母词也要先在默认位置上；混输开关全关时这里就是它的最终位置。
-        const size_t page_size = CurrentEnglishPlacement(items).page_size;
-        items = FanyImeIpc::ArrangeQueriedCandidates(
+        // 异步候选还没回来，字母词和 AI 候选也要先在默认位置上；混输开关全关时这里就是它的最终位置。
+        const auto english_placement = CurrentEnglishPlacement(items);
+        items = FanyImeIpc::ArrangeQueriedCandidatesForPage(
             std::move(items), g_inputSession->get_pinyin_sequence().size() == 1,
             [&](std::vector<WordItem> queried) {
                 return WithTraditionalVariantsFor(std::move(queried), character_set);
             },
-            page_size);
+            english_placement);
         spelled_by_character_set = true;
     }
 
@@ -1238,7 +1238,8 @@ bool EnsureCandidatePageForComposition(uint64_t client_id, uint64_t activation_e
 
 namespace
 {
-// 只换当前列表的写法，不重新组页：翻页扩展出的候选、已插入的云和 AI 候选、混输结果按原来的先后顺序留着。
+// 只换当前列表的写法，不重新组页：翻页扩展出的候选、已插入的云候选、混输结果按原来的先后顺序留着；AI
+// 候选按归一化规则重摆。
 // 写法全归列表里别的底词的候选（「余」「馀」同在列表时的「馀」）切到繁体时不出现，切回简体也找不回来，
 // 要到下一次组页。高亮回到切换前那个底词的写法组组首，新列表里没有它时落在第一页第一项。
 void RespellCandidateListKeepingHighlight(const std::string &character_set)
@@ -1246,9 +1247,14 @@ void RespellCandidateListKeepingHighlight(const std::string &character_set)
     auto &ui = Global::candidate_ui;
     const size_t highlighted_index = static_cast<size_t>(ui.current_page_start() + ui.selected_index_in_page);
     const bool selection_started = ui.selection_started;
+    const auto placement = CurrentEnglishPlacement(ui.items);
     auto respelled = FanyImeIpc::RespellCandidateList(
-        std::move(ui.items), highlighted_index, ui.page_size,
-        [&](std::vector<WordItem> items) { return WithTraditionalVariantsFor(std::move(items), character_set); });
+        std::move(ui.items), highlighted_index, ui.page_size, [&](std::vector<WordItem> items) {
+            return FanyImeIpc::ExpandedWithAiPlacement(
+                std::move(items), placement, [&](std::vector<WordItem> expanded) {
+                    return WithTraditionalVariantsFor(std::move(expanded), character_set);
+                });
+        });
     ui.set_items(std::move(respelled.items));
     ui.page_index = respelled.highlight.page_index;
     ui.selected_index_in_page = respelled.highlight.index_in_page;
