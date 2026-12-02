@@ -2329,7 +2329,8 @@ json::object ImportQuickPhrase(const json::object &request)
         for (;;)
         {
             const auto separator = line.find('\t', start);
-            fields.push_back(trim(line.substr(start, separator == std::string::npos ? separator : separator - start)));
+            auto field = line.substr(start, separator == std::string::npos ? separator : separator - start);
+            fields.push_back(fields.size() == 1 ? std::move(field) : trim(field));
             if (separator == std::string::npos)
                 break;
             start = separator + 1;
@@ -2350,9 +2351,9 @@ json::object ImportQuickPhrase(const json::object &request)
             append_error(line_no, "编码只能包含英文字母，短语不能为空");
             continue;
         }
-        if (!Validation::QuickPhraseFitsNamedPipe(phrase))
+        if (!Validation::ValidQuickPhraseBody(phrase))
         {
-            append_error(line_no, "快捷短语不能超过 199 个 wchar 字符");
+            append_error(line_no, "快捷短语正文须为有效 UTF-8 文本，最多 65,536 字节");
             continue;
         }
         int weight = 10;
@@ -2472,8 +2473,8 @@ json::object HandleQuickPhrase(const json::object &request)
         phrase = Validation::NormalizeQuickPhraseText(phrase);
     if (!valid_code(code) || IsBlankQuickPhrase(phrase))
         return Result(false, "编码只能包含英文字母，短语不能为空");
-    if ((action == "create" || action == "update") && !Validation::QuickPhraseFitsNamedPipe(phrase))
-        return Result(false, "快捷短语不能超过 199 个 wchar 字符");
+    if ((action == "create" || action == "update") && !Validation::ValidQuickPhraseBody(phrase))
+        return Result(false, "快捷短语正文须为有效 UTF-8 文本，最多 65,536 字节");
     const std::string old_code = StringValue(request, "oldCode");
     const std::string old_phrase = StringValue(request, "oldWord");
     std::string sql;

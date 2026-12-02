@@ -1,6 +1,8 @@
 #include "settings/native/native_page_dictionary_panel.h"
 
 #include "ipc/candidate_display_text.h"
+#include "engine/contracts/quick_phrase_text.h"
+#include "settings/dictionary_validation.h"
 #include "settings/foreign_dictionary.h"
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Window.h"
@@ -1665,6 +1667,17 @@ void DictionaryPanel::OpenDialog(const Entry *row)
     column->Add(MakeDialogTitle(title));
     column->Add(MakeDialogField(codeLabel, dialogCode_));
     column->Add(MakeDialogField(wordLabel, dialogWord_));
+    if (quick)
+    {
+        auto count = std::make_shared<Label>(L"", BodyStyle(), TextRole::Secondary);
+        auto updateCount = [count](const std::wstring &value) {
+            const auto bytes = QuickPhraseText::Normalize(Narrow(value)).size();
+            count->SetText(std::to_wstring(bytes) + L" / 65,536 字节（UTF-8）");
+        };
+        updateCount(dialogWord_->GetText());
+        dialogWord_->Box()->SetOnTextChanged(std::move(updateCount));
+        column->Add(count);
+    }
     column->Add(MakeDialogField(L"权重", dialogWeight_));
     auto actions = std::make_shared<Row>(10.0f);
     actions->SetJustify(Row::Justify::End);
@@ -1691,9 +1704,10 @@ void DictionaryPanel::SaveDialog()
     // 快捷短语保留首尾换行：模板类短语常以空行结尾（#826），Trim 会把它们吃掉。
     const std::wstring word = kind_ == Kind::Quick ? dialogWord_->GetText() : Trim(dialogWord_->GetText());
     const auto weight = ParseWeight(dialogWeight_->GetText());
-    if (kind_ == Kind::Quick && word.size() > 199)
+    if (kind_ == Kind::Quick && !word.empty() &&
+        !SettingsDictionary::Validation::ValidQuickPhraseBody(QuickPhraseText::Normalize(Narrow(word))))
     {
-        context_.host.ShowToast(L"快捷短语不能超过 199 个 wchar 字符", false);
+        context_.host.ShowToast(L"快捷短语正文须为有效 UTF-8 文本，最多 65,536 字节", false);
         return;
     }
     // Number('abc') is NaN, which the page posts and the host contract rejects.

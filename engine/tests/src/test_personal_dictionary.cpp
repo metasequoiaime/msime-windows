@@ -59,6 +59,13 @@ void run()
             "English fixture failed");
     auto paths = prepare_runtime_paths(resources, root / "user", root / "cache", "first");
     require(personal_dictionary_entries(paths).entries.empty(), "New dictionary is not empty");
+    const auto full = std::string(65531, 'a') + "\n\xF0\x9F\x98\x80";
+    PersonalDictionaryEntry full_phrase{PersonalDictionaryKind::QuickPhrase, "template",
+                                        std::string(65531, 'a') + "\r\n\xF0\x9F\x98\x80", 17};
+    const auto validated = validate_personal_dictionary_entry(full_phrase);
+    require(validated.entry && validated.entry->value == full, "Full UTF-8 phrase did not normalize");
+    full_phrase.value += "!";
+    require(!validate_personal_dictionary_entry(full_phrase).entry, "Accepted oversized UTF-8 phrase");
     PersonalDictionaryEntry pinyin{PersonalDictionaryKind::Pinyin, "NI HAO", "拟好", 12345};
     auto normalized = validate_personal_dictionary_entry(pinyin);
     require(normalized.entry && normalized.entry->key == "ni'hao", "Pinyin normalization failed");

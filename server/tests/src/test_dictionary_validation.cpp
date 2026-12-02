@@ -96,14 +96,14 @@ TEST_CASE(DictionaryFullPinyinSegmentsWithoutCorrectingSpelling)
         REQUIRE(!SettingsDictionary::Validation::NormalizeFullPinyin(input, segments, normalized));
 }
 
-TEST_CASE(QuickPhraseValidationMatchesNamedPipeWcharCapacity)
+TEST_CASE(QuickPhraseValidationUsesUtf8Bytes)
 {
-    REQUIRE(SettingsDictionary::Validation::QuickPhraseFitsNamedPipe(std::string(199, 'a')));
-    REQUIRE(!SettingsDictionary::Validation::QuickPhraseFitsNamedPipe(std::string(200, 'a')));
+    REQUIRE(SettingsDictionary::Validation::ValidQuickPhraseBody(std::string(65536, 'a')));
+    REQUIRE(!SettingsDictionary::Validation::ValidQuickPhraseBody(std::string(65537, 'a')));
 
     const std::string emoji = "\xF0\x9F\x98\x80";
-    REQUIRE(SettingsDictionary::Validation::QuickPhraseFitsNamedPipe(std::string(197, 'a') + emoji));
-    REQUIRE(!SettingsDictionary::Validation::QuickPhraseFitsNamedPipe(std::string(198, 'a') + emoji));
+    REQUIRE(SettingsDictionary::Validation::ValidQuickPhraseBody(std::string(65532, 'a') + emoji));
+    REQUIRE(!SettingsDictionary::Validation::ValidQuickPhraseBody(std::string(65533, 'a') + emoji));
 }
 
 TEST_CASE(QuickPhraseNormalizesEveryNewlineFlavorToLf)
@@ -136,9 +136,9 @@ TEST_CASE(QuickPhraseImportExportEscapesRoundTrip)
 
 TEST_CASE(QuickPhraseCapacityCountsNewlineCharacters)
 {
-    // 换行也走命名管道，每个占一个 wchar。
-    REQUIRE(SettingsDictionary::Validation::QuickPhraseFitsNamedPipe(std::string(197, 'a') + "\n\n"));
-    REQUIRE(!SettingsDictionary::Validation::QuickPhraseFitsNamedPipe(std::string(198, 'a') + "\n\n"));
+    // 归一化后的 LF 占一个 UTF-8 字节。
+    REQUIRE(SettingsDictionary::Validation::ValidQuickPhraseBody(std::string(65534, 'a') + "\n\n"));
+    REQUIRE(!SettingsDictionary::Validation::ValidQuickPhraseBody(std::string(65535, 'a') + "\n\n"));
 }
 
 TEST_CASE(CodedDictionaryImportRequiresTabsAndPreservesSpacesInWords)
@@ -867,6 +867,33 @@ class ScopedQuickPhraseDataDir
     std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db_;
 };
 } // namespace
+
+TEST_CASE(QuickPhraseFullTemplateSurvivesExportAndImport)
+{
+    ScopedQuickPhraseDataDir data;
+    const std::string edges = " 模板\t\\\n\n ";
+    const std::string body = std::string(" ") + std::string(65535 - edges.size(), 'a') + edges;
+    const auto apply = [](boost::json::object request) {
+        request["dictionary"] = "quick";
+        return SettingsDictionary::HandleRequest(request);
+    };
+    REQUIRE(apply({{"action", "create"}, {"code", "full"}, {"word", body}, {"weight", 73}}).at("ok").as_bool());
+    REQUIRE(
+        !apply({{"action", "update"}, {"code", "full"}, {"oldCode", "full"}, {"oldWord", body}, {"word", body + "!"}})
+             .at("ok")
+             .as_bool());
+    const auto exported = apply({{"action", "export"}});
+    REQUIRE(exported.at("ok").as_bool());
+    REQUIRE(apply({{"action", "delete"}, {"code", "full"}, {"word", body}, {"oldCode", "full"}, {"oldWord", body}})
+                .at("ok")
+                .as_bool());
+    REQUIRE(apply({{"action", "import"}, {"content", exported.at("content")}}).at("ok").as_bool());
+    const auto query = apply({{"action", "query"}, {"code", "full"}});
+    const auto &rows = query.at("rows").as_array();
+    REQUIRE_EQ(rows.size(), size_t{1});
+    REQUIRE_EQ(std::string(rows[0].as_object().at("word").as_string()), body);
+    REQUIRE_EQ(rows[0].as_object().at("weight").as_int64(), 73);
+}
 
 TEST_CASE(QuickPhraseDuplicateCreateReportsExistingPhrase)
 {
