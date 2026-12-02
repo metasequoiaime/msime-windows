@@ -961,8 +961,9 @@ bool CCompositionProcessorEngine::IsDirectHelpcodeInputKey(UINT uCode, WCHAR wch
             IsMicrosoftShuangpinIngKeyAt(uCode, wch, buffer, length, caret));
 }
 
-// Server 按同一条形状规则改输入串（engine/contracts/date_time_input.h）。看不到 T 模式开没开，只认开头的 T，
-// Server 也一样不看，两边才不会分叉。小键盘数字也算：Server 收到时已经把它归一成主键盘数字。
+// Server 按同一条形状规则改输入串（engine/contracts/date_time_input.h）。开头的 / 和 :、中间留空的段还要看日期时间
+// 模式开没开：Server 用 DateTimeModeChanged 告诉这里同一个值，两边才不会分叉。小键盘数字也算：Server 收到时已经把它
+// 归一成主键盘数字。
 bool CCompositionProcessorEngine::IsDateTimeInputKey(UINT uCode, WCHAR wch, const WCHAR *buffer, DWORD_PTR length,
                                                      DWORD_PTR caret)
 {
@@ -972,7 +973,8 @@ bool CCompositionProcessorEngine::IsDateTimeInputKey(UINT uCode, WCHAR wch, cons
     const bool colon = uCode == VK_OEM_1 && wch == L':';
     return (digit || slash || colon) && buffer != nullptr &&
            FanyImeDateTimeInput::AcceptsAt(buffer, static_cast<std::size_t>(length),
-                                           static_cast<std::size_t>(min(caret, length)), wch);
+                                           static_cast<std::size_t>(min(caret, length)), wch,
+                                           Global::DateTimeModeEnabled.load(std::memory_order_relaxed));
 }
 
 // 只看字符不看键位：主键盘和小键盘的数字、运算符一样收，Server 也只看字符。前缀认哪个由 Server 的

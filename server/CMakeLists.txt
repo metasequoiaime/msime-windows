@@ -300,6 +300,8 @@ set(SRC_FILES
     "./src/english/windows_spell_checker.h"
     "./src/global/globals.h"
     "./src/ipc/candidate_translation_policy.h"
+    "./src/ipc/date_time_input_key.cpp"
+    "./src/ipc/date_time_input_key.h"
     "./src/ipc/event_listener.cpp"
     "./src/ipc/event_listener.h"
     "./src/ipc/event_listener_async_candidates.cpp"

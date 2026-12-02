@@ -33,7 +33,8 @@ bool is_date_time_query(const std::string &input, const LocalDateTime *now = nul
 // 只写年月只给年月的几种，写了秒就不给丢掉秒的格式。
 // 每条候选的 WordItem::pinyin 是它的格式 ID（如 "date:ymd_dash"）。调频、置顶、固定位置都按格式 ID
 // 记：日期文本每天都变，按文字记，明天就对不上了。指定的日期时间沿用同一套 ID，和唤醒词共用学到的顺序。
-std::vector<WordItem> query_date_time(const std::string &input, const LocalDateTime *now = nullptr, int limit = 17);
+// 默认上限要盖住唤醒词的全部日期格式（含周数，18 条），否则末尾的格式会被截掉。
+std::vector<WordItem> query_date_time(const std::string &input, const LocalDateTime *now = nullptr, int limit = 32);
 // 所属的一组格式："date" / "time" / "week"，都不是时为空。rq / riqi / date 同属一组，共用一份学到的
 // 顺序；指定的日期归 "date"，指定的时间和日期加时间归 "time"。
 std::string date_time_category(const std::string &input);

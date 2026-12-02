@@ -131,6 +131,24 @@ target_include_directories(test_focus_activation PRIVATE "${CMAKE_CURRENT_BINARY
 target_compile_features(test_focus_activation PRIVATE cxx_std_17)
 add_test(NAME focus_activation COMMAND test_focus_activation)
 
+# Shift+T sync: the TSF key classifier and the DateTimeModeChanged handler are compiled from the production
+# sources, so a switch hard-wired on or stored inverted fails here; a removed handler branch fails the generator.
+set(date_time_key_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Composition/CompositionProcessorEngine_KeyClassify.cpp")
+set(date_time_worker_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IME/MetasequoiaIME_IpcWorker.cpp")
+set(date_time_ipc_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IPC/Ipc.h")
+set(date_time_fixture_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_date_time_mode_fixture.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${date_time_key_source}" "${date_time_worker_source}" "${date_time_ipc_source}" "${date_time_fixture_generator}")
+execute_process(
+    COMMAND "${Python3_EXECUTABLE}" "${date_time_fixture_generator}"
+        "${date_time_key_source}" "${date_time_worker_source}" "${date_time_ipc_source}"
+        "${CMAKE_CURRENT_BINARY_DIR}/date_time_mode_source.h"
+    COMMAND_ERROR_IS_FATAL ANY)
+add_executable(test_date_time_mode_sync date_time_mode_sync.cpp)
+target_include_directories(test_date_time_mode_sync PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_features(test_date_time_mode_sync PRIVATE cxx_std_17)
+add_test(NAME date_time_mode_sync COMMAND test_date_time_mode_sync)
+
 # Exercise both production extent handlers with clipped and collapsed host rectangles
 set(caret_layout_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Tf/TfTextLayoutSink.cpp")
 set(caret_edit_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Edit/GetTextExtentEditSession.cpp")

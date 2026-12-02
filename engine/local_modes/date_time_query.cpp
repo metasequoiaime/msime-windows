@@ -247,6 +247,48 @@ unsigned weekday_of(unsigned year, unsigned month, unsigned day)
     return static_cast<unsigned>(((days + 4) % 7 + 7) % 7);
 }
 
+// ISO 8601 的周年与周数。周一开始，含 1 月 4 日的那周是第 1 周，所以一年头尾几天会算进相邻年份的周里：
+// 2027-01-01 属于 2026 年第 53 周，周年可能与日历年不同。
+// 一年有 53 周，当且仅当它或前一年的 p 值满足条件；p 是 ISO 周年公式的辅助值，只看年份。
+unsigned iso_weeks_in_year(unsigned year)
+{
+    const auto p = [](unsigned y) { return (y + y / 4 - y / 100 + y / 400) % 7; };
+    return p(year) == 4 || p(year - 1) == 3 ? 53 : 52;
+}
+
+struct IsoWeek
+{
+    unsigned year;
+    unsigned week;
+};
+
+IsoWeek iso_week_of(const LocalDateTime &date)
+{
+    // ISO 的星期从周一算起：周一是 1，周日是 7。
+    const unsigned iso_weekday = (weekday_of(date.year, date.month, date.day) + 6) % 7 + 1;
+    const std::int64_t ordinal = civil_day_number(static_cast<int>(date.year), date.month, date.day) -
+                                 civil_day_number(static_cast<int>(date.year), 1, 1) + 1;
+    IsoWeek iso{date.year, static_cast<unsigned>((ordinal - iso_weekday + 10) / 7)};
+    if (iso.week == 0)
+    {
+        --iso.year;
+        iso.week = iso_weeks_in_year(iso.year);
+    }
+    else if (iso.week > iso_weeks_in_year(iso.year))
+    {
+        ++iso.year;
+        iso.week = 1;
+    }
+    return iso;
+}
+
+// 周数的文本，如「2026年第49周 星期三」。周年取 ISO 的，星期名沿用同组其他格式的 kWeekdays。
+std::string iso_week_text(const LocalDateTime &now)
+{
+    const IsoWeek iso = iso_week_of(now);
+    return format("%u年第%u周 ", iso.year, iso.week) + kWeekdays[weekday_index(now)];
+}
+
 // 一种格式：稳定的 ID 加上按此刻算出的文本。文本为空表示这种格式此刻给不出（农历越出表的范围、
 // 星期天之外的「星期天」、指定日期时间里没写到的部分），候选里跳过它，ID 仍然留在格式表里，学到的
 // 顺序不会因此错位。
@@ -279,7 +321,8 @@ std::vector<DateTimeFormat> date_candidates(const LocalDateTime &now, DateTimePa
     const bool date = parts == DateTimeParts::Now || parts == DateTimeParts::Date;
     const bool date_hm = parts == DateTimeParts::Now;
     const bool year_month = parts == DateTimeParts::YearMonth;
-    // 年月几种排在最后：它们后加，学到的顺序里没记过的格式插回出厂下标，排在后面不会挤动旧顺序。
+    // 年月几种和周数排在最后：它们后加，学到的顺序里没记过的格式插回出厂下标，排在后面不会挤动旧顺序。
+    // 周数只在有日的时候给：年月、时间没有具体的一天，算不出周。
     return {
         {"date:ymd_cn", text_if(date, format("%u年%u月%u日", now.year, now.month, now.day))},
         {"date:ymd_dash", text_if(date, format("%04u-%02u-%02u", now.year, now.month, now.day))},
@@ -308,6 +351,7 @@ std::vector<DateTimeFormat> date_candidates(const LocalDateTime &now, DateTimePa
         {"date:ym_slash", text_if(year_month, format("%04u/%02u", now.year, now.month))},
         {"date:ym_dot", text_if(year_month, format("%04u.%02u", now.year, now.month))},
         {"date:ym_chinese", text_if(year_month, chinese_digits(now.year) + "年" + chinese_number(now.month) + "月")},
+        {"date:iso_week", text_if(date, iso_week_text(now))},
     };
 }
 
@@ -384,18 +428,19 @@ unsigned digits_value(const std::string &text, std::size_t start, std::size_t le
 }
 
 // 只写月日时年份取 today 的；只写时间时日期也取 today 的，但那几种带日期的格式不会给出来。取值不对
-// （13 月、2 月 30 日、25 点）时不认。
+// （13 月、2 月 30 日、25 点）时不认。省略写法留空的段不能当 0 读：年、月要取 today 的，所以先看有没有写，
+// 留空的就保持 value 里 today 的值，时、分、秒则保持初始的 0。
 bool parse_specific(const std::string &body, const LocalDateTime &today, SpecificDateTime &result)
 {
     using FanyImeDateTimeInput::Shape;
     const FanyImeDateTimeInput::Match match = FanyImeDateTimeInput::MatchComplete(body.data(), body.size());
     if (match.shape == Shape::None)
         return false;
-    const auto group = [&](std::size_t index, std::size_t offset = 0, std::size_t length = 0) {
+    const auto written = [&](std::size_t index) { return match.groups[index].length != 0; };
+    const auto group = [&](std::size_t index) {
         const auto &range = match.groups[index];
-        return digits_value(body, range.start + offset, length == 0 ? range.length : length);
+        return digits_value(body, range.start, range.length);
     };
-    const auto optional_group = [&](std::size_t index) { return index < match.group_count ? group(index) : 0U; };
 
     LocalDateTime value = today;
     value.hour = 0;
@@ -406,14 +451,16 @@ bool parse_specific(const std::string &body, const LocalDateTime &today, Specifi
     {
     case Shape::Date:
     case Shape::DateTime:
-        value.year = group(0, 0, 4);
-        value.month = group(0, 4, 2);
-        value.day = group(0, 6, 2);
+        value.year = digits_value(body, match.groups[0].start, 4);
+        value.month = digits_value(body, match.groups[0].start + 4, 2);
+        value.day = digits_value(body, match.groups[0].start + 6, 2);
         if (match.shape == Shape::DateTime)
         {
-            value.hour = group(0, 8, 2);
-            value.minute = optional_group(1);
-            value.second = optional_group(2);
+            value.hour = digits_value(body, match.groups[0].start + 8, 2);
+            if (written(1))
+                value.minute = group(1);
+            if (written(2))
+                value.second = group(2);
             result.parts = match.group_count == 3 ? DateTimeParts::DateTimeWithSeconds : DateTimeParts::DateTime;
         }
         else
@@ -423,8 +470,10 @@ bool parse_specific(const std::string &body, const LocalDateTime &today, Specifi
         break;
     case Shape::YearMonthDay:
     case Shape::YearMonth:
-        value.year = group(0);
-        value.month = group(1);
+        if (written(0))
+            value.year = group(0);
+        if (written(1))
+            value.month = group(1);
         value.day = match.shape == Shape::YearMonthDay ? group(2) : 1;
         result.parts = match.shape == Shape::YearMonthDay ? DateTimeParts::Date : DateTimeParts::YearMonth;
         break;
@@ -435,9 +484,12 @@ bool parse_specific(const std::string &body, const LocalDateTime &today, Specifi
         break;
     case Shape::Time:
         has_date = false;
-        value.hour = group(0);
-        value.minute = group(1);
-        value.second = optional_group(2);
+        if (written(0))
+            value.hour = group(0);
+        if (written(1))
+            value.minute = group(1);
+        if (written(2))
+            value.second = group(2);
         result.parts = match.group_count == 3 ? DateTimeParts::TimeWithSeconds : DateTimeParts::Time;
         break;
     case Shape::None:

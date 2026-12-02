@@ -434,7 +434,7 @@ bool IsRadicalCompositionActive(const std::string &raw)
     return FanyImeIpc::IsRadicalComposition(g_radical_mode_triggered, raw);
 }
 
-// T 后面是小写唤醒词，或者以数字开头的指定日期时间（形状见 engine/contracts/date_time_input.h）。后者
+// T 后面是小写唤醒词，或者以数字、/ 或 : 开头的指定日期时间（形状见 engine/contracts/date_time_input.h）。后者
 // 不再看其余字符：字母键照常进输入串，T2024a 仍算 T 模式，只是没有候选。
 bool IsDateTimeCompositionActive(const std::string &raw)
 {
