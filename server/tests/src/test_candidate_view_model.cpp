@@ -1,13 +1,44 @@
 #include "window/candidate_view_model.h"
 #include "tests/includes/test_framework.h"
 
+namespace
+{
+std::vector<std::string> SplitAtApostrophes(const std::string &segmentation)
+{
+    std::vector<std::string> segments;
+    std::string current;
+    for (const char ch : segmentation)
+    {
+        if (ch == '\'')
+        {
+            segments.push_back(current);
+            current.clear();
+        }
+        else
+        {
+            current += ch;
+        }
+    }
+    if (!current.empty())
+        segments.push_back(current);
+    return segments;
+}
+
+std::string LveForLue(std::string syllable)
+{
+    if (syllable == "lue")
+        syllable = "lve";
+    return syllable;
+}
+} // namespace
+
 TEST_CASE(fuzzy_pinyin_hint_uses_canonical_quanpin_instead_of_the_typed_code)
 {
     WordItem quanpin("qin'dian", "亲电", 100, CandidateSource::Database, "qing'dian");
     CandidateViewItem quanpin_view;
     quanpin_view.text = quanpin.word;
     REQUIRE_EQ(FuzzyPinyinDisplayReading(quanpin), std::string("qing'dian"));
-    REQUIRE(ApplyFuzzyPinyinHint(quanpin_view, true, {"qin", "dian"}, {"qing", "dian"}));
+    REQUIRE(ApplyFuzzyPinyinHint(quanpin_view, true, {"qin", "dian"}, {"qing", "dian"}, nullptr));
     REQUIRE_EQ(quanpin_view.text, std::string("亲(qing)电"));
 
     WordItem shuangpin("qidi", "亲电", 100, CandidateSource::Database, "qing'dian");
@@ -18,28 +49,28 @@ TEST_CASE(fuzzy_pinyin_hint_marks_only_the_characters_with_changed_readings)
 {
     CandidateViewItem item;
     item.text = "亲电";
-    REQUIRE(ApplyFuzzyPinyinHint(item, true, {"qin", "dian"}, {"qing", "dian"}));
+    REQUIRE(ApplyFuzzyPinyinHint(item, true, {"qin", "dian"}, {"qing", "dian"}, nullptr));
     REQUIRE_EQ(item.text, std::string("亲(qing)电"));
     REQUIRE_EQ(CandidateViewHtml(item), std::string("亲(qing)电"));
 
     CandidateViewItem both;
     both.text = "中心";
-    REQUIRE(ApplyFuzzyPinyinHint(both, true, {"zong", "xin"}, {"zhong", "xing"}));
+    REQUIRE(ApplyFuzzyPinyinHint(both, true, {"zong", "xin"}, {"zhong", "xing"}, nullptr));
     REQUIRE_EQ(both.text, std::string("中(zhong)心(xing)"));
 
     CandidateViewItem hidden;
     hidden.text = "亲电";
-    REQUIRE(!ApplyFuzzyPinyinHint(hidden, false, {"qin", "dian"}, {"qing", "dian"}));
+    REQUIRE(!ApplyFuzzyPinyinHint(hidden, false, {"qin", "dian"}, {"qing", "dian"}, nullptr));
     REQUIRE_EQ(hidden.text, std::string("亲电"));
 
     CandidateViewItem no_difference;
     no_difference.text = "亲电";
-    REQUIRE(!ApplyFuzzyPinyinHint(no_difference, true, {"qing", "dian"}, {"qing", "dian"}));
+    REQUIRE(!ApplyFuzzyPinyinHint(no_difference, true, {"qing", "dian"}, {"qing", "dian"}, nullptr));
     REQUIRE_EQ(no_difference.text, std::string("亲电"));
 
     CandidateViewItem mismatched;
     mismatched.text = "亲";
-    REQUIRE(!ApplyFuzzyPinyinHint(mismatched, true, {"qin", "dian"}, {"qing", "dian"}));
+    REQUIRE(!ApplyFuzzyPinyinHint(mismatched, true, {"qin", "dian"}, {"qing", "dian"}, nullptr));
     REQUIRE_EQ(mismatched.text, std::string("亲"));
 }
 
@@ -257,4 +288,37 @@ TEST_CASE(candidate_phonetic_is_drawn_before_the_translation)
     // 只有音标、没有译文（英文候选的音标不依赖翻译开关）。
     view.translation.clear();
     REQUIRE_EQ(CandidateViewHtml(view), std::string("apple<span class=\"cand-pos\">/ˈæpl/</span>"));
+}
+
+TEST_CASE(fuzzy_hint_basis_uses_the_row_own_reading_for_a_resegmented_full_pinyin_row)
+{
+    WordItem item("suang'fang", "双方", 500634, CandidateSource::Database, "shuang'fang");
+    item.fuzzy = true;
+    const auto basis = FuzzyPinyinTypedSegments(item, false, {"su", "ang", "fang"}, SplitAtApostrophes);
+    REQUIRE(basis == (std::vector<std::string>{"suang", "fang"}));
+    CandidateViewItem view;
+    view.text = item.word;
+    REQUIRE(ApplyFuzzyPinyinHint(view, true, basis, SplitAtApostrophes(FuzzyPinyinDisplayReading(item)), nullptr));
+    REQUIRE_EQ(view.text, std::string("双(shuang)方"));
+}
+
+TEST_CASE(fuzzy_pinyin_hint_page_marks_only_the_first_changed_fuzzy_candidate)
+{
+    std::vector<WordItem> items{
+        WordItem("qin'dian", "亲电", 100, CandidateSource::Database, "qin'dian"),
+        WordItem("zan'lue", "战略", 90, CandidateSource::Database, "zhan'lve"),
+        WordItem("zan'lan", "展览", 80, CandidateSource::Database, "zhan'lan"),
+    };
+    items[1].fuzzy = true;
+    items[2].fuzzy = true;
+    std::vector<CandidateViewItem> views(items.size());
+    for (std::size_t i = 0; i < items.size(); ++i)
+    {
+        views[i].text = items[i].word;
+    }
+    ApplyFuzzyPinyinHintsToPage(items.begin(), items.end(), views, SchemeType::Quanpin, "", SplitAtApostrophes,
+                                LveForLue);
+    REQUIRE_EQ(views[0].text, std::string("亲电"));
+    REQUIRE_EQ(views[1].text, std::string("战(zhan)略"));
+    REQUIRE_EQ(views[2].text, std::string("展览"));
 }

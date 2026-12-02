@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include "engine/core/scheme_type.h"
 #include "engine/core/word_item.h"
 #include "ipc/candidate_translation_policy.h"
 
@@ -30,10 +31,20 @@ inline const std::string &FuzzyPinyinDisplayReading(const WordItem &item)
     return item.canonical_pinyin.empty() ? item.pinyin : item.canonical_pinyin;
 }
 
+using PinyinSegmenter = std::vector<std::string> (*)(const std::string &);
+using PinyinSpellingCanonicalizer = std::string (*)(std::string);
+
+inline std::vector<std::string> FuzzyPinyinTypedSegments(const WordItem &item, bool shuangpin,
+                                                         const std::vector<std::string> &scheme_segments,
+                                                         PinyinSegmenter split)
+{
+    return shuangpin ? scheme_segments : split(item.pinyin);
+}
+
 // 模糊音候选逐字对比原始读音与实际读音，只在读音变化的字后反显规范音节。原始输入仍由
 // 预编辑区保留；每页只给首个能标出差异的模糊音候选加提示。提示只是展示，不进入上屏文本。
 inline bool ApplyFuzzyPinyinHint(CandidateViewItem &view, bool show, const std::vector<std::string> &typed,
-                                 const std::vector<std::string> &actual)
+                                 const std::vector<std::string> &actual, PinyinSpellingCanonicalizer canonical)
 {
     if (!show || typed.size() < actual.size() || actual.empty())
         return false;
@@ -58,7 +69,7 @@ inline bool ApplyFuzzyPinyinHint(CandidateViewItem &view, bool show, const std::
     {
         const auto &[start, end] = characters[i];
         annotated.append(view.text, start, end - start);
-        if (typed[i] != actual[i])
+        if (canonical ? canonical(typed[i]) != canonical(actual[i]) : typed[i] != actual[i])
         {
             annotated += "(" + actual[i] + ")";
             changed = true;
@@ -67,6 +78,26 @@ inline bool ApplyFuzzyPinyinHint(CandidateViewItem &view, bool show, const std::
     if (changed)
         view.text = std::move(annotated);
     return changed;
+}
+
+template <typename WordIterator>
+inline void ApplyFuzzyPinyinHintsToPage(WordIterator first, WordIterator last, std::vector<CandidateViewItem> &views,
+                                        SchemeType scheme, const std::string &scheme_segmentation,
+                                        PinyinSegmenter split, PinyinSpellingCanonicalizer canonical)
+{
+    const bool shuangpin = scheme == SchemeType::Shuangpin;
+    const std::vector<std::string> scheme_segments = split(scheme_segmentation);
+    bool hint_shown = false;
+    for (std::size_t i = 0; first != last; ++first, ++i)
+    {
+        const WordItem &item = *first;
+        if (!item.fuzzy)
+            continue;
+        if (ApplyFuzzyPinyinHint(views[i], !hint_shown,
+                                 FuzzyPinyinTypedSegments(item, shuangpin, scheme_segments, split),
+                                 split(FuzzyPinyinDisplayReading(item)), canonical))
+            hint_shown = true;
+    }
 }
 
 inline std::string EscapeCandidateViewHtml(const std::string &text)

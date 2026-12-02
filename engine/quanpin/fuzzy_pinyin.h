@@ -4,7 +4,11 @@
 #include "quanpin_utils.h"
 #include <algorithm>
 #include <array>
+#include <optional>
+#include <string>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace quanpin
 {
@@ -20,6 +24,26 @@ constexpr double kFuzzyWeightRatio = 0.2;
 constexpr double kFuzzyLatticePenaltyLog = 1.0;
 // 词格每个跨度最多再查几条模糊变体。跨度最长 7 个音节，规则全开时变体按乘积增长。
 constexpr std::size_t kFuzzyLatticeVariantLimit = 16;
+constexpr std::size_t kMaxFuzzyResegmentInputLength = 64;
+
+inline std::pair<std::string, std::string> split_initial_final(const std::string &syllable)
+{
+    std::string initial;
+    if (syllable.rfind("zh", 0) == 0 || syllable.rfind("ch", 0) == 0 || syllable.rfind("sh", 0) == 0)
+        initial = syllable.substr(0, 2);
+    else if (!syllable.empty() && std::string("bpmfdtnlgkhjqxrzcsyw").find(syllable[0]) != std::string::npos)
+        initial = syllable.substr(0, 1);
+    return {initial, syllable.substr(initial.size())};
+}
+
+inline std::size_t fuzzy_max_spelling_length()
+{
+    static const std::size_t length =
+        std::max_element(intact_pinyin_list().begin(), intact_pinyin_list().end(),
+                         [](const std::string &lhs, const std::string &rhs) { return lhs.size() < rhs.size(); })
+            ->size();
+    return length;
+}
 
 inline std::vector<std::string> fuzzy_syllables(const std::string &syllable, metasequoia::FuzzyPinyinOptions options)
 {
@@ -41,20 +65,11 @@ inline std::vector<std::string> fuzzy_syllables(const std::string &syllable, met
                                                 {"in", "ing", R::IN_ING},
                                                 {"ian", "iang", R::IAN_IANG},
                                                 {"uan", "uang", R::UAN_UANG}}};
-    static const auto legal = [] {
-        const auto &list = intact_pinyin_list();
-        return std::unordered_set<std::string>(list.begin(), list.end());
-    }();
-    // Only complete syllables expand: incomplete prefixes retain normal completion behavior.
-    if (!options.rules || !legal.count(syllable))
+    if (!options.rules)
         return {syllable};
-    std::string initial;
-    if (syllable.rfind("zh", 0) == 0 || syllable.rfind("ch", 0) == 0 || syllable.rfind("sh", 0) == 0)
-        initial = syllable.substr(0, 2);
-    else if (std::string("bpmfdtnlgkhjqxrzcsyw").find(syllable[0]) != std::string::npos)
-        initial = syllable.substr(0, 1);
-    const std::string final = syllable.substr(initial.size());
-    std::vector<std::string> starts{initial}, ends{final}, result{syllable};
+    const auto &legal = intact_pinyin_set();
+    const auto [initial, final] = split_initial_final(syllable);
+    std::vector<std::string> starts{initial}, ends{final}, result;
     for (const auto &pair : initials)
         if (options.enabled(pair.rule))
         {
@@ -75,9 +90,18 @@ inline std::vector<std::string> fuzzy_syllables(const std::string &syllable, met
         for (const auto &end : ends)
         {
             const auto candidate = start + end;
-            if (legal.count(candidate) && std::find(result.begin(), result.end(), candidate) == result.end())
+            if (legal.count(candidate) && candidate != syllable &&
+                split_initial_final(candidate) == std::make_pair(start, end) &&
+                std::find(result.begin(), result.end(), candidate) == result.end())
                 result.push_back(candidate);
         }
+    if (legal.count(syllable))
+    {
+        result.insert(result.begin(), syllable);
+        return result;
+    }
+    if (result.empty())
+        return {syllable};
     return result;
 }
 
@@ -105,6 +129,133 @@ inline std::vector<Segments> fuzzy_segmentations(const Segments &segments, metas
     }
     paths.erase(std::remove(paths.begin(), paths.end(), segments), paths.end());
     return paths;
+}
+
+inline bool fuzzy_spelling_accepted(const std::string &piece, metasequoia::FuzzyPinyinOptions options)
+{
+    if (intact_pinyin_set().count(piece))
+        return true;
+    const auto alternatives = fuzzy_syllables(piece, options);
+    return alternatives.size() != 1 || alternatives.front() != piece;
+}
+
+inline std::vector<std::vector<bool>> fuzzy_piece_table(const std::string &text,
+                                                        metasequoia::FuzzyPinyinOptions options)
+{
+    const auto max_length = fuzzy_max_spelling_length();
+    const auto size = text.size();
+    std::vector<std::vector<bool>> table(size + 1, std::vector<bool>(size + 1, false));
+    for (std::size_t start = 0; start < size; ++start)
+        for (std::size_t end = start + 1; end <= std::min(size, start + max_length); ++end)
+            table[start][end] = fuzzy_spelling_accepted(text.substr(start, end - start), options);
+    return table;
+}
+
+inline std::optional<Segments> fuzzy_min_cut(const std::string &text, const std::vector<std::vector<bool>> &table,
+                                             std::size_t length)
+{
+    const auto max_length = fuzzy_max_spelling_length();
+    std::vector<std::optional<Segments>> best(length + 1);
+    best[length] = Segments{};
+    for (std::size_t start = length; start-- > 0;)
+        for (std::size_t end = start + 1; end <= std::min(length, start + max_length); ++end)
+        {
+            if (!table[start][end] || !best[end])
+                continue;
+            Segments candidate{text.substr(start, end - start)};
+            candidate.insert(candidate.end(), best[end]->begin(), best[end]->end());
+            if (!best[start] || candidate.size() < best[start]->size() ||
+                (candidate.size() == best[start]->size() && candidate.front().size() < best[start]->front().size()))
+                best[start] = std::move(candidate);
+        }
+    return best[0];
+}
+
+inline Segments fuzzy_resegment(const std::string &typed, metasequoia::FuzzyPinyinOptions options)
+{
+    if (!options.rules || typed.size() > kMaxFuzzyResegmentInputLength)
+        return {};
+    std::vector<std::string> parts(1);
+    for (const char c : typed)
+    {
+        if (c == '\'')
+            parts.emplace_back();
+        else
+            parts.back() += c;
+    }
+    Segments result;
+    bool has_fuzzy_only = false;
+    const auto append = [&](const Segments &cut) {
+        for (const auto &piece : cut)
+        {
+            has_fuzzy_only = has_fuzzy_only || intact_pinyin_set().count(piece) == 0;
+            result.push_back(piece);
+        }
+    };
+    for (std::size_t index = 0; index < parts.size(); ++index)
+    {
+        const auto &text = parts[index];
+        const auto table = fuzzy_piece_table(text, options);
+        if (index + 1 < parts.size())
+        {
+            const auto cut = fuzzy_min_cut(text, table, text.size());
+            if (!cut)
+                return {};
+            append(*cut);
+            continue;
+        }
+        for (std::size_t length = text.size(); length > 0; --length)
+        {
+            if (const auto cut = fuzzy_min_cut(text, table, length))
+            {
+                append(*cut);
+                break;
+            }
+        }
+    }
+    return has_fuzzy_only ? result : Segments{};
+}
+
+template <typename Group>
+std::vector<WordItem> place_whole_fuzzy_candidates(std::vector<WordItem> merged, std::vector<WordItem> whole,
+                                                   std::size_t letters, Group group)
+{
+    const auto is_exact_dictionary_row = [](const WordItem &item) {
+        return !item.fuzzy &&
+               (item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase);
+    };
+    const auto covers_whole_input = [&](const WordItem &item) {
+        return is_exact_dictionary_row(item) && group(item) == letters;
+    };
+    std::stable_sort(whole.begin(), whole.end(),
+                     [](const WordItem &a, const WordItem &b) { return a.weight > b.weight; });
+    std::unordered_set<std::string> seen;
+    std::vector<WordItem> placed_rows;
+    for (auto &row : whole)
+    {
+        if (!seen.insert(row.word).second)
+            continue;
+        const bool exact_present = std::any_of(merged.begin(), merged.end(), [&](const WordItem &item) {
+            return covers_whole_input(item) && item.word == row.word;
+        });
+        if (!exact_present)
+            placed_rows.push_back(std::move(row));
+    }
+    for (const auto &row : placed_rows)
+        merged.erase(
+            std::remove_if(merged.begin(), merged.end(), [&](const WordItem &item) { return item.word == row.word; }),
+            merged.end());
+    std::size_t next = 0;
+    for (auto &row : placed_rows)
+    {
+        std::size_t position = next;
+        while (position < merged.size() && covers_whole_input(merged[position]) &&
+               static_cast<double>(merged[position].weight) >= static_cast<double>(row.weight) * kFuzzyWeightRatio)
+            ++position;
+        merged.insert(merged.begin() + static_cast<std::ptrdiff_t>(position), std::move(row));
+        next = position + 1;
+    }
+    return merged;
 }
 
 // 把模糊候选归并进精确候选。group 是候选覆盖的输入长度，大的在前。精确列表的次序原样保留：
