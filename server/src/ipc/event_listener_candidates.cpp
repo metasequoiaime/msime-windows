@@ -15,6 +15,7 @@
 #include "ipc/queried_candidate_arrangement_policy.h"
 #include "ipc/candidate_ui_owner.h"
 #include "ipc/candidate_mixed_english_preservation.h"
+#include "ipc/candidate_translation_query.h"
 #include "ipc/candidate_wubi_code_hint_policy.h"
 #include "ipc/input_key_policy.h"
 #include "ipc/translation_page_visibility.h"
@@ -59,68 +60,11 @@ void PrepareCandidateTranslationRequest();
 
 std::string g_candidate_translation_scope;
 
-bool BuildTranslationQueryForAnySource(const WordItem &item, EnglishIme::TranslationQuery &query);
-
 // 只认开关打开的那一边：英文候选的译文由英文候选那边的开关管，中文里混输的英文也一样。
+// 键的推导本身在 FanyImeIpc::CandidateTranslationQuery，发请求、组页和重绘判断共用那一份。
 bool BuildTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
 {
-    return BuildTranslationQueryForAnySource(item, query) && CandidateTranslationsEnabledFor(query.direction);
-}
-
-bool BuildTranslationQueryForAnySource(const WordItem &item, EnglishIme::TranslationQuery &query)
-{
-    // Dictionary keys remain simplified even when the visible candidate is
-    // converted to traditional Chinese at render/commit time.
-    const std::string &visible = item.word;
-    // Dictionary glosses are word lookups. A template body can span a whole document.
-    if (visible.empty() || (item.source == CandidateSource::QuickPhrase && QuickPhraseText::NeedsLongCommit(visible)))
-        return false;
-    if (item.source == CandidateSource::Emoji || item.source == CandidateSource::Kaomoji ||
-        item.source == CandidateSource::Symbol || item.source == CandidateSource::DateTime)
-        return false;
-    if (item.source == CandidateSource::EnglishDictionary && !item.pinyin.empty())
-    {
-        query = {item.pinyin, EnglishIme::TranslationDirection::EnglishToChinese};
-        return true;
-    }
-
-    bool has_ascii_letter = false;
-    bool english = true;
-    std::string normalized;
-    normalized.reserve(visible.size());
-    for (const unsigned char ch : visible)
-    {
-        if (ch >= 'A' && ch <= 'Z')
-        {
-            normalized.push_back(static_cast<char>(ch + ('a' - 'A')));
-            has_ascii_letter = true;
-        }
-        else if (ch >= 'a' && ch <= 'z')
-        {
-            normalized.push_back(static_cast<char>(ch));
-            has_ascii_letter = true;
-        }
-        else if (ch == ' ' || ch == '-' || ch == '\'')
-        {
-            normalized.push_back(static_cast<char>(ch));
-        }
-        else
-        {
-            english = false;
-            break;
-        }
-    }
-    if (english && has_ascii_letter)
-    {
-        query = {std::move(normalized), EnglishIme::TranslationDirection::EnglishToChinese};
-        return true;
-    }
-    if (HelpcodeUtils::count_han_chars(visible) > 0)
-    {
-        query = {visible, EnglishIme::TranslationDirection::ChineseToEnglish};
-        return true;
-    }
-    return false;
+    return FanyImeIpc::CandidateTranslationQuery(item, query) && CandidateTranslationsEnabledFor(query.direction);
 }
 
 bool IsQuickPhraseInput(const std::string &raw)
@@ -465,7 +409,7 @@ std::string BuildCurrentCandidatePage()
         std::string raw_translation;
         bool dictionary_translation = false;
         EnglishIme::TranslationQuery translation_query;
-        const bool has_query = !translation_page && BuildTranslationQueryForAnySource(item, translation_query);
+        const bool has_query = !translation_page && FanyImeIpc::CandidateTranslationQuery(item, translation_query);
         const bool english_source =
             has_query && translation_query.direction == EnglishIme::TranslationDirection::EnglishToChinese;
         if (has_query && CandidateTranslationsEnabledFor(translation_query.direction))

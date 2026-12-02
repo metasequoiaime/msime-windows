@@ -462,6 +462,10 @@ void ApplyCandidateTranslations(std::vector<EnglishIme::TranslationResult> resul
         }
     }
     const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();
+    // Keys come from the live items slice rather than the drawn page_words. Every path that replaces or merges items
+    // (set_items, ApplyMixedCandidates, the expansion merge) calls clear_page(), so a stale page shows up here as
+    // empty page_words and always repaints. A page turn changes page_index ahead of its own rebuild, and that rebuild
+    // is the next frame anyway, so the live slice is exactly the page whose glosses still matter.
     const std::vector<std::string> page_keys = CurrentPageTranslationKeys();
     const bool visible_gloss_changed =
         Global::candidate_ui.page_words.empty() || FanyImeIpc::AnyTranslatedKeyOnPage(page_keys, changed_keys);
