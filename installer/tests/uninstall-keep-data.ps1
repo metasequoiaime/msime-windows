@@ -181,6 +181,12 @@ begin
     Result := 'False';
 end;
 
+function ProbeOneLine(Text: String): String;
+begin
+  Result := Text;
+  StringChange(Result, #13#10, '\n');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   StatePath: String;
@@ -242,9 +248,9 @@ begin
     AppendLine(ResultPath, 'configExisted=' + ProbeFlag(UserConfigExistedBeforeInstall));
     DataDirAdoptedEmpty := OwnsDataDirExclusively(GetDataDir('')) or DirectoryIsEmpty(GetDataDir(''));
     ConfigProblem := ConfigMigrationProblem(ResolvePreviousDataDir, GetDataDir(''));
-    AppendLine(ResultPath, 'configProblem=' + ConfigProblem);
+    AppendLine(ResultPath, 'configProblem=' + ProbeOneLine(ConfigProblem));
     MigrationProblem := MigrateUserDataDir(ResolvePreviousDataDir, GetDataDir(''));
-    AppendLine(ResultPath, 'migrationProblem=' + MigrationProblem);
+    AppendLine(ResultPath, 'migrationProblem=' + ProbeOneLine(MigrationProblem));
     if (ConfigProblem = '') and (MigrationProblem = '') then
     begin
       CleanAppDataExceptUserFiles;
@@ -435,10 +441,15 @@ function Assert-ReinstallResult($Result, [string]$Scenario, [string]$Adopted) {
     Assert-That ($Result['finished'] -eq 'True') "$Scenario`: reinstall probe did not reach the end of PrepareToInstall"
 }
 
-function Assert-UserDictionaryRefused($Result, [string]$Scenario) {
+function Assert-UserDictionaryRefused($Result, [string]$Scenario, [string]$PreviousDir, [string]$KeptDir) {
     Assert-That ($Result['finished'] -ne 'True') "$Scenario`: reinstall went ahead over a conflicting user dictionary"
-    Assert-That ($Result['configProblem'].Contains('用户词库')) "$Scenario`: ConfigMigrationProblem did not refuse the user dictionary conflict: [$($Result['configProblem'])]"
-    Assert-That ($Result['migrationProblem'].Contains('用户词库')) "$Scenario`: MigrateUserDataDir did not refuse the user dictionary conflict: [$($Result['migrationProblem'])]"
+    foreach ($key in @('configProblem', 'migrationProblem')) {
+        $problem = $Result[$key]
+        Assert-That ($problem.Contains('用户词库')) "$Scenario`: $key did not refuse the user dictionary conflict: [$problem]"
+        Assert-That ($problem.Contains($KeptDir)) "$Scenario`: $key does not name the kept directory $KeptDir`: [$problem]"
+        Assert-That ($problem.Contains($PreviousDir)) "$Scenario`: $key does not name the previous directory $PreviousDir`: [$problem]"
+        Assert-That ($problem.Contains('-wal、-shm')) "$Scenario`: $key does not tell the user to move the -wal and -shm files: [$problem]"
+    }
 }
 
 function Invoke-Decide([string]$Target, [string]$Directory, [string[]]$Extra) {
@@ -556,7 +567,7 @@ try {
     $beforeKept = Get-Snapshot $keptDir
     $result = Invoke-Reinstall $previousDir $keptDir $s.Dir
     Assert-That ($result['adopted'] -eq $keptDir) "$($s.Name): adopted=$($result['adopted']), expected $keptDir"
-    Assert-UserDictionaryRefused $result $s.Name
+    Assert-UserDictionaryRefused $result $s.Name $previousDir $keptDir
     Assert-Snapshot $beforePrevious (Get-Snapshot $previousDir) "$($s.Name) previous"
     Assert-Snapshot $beforeKept (Get-Snapshot $keptDir) "$($s.Name) kept"
     $scenarioCount++
@@ -577,7 +588,54 @@ try {
     $beforePrevious = Get-Snapshot $previousDir
     $beforeKept = Get-Snapshot $keptDir
     $result = Invoke-Reinstall $previousDir $keptDir $s.Dir
-    Assert-UserDictionaryRefused $result $s.Name
+    Assert-UserDictionaryRefused $result $s.Name $previousDir $keptDir
+    Assert-Snapshot $beforePrevious (Get-Snapshot $previousDir) "$($s.Name) previous"
+    Assert-Snapshot $beforeKept (Get-Snapshot $keptDir) "$($s.Name) kept"
+    $scenarioCount++
+
+    $s = New-Scenario 'reinstall-wal-differs-refused'
+    $previousDir = Join-Path $s.Dir 'data-a'
+    $keptDir = Join-Path $s.Dir 'data-k'
+    Assert-DataDirIsScratch $previousDir
+    Assert-DataDirIsScratch $keptDir
+    Write-File (Join-Path $previousDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $previousDir 'msime_user.db') 'shared user dictionary'
+    Write-File (Join-Path $previousDir 'msime_user.db-wal') 'previous uncheckpointed commits'
+    Write-File (Join-Path $previousDir 'stats.db') 'shared statistics'
+    Write-Marker $previousDir 'exclusive'
+    Write-File (Join-Path $keptDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $keptDir 'msime_user.db') 'shared user dictionary'
+    Write-File (Join-Path $keptDir 'msime_user.db-wal') 'kept uncheckpointed commits'
+    Write-File (Join-Path $keptDir 'stats.db') 'shared statistics'
+    Write-Marker $keptDir 'exclusive'
+    $beforePrevious = Get-Snapshot $previousDir
+    $beforeKept = Get-Snapshot $keptDir
+    $result = Invoke-Reinstall $previousDir $keptDir $s.Dir
+    Assert-That ($result['adopted'] -eq $keptDir) "$($s.Name): adopted=$($result['adopted']), expected $keptDir"
+    Assert-UserDictionaryRefused $result $s.Name $previousDir $keptDir
+    Assert-Snapshot $beforePrevious (Get-Snapshot $previousDir) "$($s.Name) previous"
+    Assert-Snapshot $beforeKept (Get-Snapshot $keptDir) "$($s.Name) kept"
+    $scenarioCount++
+
+    $s = New-Scenario 'reinstall-statistics-wal-differs-refused'
+    $previousDir = Join-Path $s.Dir 'data-a'
+    $keptDir = Join-Path $s.Dir 'data-k'
+    Assert-DataDirIsScratch $previousDir
+    Assert-DataDirIsScratch $keptDir
+    Write-File (Join-Path $previousDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $previousDir 'msime_user.db') 'shared user dictionary'
+    Write-File (Join-Path $previousDir 'stats.db') 'shared statistics'
+    Write-File (Join-Path $previousDir 'stats.db-wal') 'previous uncheckpointed statistics'
+    Write-Marker $previousDir 'exclusive'
+    Write-File (Join-Path $keptDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $keptDir 'msime_user.db') 'shared user dictionary'
+    Write-File (Join-Path $keptDir 'stats.db') 'shared statistics'
+    Write-File (Join-Path $keptDir 'stats.db-wal') 'kept uncheckpointed statistics'
+    Write-Marker $keptDir 'exclusive'
+    $beforePrevious = Get-Snapshot $previousDir
+    $beforeKept = Get-Snapshot $keptDir
+    $result = Invoke-Reinstall $previousDir $keptDir $s.Dir
+    Assert-UserDictionaryRefused $result $s.Name $previousDir $keptDir
     Assert-Snapshot $beforePrevious (Get-Snapshot $previousDir) "$($s.Name) previous"
     Assert-Snapshot $beforeKept (Get-Snapshot $keptDir) "$($s.Name) kept"
     $scenarioCount++
