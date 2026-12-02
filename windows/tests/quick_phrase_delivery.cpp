@@ -70,6 +70,35 @@ void CheckBackpressure()
     const auto ack = pipe.ReadAck();
     Require(ack.transfer == 7 && ack.next == 4, "queued ACK must reach the original registration");
 }
+
+void CheckWorkerEpoch()
+{
+    using namespace QuickPhrasePipe;
+    PipePair pipe;
+    Receiver receiver;
+    uint64_t epoch = 0;
+    const std::string oldText(WindowBytes * 2 + 1, 'a');
+    std::wstring completed;
+    for (uint32_t offset = 0; offset < oldText.size(); offset += ChunkBytes)
+    {
+        const auto frame = Encode(oldText, offset, 10, 5);
+        const auto result =
+            ReceiveWorkerPhraseFrame(pipe.client, frame, 5, offset < ChunkBytes ? 1 : 2, epoch, receiver, completed);
+        Require(result != Result::Invalid && result != Result::Complete && completed.empty(),
+                "an expired composition must not receive text");
+        const auto next = (std::min)(offset + ChunkBytes, static_cast<uint32_t>(oldText.size()));
+        if (next % WindowBytes == 0 || next == oldText.size())
+        {
+            const auto ack = pipe.ReadAck();
+            Require(ack.transfer == 10 && ack.next == next, "drain every window of the retired transfer");
+        }
+    }
+    Require(ReceiveWorkerPhraseFrame(pipe.client, Encode("new", 0, 11, 5), 5, 2, epoch, receiver, completed) ==
+                    Result::Complete &&
+                completed == L"new" && epoch == 2,
+            "deliver the next selection on the same pipe");
+    Require(pipe.ReadAck().transfer == 11, "acknowledge the next selection");
+}
 } // namespace
 
 int main()
@@ -77,6 +106,7 @@ int main()
     try
     {
         CheckBackpressure();
+        CheckWorkerEpoch();
     }
     catch (const std::exception &error)
     {

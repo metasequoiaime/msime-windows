@@ -99,3 +99,24 @@ QuickPhrasePipe::Result ReceivePhraseFrame(HANDLE pipe, const QuickPhrasePipe::F
     }
     return result;
 }
+
+QuickPhrasePipe::Result ReceiveWorkerPhraseFrame(HANDLE pipe, const QuickPhrasePipe::Frame &frame, uint64_t focus,
+                                                 uint64_t currentEpoch, uint64_t &transferEpoch,
+                                                 QuickPhrasePipe::Receiver &receiver, std::wstring &completed)
+{
+    if (!focus || frame.focus != focus)
+        return QuickPhrasePipe::Result::More;
+    if (frame.offset == 0)
+        transferEpoch = currentEpoch;
+    else if (currentEpoch != transferEpoch)
+        transferEpoch = 0;
+    // The transport still needs every window ACK after this composition ends.
+    // Suppress delivery until a new transfer starts under a live epoch.
+    const auto result = ReceivePhraseFrame(pipe, frame, focus, receiver, completed);
+    if (result == QuickPhrasePipe::Result::Complete && !transferEpoch)
+    {
+        completed.clear();
+        return QuickPhrasePipe::Result::More;
+    }
+    return result;
+}

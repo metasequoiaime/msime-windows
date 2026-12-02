@@ -375,14 +375,11 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             }
             QuickPhrasePipe::Frame frame;
             std::memcpy(&frame, buf.data, sizeof(frame));
-            if (frame.offset == 0)
-                phraseEpoch = pIME->_CaptureCompositionEpoch();
             const auto focus = pIME->_expectedWorkerFocusToken.load(std::memory_order_acquire);
-            if (focus != frame.focus || !pIME->_workerCommitReady.load() ||
-                phraseEpoch != pIME->_CaptureCompositionEpoch())
-                continue;
+            const auto epoch = pIME->_workerCommitReady.load() ? pIME->_CaptureCompositionEpoch() : 0;
             std::wstring completed;
-            const auto result = ReceivePhraseFrame(workerPipe, frame, focus, phraseReceiver, completed);
+            const auto result =
+                ReceiveWorkerPhraseFrame(workerPipe, frame, focus, epoch, phraseEpoch, phraseReceiver, completed);
             if (result == QuickPhrasePipe::Result::Invalid)
                 notifyDisconnected(workerPipe, workerGeneration);
             else if (result == QuickPhrasePipe::Result::Complete)
