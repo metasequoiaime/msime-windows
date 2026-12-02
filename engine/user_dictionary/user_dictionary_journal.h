@@ -215,6 +215,7 @@ struct ReplayResult
     int failed = 0;
     // 出厂词库换过时，日志里低于新出厂权重、因而保留新权重并改记进日志的自动调频行数。
     int rebased = 0;
+    int wubi_residue_removed = 0;
     std::string error;
 };
 
