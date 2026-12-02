@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../../../engine/contracts/windows_ipc.h"
+#include "../../../engine/contracts/quick_phrase_pipe.h"
 #include "../../../engine/contracts/direct_helpcode.h"
 #include "../../../engine/contracts/enumeration_comma.h"
 #include "../../../engine/contracts/mid_sentence_helpcode.h"
@@ -19,6 +20,16 @@
 #include "../../../engine/contracts/trilingual_input.h"
 
 class CMetasequoiaIME;
+
+// A decoded reply can own a complete long commit. It is never read or written as a pipe packet.
+struct TsfClientReply
+{
+    uint32_t msg_type = 0;
+    uint64_t request_id = 0;
+    std::wstring text;
+};
+QuickPhrasePipe::Result ReceivePhraseFrame(HANDLE pipe, const QuickPhrasePipe::Frame &frame, uint64_t focus,
+                                           QuickPhrasePipe::Receiver &receiver, std::wstring &completed);
 
 int InitIpc();
 int InitNamedpipe();
@@ -145,8 +156,7 @@ int SendLangbarRightClickEventToUIProcessViaNamedPipe(const RECT *prcArea);
 bool TryReadCandidatePageFromSharedMemory(_Out_ std::wstring *candidatePage);
 // When abortTransportOnTimeout is false, a missed reply leaves the pipe up and
 // returns a non-TransportUnavailable empty frame for the caller to fall back.
-struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithTimeout(uint64_t expectedRequestId,
-                                                                       bool abortTransportOnTimeout);
+struct TsfClientReply *TryReadDataFromServerPipeWithTimeout(uint64_t expectedRequestId, bool abortTransportOnTimeout);
 // Replies that commit text (candidate selection, candidate + punctuation) are
 // authoritative: the request has already been written, so a miss is
 // DeliveryAmbiguous and the Server may have committed the selection. Waiting
@@ -176,7 +186,7 @@ enum class CommitReplyWaitStatus
 // deadlineTick (GetTickCount64 domain) has passed. *reply is set for Ready and
 // Transport.
 CommitReplyWaitStatus TryReadCommitReplySlice(uint64_t expectedRequestId, ULONGLONG deadlineTick,
-                                              _Out_ struct FanyImeNamedpipeDataToTsf **reply);
+                                              _Out_ struct TsfClientReply **reply);
 // The committing reply an edit session reads for itself, with the same three
 // outcomes as a slice: Ready (a frame waiting in the pipe, or the one a message
 // handler fetched), NotReady (nothing yet, pipe healthy) and Transport (a real
@@ -192,7 +202,7 @@ CommitReplyWaitStatus TryReadCommitReplySlice(uint64_t expectedRequestId, ULONGL
 // keeps the pre-existing bounded single-shot wait, whose timeout is a transport
 // failure: never NotReady, because nothing would ever re-run it.
 CommitReplyWaitStatus TryReadCommitReplyFromServerPipe(uint64_t expectedRequestId, DWORD blockingWaitMs,
-                                                       _Out_ struct FanyImeNamedpipeDataToTsf **reply);
+                                                       _Out_ struct TsfClientReply **reply);
 // Bound of that single-shot wait. It must stay small enough that a miss cannot
 // visibly freeze the host.
 constexpr DWORD FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS = 300;
@@ -206,7 +216,7 @@ constexpr HRESULT FANY_S_COMMIT_REPLY_NOT_READY = MAKE_HRESULT(SEVERITY_SUCCESS,
 // cache, keyed by the request the edit session will look up. The session that
 // applies the key then consumes it without waiting again. Transport failures
 // are not cached: the handler settles those itself.
-void CacheCommitReplyForEditSession(uint64_t expectedRequestId, const struct FanyImeNamedpipeDataToTsf &reply);
+void CacheCommitReplyForEditSession(uint64_t expectedRequestId, const struct TsfClientReply &reply);
 // True when requestId names a request that was actually written to the Server,
 // i.e. a lost reply is DeliveryAmbiguous rather than DefinitelyNotSent.
 inline bool IsDeliveredServerRequestId(uint64_t requestId)

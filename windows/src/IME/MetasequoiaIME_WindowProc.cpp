@@ -958,7 +958,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             pIME->_FailSupersededAsyncKeyRequest(request);
             break;
         }
-        FanyImeNamedpipeDataToTsf *receivedData = nullptr;
+        TsfClientReply *receivedData = nullptr;
         if (!pIME->_PollCommitReply(WM_AsyncCycleInputMode, static_cast<UINT>(wParam), request, &receivedData))
         {
             // The request was re-queued and re-posted (or already failed): the
@@ -994,7 +994,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 keyState.Category = CATEGORY_COMPOSING;
                 keyState.Function = FUNCTION_CYCLE_INPUT_MODE;
                 pIME->_InvokeKeyHandler(context, request.code, request.wch, 0, keyState, request.requestId,
-                                        receivedData->candidate_string, 0, request.compositionEpoch, request.focusToken,
+                                        receivedData->text, 0, request.compositionEpoch, request.focusToken,
                                         request.deferredReplayToken);
                 handedOffReplay = true;
                 context->Release();
@@ -1027,7 +1027,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         // Every other candidate key may commit the highlighted candidate, so
         // it gets the commit reply budget and is never resent once delivered.
         const bool navigationOnly = IsCandidateNavigationOnlyKey(code);
-        FanyImeNamedpipeDataToTsf *receivedData = nullptr;
+        TsfClientReply *receivedData = nullptr;
         if (navigationOnly)
         {
             receivedData = TryReadDataFromServerPipeWithTimeout(request.requestId, /*abortTransportOnTimeout=*/false);
@@ -1062,7 +1062,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             // it the host keeps showing page one while Space commits from the page the Server turned to.
             CCandidateListUIPresenter *presenter = pIME->_pCandidateListUIPresenter;
             if (Global::IsUiLessMode() && presenter && !presenter->_IsAsyncCleanupPending() &&
-                presenter->_ApplyUiLessPayload(FanyImeUiLessPage::Parse(receivedData->candidate_string)))
+                presenter->_ApplyUiLessPayload(FanyImeUiLessPage::Parse(receivedData->text)))
             {
                 presenter->_NotifyUiLessHost();
             }
@@ -1083,7 +1083,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 state.Category = CATEGORY_COMPOSING;
                 state.Function = FUNCTION_APPLY_COMPOSITION_RESTORE;
                 pIME->_InvokeKeyHandler(pContext, code, wch, 0, state, request.requestId,
-                                        std::wstring(receivedData->candidate_string), 0, request.compositionEpoch,
+                                        std::wstring(receivedData->text), 0, request.compositionEpoch,
                                         request.focusToken, request.deferredReplayToken);
                 pContext->Release();
             }
@@ -1103,9 +1103,8 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
 
         if (receivedData->msg_type == Global::DataFromServerMsgType::CommitExactText)
         {
-            pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId,
-                                       receivedData->candidate_string, request.focusToken, request.compositionEpoch,
-                                       request.deferredReplayToken);
+            pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId, receivedData->text,
+                                       request.focusToken, request.compositionEpoch, request.deferredReplayToken);
         }
         else if (receivedData->msg_type == Global::DataFromServerMsgType::Normal)
         {
@@ -1114,7 +1113,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 pIME->_CompleteDeferredKeyReplay(request.deferredReplayToken);
                 break;
             }
-            std::wstring commitText = receivedData->candidate_string;
+            std::wstring commitText = receivedData->text;
             if (code == VK_DECIMAL)
             {
                 commitText.append(L".");

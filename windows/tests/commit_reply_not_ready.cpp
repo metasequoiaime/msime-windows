@@ -87,10 +87,10 @@ namespace
 {
 // --- pipe probe / clock doubles --------------------------------------------------------------
 
-bool replyAvailable = false;       // what the nonblocking probe reports
-int readCalls = 0;                 // how many times the session entered the read path
-DWORD lastReadTimeoutMs = 0;       // the wait it asked the read path for
-FanyImeNamedpipeDataToTsf frame{}; // the frame the read path yields, when it yields one
+bool replyAvailable = false; // what the nonblocking probe reports
+int readCalls = 0;           // how many times the session entered the read path
+DWORD lastReadTimeoutMs = 0; // the wait it asked the read path for
+TsfClientReply frame{};      // the frame the read path yields, when it yields one
 bool readYieldsFrame = false;
 
 ULONGLONG clockMs = 10000;
@@ -106,7 +106,7 @@ bool HasCommitReplyToRead(uint64_t)
     return replyAvailable;
 }
 
-FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithDeadline(uint64_t, bool, DWORD timeoutMs, bool *notReady)
+TsfClientReply *TryReadDataFromServerPipeWithDeadline(uint64_t, bool, DWORD timeoutMs, bool *notReady)
 {
     ++readCalls;
     lastReadTimeoutMs = timeoutMs;
@@ -246,7 +246,7 @@ namespace
 int checkReplyReadContract()
 {
     resetDoubles();
-    FanyImeNamedpipeDataToTsf *reply = &frame;
+    TsfClientReply *reply = &frame;
 
     // A healthy pipe with nothing in it must be NotReady, and the session must not even enter
     // the read path: this used to be a 300ms blocking read whose timeout came back as

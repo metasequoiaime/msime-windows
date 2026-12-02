@@ -1,5 +1,6 @@
 #include "Ipc.h"
 #include "../../../engine/contracts/ipc_negotiation.h"
+#include "../../../engine/contracts/quick_phrase_pipe.h"
 #include <algorithm>
 #include <cstring>
 #include <cwctype>
@@ -30,10 +31,12 @@ static thread_local HANDLE hFromServerPipe = nullptr;
 static thread_local HANDLE hToTsfWorkerThreadPipe = nullptr;
 
 static thread_local FanyImeNamedpipeData namedpipeData = {};
-static thread_local FanyImeNamedpipeDataToTsf namedpipeDataFromServer = {};
-static thread_local FanyImeNamedpipeDataToTsf transportUnavailableReply = {};
-static thread_local std::map<uint64_t, FanyImeNamedpipeDataToTsf> pendingReplies;
-static thread_local std::deque<FanyImeNamedpipeDataToTsf> unsolicitedReplies;
+static thread_local QuickPhrasePipe::Receiver phraseReceiver;
+static thread_local uint64_t phraseRequest = 0;
+static thread_local TsfClientReply namedpipeDataFromServer = {};
+static thread_local TsfClientReply transportUnavailableReply = {};
+static thread_local std::map<uint64_t, TsfClientReply> pendingReplies;
+static thread_local std::deque<TsfClientReply> unsolicitedReplies;
 static thread_local uint64_t nextRequestId = 0;
 static thread_local uint64_t nextFocusSessionToken = 0;
 static thread_local CMetasequoiaIME *boundFocusStateOwner = nullptr;
@@ -307,7 +310,8 @@ void RequestNamedpipeReconnect()
 
 bool IsValidServerReply(const FanyImeNamedpipeDataToTsf &reply)
 {
-    if (reply.msg_type > Global::DataFromServerMsgType::MaxKnown)
+    if (reply.msg_type > Global::DataFromServerMsgType::MaxKnown ||
+        reply.msg_type == FanyImeReplyType::QuickPhraseFrame)
     {
         return false;
     }
@@ -324,7 +328,7 @@ bool IsValidServerReply(const FanyImeNamedpipeDataToTsf &reply)
 
 // Keeps the cache bounded by evicting the oldest request ids, but never the
 // entry just stored: that is the reply a waiter is about to look up.
-void StorePendingReply(uint64_t requestId, const FanyImeNamedpipeDataToTsf &reply)
+void StorePendingReply(uint64_t requestId, const TsfClientReply &reply)
 {
     pendingReplies[requestId] = reply;
     auto oldest = pendingReplies.begin();
@@ -338,7 +342,7 @@ void StorePendingReply(uint64_t requestId, const FanyImeNamedpipeDataToTsf &repl
     }
 }
 
-void CachePendingReply(const FanyImeNamedpipeDataToTsf &reply)
+void CachePendingReply(const TsfClientReply &reply)
 {
     if (reply.msg_type == Global::DataFromServerMsgType::PipeReady ||
         FanyImeProtocol::IsNegotiationReply(reply.msg_type))
@@ -464,7 +468,7 @@ bool WaitForReplyPipeReady(HANDLE hPipeHandle)
         // A reconnect can race with a reply already queued by the Server.
         // Preserve it for its owning edit session and continue waiting for the
         // explicit endpoint-registration acknowledgement.
-        CachePendingReply(reply);
+        CachePendingReply({reply.msg_type, reply.request_id, reply.candidate_string});
     }
 }
 
@@ -504,7 +508,7 @@ bool WaitForProtocolReady(uint64_t requestId)
                 negotiatedServerCapabilities = FanyImeProtocol::ReplyCapabilities(reply);
             return accepted;
         }
-        CachePendingReply(reply);
+        CachePendingReply({reply.msg_type, reply.request_id, reply.candidate_string});
     }
     return false;
 }
@@ -520,7 +524,8 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
                 FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
                 FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
                 FanyImeProtocol::TemporaryJapaneseLongVowel | FanyImeProtocol::ServerCompositionCancel |
-                FanyImeProtocol::FocusFieldAttestation | FanyImeProtocol::VoiceInsertReceipt);
+                FanyImeProtocol::FocusFieldAttestation | FanyImeProtocol::VoiceInsertReceipt |
+                FanyImeProtocol::LongQuickPhrase);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.
@@ -624,6 +629,12 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
         ClosePipeHandleIfValid(hPipeHandle);
         return false;
     }
+    if (pipeRole == FanyImePipeRole::ToTsf)
+    {
+        // Transfer IDs are local to a Server process. A newly registered reply pipe can start over.
+        phraseReceiver = {};
+        phraseRequest = 0;
+    }
     if (pipeRole == FanyImePipeRole::ToTsfWorkerThread && !WaitForWorkerPipeReady(hPipeHandle))
     {
         // Do not publish a worker handle until the Server has installed the
@@ -642,6 +653,33 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
     return true;
 }
 } // namespace
+
+QuickPhrasePipe::Result ReceivePhraseFrame(HANDLE pipe, const QuickPhrasePipe::Frame &frame, uint64_t focus,
+                                           QuickPhrasePipe::Receiver &receiver, std::wstring &completed)
+{
+    const auto result = receiver.Append(frame, focus, GetTickCount64());
+    if (result == QuickPhrasePipe::Result::Complete)
+    {
+        const auto &bytes = receiver.Bytes();
+        if (bytes.find('\0') != std::string::npos)
+            return QuickPhrasePipe::Result::Invalid;
+        const int size = static_cast<int>(bytes.size());
+        completed.resize(size);
+        const int units =
+            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), size, completed.data(), size);
+        if (!units)
+            return QuickPhrasePipe::Result::Invalid;
+        completed.resize(units);
+    }
+    if (result == QuickPhrasePipe::Result::AckWindow || result == QuickPhrasePipe::Result::Complete)
+    {
+        const auto ack = receiver.Acknowledge();
+        DWORD written = 0;
+        if (!WriteOverlappedWithTimeout(pipe, &ack, sizeof(ack), written))
+            return QuickPhrasePipe::Result::Invalid;
+    }
+    return result;
+}
 
 void BindNamedpipeFocusState(CMetasequoiaIME *owner, bool *focusResetPending, bool *activationRequired,
                              std::atomic<uint64_t> *expectedWorkerFocusToken,
@@ -1019,6 +1057,8 @@ int CloseNamedpipe()
 
 void ResetNamedpipeReplyState()
 {
+    phraseReceiver = {};
+    phraseRequest = 0;
     pendingReplies.clear();
     unsolicitedReplies.clear();
 }
@@ -1527,12 +1567,11 @@ bool SendToNamedpipe(bool *deliveryAmbiguous = nullptr)
     return false;
 }
 
-static struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithDeadline(uint64_t expectedRequestId,
-                                                                               bool abortTransportOnTimeout,
-                                                                               DWORD timeoutMs, bool *notReady);
+static struct TsfClientReply *TryReadDataFromServerPipeWithDeadline(uint64_t expectedRequestId,
+                                                                    bool abortTransportOnTimeout, DWORD timeoutMs,
+                                                                    bool *notReady);
 
-struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithTimeout(uint64_t expectedRequestId,
-                                                                       bool abortTransportOnTimeout)
+struct TsfClientReply *TryReadDataFromServerPipeWithTimeout(uint64_t expectedRequestId, bool abortTransportOnTimeout)
 {
     return TryReadDataFromServerPipeWithDeadline(expectedRequestId, abortTransportOnTimeout, 50, nullptr);
 }
@@ -1554,7 +1593,7 @@ static bool HasCommitReplyToRead(uint64_t expectedRequestId)
 }
 
 CommitReplyWaitStatus TryReadCommitReplyFromServerPipe(uint64_t expectedRequestId, DWORD blockingWaitMs,
-                                                       _Out_ struct FanyImeNamedpipeDataToTsf **reply)
+                                                       _Out_ struct TsfClientReply **reply)
 {
     *reply = nullptr;
 
@@ -1563,7 +1602,7 @@ CommitReplyWaitStatus TryReadCommitReplyFromServerPipe(uint64_t expectedRequestI
         // Nothing can re-run this session, so it waits the bounded single shot.
         // Without a notReady out-parameter the read path always yields a frame:
         // the reply, or TransportUnavailable for a timeout or a real failure.
-        struct FanyImeNamedpipeDataToTsf *fetched = TryReadDataFromServerPipeWithDeadline(
+        struct TsfClientReply *fetched = TryReadDataFromServerPipeWithDeadline(
             expectedRequestId, /*abortTransportOnTimeout=*/true, blockingWaitMs, nullptr);
         *reply = fetched;
         return fetched->msg_type == Global::DataFromServerMsgType::TransportUnavailable
@@ -1581,7 +1620,7 @@ CommitReplyWaitStatus TryReadCommitReplyFromServerPipe(uint64_t expectedRequestI
     }
 
     bool notReady = true;
-    struct FanyImeNamedpipeDataToTsf *fetched =
+    struct TsfClientReply *fetched =
         TryReadDataFromServerPipeWithDeadline(expectedRequestId, /*abortTransportOnTimeout=*/true, 0, &notReady);
     // With notReady set, the read path returns null only at its cooperative
     // boundaries (nothing readable, or only other requests' frames consumed
@@ -1598,7 +1637,7 @@ CommitReplyWaitStatus TryReadCommitReplyFromServerPipe(uint64_t expectedRequestI
 }
 
 CommitReplyWaitStatus TryReadCommitReplySlice(uint64_t expectedRequestId, ULONGLONG deadlineTick,
-                                              struct FanyImeNamedpipeDataToTsf **reply)
+                                              struct TsfClientReply **reply)
 {
     constexpr ULONGLONG kWindowMs = FANY_IME_COMMIT_REPLY_TIMEOUT_MS;
 
@@ -1607,7 +1646,7 @@ CommitReplyWaitStatus TryReadCommitReplySlice(uint64_t expectedRequestId, ULONGL
     // in the pipe (zero read timeout) and otherwise yields at once. The timer
     // between slices is what spaces the polls out.
     bool notReady = true;
-    struct FanyImeNamedpipeDataToTsf *fetched = nullptr;
+    struct TsfClientReply *fetched = nullptr;
     if (HasCommitReplyToRead(expectedRequestId))
     {
         notReady = false;
@@ -1641,7 +1680,7 @@ CommitReplyWaitStatus TryReadCommitReplySlice(uint64_t expectedRequestId, ULONGL
     return CommitReplyWaitStatus::Transport;
 }
 
-void CacheCommitReplyForEditSession(uint64_t expectedRequestId, const struct FanyImeNamedpipeDataToTsf &reply)
+void CacheCommitReplyForEditSession(uint64_t expectedRequestId, const struct TsfClientReply &reply)
 {
     if (expectedRequestId == FANY_IME_UNSOLICITED_REQUEST_ID || expectedRequestId == FANY_IME_NO_REQUEST_ID ||
         reply.msg_type == Global::DataFromServerMsgType::PipeReady ||
@@ -1654,9 +1693,9 @@ void CacheCommitReplyForEditSession(uint64_t expectedRequestId, const struct Fan
     StorePendingReply(expectedRequestId, reply);
 }
 
-static struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithDeadline(uint64_t expectedRequestId,
-                                                                               bool abortTransportOnTimeout,
-                                                                               DWORD timeoutMs, bool *notReady)
+static struct TsfClientReply *TryReadDataFromServerPipeWithDeadline(uint64_t expectedRequestId,
+                                                                    bool abortTransportOnTimeout, DWORD timeoutMs,
+                                                                    bool *notReady)
 {
     PerfTimer replyWaitTimer;
 
@@ -1703,15 +1742,16 @@ static struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithDeadline(u
     }
 
     const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+    unsigned phraseFramesRead = 0;
 
     while (true)
     {
         DWORD bytesRead = 0;
-        namedpipeDataFromServer = {};
+        FanyImeNamedpipeDataToTsf packet{};
         const ULONGLONG now = GetTickCount64();
         const DWORD remainingMs = now >= deadline ? 0 : static_cast<DWORD>(deadline - now);
-        const OverlappedReadResult readResult = ReadOverlappedWithTimeout(
-            hFromServerPipe, &namedpipeDataFromServer, sizeof(namedpipeDataFromServer), remainingMs, bytesRead);
+        const OverlappedReadResult readResult =
+            ReadOverlappedWithTimeout(hFromServerPipe, &packet, sizeof(packet), remainingMs, bytesRead);
         if (readResult == OverlappedReadResult::TimedOut)
         {
             if (notReady)
@@ -1741,7 +1781,7 @@ static struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithDeadline(u
             RequestNamedpipeReconnect();
             return transportUnavailable();
         }
-        if (bytesRead != sizeof(namedpipeDataFromServer))
+        if (bytesRead != sizeof(packet))
         {
             DebugTsfKeyLatency(L"reply-size-invalid", expectedRequestId, replyWaitTimer.ElapsedMs(), E_FAIL);
             ClosePipeHandleIfValid(hFromServerPipe);
@@ -1750,7 +1790,41 @@ static struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithDeadline(u
             RequestNamedpipeReconnect();
             return transportUnavailable();
         }
-        if (!IsValidServerReply(namedpipeDataFromServer))
+        bool valid = true;
+        if (packet.msg_type == FanyImeReplyType::QuickPhraseFrame)
+        {
+            QuickPhrasePipe::Frame frame;
+            std::memcpy(&frame, packet.candidate_string, sizeof(frame));
+            const auto focus = boundExpectedWorkerFocusToken ? boundExpectedWorkerFocusToken->load() : 0;
+            if (!focus || frame.focus != focus)
+            {
+                if (GetTickCount64() >= deadline)
+                    break;
+                continue;
+            }
+            if (frame.offset == 0)
+                phraseRequest = packet.request_id;
+            std::wstring completed;
+            const auto result = (negotiatedServerCapabilities & FanyImeProtocol::LongQuickPhrase) && phraseRequest &&
+                                        phraseRequest == packet.request_id
+                                    ? ReceivePhraseFrame(hFromServerPipe, frame, focus, phraseReceiver, completed)
+                                    : QuickPhrasePipe::Result::Invalid;
+            if (result == QuickPhrasePipe::Result::More || result == QuickPhrasePipe::Result::AckWindow)
+            {
+                // Drain one already-buffered window per cooperative poll. A zero-timeout
+                // poll must not need a fresh host timer tick per 376-byte packet.
+                ++phraseFramesRead;
+                if (GetTickCount64() >= deadline &&
+                    (timeoutMs || phraseFramesRead >= QuickPhrasePipe::WindowBytes / QuickPhrasePipe::ChunkBytes))
+                    break;
+                continue;
+            }
+            valid = result == QuickPhrasePipe::Result::Complete;
+            namedpipeDataFromServer = {FanyImeReplyType::Normal, packet.request_id, std::move(completed)};
+        }
+        else if ((valid = IsValidServerReply(packet)))
+            namedpipeDataFromServer = {packet.msg_type, packet.request_id, packet.candidate_string};
+        if (!valid)
         {
             DebugTsfKeyLatency(L"reply-frame-invalid", expectedRequestId, replyWaitTimer.ElapsedMs(), E_FAIL);
             ClosePipeHandleIfValid(hFromServerPipe);
