@@ -19,6 +19,8 @@
 namespace
 {
 constexpr size_t kSparsePinyinFallbackThreshold = 8;
+constexpr std::int64_t kZeroInitialLeadWeightRatio = 100;
+constexpr int kInitialWindowSlack = 64;
 constexpr size_t kSyllableGraphPathLimit = 32;
 constexpr size_t kMaxSyllablesForMultipleSegmentations = 4;
 constexpr int kAlternativeSegmentationCandidateLimit = 128;
@@ -407,6 +409,96 @@ std::string escape_sql_text(std::string text)
         pos += 2;
     }
     return text;
+}
+
+std::vector<quanpin::KeyedQueryItem> query_exact_key_rows(sqlite3 *db, const std::string &code)
+{
+    std::vector<quanpin::KeyedQueryItem> rows;
+    const std::string sql =
+        "SELECT \"key\", \"value\", \"weight\" FROM \"tbl_1_" + code + "\" WHERE \"key\" = ?1 ORDER BY \"weight\" DESC";
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK)
+    {
+        sqlite3_finalize(stmt);
+        return rows;
+    }
+    sqlite3_bind_text(stmt, 1, code.c_str(), -1, SQLITE_TRANSIENT);
+    while (sqlite3_step(stmt) == SQLITE_ROW)
+    {
+        const auto *key = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
+        const auto *value = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
+        rows.push_back(quanpin::KeyedQueryItem{key == nullptr ? "" : key, value == nullptr ? "" : value,
+                                               sqlite3_column_int64(stmt, 2)});
+    }
+    sqlite3_finalize(stmt);
+    return rows;
+}
+
+std::vector<quanpin::KeyedQueryItem> with_exact_key_rows(sqlite3 *db, const std::string &code,
+                                                         std::vector<quanpin::KeyedQueryItem> rows)
+{
+    std::unordered_set<std::string> seen;
+    for (const auto &row : rows)
+    {
+        seen.insert(row.key + '\0' + row.value);
+    }
+    for (auto &row : query_exact_key_rows(db, code))
+    {
+        if (seen.insert(row.key + '\0' + row.value).second)
+        {
+            rows.push_back(std::move(row));
+        }
+    }
+    return rows;
+}
+
+std::vector<quanpin::KeyedQueryItem> order_initial_rows(const std::string &code,
+                                                        std::vector<quanpin::KeyedQueryItem> rows)
+{
+    std::stable_sort(rows.begin(), rows.end(),
+                     [](const quanpin::KeyedQueryItem &lhs, const quanpin::KeyedQueryItem &rhs) {
+                         if (lhs.weight != rhs.weight)
+                         {
+                             return lhs.weight > rhs.weight;
+                         }
+                         if (lhs.key != rhs.key)
+                         {
+                             return lhs.key < rhs.key;
+                         }
+                         return lhs.value < rhs.value;
+                     });
+    if (quanpin::intact_pinyin_set().count(code) == 0)
+    {
+        return rows;
+    }
+    std::int64_t top_weight = 0;
+    for (const auto &row : rows)
+    {
+        top_weight = std::max(top_weight, row.weight);
+    }
+    std::stable_partition(rows.begin(), rows.end(), [&](const quanpin::KeyedQueryItem &row) {
+        return row.key == code && row.weight * kZeroInitialLeadWeightRatio >= top_weight;
+    });
+    return rows;
+}
+
+std::vector<WordItem> take_distinct_initial_words(const std::vector<quanpin::KeyedQueryItem> &ordered, int limit)
+{
+    std::unordered_set<std::string> seen_values;
+    std::vector<WordItem> result;
+    for (const auto &item : ordered)
+    {
+        if (static_cast<int>(result.size()) >= limit)
+        {
+            break;
+        }
+        if (!seen_values.insert(item.value).second)
+        {
+            continue;
+        }
+        result.emplace_back(item.key, item.value, item.weight, CandidateSource::Database, item.key);
+    }
+    return result;
 }
 
 } // namespace
@@ -1242,19 +1334,30 @@ std::vector<WordItem> QuanpinDictionary::query_database(const quanpin::Segments 
 
 std::vector<WordItem> QuanpinDictionary::query_initial(const std::string &code, int limit)
 {
-    if (db_ == nullptr || code.size() != 1)
+    if (db_ == nullptr || code.size() != 1 || limit <= 0)
     {
         return {};
     }
-
-    const auto rows = quanpin::query_initial(db_, code, limit);
-    std::vector<WordItem> result;
-    result.reserve(rows.size());
-    for (const auto &item : rows)
+    if (limit <= INT_MAX - kInitialWindowSlack)
     {
-        result.emplace_back(item.key, item.value, item.weight, CandidateSource::Database, item.key);
+        const int window = limit + kInitialWindowSlack;
+        auto rows = quanpin::query_initial(db_, code, window);
+        if (static_cast<int>(rows.size()) < window)
+        {
+            return take_distinct_initial_words(order_initial_rows(code, std::move(rows)), limit);
+        }
+        const std::int64_t window_floor = rows.back().weight;
+        if (quanpin::intact_pinyin_set().count(code) != 0)
+        {
+            rows = with_exact_key_rows(db_, code, std::move(rows));
+        }
+        auto result = take_distinct_initial_words(order_initial_rows(code, std::move(rows)), limit);
+        if (static_cast<int>(result.size()) == limit && result.back().weight > window_floor)
+        {
+            return result;
+        }
     }
-    return result;
+    return take_distinct_initial_words(order_initial_rows(code, quanpin::query_initial(db_, code, INT_MAX)), limit);
 }
 
 std::vector<WordItem> QuanpinDictionary::merge_alternative_segmentations(
