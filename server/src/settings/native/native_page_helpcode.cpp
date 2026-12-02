@@ -1020,7 +1020,8 @@ VisualPtr PagingHelpcodeSection(PageContext &context)
     std::vector<std::pair<std::shared_ptr<Dimmable>, const char *>> rows;
     for (const GroupSpec &group : kGroups)
     {
-        auto row = std::make_shared<Dimmable>(MakeRow(group.label, L"", BindToggle(context, group.trigger)));
+        // 子项字重（与「按键分配」各行一致），标题只留给这一节本身。
+        auto row = std::make_shared<Dimmable>(MakeRow(group.label, L"", BindToggle(context, group.trigger), true));
         column->Add(Spaced(row));
         rows.emplace_back(row, group.paging);
     }
