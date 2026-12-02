@@ -361,36 +361,6 @@ void CachePendingReply(const TsfClientReply &reply)
     StorePendingReply(reply.request_id, reply);
 }
 
-bool WriteOverlappedWithTimeout(HANDLE hPipeHandle, const void *data, DWORD size, DWORD &bytesWritten)
-{
-    OVERLAPPED overlapped = {};
-    overlapped.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!overlapped.hEvent)
-    {
-        return false;
-    }
-
-    BOOL writeResult = WriteFile(hPipeHandle, data, size, &bytesWritten, &overlapped);
-    if (!writeResult && GetLastError() == ERROR_IO_PENDING)
-    {
-        const DWORD waitResult = WaitForSingleObject(overlapped.hEvent, 50);
-        if (waitResult == WAIT_OBJECT_0)
-        {
-            writeResult = GetOverlappedResult(hPipeHandle, &overlapped, &bytesWritten, FALSE);
-        }
-        else
-        {
-            CancelIoEx(hPipeHandle, &overlapped);
-            // Cancellation can lose a race with normal completion. Preserve a
-            // successfully completed hello instead of closing a healthy pipe.
-            writeResult = GetOverlappedResult(hPipeHandle, &overlapped, &bytesWritten, TRUE);
-        }
-    }
-
-    CloseHandle(overlapped.hEvent);
-    return writeResult && bytesWritten == size;
-}
-
 enum class OverlappedReadResult
 {
     Completed,
@@ -653,33 +623,6 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
     return true;
 }
 } // namespace
-
-QuickPhrasePipe::Result ReceivePhraseFrame(HANDLE pipe, const QuickPhrasePipe::Frame &frame, uint64_t focus,
-                                           QuickPhrasePipe::Receiver &receiver, std::wstring &completed)
-{
-    const auto result = receiver.Append(frame, focus, GetTickCount64());
-    if (result == QuickPhrasePipe::Result::Complete)
-    {
-        const auto &bytes = receiver.Bytes();
-        if (bytes.find('\0') != std::string::npos)
-            return QuickPhrasePipe::Result::Invalid;
-        const int size = static_cast<int>(bytes.size());
-        completed.resize(size);
-        const int units =
-            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), size, completed.data(), size);
-        if (!units)
-            return QuickPhrasePipe::Result::Invalid;
-        completed.resize(units);
-    }
-    if (result == QuickPhrasePipe::Result::AckWindow || result == QuickPhrasePipe::Result::Complete)
-    {
-        const auto ack = receiver.Acknowledge();
-        DWORD written = 0;
-        if (!WriteOverlappedWithTimeout(pipe, &ack, sizeof(ack), written))
-            return QuickPhrasePipe::Result::Invalid;
-    }
-    return result;
-}
 
 void BindNamedpipeFocusState(CMetasequoiaIME *owner, bool *focusResetPending, bool *activationRequired,
                              std::atomic<uint64_t> *expectedWorkerFocusToken,

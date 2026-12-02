@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "../../../engine/contracts/windows_ipc.h"
-#include "../../../engine/contracts/quick_phrase_pipe.h"
+#include "ReversePipe.h"
 #include "../../../engine/contracts/direct_helpcode.h"
 #include "../../../engine/contracts/enumeration_comma.h"
 #include "../../../engine/contracts/mid_sentence_helpcode.h"
@@ -28,9 +28,6 @@ struct TsfClientReply
     uint64_t request_id = 0;
     std::wstring text;
 };
-QuickPhrasePipe::Result ReceivePhraseFrame(HANDLE pipe, const QuickPhrasePipe::Frame &frame, uint64_t focus,
-                                           QuickPhrasePipe::Receiver &receiver, std::wstring &completed);
-
 int InitIpc();
 int InitNamedpipe();
 int ConnectToAllNamedpipe();
