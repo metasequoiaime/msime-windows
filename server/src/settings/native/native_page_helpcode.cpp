@@ -986,6 +986,52 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
     return column;
 }
 
+// 翻页触发辅助码：每组翻页键一个开关，与上面末尾、句中辅助码的方式独立。翻页键本身关着的组置灰（快捷键页的
+// 「翻页方式」里打开），开关值保留。
+VisualPtr PagingHelpcodeSection(PageContext &context)
+{
+    struct GroupSpec
+    {
+        const wchar_t *label;
+        const char *paging;
+        const char *trigger;
+    };
+    static constexpr GroupSpec kGroups[] = {
+        {L"- / =", "general.paging_minus_equal", "helpcode.paging_helpcode_minus_equal"},
+        {L", / .", "general.paging_comma_period", "helpcode.paging_helpcode_comma_period"},
+        {L"[ / ]", "general.paging_brackets", "helpcode.paging_helpcode_brackets"},
+        {L"Tab / Shift+Tab", "general.paging_tab", "helpcode.paging_helpcode_tab"},
+        {L"PageUp / PageDown", "general.paging_page_up_down", "helpcode.paging_helpcode_page_up_down"},
+    };
+
+    SettingsModel *model = &context.model;
+    auto column = std::make_shared<Column>(0.0f);
+    column->Add(MakeTitleBlock(L"翻页触发辅助码"));
+    auto hint = Hint();
+    hint->SetText(
+        L"翻过页（不在第一页）之后接着敲的字母不再当拼音，而是末尾辅助码，相当于在输入末尾补了一个末尾"
+        L"引导键（如 ulpb 翻页后敲 x 等于 ulpb;x），一码重排、两码筛选；退格删掉这个辅码时回到翻页时的那一页。"
+        L"与上面末尾、句中辅助码的方式互不影响，可以同时开着。双拼要开着双拼辅助码（或直接紧跟式句中辅助码），"
+        L"前面是一个个完整音节；全拼要开着全拼辅助码，每一节都是完整拼音。翻页键本身在快捷键页的「翻页方式」"
+        L"里打开，没打开的组在这里置灰。");
+    hint->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
+    column->Add(hint);
+
+    std::vector<std::pair<std::shared_ptr<Dimmable>, const char *>> rows;
+    for (const GroupSpec &group : kGroups)
+    {
+        // 子项字重（与「按键分配」各行一致），标题只留给这一节本身。
+        auto row = std::make_shared<Dimmable>(MakeRow(group.label, L"", BindToggle(context, group.trigger), true));
+        column->Add(Spaced(row));
+        rows.emplace_back(row, group.paging);
+    }
+    context.OnConfig([model, rows]() {
+        for (const auto &[row, paging] : rows)
+            row->SetDisabled(!model->GetBool(paging));
+    });
+    return column;
+}
+
 // Timeout of the 刷新方案 request.
 struct RefreshState
 {
@@ -1030,6 +1076,8 @@ VisualPtr BuildHelpcodePage(PageContext &context)
                                    BindToggle(context, "helpcode.show_qp_helpcode_in_candidate_window"))));
         page.AddSection(column);
     }
+
+    page.AddSection(PagingHelpcodeSection(context));
 
     // 自定义辅助码
     {

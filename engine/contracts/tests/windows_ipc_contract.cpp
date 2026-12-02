@@ -3,6 +3,7 @@
 #include "../enumeration_comma.h"
 #include "../ipc_negotiation.h"
 #include "../mid_sentence_helpcode.h"
+#include "../paging_helpcode.h"
 #include "../trilingual_input.h"
 #include "../temporary_japanese_input.h"
 #include "../uiless_page.h"
@@ -60,7 +61,7 @@ int main()
     CHECK(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged == 36);
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::InsertVoiceText);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::PagingHelpcodeKeysChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -272,7 +273,32 @@ int main()
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::DirectHelpcodeEndTriggerChanged == 41);
     CHECK(FanyImeWorkerReplyType::CancelComposition == 42);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::InsertVoiceText);
+    CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
+    // PagingHelpcodeKeysChanged 的载荷：五组翻页键各一位，一个字符 '0'..'O'。
+    CHECK(FanyImePagingHelpcode::PayloadFor<wchar_t>(0) == L'0' &&
+          FanyImePagingHelpcode::PayloadFor<wchar_t>(FanyImePagingHelpcode::kAllGroups) == L'O');
+    CHECK(FanyImePagingHelpcode::GroupsFromPayload(L'5') ==
+              (FanyImePagingHelpcode::kMinusEqual | FanyImePagingHelpcode::kBrackets) &&
+          !FanyImePagingHelpcode::IsValidPayload(L'P') && !FanyImePagingHelpcode::IsValidPayload(L'/') &&
+          FanyImePagingHelpcode::GroupsFromPayload(L'x') == 0u);
+    CHECK(FanyImePagingHelpcode::GroupForKey(0xBD) == FanyImePagingHelpcode::kMinusEqual &&
+          FanyImePagingHelpcode::GroupForKey(0xBE) == FanyImePagingHelpcode::kCommaPeriod &&
+          FanyImePagingHelpcode::GroupForKey(0xDB) == FanyImePagingHelpcode::kBrackets &&
+          FanyImePagingHelpcode::GroupForKey(0x09) == FanyImePagingHelpcode::kTab &&
+          FanyImePagingHelpcode::GroupForKey(0x22) == FanyImePagingHelpcode::kPageUpDown &&
+          FanyImePagingHelpcode::GroupForKey('A') == 0u);
+    {
+        const auto letter_at = [](const std::wstring &text, std::size_t caret) {
+            return FanyImePagingHelpcode::AcceptsLetterAt(text.data(), text.size(), caret);
+        };
+        const auto backspace_at = [](const std::wstring &text) {
+            return FanyImePagingHelpcode::IsHelpcodeBackspaceAt(text.data(), text.size(), text.size());
+        };
+        CHECK(letter_at(L"ulpb", 4) && !letter_at(L"ulpb", 2) && !letter_at(L"", 0) && !letter_at(L"Uab", 3));
+        CHECK(backspace_at(L"ulpb|x") && backspace_at(L"ulpb|xy") && backspace_at(L"nihao|X"));
+        CHECK(!backspace_at(L"ulpb|") && !backspace_at(L"ulpb|xyz") && !backspace_at(L"ulpbxy") &&
+              !FanyImePagingHelpcode::IsHelpcodeBackspaceAt(L"ulpb|x", 6, 5));
+    }
     // EnumerationCommaKeysChanged 的载荷：\ 和 / 各一位，两个都没勾按只有 \ 发。
     CHECK(FanyImeEnumerationComma::PayloadFor(true, false) == L'1' &&
           FanyImeEnumerationComma::PayloadFor(false, true) == L'2' &&
@@ -306,6 +332,13 @@ int main()
            (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
             FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeTrilingualInput::CycleRequestMask |
             FanyImePipeFlags::SensitiveField | FanyImePipeFlags::HorizontalArrowSelection)) == 0);
+    // The paging helpcode flag stays clear of every other flag bit.
+    CHECK((FanyImePipeFlags::PagingHelpcodeRewrite & 7u) == 0);
+    CHECK((FanyImePipeFlags::PagingHelpcodeRewrite &
+           (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
+            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeTrilingualInput::CycleRequestMask |
+            FanyImePipeFlags::SensitiveField | FanyImePipeFlags::HorizontalArrowSelection |
+            FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite)) == 0);
     // Same for the horizontal arrow selection flag, which also stays clear of the sensitive-field bit.
     CHECK((FanyImePipeFlags::HorizontalArrowSelection & 7u) == 0);
     CHECK((FanyImePipeFlags::HorizontalArrowSelection &

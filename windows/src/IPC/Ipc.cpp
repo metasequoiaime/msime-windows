@@ -1047,6 +1047,12 @@ bool UsesDirectHelpcodeEndTrigger()
            SupportsCompositionRestore();
 }
 
+bool UsesPagingHelpcodeTrigger()
+{
+    return Global::PagingHelpcodeKeys.load(std::memory_order_relaxed) != 0 && !Global::IsUiLessMode() &&
+           SupportsCompositionRestore();
+}
+
 bool SupportsCaretStateIndicator()
 {
     return hPipe && hPipe != INVALID_HANDLE_VALUE &&

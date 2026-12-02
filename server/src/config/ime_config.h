@@ -489,6 +489,17 @@ const std::string &GetConfiguredShuangpinHelpcodeSchema();
 bool SetConfiguredShuangpinHelpcodeSchema(const std::string &schema);
 bool GetConfiguredQuanpinHelpcodeEnabled();
 bool SetConfiguredQuanpinHelpcodeEnabled(bool enabled);
+// 翻页键触发辅助码（helpcode.paging_helpcode_*，默认都关），按翻页键分组各一个开关，group 取
+// FanyImePagingHelpcode::kMinusEqual 等单个分组位。与末尾、句中、直接辅助码的触发方式独立，可以同时开着。
+bool GetConfiguredPagingHelpcodeGroup(unsigned group);
+bool SetConfiguredPagingHelpcodeGroup(unsigned group, bool enabled);
+// 此刻生效的分组：开关开着、这一组翻页键本身也开着（general.paging_*），且当前方案有辅码可筛（双拼开着双拼
+// 辅助码或直接辅助码，全拼开着全拼辅助码）。其余方案为 0。
+unsigned GetConfiguredPagingHelpcodeActiveGroups();
+// 虚拟键 virtual_key 是不是此刻生效的触发翻页键。
+bool IsConfiguredPagingHelpcodeKey(unsigned virtual_key);
+// PagingHelpcodeKeysChanged 的载荷（FanyImePagingHelpcode::PayloadFor）：上面生效的分组。
+std::wstring FormatPagingHelpcodeWorkerPayload();
 bool GetConfiguredQuanpinAutocorrectTransposition();
 bool SetConfiguredQuanpinAutocorrectTransposition(bool enabled);
 bool GetConfiguredQuanpinAutocorrectNeighbor();
