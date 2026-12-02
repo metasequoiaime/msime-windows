@@ -183,7 +183,7 @@ TEST_CASE(fixed_position_candidates_get_pin_badge_visible_in_both_backends)
     dotted.text = "点";
     dotted.fixed_position = true;
     ApplyFixedPositionBadge(dotted, true, "dot");
-    REQUIRE_EQ(dotted.badge, std::string(" \xC2\xB7"));
+    REQUIRE_EQ(dotted.badge, std::string(" \xE2\x97\x8F"));
 
     // 开关关闭：不加徽标，但整条仍走蓝色 span（固定状态本身还有颜色提示）
     CandidateViewItem hidden;
