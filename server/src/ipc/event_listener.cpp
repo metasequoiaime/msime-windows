@@ -1074,8 +1074,12 @@ bool SendCurrentDataToClient(uint64_t client_id, uint64_t activation_epoch, uint
     FANY_IPC_LOGF(L"[msime]: [ipc] send-current-data: msg_type={}, text={}", msg_type,
                   ::Global::candidate_ui.selected_text);
     const ULONGLONG send_started_at_ms = GetTickCount64();
-    const bool sent = SendToTsfClientViaNamedpipe(client_id, activation_epoch, msg_type, request_id,
-                                                  ::Global::candidate_ui.selected_text);
+    const auto &ui = Global::candidate_ui;
+    const bool long_phrase = ui.selected_quick_phrase && msg_type == FanyImeReplyType::Normal &&
+                             ui.selected_text.size() > FanyImePipeLimits::CandidateTextMaxLength;
+    const bool sent =
+        long_phrase ? SendLongQuickPhrase(client_id, activation_epoch, request_id, false, ui.selected_text)
+                    : SendToTsfClientViaNamedpipe(client_id, activation_epoch, msg_type, request_id, ui.selected_text);
     const ULONGLONG send_elapsed_ms = GetTickCount64() - send_started_at_ms;
     if (!sent || send_elapsed_ms >= 8)
     {

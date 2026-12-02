@@ -126,6 +126,11 @@ uint64_t RegisterToTsfPipeClient(uint64_t client_id, HANDLE pipe);
 // optional CompositionRestore capability. Server-to-client replies that older
 // DLLs would reject must be gated on it.
 bool ClientNegotiatedCompositionRestore(uint64_t client_id);
+bool ClientNegotiatedLongQuickPhrase(uint64_t client_id);
+bool SendLongQuickPhrase(uint64_t client_id, uint64_t epoch, uint64_t request, bool worker, const std::wstring &text);
+bool AdvanceQuickPhraseWindow(uint64_t client_id, UINT role, uint64_t registration, uint64_t transfer, uint32_t next,
+                              bool &pending);
+
 // True only for a versioned client that advertised CaretStateIndicator, i.e.
 // its character-set shortcut KeyEvent carries a caret anchor in point[].
 bool ClientNegotiatedCaretStateIndicator(uint64_t client_id);

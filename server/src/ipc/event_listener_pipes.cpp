@@ -9,6 +9,7 @@
 #include <iterator>
 #include <thread>
 #include "ipc.h"
+#include "engine/contracts/quick_phrase_pipe.h"
 #include "ipc/focus_session_policy.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
@@ -949,7 +950,7 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
     }
 
     const wchar_t *pipeName = pipeRole == FanyImePipeRole::ToTsf ? L"to-tsf-pipe" : L"to-tsf-worker-pipe";
-    while (pipe_running && IsPipeClientRegistrationCurrent(hello.client_id, pipeRole, registrationId))
+    while (pipe_running)
     {
         DWORD bytesAvailable = 0;
         if (!PeekNamedPipe(monitorPipe, nullptr, 0, nullptr, &bytesAvailable, nullptr))
@@ -957,7 +958,18 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
             LogPipeReadFailure(pipeName, 0);
             break;
         }
-        Sleep(20);
+        QuickPhrasePipe::Ack ack{};
+        if (bytesAvailable)
+        {
+            DWORD read = 0;
+            if (!ReadFile(monitorPipe, &ack, sizeof(ack), &read, nullptr) || read != sizeof(ack) || ack.reserved ||
+                !ack.transfer)
+                break;
+        }
+        bool pending = false;
+        if (!AdvanceQuickPhraseWindow(hello.client_id, pipeRole, registrationId, ack.transfer, ack.next, pending))
+            break;
+        Sleep(pending ? 1 : 20);
     }
 
     const PipeClientUnregisterResult result =

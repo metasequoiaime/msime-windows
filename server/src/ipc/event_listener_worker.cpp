@@ -788,10 +788,14 @@ void WorkerThread()
                 // The worker packet is the complete edit-session-owned commit
                 // for a normal UI click. Do not also leave an unsolicited
                 // request-id-0 reply on the normal reverse pipe.
-                if (SendToTsfWorkerThreadClientViaNamedpipe(
-                        task.client_id, task.activation_epoch,
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidate,
-                        Global::candidate_ui.selected_text))
+                const auto &ui = Global::candidate_ui;
+                const bool long_phrase =
+                    ui.selected_quick_phrase && ui.selected_text.size() > FanyImePipeLimits::CandidateTextMaxLength;
+                if (long_phrase
+                        ? SendLongQuickPhrase(task.client_id, task.activation_epoch, 0, true, ui.selected_text)
+                        : SendToTsfWorkerThreadClientViaNamedpipe(
+                              task.client_id, task.activation_epoch,
+                              Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidate, ui.selected_text))
                 {
                     ClearState();
                 }
