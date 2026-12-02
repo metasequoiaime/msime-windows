@@ -154,7 +154,10 @@ def fetch_dictionaries(staging: Path, data: dict) -> None:
             command.extend(["--pattern", name])
         # gh hits api.github.com before the CDN; the nightly pipeline has seen
         # connection drops mid-week, so give the download one retry before the
-        # digest verification below would fail the run anyway.
+        # digest verification below would fail the run anyway. A failed attempt
+        # leaves the assets it already fetched behind, and gh refuses to overwrite
+        # them, so the retry has to clobber; the digests are checked afterwards.
+        command.append("--clobber")
         try:
             subprocess.run(command, check=True)
         except subprocess.CalledProcessError as error:
