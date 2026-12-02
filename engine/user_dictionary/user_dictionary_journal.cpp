@@ -2231,6 +2231,8 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
     {
         if (item.source != CandidateSource::Database && item.source != CandidateSource::UserDatabase)
             continue;
+        if (kind == DictionaryKind::Pinyin && item.scheme == SchemeType::Wubi)
+            continue;
         database_candidates.push_back(item);
     }
     std::stable_sort(database_candidates.begin(), database_candidates.end(),
@@ -2455,6 +2457,24 @@ std::optional<std::int64_t> shipped_weight(sqlite3 *main_db, const std::string &
         sqlite3_step(stmt.get()) != SQLITE_ROW || sqlite3_column_type(stmt.get(), 0) == SQLITE_NULL)
         return std::nullopt;
     return sqlite3_column_int64(stmt.get(), 0);
+}
+
+bool is_wubi_residue_row(sqlite3 *main_db, const std::vector<std::string> &wubi_tables, const std::string &dictionary,
+                         const std::string &operation, bool user_owned, const std::string &key,
+                         const std::string &value)
+{
+    if (dictionary != "pinyin" || operation != "upsert" || user_owned)
+        return false;
+    if (shipped_weight(main_db, dictionary, key, value))
+        return false;
+    for (const auto &table : wubi_tables)
+    {
+        auto stmt = prepare(main_db, "SELECT 1 FROM \"" + table + "\" WHERE key=?1 AND value=?2 LIMIT 1");
+        if (stmt && bind_text(stmt.get(), 1, key) && bind_text(stmt.get(), 2, value) &&
+            sqlite3_step(stmt.get()) == SQLITE_ROW)
+            return true;
+    }
+    return false;
 }
 
 struct RebasedOperation
@@ -2885,6 +2905,11 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
             kind == "pinyin" && operation == "upsert" && learning_state == 1 && learned_at > 0 &&
             learned_at <= static_cast<std::int64_t>(std::time(nullptr)) - kTemporaryWordRetentionSeconds;
         if (expired_temporary || (kind == "pinyin" && operation == "upsert" && weight < 1) || learned_kana_pinyin)
+        {
+            ++result.skipped;
+            continue;
+        }
+        if (is_wubi_residue_row(main_db.get(), wubi_tables, kind, operation, user_owned_row, key, value))
         {
             ++result.skipped;
             continue;
