@@ -404,6 +404,7 @@ set(SRC_FILES
     "./src/window/tray_menu_presenter.h"
     "./src/window/floating_toolbar_presenter.cpp"
     "./src/window/floating_toolbar_presenter.h"
+    "./src/window/floating_toolbar_icon_button.h"
     "./src/window/floating_toolbar_image_layout.cpp"
     "./src/window/floating_toolbar_image_layout.h"
     "./src/window/floating_toolbar_skin.cpp"
