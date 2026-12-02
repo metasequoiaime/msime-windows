@@ -15,6 +15,7 @@
 #include "../../../engine/contracts/direct_helpcode.h"
 #include "../../../engine/contracts/enumeration_comma.h"
 #include "../../../engine/contracts/mid_sentence_helpcode.h"
+#include "../../../engine/contracts/paging_helpcode.h"
 #include "../../../engine/contracts/v_mode_input.h"
 #include "../../../engine/contracts/temporary_japanese_input.h"
 #include "../../../engine/contracts/trilingual_input.h"
@@ -72,6 +73,9 @@ bool UsesHorizontalArrowSelection();
 // 直接辅助码下用引导键进入末尾辅助码：Server 发来了生效的引导键（DirectHelpcodeEndTriggerChanged）、协商过
 // CompositionRestore（改写后的输入串要靠它的回复落地），且不是 UILess 宿主。
 bool UsesDirectHelpcodeEndTrigger();
+// 翻页键触发辅助码：Server 发来了生效的翻页键分组（PagingHelpcodeKeysChanged）、协商过 CompositionRestore（字母和退格的
+// 结果要靠它的回复落地），且不是 UILess 宿主。
+bool UsesPagingHelpcodeTrigger();
 bool SupportsCaretStateIndicator();
 bool SupportsTrilingualCycle();
 bool SupportsInputStateShortcuts();
@@ -336,6 +340,10 @@ inline std::atomic_bool DirectHelpcodeSlashEnabled{true};
 // kSemicolon 的组合。输入末尾形状合适的引导键、以及删掉它留下的末尾段开头的退格都交给 Server 改写输入串，TSF 照
 // 它的 CompositionRestored 重建缓冲，规则见 engine/contracts/direct_helpcode.h。
 inline std::atomic<unsigned> DirectHelpcodeEndTriggerKeys{0};
+// 翻页键触发辅助码此刻生效的翻页键分组（Server 发 PagingHelpcodeKeysChanged），FanyImePagingHelpcode::kMinusEqual 等的
+// 组合。上一颗交给 Server 的键是这些组里的翻页键时，紧跟的字母交给 Server 决定进不进辅助码；缓冲末尾是一段短末尾段时的
+// 退格也交给 Server。两者都照 Server 的 CompositionRestored 重建缓冲，规则见 engine/contracts/paging_helpcode.h。
+inline std::atomic<unsigned> PagingHelpcodeKeys{0};
 // V 模式（数字转中文、算式计算）由哪个前缀开启：双拼只认大写 V，全拼 V、v 都认，关着或不是全拼/双拼时
 // 不开。V 后面的数字和 . + - * / ( ) 按 engine/contracts/v_mode_input.h 的规则当编码键吃掉。
 inline std::atomic<FanyImeVModeInput::Trigger> VModeTrigger{FanyImeVModeInput::Trigger::Off};

@@ -1,5 +1,6 @@
 #include "engine/contracts/webview/validator.h"
 #include "config/ime_config.h"
+#include "engine/contracts/paging_helpcode.h"
 #include "engine/core/data_path.h"
 #include "global/globals.h"
 #include "resource/resource.h"
@@ -774,6 +775,11 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"shuangpin_helpcode_schema", GetConfiguredShuangpinHelpcodeSchema()},
             {"quanpin_helpcode", GetConfiguredQuanpinHelpcodeEnabled()},
             {"quanpin_helpcode_schema", GetConfiguredQuanpinHelpcodeSchema()},
+            {"paging_helpcode_minus_equal", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kMinusEqual)},
+            {"paging_helpcode_comma_period", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kCommaPeriod)},
+            {"paging_helpcode_brackets", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kBrackets)},
+            {"paging_helpcode_tab", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kTab)},
+            {"paging_helpcode_page_up_down", GetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kPageUpDown)},
             {"show_sp_helpcode_in_candidate_window", GetConfiguredShowShuangpinHelpcodeInCandidateWindow()},
             {"show_qp_helpcode_in_candidate_window", GetConfiguredShowQuanpinHelpcodeInCandidateWindow()}}},
           {"quanpin",
@@ -1275,6 +1281,20 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredQuanpinHelpcodeEnabled(json::value_to<bool>(data.at("value")));
     if (path == "helpcode.quanpin_helpcode_schema")
         return SetConfiguredQuanpinHelpcodeSchema(json::value_to<std::string>(data.at("value")));
+    if (path == "helpcode.paging_helpcode_minus_equal")
+        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kMinusEqual,
+                                                json::value_to<bool>(data.at("value")));
+    if (path == "helpcode.paging_helpcode_comma_period")
+        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kCommaPeriod,
+                                                json::value_to<bool>(data.at("value")));
+    if (path == "helpcode.paging_helpcode_brackets")
+        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kBrackets,
+                                                json::value_to<bool>(data.at("value")));
+    if (path == "helpcode.paging_helpcode_tab")
+        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kTab, json::value_to<bool>(data.at("value")));
+    if (path == "helpcode.paging_helpcode_page_up_down")
+        return SetConfiguredPagingHelpcodeGroup(FanyImePagingHelpcode::kPageUpDown,
+                                                json::value_to<bool>(data.at("value")));
     if (path == "helpcode.show_qp_helpcode_in_candidate_window")
         return SetConfiguredShowQuanpinHelpcodeInCandidateWindow(json::value_to<bool>(data.at("value")));
     if (path == "quanpin.autocorrect_transposition")

@@ -323,6 +323,18 @@ std::optional<std::string> EngineInputSession::direct_helpcode_end_trigger_prefi
     return session_.direct_helpcode_end_trigger_prefix(typed);
 }
 
+std::optional<std::string> EngineInputSession::paging_helpcode_prefix(const std::string &typed)
+{
+    // 同上，按当前配置判断：方案下没有生效的翻页触发组时不收（设置刚改、TSF 还没收到新状态时打了标记的字母
+    // 照常当拼音插入）。各辅助码开关随下面的重读进会话，会话再按自己的状态决定。
+    if (GetConfiguredPagingHelpcodeActiveGroups() == 0)
+    {
+        return std::nullopt;
+    }
+    ApplyConfiguration();
+    return session_.paging_helpcode_prefix(typed);
+}
+
 bool EngineInputSession::has_mid_sentence_helpcode() const
 {
     return session_.has_mid_sentence_helpcode();

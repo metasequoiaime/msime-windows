@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include <string>
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <utility>
@@ -295,6 +296,36 @@ std::optional<std::string> DirectHelpcodeEndTriggerPrefix(UINT keycode, WCHAR wc
     return g_inputSession->direct_helpcode_end_trigger_prefix(raw_input);
 }
 
+// 翻页键触发辅助码（engine/contracts/paging_helpcode.h）：TSF 给翻页后紧跟的字母、以及删一段短末尾段的退格打上
+// FanyImePipeFlags::PagingHelpcodeRewrite 交过来，并且一定会读这次的回复（CompositionRestored）。HandleImeKey
+// 每键解析一次。
+bool g_key_paging_helpcode_request = false;
+
+// 这颗字母要不要进辅助码：TSF 打了标记；按下开着的翻页键之后输入串没再变过（没再敲、没选词、没撤回）；当前不在
+// 第一页；光标在末尾；会话认为前面的输入合适（见 engine paging_helpcode_prefix）。返回接上这个辅码之后的整串。
+std::optional<std::string> PagingHelpcodeRewrite(UINT keycode, WCHAR wch, const std::string &raw_input)
+{
+    if (!g_key_paging_helpcode_request || keycode < 'A' || keycode > 'Z' || g_english_input_mode ||
+        g_inputSession == nullptr || IsUiLessMode() || IsJapaneseInputMode() || IsCandidateSubPageActive())
+    {
+        return std::nullopt;
+    }
+    const auto &composition = GlobalIme::composition;
+    if (composition.paging_helpcode_armed_raw.empty() || composition.paging_helpcode_armed_raw != raw_input ||
+        composition.caret_position != raw_input.size() || Global::candidate_ui.page_index <= 0)
+    {
+        return std::nullopt;
+    }
+    const auto prefix = g_inputSession->paging_helpcode_prefix(raw_input);
+    if (!prefix)
+    {
+        return std::nullopt;
+    }
+    // 辅码不分大小写，一律记成小写：大写字母在句中/末尾辅助码的大写触发里另有意思，记成小写两侧解析才不会分叉。
+    const char letter = CompositionLetter(keycode, wch);
+    return *prefix + static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+}
+
 bool IsSelectionKey(UINT keycode)
 {
     if (keycode == VK_SPACE)
@@ -413,8 +444,21 @@ bool ApplyCompositionEditKey(UINT keycode, WCHAR wch, UINT modifiers_down, bool 
     // know this key produced that state on purpose.
     bool keep_creating_word_after_empty_raw = false;
 
-    if (keycode == VK_BACK && g_key_direct_end_trigger_request && client_supports_restore && !IsUiLessMode() &&
-        !FanyImeIpc::IsSegmentBackspaceKey(keycode, modifiers_down))
+    if (keycode == VK_BACK && g_key_paging_helpcode_request && client_supports_restore && !IsUiLessMode() &&
+        !FanyImeIpc::IsSegmentBackspaceKey(keycode, modifiers_down) && !composition.paging_helpcode_original.empty() &&
+        raw == composition.paging_helpcode_rewritten && composition.caret_position == raw.size())
+    {
+        // 删的是翻页后敲进来的辅码：回到进辅助码之前的输入串（万象式直接辅助码下连同各音节的辅码），候选回到当时
+        // 停的那一页与高亮，接着敲字母仍进辅助码。之后又改过输入串就只按下面照常删一个字符。
+        raw = composition.paging_helpcode_original;
+        composition.caret_position = raw.size();
+        composition.restored_selection_highlight = composition.paging_helpcode_highlight;
+        composition.clear_paging_helpcode();
+        composition.paging_helpcode_armed_raw = raw;
+        composition_restored = true;
+    }
+    else if (keycode == VK_BACK && g_key_direct_end_trigger_request && client_supports_restore && !IsUiLessMode() &&
+             !FanyImeIpc::IsSegmentBackspaceKey(keycode, modifiers_down))
     {
         // 删的是进入末尾辅助码的那个引导键：前面还是当时整理出的样子就恢复整理前的原串（句中辅码重新生效），
         // 否则只删光标前的一个字符。两种结果都回 CompositionRestored，TSF 照着重建，自己不删。
@@ -524,7 +568,24 @@ bool ApplyCompositionEditKey(UINT keycode, WCHAR wch, UINT modifiers_down, bool 
     else
     {
         char input = 0;
-        if (keycode >= 'A' && keycode <= 'Z')
+        if (const auto paging_rewritten =
+                client_supports_restore ? PagingHelpcodeRewrite(keycode, wch, raw) : std::nullopt)
+        {
+            // 翻页后敲的字母进辅助码：输入串改写成「前面的输入 + 末尾段」，记下改写前的串和当时的页，删掉这个辅码时
+            // 回得去。改写由 CompositionRestored 带给 TSF。
+            const auto &ui = Global::candidate_ui;
+            composition.paging_helpcode_highlight = {
+                ui.page_start(ui.page_index) + (std::max)(0, ui.selected_index_in_page),
+                FanyImeIpc::NormalizeCandidatePagePrefix(raw, g_inputSession->prefix_end())};
+            composition.paging_helpcode_original = raw;
+            raw = *paging_rewritten;
+            composition.paging_helpcode_rewritten = raw;
+            composition.paging_helpcode_armed_raw.clear();
+            composition.caret_position = raw.size();
+            composition.note_raw_inserted();
+            composition_restored = true;
+        }
+        else if (keycode >= 'A' && keycode <= 'Z')
         {
             input = CompositionLetter(keycode, wch);
         }
@@ -1233,6 +1294,9 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     // 同理：直接辅助码下进入末尾辅助码的引导键和删掉它的退格，见 g_key_direct_end_trigger_request。
     g_key_direct_end_trigger_request = (Global::ModifiersDown & FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite) != 0;
     Global::ModifiersDown &= ~FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite;
+    // 同理：翻页键触发辅助码，见 g_key_paging_helpcode_request。
+    g_key_paging_helpcode_request = (Global::ModifiersDown & FanyImePipeFlags::PagingHelpcodeRewrite) != 0;
+    Global::ModifiersDown &= ~FanyImePipeFlags::PagingHelpcodeRewrite;
 
     // MainPipeClientThread only enqueues this from a negotiated client with a known action.
     if (namedpipeData.event_type == FanyImePipeEventType::InputStateAction)
@@ -1918,12 +1982,29 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         Global::Keycode == VK_BACK && FanyImeIpc::HasRetreatBackspaceShape(GlobalIme::composition.creating_word.active,
                                                                            IsUiLessMode(), client_supports_restore);
 
+    // 翻页键触发辅助码：打了标记的字母和退格 TSF 不自己改缓冲，等这一帧照着重建。进了辅助码、回到翻页时的页，
+    // 还是照常插入或删一个字符，都回同一种帧，候选随它重建（回到那一页时由 restored_selection_highlight 定位）。
+    const bool paging_helpcode_reply =
+        g_key_paging_helpcode_request && client_supports_restore && !IsUiLessMode() &&
+        ((Global::Keycode >= 'A' && Global::Keycode <= 'Z') || Global::Keycode == VK_BACK);
+
     //
     // 普通的拼音字符，发送 preedit 到 TSF 端
     //
-    if (FanyImeIpc::ShouldSendCompositionReply(Global::Keycode >= 'A' && Global::Keycode <= 'Z',
-                                               is_manual_pinyin_separator, is_microsoft_shuangpin_ing_key,
-                                               is_japanese_long_vowel, is_date_time_input_key || is_v_mode_input_key))
+    if (paging_helpcode_reply)
+    {
+        Global::MsgTypeToTsf = Global::DataFromServerMsgType::CompositionRestored;
+        Global::candidate_ui.selected_text =
+            BuildCreateWordPipePayload(GlobalIme::composition.raw_input_with_cases,
+                                       GlobalIme::composition.creating_word.prefix_text) +
+            L'\t' + std::to_wstring(GlobalIme::composition.caret_position);
+        SendCurrentDataToClient(client_id, activation_epoch, request_id);
+        ScopedKeyStage publish_paging_helpcode{client_id, activation_epoch, request_id, L"handle-candidates"};
+        PublishRestoredCompositionCandidates(client_id, activation_epoch);
+    }
+    else if (FanyImeIpc::ShouldSendCompositionReply(
+                 Global::Keycode >= 'A' && Global::Keycode <= 'Z', is_manual_pinyin_separator,
+                 is_microsoft_shuangpin_ing_key, is_japanese_long_vowel, is_date_time_input_key || is_v_mode_input_key))
     {
         if (IsUiLessMode())
         {
@@ -2175,6 +2256,15 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             {
                 move_selection(1, Global::DataFromServerMsgType::MoveSelectionNext);
             }
+        }
+
+        // 翻页键触发辅助码：开着的翻页键记下此刻的输入串，之后的字母进不进辅助码看输入串还是不是这一串、当前在不在
+        // 第一页（见 PagingHelpcodeRewrite）。翻回第一页不用清：那时页码就把它挡住了，再往后翻又能接着用。
+        if ((result == Global::DataFromServerMsgType::MovePageNext ||
+             result == Global::DataFromServerMsgType::MovePagePrevious) &&
+            IsConfiguredPagingHelpcodeKey(Global::Keycode) && !g_english_input_mode && g_inputSession != nullptr)
+        {
+            GlobalIme::composition.paging_helpcode_armed_raw = g_inputSession->get_pinyin_sequence_with_cases();
         }
 
         if (IsUiLessMode())

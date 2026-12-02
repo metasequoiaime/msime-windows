@@ -778,6 +778,47 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     return false;
 }
 
+_KEYSTROKE_STATE CMetasequoiaIME::_ResolvePagingHelpcodeKeyState(UINT code, WCHAR wch, const _KEYSTROKE_STATE &keyState)
+{
+    UNREFERENCED_PARAMETER(wch);
+    _KEYSTROKE_STATE resolved = keyState;
+    const bool afterPagingKey = _pagingHelpcodeHint;
+    if (keyState.Function == FUNCTION_SERVER_CANDIDATE_KEY)
+    {
+        // 上下键只移高亮，翻过的页还在，预判保持不变；其余候选键按是不是生效分组里的翻页键算。
+        if (code != VK_UP && code != VK_DOWN)
+        {
+            _pagingHelpcodeHint = (Global::PagingHelpcodeKeys.load(std::memory_order_relaxed) &
+                                   FanyImePagingHelpcode::GroupForKey(code)) != 0;
+        }
+    }
+    else
+    {
+        _pagingHelpcodeHint = false;
+    }
+
+    if (!_deferredKeyProjectionValid || _deferredProjectedJapaneseMode || _msgWndHandle == nullptr ||
+        !UsesPagingHelpcodeTrigger())
+    {
+        return resolved;
+    }
+    const WCHAR *raw = _deferredProjectedRawInput.data();
+    const size_t size = _deferredProjectedRawInput.size();
+    const size_t caret = min(_deferredProjectedCaret, size);
+    const bool letter = afterPagingKey && keyState.Function == FUNCTION_INPUT && code >= 'A' && code <= 'Z' &&
+                        FanyImePagingHelpcode::AcceptsLetterAt(raw, size, caret);
+    const bool backspace = keyState.Function == FUNCTION_BACKSPACE && code == VK_BACK &&
+                           FanyImePagingHelpcode::IsHelpcodeBackspaceAt(raw, size, caret);
+    if (letter || backspace)
+    {
+        // 进不进辅助码（字母）、回不回得到翻页时的那一页（退格）只有 Server 知道：不自己改缓冲，等它的
+        // CompositionRestored，派发时打上 FanyImePipeFlags::PagingHelpcodeRewrite。
+        resolved.Category = CATEGORY_COMPOSING;
+        resolved.Function = FUNCTION_SERVER_COMPOSITION_REWRITE;
+    }
+    return resolved;
+}
+
 bool CMetasequoiaIME::_QueueDeferredKeyDown(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
                                             WCHAR translatedWch, UINT modifiersDown, const _KEYSTROKE_STATE &keyState,
                                             bool scheduleDrain)
@@ -803,12 +844,24 @@ bool CMetasequoiaIME::_QueueDeferredKeyDown(_In_ ITfContext *pContext, WPARAM wP
     key.translatedWch = translatedWch;
     key.modifiersDown = modifiersDown;
     key.keyState = keyState;
+    if (key.kind == DeferredKeyDown::Kind::KeyDown)
+    {
+        // 每颗键都按进队列的顺序经过这里，翻页键触发辅助码的预判（上一颗键是不是翻页键）就在这里按顺序维护，
+        // 投影出的缓冲正是这颗键之前的样子。
+        _EnsureDeferredKeyProjection();
+        key.keyState = _ResolvePagingHelpcodeKeyState(
+            VKeyFromVKPacketAndWchar(static_cast<UINT>(wParam), translatedWch), translatedWch, keyState);
+    }
+    else
+    {
+        _pagingHelpcodeHint = false;
+    }
     key.focusGeneration = _deferredKeyFocusGeneration;
     key.queuedAt = std::chrono::steady_clock::now();
     _deferredKeyDowns.push_back(key);
     if (key.kind == DeferredKeyDown::Kind::KeyDown)
     {
-        _ApplyDeferredKeyProjection(keyState, translatedWch);
+        _ApplyDeferredKeyProjection(key.keyState, translatedWch);
     }
     else
     {
@@ -1189,8 +1242,11 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
             break;
         case FUNCTION_SERVER_COMPOSITION_REWRITE:
             // Nothing can rewrite the spelling offline: Backspace deletes one
-            // character, a guide key commits the raw text like the other Server keys.
-            offlineState.Function = key.wParam == VK_BACK ? FUNCTION_BACKSPACE : FUNCTION_FINALIZE_TEXTSTORE;
+            // character, a paging helpcode letter is typed as itself, a guide key
+            // commits the raw text like the other Server keys.
+            offlineState.Function = key.wParam == VK_BACK                    ? FUNCTION_BACKSPACE
+                                    : key.wParam >= 'A' && key.wParam <= 'Z' ? FUNCTION_INPUT
+                                                                             : FUNCTION_FINALIZE_TEXTSTORE;
             break;
         case FUNCTION_MOVE_PAGE_UP:
         case FUNCTION_MOVE_PAGE_DOWN:

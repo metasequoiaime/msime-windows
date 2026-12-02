@@ -1100,6 +1100,14 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             pIME->_CompleteDeferredKeyReplay(request.deferredReplayToken);
             break;
         }
+        if (code >= 'A' && code <= 'Z')
+        {
+            // A letter only takes this path as the paging helpcode trigger, and the Server answers it with
+            // CompositionRestored alone. Anything else means the two sides no longer agree on the composition:
+            // never commit it as text, resync instead.
+            pIME->_FailDeferredKey(request.deferredReplayToken, DeferredKeyFailureReason::HostEditRejected);
+            break;
+        }
 
         if (receivedData->msg_type == Global::DataFromServerMsgType::CommitExactText)
         {

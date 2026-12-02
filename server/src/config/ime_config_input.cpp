@@ -10,6 +10,7 @@
 #include "engine/contracts/direct_helpcode.h"
 #include "engine/contracts/input_state_shortcuts.h"
 #include "engine/contracts/mid_sentence_helpcode.h"
+#include "engine/contracts/paging_helpcode.h"
 #include "engine/core/data_path.h"
 #include "engine/core/wubi_profile.h"
 #include "engine/shuangpin/shuangpin_profile.h"
@@ -824,6 +825,108 @@ bool SetConfiguredQuanpinHelpcodeEnabled(bool enabled)
     }
     g_quanpin_helpcode_enabled = enabled;
     return true;
+}
+
+namespace
+{
+struct PagingHelpcodeGroupKey
+{
+    const char *key = nullptr;
+    bool *value = nullptr;
+};
+
+PagingHelpcodeGroupKey PagingHelpcodeKeyFor(unsigned group)
+{
+    switch (group)
+    {
+    case FanyImePagingHelpcode::kMinusEqual:
+        return {"paging_helpcode_minus_equal", &g_paging_helpcode_minus_equal};
+    case FanyImePagingHelpcode::kCommaPeriod:
+        return {"paging_helpcode_comma_period", &g_paging_helpcode_comma_period};
+    case FanyImePagingHelpcode::kBrackets:
+        return {"paging_helpcode_brackets", &g_paging_helpcode_brackets};
+    case FanyImePagingHelpcode::kTab:
+        return {"paging_helpcode_tab", &g_paging_helpcode_tab};
+    case FanyImePagingHelpcode::kPageUpDown:
+        return {"paging_helpcode_page_up_down", &g_paging_helpcode_page_up_down};
+    default:
+        return {};
+    }
+}
+
+// 这一组翻页键本身开着没有（general.paging_*）。翻页关掉的组，翻页触发辅助码也就无从谈起。
+bool PagingGroupEnabled(unsigned group)
+{
+    switch (group)
+    {
+    case FanyImePagingHelpcode::kMinusEqual:
+        return g_paging_minus_equal_enabled;
+    case FanyImePagingHelpcode::kCommaPeriod:
+        return g_paging_comma_period_enabled;
+    case FanyImePagingHelpcode::kBrackets:
+        return g_paging_brackets_enabled;
+    case FanyImePagingHelpcode::kTab:
+        return g_paging_tab_enabled;
+    case FanyImePagingHelpcode::kPageUpDown:
+        return g_paging_page_up_down_enabled;
+    default:
+        return false;
+    }
+}
+} // namespace
+
+bool GetConfiguredPagingHelpcodeGroup(unsigned group)
+{
+    const PagingHelpcodeGroupKey key = PagingHelpcodeKeyFor(group);
+    return key.value != nullptr && *key.value;
+}
+
+bool SetConfiguredPagingHelpcodeGroup(unsigned group, bool enabled)
+{
+    const PagingHelpcodeGroupKey key = PagingHelpcodeKeyFor(group);
+    if (key.value == nullptr || !WriteConfiguredValue("helpcode", key.key, enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    *key.value = enabled;
+    return true;
+}
+
+unsigned GetConfiguredPagingHelpcodeActiveGroups()
+{
+    // 双拼要有辅码可筛：双拼辅助码（末尾、句中触发方式都不影响）或万象式直接辅助码开着；全拼要开着全拼辅助码。
+    // 与末尾、句中辅助码的触发键各自独立，不参与它们的互斥分配。
+    const SchemeType scheme = GetConfiguredActiveInputScheme();
+    const bool helpcode_available = scheme == SchemeType::Shuangpin
+                                        ? g_shuangpin_helpcode_enabled || g_shuangpin_direct_helpcode_enabled
+                                    : scheme == SchemeType::Quanpin ? g_quanpin_helpcode_enabled
+                                                                    : false;
+    if (!helpcode_available)
+    {
+        return 0u;
+    }
+    unsigned groups = 0u;
+    for (const unsigned group :
+         {FanyImePagingHelpcode::kMinusEqual, FanyImePagingHelpcode::kCommaPeriod, FanyImePagingHelpcode::kBrackets,
+          FanyImePagingHelpcode::kTab, FanyImePagingHelpcode::kPageUpDown})
+    {
+        if (GetConfiguredPagingHelpcodeGroup(group) && PagingGroupEnabled(group))
+        {
+            groups |= group;
+        }
+    }
+    return groups;
+}
+
+bool IsConfiguredPagingHelpcodeKey(unsigned virtual_key)
+{
+    const unsigned group = FanyImePagingHelpcode::GroupForKey(virtual_key);
+    return group != 0u && (GetConfiguredPagingHelpcodeActiveGroups() & group) != 0u;
+}
+
+std::wstring FormatPagingHelpcodeWorkerPayload()
+{
+    return std::wstring(1, FanyImePagingHelpcode::PayloadFor<wchar_t>(GetConfiguredPagingHelpcodeActiveGroups()));
 }
 
 bool GetConfiguredQuanpinAutocorrectTransposition()

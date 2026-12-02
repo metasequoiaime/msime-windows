@@ -89,6 +89,15 @@ class InputSession
     // 宿主在把 ; 和它前面的输入 typed 改写成「纯双拼 + kEndMarker」之前问这一句：返回去掉辅码后的纯双拼，
     // 不能改写时返回空。规则见 ImeSession::direct_helpcode_end_trigger_prefix；本地模式、专用英文时也返回空。
     std::optional<std::string> direct_helpcode_end_trigger_prefix(const std::string &typed);
+    // 翻页键触发辅助码（engine/contracts/paging_helpcode.h）：typed 是当前组合的整串（光标在末尾），翻页之后敲的
+    // 字母要接在返回的串后面——它以 kEndMarker 结尾，或者是「kEndMarker + 已有的一个辅码」，后者把按输入形状认出
+    // 的末尾单码挪进末尾段当第一码。前面的输入不合适时返回空，字母照常当拼音：
+    // - 双拼（开着双拼辅助码）：前面是一个个完整的两键音节；末尾辅助码直接触发时末尾的单码挪进来，已经两码不收；
+    //   末尾已经有一段末尾段不收。
+    // - 双拼万象式直接辅助码：按直接辅助码的切分每个音节都是「完整双拼 + 0~2 个辅码」，辅码删掉、整理成纯双拼。
+    // - 全拼（开着全拼辅助码）：每一节都切得成完整拼音；末尾的大写单码挪进来，已经两码不收。
+    // 本地模式、专用英文和其余方案一律返回空。只判断、不改组合。
+    std::optional<std::string> paging_helpcode_prefix(const std::string &typed);
     // 当前输入带着生效的句中辅助码约束：候选是筛过的，排位不能当调频的参照。
     bool has_mid_sentence_helpcode() const;
     // 同一输入去掉句中辅助码约束后的引擎候选。用户下次不敲辅助码时看到的就是这份排序，
