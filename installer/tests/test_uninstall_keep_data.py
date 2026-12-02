@@ -7,6 +7,14 @@ import unittest
 
 SCRIPT = (Path(__file__).resolve().parents[1] / "msime_setup.iss").read_text(encoding="utf-8")
 
+DELETION_CALL = re.compile(r"\b(TryDeleteTree|DelTree|DeleteFile|RemoveDir|RemoveDataDir)\(")
+REMOVE_DATA_DIR_CALL = re.compile(r"(?<!procedure )(?<![A-Za-z])RemoveDataDir\(")
+GUARD = (
+    r"if UninstallRemovesDataDir or \(not IsPathInside\(ResolvePreviousDataDir, "
+    r"ExpandConstant\('\{commonappdata\}\\metasequoiaime'\)\)\) then\s+"
+    r"TryDeleteTree\(ExpandConstant\('\{commonappdata\}\\metasequoiaime'\)\);"
+)
+
 
 def function_body(name: str, kind: str = "function") -> str:
     signature = f"{kind} {name}("
@@ -14,6 +22,13 @@ def function_body(name: str, kind: str = "function") -> str:
         raise AssertionError(f"msime_setup.iss has no `{signature}`")
     start = SCRIPT.index(signature)
     return SCRIPT[start : SCRIPT.index("\nend;", start)]
+
+
+def deletion_calls(body: str):
+    for match in DELETION_CALL.finditer(body):
+        name = match.group(1)
+        args = body[match.end() : body.index(";", match.end())]
+        yield name, args
 
 
 class UninstallKeepDataTests(unittest.TestCase):
@@ -44,6 +59,13 @@ class UninstallKeepDataTests(unittest.TestCase):
             self.on_uninstall.index("StopImeProcesses;"),
         )
 
+    def test_uninstall_steps_call_remove_data_dir_once_and_only_under_the_decision(self):
+        self.assertEqual(len(REMOVE_DATA_DIR_CALL.findall(self.body)), 1)
+        self.assertRegex(
+            self.body,
+            r"if UninstallRemovesDataDir then\s+(begin\s+)?RemoveDataDir\(ResolvePreviousDataDir\)",
+        )
+
     def test_kept_data_dir_still_loses_runtime_items(self):
         self.assertEqual(self.body.count("RemoveRuntimeAppDataItems("), 1)
         self.assertRegex(
@@ -51,6 +73,11 @@ class UninstallKeepDataTests(unittest.TestCase):
             r"if UninstallRemovesDataDir then\s+RemoveDataDir\(ResolvePreviousDataDir\)\s+"
             r"else\s+RemoveRuntimeAppDataItems\(ResolvePreviousDataDir\);",
         )
+
+    def test_commonappdata_tree_is_deleted_once_across_the_uninstall_steps_and_guarded(self):
+        hits = [name for name, args in deletion_calls(self.body) if "commonappdata" in args.lower()]
+        self.assertEqual(len(hits), 1)
+        self.assertRegex(self.body, GUARD)
 
 
 if __name__ == "__main__":

@@ -56,6 +56,15 @@ function Get-RangeNames([string]$Text, [string]$FirstName, [string]$LastName) {
     return $names
 }
 
+function Get-ProbeRoutineBody($Routine) {
+    if ($Routine.Name -ne 'UninstallShouldRemoveDataDir') { return $Routine.Body }
+    foreach ($token in @('MsgBox(', 'UninstallSilent')) {
+        $count = [regex]::Matches($Routine.Body, [regex]::Escape($token)).Count
+        Assert-That ($count -eq 1) "UninstallShouldRemoveDataDir has $count occurrences of $token; the interactive probe needs exactly one"
+    }
+    return $Routine.Body.Replace('MsgBox(', 'ProbeMsgBox(').Replace('UninstallSilent', 'ProbeUninstallSilent')
+}
+
 $issPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\msime_setup.iss')).ProviderPath
 $cloudChoicePath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\cloud_choice.iss')).ProviderPath
 $iss = [IO.File]::ReadAllText($issPath)
@@ -75,7 +84,7 @@ $routineNames = @(
     'CleanHelpcodesExceptCustom', 'CleanAppDataExceptUserFiles', 'MigrateUserDataDir'
 )
 $routines = @($routineNames | ForEach-Object { Get-IssRoutine $iss $_ } | Sort-Object Start)
-$routinesText = ($routines | ForEach-Object { $_.Body }) -join "`r`n`r`n"
+$routinesText = (@($routines | ForEach-Object { Get-ProbeRoutineBody $_ })) -join "`r`n`r`n"
 
 $constantsText = @(
     "  DataDirMarkerName = '$markerName';"
@@ -107,6 +116,9 @@ var
   UserConfigExistedBeforeInstall: Boolean;
   DataDirAdoptedEmpty: Boolean;
   UninstallRemovesDataDir: Boolean;
+  ProbeMsgBoxCalls: Integer;
+  ProbeMsgBoxButtons: Integer;
+  ProbeMsgBoxText: String;
   NetworkPage: TInputOptionWizardPage;
   CloudCandidatesIndex: Integer;
 
@@ -131,11 +143,34 @@ end;
 
 #include "@@CLOUD_CHOICE@@"
 
+function ProbeMsgBox(Text: String; Typ: TMsgBoxType; Buttons: Integer): Integer;
+begin
+  ProbeMsgBoxCalls := ProbeMsgBoxCalls + 1;
+  ProbeMsgBoxButtons := Buttons;
+  ProbeMsgBoxText := Text;
+  if CompareText(ExpandConstant('{param:ANSWER|no}'), 'yes') = 0 then
+    Result := IDYES
+  else
+    Result := IDNO;
+end;
+
+function ProbeUninstallSilent: Boolean;
+begin
+  if IsUninstaller then
+    Result := UninstallSilent
+  else
+    Result := ExpandConstant('{param:SIMSILENT|0}') = '1';
+end;
+
 @@ROUTINES@@
 
 procedure AppendLine(const Path, Line: String);
+var
+  Lines: TArrayOfString;
 begin
-  SaveStringToFile(Path, Line + #13#10, True);
+  SetArrayLength(Lines, 1);
+  Lines[0] := Line;
+  SaveStringsToUTF8FileWithoutBOM(Path, Lines, True);
 end;
 
 function ProbeFlag(Value: Boolean): String;
@@ -175,12 +210,27 @@ var
   Reason: String;
   ConfigProblem: String;
   MigrationProblem: String;
+  Lines: TArrayOfString;
 begin
   Result := True;
+  ResultPath := ExpandConstant('{param:RESULT|}');
+  if CompareText(ExpandConstant('{param:MODE|}'), 'decide') = 0 then
+  begin
+    AppendLine(ResultPath, 'decision=' + ProbeFlag(UninstallShouldRemoveDataDir(ExpandConstant('{param:TARGET|}'))));
+    AppendLine(ResultPath, 'msgboxCalls=' + IntToStr(ProbeMsgBoxCalls));
+    AppendLine(ResultPath, 'buttons=' + IntToStr(ProbeMsgBoxButtons));
+    SetArrayLength(Lines, 1);
+    Lines[0] := ProbeMsgBoxText;
+    SaveStringsToUTF8FileWithoutBOM(ExpandConstant('{param:TEXT|}'), Lines, False);
+    SetArrayLength(Lines, 1);
+    Lines[0] := UninstallDataDirPrompt(ExpandConstant('{localappdata}\metasequoiaime'));
+    SaveStringsToUTF8FileWithoutBOM(ExpandConstant('{param:DEFAULTTEXT|}'), Lines, False);
+    Result := False;
+    exit;
+  end;
   if CompareText(ExpandConstant('{param:MODE|}'), 'reinstall') <> 0 then
     exit;
 
-  ResultPath := ExpandConstant('{param:RESULT|}');
   DeleteFile(ResultPath);
   DataDirValue := AdoptableDataDir(GetDataDir(''));
   AppendLine(ResultPath, 'adopted=' + GetDataDir(''));
@@ -193,23 +243,20 @@ begin
     DataDirAdoptedEmpty := OwnsDataDirExclusively(GetDataDir('')) or DirectoryIsEmpty(GetDataDir(''));
     ConfigProblem := ConfigMigrationProblem(ResolvePreviousDataDir, GetDataDir(''));
     AppendLine(ResultPath, 'configProblem=' + ConfigProblem);
-    if ConfigProblem = '' then
+    MigrationProblem := MigrateUserDataDir(ResolvePreviousDataDir, GetDataDir(''));
+    AppendLine(ResultPath, 'migrationProblem=' + MigrationProblem);
+    if (ConfigProblem = '') and (MigrationProblem = '') then
     begin
-      MigrationProblem := MigrateUserDataDir(ResolvePreviousDataDir, GetDataDir(''));
-      AppendLine(ResultPath, 'migrationProblem=' + MigrationProblem);
-      if MigrationProblem = '' then
-      begin
-        CleanAppDataExceptUserFiles;
-        WriteDataDirMarker(GetDataDir(''), DataDirAdoptedEmpty);
-        AppendLine(ResultPath, 'finished=True');
-      end;
+      CleanAppDataExceptUserFiles;
+      WriteDataDirMarker(GetDataDir(''), DataDirAdoptedEmpty);
+      AppendLine(ResultPath, 'finished=True');
     end;
   end;
   Result := False;
 end;
 '@
 
-$root =Join-Path ([IO.Path]::GetTempPath()) ('msime-uninstall-keep-data-' + [Guid]::NewGuid().ToString('N'))
+$root = Join-Path ([IO.Path]::GetTempPath()) ('msime-uninstall-keep-data-' + [Guid]::NewGuid().ToString('N'))
 Assert-That ($root -notmatch '\s') "temporary path contains spaces, the probe command lines would break: $root"
 $forbiddenDefault = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'metasequoiaime'))
 $probeDirectory = Join-Path $root 'probe'
@@ -220,18 +267,37 @@ $userFiles = @(
     'custom_translations.txt', 'sync_state.json', 'skins\mine\skin.toml', 'helpcodes\custom\x.txt',
     'shuangpin\custom\x.toml', 'models\m\x.bin'
 )
-$userDirectories = @('skins', 'skins\mine', 'helpcodes', 'helpcodes\custom', 'shuangpin', 'shuangpin\custom', 'models', 'models\m')
 $factoryFiles = @('msime.db', 'pinyin.txt', 'assets\settings\x.png', 'logs\水杉IME诊断日志-1.log')
 $factoryKeys = @('msime.db', 'pinyin.txt', 'assets', 'assets\settings', 'assets\settings\x.png', 'logs', 'logs\水杉IME诊断日志-1.log')
 $runtimeKeys = @('logs', 'logs\水杉IME诊断日志-1.log')
 $scenarioCount = 0
 $uninstallCount = 0
 $firstPhaseExitedEarlyCount = 0
+$interactiveCount = 0
+
+function Stop-ProbeProcesses([string]$Needle) {
+    Assert-That ($Needle.Length -gt 20) 'refusing to match processes with a short command-line needle'
+    Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($Needle) } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+function Remove-StaleProbeRoots {
+    $cutoff = (Get-Date).AddMinutes(-10)
+    foreach ($candidate in @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Directory -Filter 'msime-uninstall-keep-data-*' -ErrorAction SilentlyContinue)) {
+        $exe = Join-Path $candidate.FullName 'probe\uninstall-keep-data-probe.exe'
+        if (-not (Test-Path -LiteralPath $exe)) { continue }
+        if ((Get-Item -LiteralPath $exe).LastWriteTime -gt $cutoff) { continue }
+        Stop-ProbeProcesses $candidate.FullName
+        Remove-Item -LiteralPath $candidate.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 function Invoke-Probe([string]$Executable, [string[]]$Arguments, [string]$Step) {
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WindowStyle Hidden -PassThru
     if (-not $process.WaitForExit($probeTimeoutSeconds * 1000)) {
         & taskkill.exe /PID $process.Id /T /F | Out-Null
+        Stop-ProbeProcesses $root
         throw "$Step timed out after $probeTimeoutSeconds seconds; a dialog may be waiting: $Executable"
     }
     return $process.ExitCode
@@ -246,10 +312,17 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
     return $true
 }
 
+function Assert-Eventually([scriptblock]$Condition, [string]$Message) {
+    if (-not (Wait-Until $Condition $probeTimeoutSeconds)) {
+        Stop-ProbeProcesses $root
+        throw $Message
+    }
+}
+
 function Read-KeyValueFile([string]$Path, [string]$What) {
     Assert-That (Test-Path -LiteralPath $Path) "$What was not written: $Path"
     $values = @{}
-    foreach ($line in [IO.File]::ReadAllLines($Path)) {
+    foreach ($line in [IO.File]::ReadAllLines($Path, [Text.Encoding]::UTF8)) {
         if ($line -match '^([^=]+)=(.*)$') { $values[$Matches[1]] = $Matches[2] }
     }
     return $values
@@ -332,10 +405,8 @@ function Invoke-SilentUninstall([string]$App, [string]$Previous, [string]$Keep, 
     Assert-That ($code -eq 0) "silent uninstall exited with $code; log: $logPath"
     $recorded = { (Test-Path -LiteralPath $statePath) -and [IO.File]::ReadAllText($statePath).Contains('postUninstall=True') }
     if (-not (& $recorded)) { $script:firstPhaseExitedEarlyCount++ }
-    Assert-That (Wait-Until $recorded $probeTimeoutSeconds) `
-        "second phase did not reach usPostUninstall within $probeTimeoutSeconds seconds; log: $logPath"
-    Assert-That (Wait-Until { -not (Test-Path -LiteralPath $uninstaller) } $probeTimeoutSeconds) `
-        "uninstall did not finish within $probeTimeoutSeconds seconds: $App"
+    Assert-Eventually $recorded "second phase did not reach usPostUninstall within $probeTimeoutSeconds seconds; log: $logPath"
+    Assert-Eventually { -not (Test-Path -LiteralPath $uninstaller) } "uninstall did not finish within $probeTimeoutSeconds seconds: $App"
     return Read-KeyValueFile $statePath 'second phase state (uninstall-state.txt)'
 }
 
@@ -364,6 +435,30 @@ function Assert-ReinstallResult($Result, [string]$Scenario, [string]$Adopted) {
     Assert-That ($Result['finished'] -eq 'True') "$Scenario`: reinstall probe did not reach the end of PrepareToInstall"
 }
 
+function Assert-UserDictionaryRefused($Result, [string]$Scenario) {
+    Assert-That ($Result['finished'] -ne 'True') "$Scenario`: reinstall went ahead over a conflicting user dictionary"
+    Assert-That ($Result['configProblem'].Contains('用户词库')) "$Scenario`: ConfigMigrationProblem did not refuse the user dictionary conflict: [$($Result['configProblem'])]"
+    Assert-That ($Result['migrationProblem'].Contains('用户词库')) "$Scenario`: MigrateUserDataDir did not refuse the user dictionary conflict: [$($Result['migrationProblem'])]"
+}
+
+function Invoke-Decide([string]$Target, [string]$Directory, [string[]]$Extra) {
+    $resultPath = Join-Path $Directory 'decide-result.txt'
+    $textPath = Join-Path $Directory 'decide-text.txt'
+    $defaultTextPath = Join-Path $Directory 'decide-default-text.txt'
+    foreach ($path in @($resultPath, $textPath, $defaultTextPath)) {
+        Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
+    }
+    $arguments = @('/VERYSILENT', '/NORESTART', '/MODE=decide', "/TARGET=$Target", "/RESULT=$resultPath", "/TEXT=$textPath", "/DEFAULTTEXT=$defaultTextPath") + $Extra
+    $code = Invoke-Probe $probeSetup $arguments 'decide probe'
+    $result = Read-KeyValueFile $resultPath 'decide result'
+    Assert-That ($code -eq 0 -or $code -eq 1) "decide probe exited with $code"
+    return [pscustomobject]@{
+        Result      = $result
+        Text        = [IO.File]::ReadAllText($textPath, [Text.Encoding]::UTF8)
+        DefaultText = [IO.File]::ReadAllText($defaultTextPath, [Text.Encoding]::UTF8)
+    }
+}
+
 function New-Scenario([string]$Name) {
     $directory = Join-Path $root $Name
     New-Item -ItemType Directory -Force -Path $directory | Out-Null
@@ -381,7 +476,13 @@ function Assert-DataDirIsScratch([string]$Path) {
     Assert-That ($full -ne $forbiddenDefault) 'refusing to touch the real default data directory'
 }
 
+$promptPrimary = '点「否」保留这些数据（推荐），重新安装后接着使用；'
+$promptAlternative = '点「是」把它们一起删除。'
+$promptReselect = '重新安装时，在「选择数据位置」页选这个目录就能接着用。'
+$uiDefaultDirectory = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'metasequoiaime'))
+
 try {
+    Remove-StaleProbeRoots
     New-Item -ItemType Directory -Force -Path $probeDirectory | Out-Null
     $probeText = $probeTemplate.Replace('@@CONSTANTS@@', $constantsText).Replace('@@CLOUD_CHOICE@@', $cloudChoicePath).Replace('@@ROUTINES@@', $routinesText)
     [IO.File]::WriteAllText($probeScript, $probeText, [Text.UTF8Encoding]::new($false))
@@ -436,9 +537,118 @@ try {
     Assert-Snapshot $expected (Get-Snapshot $s.Data) "$($s.Name) after reinstall"
     $scenarioCount++
 
-    Write-Host "Uninstall keep-data probe passed $scenarioCount scenarios ($uninstallCount silent uninstalls; the first phase exited before the second phase reached usPostUninstall in $firstPhaseExitedEarlyCount of them, so the probe polls for it)"
+    $sharedConfig = "[general]`ncloud_candidates = true`n"
+
+    $s = New-Scenario 'reinstall-user-dictionary-differs-refused'
+    $previousDir = Join-Path $s.Dir 'data-a'
+    $keptDir = Join-Path $s.Dir 'data-k'
+    Assert-DataDirIsScratch $previousDir
+    Assert-DataDirIsScratch $keptDir
+    Write-File (Join-Path $previousDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $previousDir 'msime_user.db') 'previous user dictionary'
+    Write-File (Join-Path $previousDir 'stats.db') 'previous statistics'
+    Write-Marker $previousDir 'exclusive'
+    Write-File (Join-Path $keptDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $keptDir 'msime_user.db') 'kept user dictionary'
+    Write-File (Join-Path $keptDir 'stats.db') 'previous statistics'
+    Write-Marker $keptDir 'exclusive'
+    $beforePrevious = Get-Snapshot $previousDir
+    $beforeKept = Get-Snapshot $keptDir
+    $result = Invoke-Reinstall $previousDir $keptDir $s.Dir
+    Assert-That ($result['adopted'] -eq $keptDir) "$($s.Name): adopted=$($result['adopted']), expected $keptDir"
+    Assert-UserDictionaryRefused $result $s.Name
+    Assert-Snapshot $beforePrevious (Get-Snapshot $previousDir) "$($s.Name) previous"
+    Assert-Snapshot $beforeKept (Get-Snapshot $keptDir) "$($s.Name) kept"
+    $scenarioCount++
+
+    $s = New-Scenario 'reinstall-statistics-differs-refused'
+    $previousDir = Join-Path $s.Dir 'data-a'
+    $keptDir = Join-Path $s.Dir 'data-k'
+    Assert-DataDirIsScratch $previousDir
+    Assert-DataDirIsScratch $keptDir
+    Write-File (Join-Path $previousDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $previousDir 'msime_user.db') 'shared user dictionary'
+    Write-File (Join-Path $previousDir 'stats.db') 'previous statistics'
+    Write-Marker $previousDir 'exclusive'
+    Write-File (Join-Path $keptDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $keptDir 'msime_user.db') 'shared user dictionary'
+    Write-File (Join-Path $keptDir 'stats.db') 'kept statistics'
+    Write-Marker $keptDir 'exclusive'
+    $beforePrevious = Get-Snapshot $previousDir
+    $beforeKept = Get-Snapshot $keptDir
+    $result = Invoke-Reinstall $previousDir $keptDir $s.Dir
+    Assert-UserDictionaryRefused $result $s.Name
+    Assert-Snapshot $beforePrevious (Get-Snapshot $previousDir) "$($s.Name) previous"
+    Assert-Snapshot $beforeKept (Get-Snapshot $keptDir) "$($s.Name) kept"
+    $scenarioCount++
+
+    $s = New-Scenario 'reinstall-user-dictionary-identical-migrates'
+    $previousDir = Join-Path $s.Dir 'data-a'
+    $keptDir = Join-Path $s.Dir 'data-k'
+    Assert-DataDirIsScratch $previousDir
+    Assert-DataDirIsScratch $keptDir
+    Write-File (Join-Path $previousDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $previousDir 'msime_user.db') 'shared user dictionary'
+    Write-File (Join-Path $previousDir 'stats.db') 'shared statistics'
+    Write-File (Join-Path $previousDir 'skins\mine\skin.toml') 'content:previous-skin'
+    Write-Marker $previousDir 'exclusive'
+    Write-File (Join-Path $keptDir 'config.toml') $sharedConfig
+    Write-File (Join-Path $keptDir 'msime_user.db') 'shared user dictionary'
+    Write-File (Join-Path $keptDir 'stats.db') 'shared statistics'
+    Write-Marker $keptDir 'exclusive'
+    $beforePrevious = Get-Snapshot $previousDir
+    $beforeKept = Get-Snapshot $keptDir
+    $result = Invoke-Reinstall $previousDir $keptDir $s.Dir
+    Assert-ReinstallResult $result $s.Name $keptDir
+    Assert-That (-not (Test-Path -LiteralPath $previousDir)) "$($s.Name): the previous directory was not removed after migration"
+    $afterKept = Get-Snapshot $keptDir
+    Assert-That ($afterKept['msime_user.db'] -eq $beforeKept['msime_user.db']) "$($s.Name): kept user dictionary changed"
+    Assert-That ($afterKept['stats.db'] -eq $beforeKept['stats.db']) "$($s.Name): kept statistics changed"
+    Assert-That ($afterKept['skins\mine\skin.toml'] -eq $beforePrevious['skins\mine\skin.toml']) "$($s.Name): previous skin did not arrive intact"
+    $scenarioCount++
+
+    $s = New-Scenario 'decide-interactive-exclusive-answer-no'
+    $target = Join-Path $s.Dir 'data'
+    Assert-DataDirIsScratch $target
+    Write-Fixture $target 'exclusive' @()
+    $decided = Invoke-Decide $target $s.Dir @('/ANSWER=no')
+    Assert-That ($decided.Result['decision'] -eq 'False') "$($s.Name): kept a data directory that the answer 'no' should keep (decision=$($decided.Result['decision']))"
+    Assert-That ($decided.Result['msgboxCalls'] -eq '1') "$($s.Name): the prompt was shown $($decided.Result['msgboxCalls']) times, expected once"
+    Assert-That ($decided.Result['buttons'] -eq '260') "$($s.Name): buttons=$($decided.Result['buttons']), expected 260 (MB_YESNO 4 + MB_DEFBUTTON2 0x100)"
+    Assert-That ($decided.Text.Contains($target)) "$($s.Name): prompt does not show the data directory"
+    Assert-That ($decided.Text.Contains($promptPrimary)) "$($s.Name): prompt lacks the keep sentence"
+    Assert-That ($decided.Text.Contains($promptAlternative)) "$($s.Name): prompt lacks the remove sentence"
+    Assert-That ($decided.Text.Contains($promptReselect)) "$($s.Name): non-default directory lacks the reselect sentence"
+    Assert-That ($decided.DefaultText.Contains($uiDefaultDirectory)) "$($s.Name): default-location prompt does not show the default directory"
+    Assert-That ($decided.DefaultText.Contains($promptPrimary) -and $decided.DefaultText.Contains($promptAlternative)) "$($s.Name): default-location prompt lacks the keep or remove sentence"
+    Assert-That (-not $decided.DefaultText.Contains($promptReselect)) "$($s.Name): default-location prompt carries the reselect sentence"
+    $interactiveCount++
+    $scenarioCount++
+
+    $s = New-Scenario 'decide-interactive-exclusive-answer-yes'
+    $target = Join-Path $s.Dir 'data'
+    Assert-DataDirIsScratch $target
+    Write-Fixture $target 'exclusive' @()
+    $decided = Invoke-Decide $target $s.Dir @('/ANSWER=yes')
+    Assert-That ($decided.Result['decision'] -eq 'True') "$($s.Name): did not remove the data directory after the answer 'yes' (decision=$($decided.Result['decision']))"
+    Assert-That ($decided.Result['msgboxCalls'] -eq '1') "$($s.Name): the prompt was shown $($decided.Result['msgboxCalls']) times, expected once"
+    $interactiveCount++
+    $scenarioCount++
+
+    $s = New-Scenario 'decide-interactive-unmarked-skips-prompt'
+    $target = Join-Path $s.Dir 'data'
+    Assert-DataDirIsScratch $target
+    Write-Fixture $target '' ($userFiles + $factoryFiles)
+    $decided = Invoke-Decide $target $s.Dir @('/ANSWER=yes')
+    Assert-That ($decided.Result['decision'] -eq 'False') "$($s.Name): an unmarked directory was offered for removal (decision=$($decided.Result['decision']))"
+    Assert-That ($decided.Result['msgboxCalls'] -eq '0') "$($s.Name): an unmarked directory showed the prompt ($($decided.Result['msgboxCalls']) times)"
+    $interactiveCount++
+    $scenarioCount++
+
+    Write-Host "Uninstall keep-data probe passed $scenarioCount scenarios ($uninstallCount silent uninstalls; $interactiveCount decisions through the replaced interactive branch; the first phase exited before the second phase reached usPostUninstall in $firstPhaseExitedEarlyCount of them, so the probe polls for it)"
 }
 finally {
+    Stop-ProbeProcesses $root
     if (Test-Path -LiteralPath $root) {
         Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
     }

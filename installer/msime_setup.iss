@@ -1318,7 +1318,7 @@ begin
       '重新安装时，在「选择数据位置」页选这个目录就能接着用。';
 end;
 
-{ 静默卸载照旧删除：脚本化卸载的行为不因这次改动而变，要保留须明确带 /KEEPDATA。}
+{ 静默卸载（脚本、批量部署）不弹框，照旧删除；要保留须明确带 /KEEPDATA。}
 function UninstallShouldRemoveDataDir(const Directory: String): Boolean;
 begin
   if (Directory = '') or (not DirExists(Directory)) or

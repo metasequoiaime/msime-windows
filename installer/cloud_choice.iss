@@ -27,7 +27,8 @@ end;
 { 迁移前先检查冲突。迁移时再次检查，防止目录内容在停机期间改变。
   两份内容相同说明上次迁移已经复制过去、只是没删掉源文件，重试时不算冲突。
   custom_translations.txt 同样要查：它是用户手写的翻译覆盖表，没有出厂副本，
-  robocopy /MOVE 会直接用旧目录那份盖掉目标目录那份。}
+  robocopy /MOVE 会直接用旧目录那份盖掉目标目录那份。
+  msime_user.db 与 stats.db 也要查：它们是用户攒下的词库和统计，同样会被 robocopy /MOVE 直接盖掉。}
 function ConfigMigrationProblem(const OldDir, NewDir: String): String;
 begin
   Result := '';
@@ -39,7 +40,12 @@ begin
   else if MigratedFileConflicts(OldDir, NewDir, 'custom_translations.txt') then
     Result :=
       '目标数据目录已有内容不同的 custom_translations.txt，不能覆盖原有的自定义翻译。' + #13#10 +
-      '请选择其他数据目录，或先手动合并两份文件。';
+      '请选择其他数据目录，或先手动合并两份文件。'
+  else if MigratedFileConflicts(OldDir, NewDir, 'msime_user.db') or
+     MigratedFileConflicts(OldDir, NewDir, 'stats.db') then
+    Result :=
+      '目标数据目录已有内容不同的用户词库（msime_user.db 或 stats.db），不能覆盖。' + #13#10 +
+      '如果这是以前卸载时保留下来的数据目录，请先把其中一份移走或备份，再重新安装。';
 end;
 
 { 冲突检查通过后两份还同时存在，只能是上次迁移留下的相同副本，删掉源文件再搬。}
