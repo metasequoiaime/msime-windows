@@ -15,6 +15,7 @@
 #include "window/floating_toolbar_icon_button.h"
 #include "window/floating_toolbar_image_layout.h"
 #include "window/floating_toolbar_skin.h"
+#include "window/host_pointer_dispatch.h"
 
 #include "msimeui/Controls.h"
 #include "msimeui/DeviceResources.h"
@@ -997,8 +998,11 @@ bool FloatingToolbarPresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
     case WM_MOUSELEAVE:
-        impl_->window->DispatchImportedMessage(message, wParam, lParam);
-        Present();
+        if (FanyImeUi::DispatchHostPointerMessage(*impl_->window, message, wParam, lParam) ==
+            FanyImeUi::HostRepaint::Now)
+        {
+            Present();
+        }
         return true;
     default:
         return false;

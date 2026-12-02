@@ -14,6 +14,15 @@ target_link_libraries(test_native_settings_controls PRIVATE msimeui Boost::local
     nlohmann_json::nlohmann_json)
 add_test(NAME native_settings_controls COMMAND test_native_settings_controls)
 
+add_executable(test_host_pointer_dispatch
+    portable/main.cpp
+    src/test_host_pointer_dispatch.cpp
+    ../src/window/host_pointer_dispatch.cpp)
+target_include_directories(test_host_pointer_dispatch PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(test_host_pointer_dispatch PRIVATE NOMINMAX=1)
+target_link_libraries(test_host_pointer_dispatch PRIVATE msimeui)
+add_test(NAME host_pointer_dispatch COMMAND test_host_pointer_dispatch)
+
 add_executable(test_voice_control_dispatch src/test_voice_control_dispatch.cpp
     ../src/ipc/voice_control_dispatch.cpp)
 target_include_directories(test_voice_control_dispatch PRIVATE ../src "${MSIME_ENGINE_DIR}")

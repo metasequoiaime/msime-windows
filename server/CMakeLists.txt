@@ -411,6 +411,8 @@ set(SRC_FILES
     "./src/window/floating_toolbar_skin.h"
     "./src/window/caret_state_indicator.cpp"
     "./src/window/caret_state_indicator.h"
+    "./src/window/host_pointer_dispatch.cpp"
+    "./src/window/host_pointer_dispatch.h"
     "./src/window/ime_windows.cpp"
     "./src/window/ime_windows.h"
     "./src/window/ime_windows_candidate.cpp"

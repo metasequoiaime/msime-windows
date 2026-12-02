@@ -323,6 +323,10 @@ void CandidateList::SetOrientation(Orientation orientation)
 
 void CandidateList::SetHoverEnabled(bool enabled)
 {
+    if (hoverEnabled_ == enabled)
+    {
+        return;
+    }
     hoverEnabled_ = enabled;
     if (!enabled)
     {
