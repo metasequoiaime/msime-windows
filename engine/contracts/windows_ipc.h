@@ -531,7 +531,15 @@ constexpr std::uint32_t InsertVoiceText = CancelComposition + 1;
 // block, with FanyImePipeFlags::PagingHelpcodeRewrite and rebuilds its buffer from the CompositionRestored reply.
 // Older DLLs ignore the opcode and keep treating the letter as pinyin.
 constexpr std::uint32_t PagingHelpcodeKeysChanged = 44;
-constexpr std::uint32_t MaxKnown = PagingHelpcodeKeysChanged;
+// Whether Shift+T date-time mode is on for the active scheme: utility.date_time_mode is on and the scheme is quanpin,
+// shuangpin or wubi. Payload "0" / "1". With "1" TSF takes a '/' or ':' right after the leading T as input, and an
+// empty middle group such as T14: or T2024/, as input (FanyImeDateTimeInput::AcceptsAt with the flag set). With "0"
+// those keys stay punctuation and empty middle groups are refused. Older DLLs drop frames above their MaxKnown, so
+// they never learn the flag and keep the old rules: a leading '/' or ':' and an empty middle group stay punctuation.
+// A new Server with the mode on takes both, so until the host restarts after an upgrade the two sides can split the
+// input on those keys, the same as with VModeChanged.
+constexpr std::uint32_t DateTimeModeChanged = 45;
+constexpr std::uint32_t MaxKnown = DateTimeModeChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

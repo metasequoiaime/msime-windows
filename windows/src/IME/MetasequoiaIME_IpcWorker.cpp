@@ -435,7 +435,8 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::AiContextUploadChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged))
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged))
         {
             bool hasTerminator = false;
             for (const wchar_t ch : buf.data)
@@ -561,6 +562,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged ||
                 buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::VModeChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
@@ -782,6 +784,10 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::AiContextUploadChanged)
         {
             Global::AiContextUploadEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged)
+        {
+            Global::DateTimeModeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged)
         {

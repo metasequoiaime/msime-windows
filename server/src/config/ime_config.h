@@ -698,6 +698,11 @@ bool SetConfiguredVModeEnabled(bool enabled);
 // VModeChanged 的载荷："0" 关着或不是全拼/双拼/五笔，"1" 双拼或五笔（只认大写 V），
 // "2" 全拼（V、v 都认）。
 std::wstring FormatVModeWorkerPayload();
+// 日期时间模式此刻是否开着：开关开着，且当前方案是全拼、双拼或五笔（日语模式不算）。Server 判断指定日期时间的
+// 编码键与发给 TSF 的 DateTimeModeChanged 都用它，两边不会分叉。
+bool IsDateTimeModeActive();
+// DateTimeModeChanged 的载荷：IsDateTimeModeActive() 为真时是 "1"，否则 "0"。
+std::wstring FormatDateTimeModeWorkerPayload();
 bool GetConfiguredClipboardHistoryEnabled();
 bool SetConfiguredClipboardHistoryEnabled(bool enabled);
 bool GetConfiguredLanguageBarEnabled();
