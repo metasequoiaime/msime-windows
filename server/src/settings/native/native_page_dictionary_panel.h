@@ -48,6 +48,8 @@ class DictInput : public msimeui::Container
     void SetOnSubmit(std::function<void()> handler);
     // 多行框：Enter 换行，Ctrl+Enter 提交，高度给三行。
     void SetMultiline(bool multiline);
+    // 单行框的高度（默认 42）：和 34 高的按钮、下拉框排在同一行时设成一样高。
+    void SetHeight(float height);
     // A control at the right end of a single-line box, behind a short vertical divider; the
     // text stops before the divider. The box then draws the chrome around both.
     void SetTrailing(VisualPtr trailing);
@@ -118,7 +120,7 @@ class DictTableHeader : public msimeui::Visual
     // 表头的全选框：点它一次勾上当前页全部，再点一次全取消。
     void SetOnSelectAll(std::function<void()> handler);
     void SetAllSelected(bool selected);
-    // 只读表（种子词库的词条）没有勾选框。
+    // 只读表没有勾选框。
     void SetSelectable(bool selectable);
 
     SizeF Measure(const SizeF &availableSize) override;
@@ -155,7 +157,7 @@ class DictTableBody : public msimeui::Visual
     void SetRows(std::vector<std::array<std::wstring, 3>> rows, size_t firstIndex);
     void SetEmpty(std::wstring message);
     void SetOnAction(ActionHandler handler);
-    // 只读：不画编辑 / 删除，也没有勾选框（种子词库的词条只能整库启停、删除）。
+    // 只读：不画编辑 / 删除，也没有勾选框。
     void SetReadOnly(bool readOnly);
     // 勾选只按当前页的行号记，翻页、换词库、重新查询都清空。
     const std::vector<size_t> &Selection() const
@@ -271,7 +273,7 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
     {
         Dictionary, // quanpin / wubi / english, requestId prefix "dict-"
         Quick,      // quick phrases, requestId prefix "quick-"
-        Seed,       // read-only entries of one seed dictionary, requestId prefix "seed-"
+        Seed,       // entries of one seed dictionary (edit / delete, no search), requestId prefix "seed-"
     };
 
     DictionaryPanel(PageContext &context, Kind kind);

@@ -1265,6 +1265,12 @@ json::object ImportHans(const json::object &request)
 
 constexpr const char *kSeedJournal = "seed_journal";
 
+// 种子词条列表只列用户没删掉的词（别名 e，表在用户日志的默认 schema 下）。删掉的拼音词在个人日志留墓碑：
+// 同步时远端的旧副本会按并集把 seed_entries 的行带回来，靠墓碑把它挡在列表和计数之外，也挡在主库之外。
+constexpr const char *kSeedEntryVisibleSql =
+    "NOT (e.dictionary='pinyin' AND EXISTS(SELECT 1 FROM user_dictionary_operations o WHERE o.dictionary='pinyin' "
+    "AND o.key=e.key AND o.value=e.value AND o.operation='delete'))";
+
 std::string NewDictionarySourceId()
 {
     GUID guid{};
@@ -1425,9 +1431,11 @@ json::object ListDictionarySources()
     if (!db)
         return Result(false, "打开用户词库失败：" + error);
     Stmt stmt = Prepare(db.get(),
-                        "SELECT id,name,format,enabled,"
-                        "(SELECT COUNT(*) FROM seed_entries e WHERE e.source_id=s.id) "
-                        "FROM dictionary_sources s WHERE deleted=0 ORDER BY created_at DESC,name,id",
+                        std::string("SELECT id,name,format,enabled,"
+                                    "(SELECT COUNT(*) FROM seed_entries e WHERE e.source_id=s.id AND ") +
+                            kSeedEntryVisibleSql +
+                            ") "
+                            "FROM dictionary_sources s WHERE deleted=0 ORDER BY created_at DESC,name,id",
                         error);
     if (!stmt)
         return Result(false, "查询种子词库失败：" + error);
@@ -1462,17 +1470,23 @@ json::object QueryDictionarySourceEntries(const json::object &request)
     Db db = OpenUserDatabaseReadOnly(path, error);
     if (!db)
         return Result(false, "打开用户词库失败：" + error);
-    Stmt stmt =
-        Prepare(db.get(),
-                "SELECT key,value,weight FROM seed_entries WHERE source_id=?1 ORDER BY dictionary DESC,key,value" +
-                    Paging::Sql(request),
-                error);
+    // 用户在设置页改过权重的词显示改后的权重（个人日志里那条才是生效的值）。
+    Stmt stmt = Prepare(db.get(),
+                        std::string("SELECT e.key,e.value,COALESCE((SELECT o.weight FROM user_dictionary_operations o "
+                                    "WHERE e.dictionary='pinyin' AND o.dictionary='pinyin' AND o.key=e.key AND "
+                                    "o.value=e.value AND o.operation='upsert' AND "
+                                    "(o.user_inserted<>0 OR o.weight_edited<>0)),e.weight) "
+                                    "FROM seed_entries e WHERE e.source_id=?1 AND ") +
+                            kSeedEntryVisibleSql + " ORDER BY e.dictionary DESC,e.key,e.value" + Paging::Sql(request),
+                        error);
     if (!stmt || !BindText(stmt.get(), 1, source_id))
         return Result(false, "查询种子词库失败：" + error);
     std::optional<int64_t> total;
     if (Paging::WantsTotal(request))
     {
-        Stmt count = Prepare(db.get(), "SELECT COUNT(*) FROM seed_entries WHERE source_id=?1", error);
+        Stmt count = Prepare(
+            db.get(),
+            std::string("SELECT COUNT(*) FROM seed_entries e WHERE e.source_id=?1 AND ") + kSeedEntryVisibleSql, error);
         if (!count || !BindText(count.get(), 1, source_id) || sqlite3_step(count.get()) != SQLITE_ROW)
             return Result(false, "查询种子词库失败：" + std::string(sqlite3_errmsg(db.get())));
         total = sqlite3_column_int64(count.get(), 0);
@@ -1884,6 +1898,231 @@ json::object MutateChinese(const json::object &request)
         NotifyImeServerClearDictCache();
     }
     return Result(ok, ok ? "词条修改成功" : "修改失败：" + std::string(sqlite3_errmsg(db.get())));
+}
+
+// ---- 种子词条的修改与删除 ----
+// 种子词条本身只按来源整体启停，单条的删改落在用户日志里，与内置词库的删改同一套语义：
+// 删除拼音词记墓碑（对账把它从主库撤下，重新导入、同步带回的副本也不会复活），修改即用户接管
+// （MutateChinese 改主库并记权重）。来源里的那一行也跟着删掉或换成改后的词，列表才对得上。
+
+struct SeedEntryRef
+{
+    std::string key;
+    std::string value;
+};
+
+// 这一来源里这个词属于哪张表（'pinyin' / 'latin'），以及来源是否启用。schema 为空时查默认库。
+struct SeedEntryInfo
+{
+    std::string dictionary;
+    bool enabled = false;
+};
+
+std::optional<SeedEntryInfo> FindSeedEntry(sqlite3 *db, const std::string &schema, const std::string &source_id,
+                                           const SeedEntryRef &entry)
+{
+    const std::string prefix = schema.empty() ? std::string() : schema + ".";
+    std::string error;
+    Stmt stmt = Prepare(db,
+                        "SELECT e.dictionary,s.enabled FROM " + prefix + "seed_entries e JOIN " + prefix +
+                            "dictionary_sources s ON s.id=e.source_id AND s.deleted=0 "
+                            "WHERE e.source_id=?1 AND e.key=?2 AND e.value=?3 ORDER BY e.dictionary DESC LIMIT 1",
+                        error);
+    if (!stmt || !BindText(stmt.get(), 1, source_id) || !BindText(stmt.get(), 2, entry.key) ||
+        !BindText(stmt.get(), 3, entry.value) || sqlite3_step(stmt.get()) != SQLITE_ROW)
+        return std::nullopt;
+    const unsigned char *dictionary = sqlite3_column_text(stmt.get(), 0);
+    return SeedEntryInfo{dictionary ? reinterpret_cast<const char *>(dictionary) : "",
+                         sqlite3_column_int(stmt.get(), 1) != 0};
+}
+
+json::object DeleteSeedEntries(const json::object &request, const std::vector<SeedEntryRef> &entries)
+{
+    const std::string source_id = StringValue(request, "sourceId");
+    if (source_id.empty())
+        return BatchResult(false, "没有选择种子词库", 0);
+    if (entries.empty())
+        return BatchResult(false, "没有选中要删除的条目", 0);
+    const std::string journal = user_dictionary::default_user_db_path();
+
+    // 先认出每条属于哪张表。字母词没有墓碑，用户加进个人字母词的那份要先删：
+    // delete_user_latin_word 自己开连接写日志，必须在下面的写事务之前。
+    std::vector<std::optional<SeedEntryInfo>> infos;
+    {
+        std::string error;
+        if (!std::filesystem::exists(string_to_wstring(journal)) || !user_dictionary::ensure_user_database(journal))
+            return BatchResult(false, "打开用户词库失败", entries.size());
+        Db db = OpenUserDatabaseReadOnly(journal, error);
+        if (!db)
+            return BatchResult(false, "打开用户词库失败：" + error, entries.size());
+        for (const auto &entry : entries)
+            infos.push_back(FindSeedEntry(db.get(), {}, source_id, entry));
+    }
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        if (infos[i] && infos[i]->dictionary == "latin")
+            (void)user_dictionary::delete_user_latin_word(MainDictionaryPath(), journal, entries[i].key,
+                                                          entries[i].value);
+    }
+
+    std::string error;
+    Db db = BeginSeedTransaction(error);
+    if (!db)
+        return BatchResult(false, "删除失败：" + error, entries.size());
+    const auto fail = [&](const std::string &message) {
+        (void)sqlite3_exec(db.get(), "ROLLBACK", nullptr, nullptr, nullptr);
+        return BatchResult(false, message, entries.size());
+    };
+    Stmt remove = Prepare(db.get(),
+                          "DELETE FROM seed_journal.seed_entries WHERE source_id=?1 AND dictionary=?2 AND key=?3 "
+                          "AND value=?4",
+                          error);
+    // 与 user_dictionary::record_delete 写的墓碑相同；在同一个事务里写，对账才看得见。
+    Stmt tombstone =
+        Prepare(db.get(),
+                "INSERT INTO seed_journal.user_dictionary_operations(dictionary,key,value,operation) "
+                "VALUES('pinyin',?1,?2,'delete') ON CONFLICT(dictionary,key,value) DO UPDATE SET operation='delete',"
+                "weight=0,display='',learning_count=0,last_learned_at=0,updated_at=unixepoch()",
+                error);
+    if (!remove || !tombstone)
+        return fail("删除失败：" + error);
+
+    size_t deleted = 0;
+    size_t failed = 0;
+    std::string first_error;
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        const SeedEntryRef &entry = entries[i];
+        if (!infos[i])
+        {
+            ++failed;
+            if (first_error.empty())
+                first_error = "词条不存在或已被删除";
+            continue;
+        }
+        const std::string &dictionary = infos[i]->dictionary;
+        bool ok = BindText(remove.get(), 1, source_id) && BindText(remove.get(), 2, dictionary) &&
+                  BindText(remove.get(), 3, entry.key) && BindText(remove.get(), 4, entry.value) &&
+                  sqlite3_step(remove.get()) == SQLITE_DONE;
+        sqlite3_reset(remove.get());
+        if (ok && dictionary == "pinyin")
+        {
+            ok = BindText(tombstone.get(), 1, entry.key) && BindText(tombstone.get(), 2, entry.value) &&
+                 sqlite3_step(tombstone.get()) == SQLITE_DONE;
+            sqlite3_reset(tombstone.get());
+            // 用户接管过（改过权重）的词已经不带种子标记，对账不会去撤它，这里直接从主库删。
+            quanpin::Segments segments;
+            std::string key;
+            std::string message;
+            if (ok && ValidateChineseEntry("quanpin", entry.key, entry.value, segments, key, message))
+            {
+                Stmt row = Prepare(db.get(),
+                                   "DELETE FROM main.\"" + quanpin::build_table_name(segments) +
+                                       "\" WHERE key=?1 AND value=?2",
+                                   error);
+                ok = !row || (BindText(row.get(), 1, entry.key) && BindText(row.get(), 2, entry.value) &&
+                              sqlite3_step(row.get()) == SQLITE_DONE);
+            }
+        }
+        if (!ok)
+            return fail("删除失败，已回滚：" + std::string(sqlite3_errmsg(db.get())));
+        ++deleted;
+    }
+    if (deleted > 0 && !CommitSeedTransaction(db.get(), error))
+        return BatchResult(false, "删除失败，已回滚：" + error, entries.size());
+    if (deleted == 0)
+    {
+        (void)sqlite3_exec(db.get(), "ROLLBACK", nullptr, nullptr, nullptr);
+        return BatchResult(false, first_error, failed);
+    }
+    NotifyImeServerClearDictCache();
+    if (failed == 0)
+        return BatchResult(true, entries.size() == 1 ? "词条删除成功" : "已删除 " + std::to_string(deleted) + " 条词条",
+                           0);
+    return BatchResult(
+        true, "已删除 " + std::to_string(deleted) + " 条词条，" + std::to_string(failed) + " 条未删除：" + first_error,
+        failed);
+}
+
+json::object DeleteSeedEntries(const json::object &request)
+{
+    std::vector<SeedEntryRef> entries;
+    if (StringValue(request, "action") == "delete")
+    {
+        entries.push_back({StringValue(request, "oldCode"), StringValue(request, "oldWord")});
+    }
+    else if (const auto *items = request.if_contains("entries"); items != nullptr && items->is_array())
+    {
+        for (const auto &item : items->as_array())
+        {
+            if (item.is_object())
+                entries.push_back({StringValue(item.as_object(), "code"), StringValue(item.as_object(), "word")});
+        }
+    }
+    return DeleteSeedEntries(request, entries);
+}
+
+json::object UpdateSeedEntry(const json::object &request)
+{
+    const std::string source_id = StringValue(request, "sourceId");
+    if (source_id.empty())
+        return Result(false, "没有选择种子词库");
+    const SeedEntryRef old_entry{StringValue(request, "oldCode"), StringValue(request, "oldWord")};
+    const std::string journal = user_dictionary::default_user_db_path();
+    std::optional<SeedEntryInfo> info;
+    {
+        std::string error;
+        if (std::filesystem::exists(string_to_wstring(journal)) && user_dictionary::ensure_user_database(journal))
+        {
+            Db db = OpenUserDatabaseReadOnly(journal, error);
+            if (db)
+                info = FindSeedEntry(db.get(), {}, source_id, old_entry);
+        }
+    }
+    if (!info)
+        return Result(false, "原词条不存在或已被删除");
+    // 字母词没有墓碑，改了读音也挡不住旧词被对账或同步带回来。
+    if (info->dictionary != "pinyin")
+        return Result(false, "种子词库里的字母词不能修改，可以删除后到「字母词」页重新添加");
+    // 停用的来源词条不在主库里，改了也无处生效。
+    if (!info->enabled)
+        return Result(false, "这个词库已停用，启用后才能修改词条");
+
+    json::object single = request;
+    single["dictionary"] = "quanpin";
+    json::object result = MutateChinese(single);
+    if (!result.at("ok").as_bool())
+        return result;
+
+    // 主库与个人日志已经改好；来源里的那一行换成改后的词，列表跟着变。这一步失败不影响词条生效。
+    const std::string word = StringValue(request, "word");
+    const int weight = (std::max)(0, IntValue(request, "weight", 10));
+    quanpin::Segments segments;
+    std::string key;
+    std::string error;
+    if (!ValidateChineseEntry("quanpin", StringValue(request, "code"), word, segments, key, error))
+        return result;
+    Db db = BeginSeedTransaction(error);
+    if (!db)
+        return result;
+    Stmt remove = Prepare(db.get(),
+                          "DELETE FROM seed_journal.seed_entries WHERE source_id=?1 AND dictionary='pinyin' AND "
+                          "key=?2 AND value=?3",
+                          error);
+    Stmt insert = Prepare(db.get(),
+                          "INSERT OR REPLACE INTO seed_journal.seed_entries"
+                          "(source_id,dictionary,key,value,weight,exact_only) VALUES(?1,'pinyin',?2,?3,?4,0)",
+                          error);
+    const bool ok = remove && insert && BindText(remove.get(), 1, source_id) &&
+                    BindText(remove.get(), 2, old_entry.key) && BindText(remove.get(), 3, old_entry.value) &&
+                    sqlite3_step(remove.get()) == SQLITE_DONE && BindText(insert.get(), 1, source_id) &&
+                    BindText(insert.get(), 2, key) && BindText(insert.get(), 3, word) &&
+                    sqlite3_bind_int(insert.get(), 4, weight) == SQLITE_OK && sqlite3_step(insert.get()) == SQLITE_DONE;
+    if (!ok)
+        (void)sqlite3_exec(db.get(), "ROLLBACK", nullptr, nullptr, nullptr);
+    else
+        (void)CommitSeedTransaction(db.get(), error);
+    return result;
 }
 
 json::object ImportEnglish(const json::object &request)
@@ -2620,6 +2859,10 @@ json::object HandleRequest(const json::object &request)
             return SetDictionarySourceState(request, false);
         if (action == "deleteSource")
             return SetDictionarySourceState(request, true);
+        if (action == "update")
+            return UpdateSeedEntry(request);
+        if (action == "delete" || action == "deleteMany")
+            return DeleteSeedEntries(request);
         return Result(false, "未知种子词库操作");
     }
     if (action == "deleteMany")
