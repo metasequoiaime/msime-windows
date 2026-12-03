@@ -1,5 +1,6 @@
 #include "tests/includes/test_framework.h"
 #include "engine/local_modes/date_time_query.h"
+#include "mixed/date_time_candidates.h"
 
 #include <algorithm>
 #include <array>
@@ -88,7 +89,7 @@ TEST_CASE(date_time_query_accepts_all_time_wake_words)
 TEST_CASE(date_time_query_accepts_all_week_wake_words)
 {
     const LocalDateTime sunday = SampleTime();
-    for (const char *keyword : std::array<const char *, 3>{"xq", "xingqi", "week"})
+    for (const char *keyword : std::array<const char *, 4>{"xq", "xingqi", "week", "day"})
     {
         const auto results = metasequoia::local_modes::query_date_time(keyword, &sunday);
         const std::array<const char *, 4> expected = {
@@ -114,6 +115,12 @@ TEST_CASE(date_time_query_accepts_all_week_wake_words)
     REQUIRE_EQ(results.size(), expected.size());
     for (size_t index = 0; index < expected.size(); ++index)
         REQUIRE_EQ(results[index].word, std::string(expected[index]));
+    for (const char *keyword : std::array<const char *, 2>{"da", "days"})
+    {
+        REQUIRE(!metasequoia::local_modes::is_date_time_keyword(keyword));
+        REQUIRE(!metasequoia::local_modes::is_date_time_query(keyword, &monday));
+        REQUIRE(metasequoia::local_modes::query_date_time(keyword, &monday).empty());
+    }
 }
 
 // 调频、置顶、固定位置都按格式 ID 记，ID 必须稳定、各组内不重复，且跟着候选走。
@@ -192,4 +199,63 @@ TEST_CASE(date_time_query_rejects_unknown_words_and_honors_limit)
     REQUIRE(metasequoia::local_modes::query_date_time("today", &now).empty());
     REQUIRE(metasequoia::local_modes::query_date_time("rq", &now, 0).empty());
     REQUIRE_EQ(metasequoia::local_modes::query_date_time("rq", &now, 3).size(), static_cast<size_t>(3));
+}
+
+TEST_CASE(date_time_query_formats_combined_date_and_time_words)
+{
+    const LocalDateTime afternoon = {2026, 11, 27, 5, 16, 36, 20};
+    const LocalDateTime just_after_midnight = {2026, 8, 9, 0, 0, 5, 9};
+    const std::array<const char *, 5> keywords = {"rqsj", "sjrq", "riqishijian", "shijianriqi", "datetime"};
+    const std::array<const char *, 7> expected_afternoon = {
+        "2026年11月27日16:36:20", "2026-11-27 16:36:20",    "2026年11月27日16:36", "2026-11-27 16:36",
+        "2026/11/27 16:36:20",    "2026年11月27日下午4:36", "2026-11-27T16:36:20",
+    };
+    const std::array<const char *, 7> expected_midnight = {
+        "2026年8月9日00:05:09", "2026-08-09 00:05:09",   "2026年8月9日00:05",   "2026-08-09 00:05",
+        "2026/08/09 00:05:09",  "2026年8月9日上午12:05", "2026-08-09T00:05:09",
+    };
+    for (const char *keyword : keywords)
+    {
+        const auto afternoon_results = metasequoia::local_modes::query_date_time(keyword, &afternoon);
+        REQUIRE_EQ(afternoon_results.size(), expected_afternoon.size());
+        for (size_t index = 0; index < expected_afternoon.size(); ++index)
+        {
+            REQUIRE_EQ(afternoon_results[index].word, std::string(expected_afternoon[index]));
+            REQUIRE(afternoon_results[index].source == CandidateSource::Generated);
+        }
+        const auto midnight_results = metasequoia::local_modes::query_date_time(keyword, &just_after_midnight);
+        REQUIRE_EQ(midnight_results.size(), expected_midnight.size());
+        for (size_t index = 0; index < expected_midnight.size(); ++index)
+            REQUIRE_EQ(midnight_results[index].word, std::string(expected_midnight[index]));
+    }
+    for (const char *keyword : std::array<const char *, 2>{"datetim", "datetimes"})
+    {
+        REQUIRE(!metasequoia::local_modes::is_date_time_keyword(keyword));
+        REQUIRE(!metasequoia::local_modes::is_date_time_query(keyword, &afternoon));
+        REQUIRE(metasequoia::local_modes::query_date_time(keyword, &afternoon).empty());
+    }
+}
+
+TEST_CASE(date_time_keyword_for_format_maps_datetime_ids_to_rqsj)
+{
+    const auto ids = metasequoia::local_modes::date_time_format_ids("rqsj");
+    REQUIRE_EQ(ids.size(), static_cast<size_t>(7));
+    for (const std::string &id : ids)
+        REQUIRE_EQ(DateTimeKeywordForFormat(id), std::string("rqsj"));
+    REQUIRE_EQ(DateTimeKeywordForFormat("datetime:iso8601"), std::string("rqsj"));
+    REQUIRE_EQ(DateTimeKeywordForFormat("date:ymd_dash"), std::string("rq"));
+    REQUIRE_EQ(DateTimeKeywordForFormat("time:hm"), std::string("sj"));
+    REQUIRE_EQ(DateTimeKeywordForFormat("week:cn"), std::string("xq"));
+    REQUIRE(DateTimeKeywordForFormat("datetim:iso8601").empty());
+    REQUIRE(DateTimeKeywordForFormat("datetime").empty());
+    REQUIRE(DateTimeKeywordForFormat("dt:ymd_dash").empty());
+}
+
+TEST_CASE(date_time_menu_label_names_the_datetime_group)
+{
+    const auto menu = metasequoia::local_modes::date_time_menu_item("rqsj");
+    REQUIRE_EQ(menu.word, std::string("\xF0\x9F\x93\x85日期时间"));
+    REQUIRE(metasequoia::local_modes::is_date_time_menu_item(menu));
+    REQUIRE_EQ(metasequoia::local_modes::date_time_menu_keyword(menu), std::string("rqsj"));
+    REQUIRE_EQ(metasequoia::local_modes::date_time_menu_item("rq").word, std::string("\xF0\x9F\x93\x85日期"));
 }

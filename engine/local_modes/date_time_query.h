@@ -34,8 +34,8 @@ bool is_date_time_query(const std::string &input, const LocalDateTime *now = nul
 // 每条候选的 WordItem::pinyin 是它的格式 ID（如 "date:ymd_dash"）。调频、置顶、固定位置都按格式 ID
 // 记：日期文本每天都变，按文字记，明天就对不上了。指定的日期时间沿用同一套 ID，和唤醒词共用学到的顺序。
 std::vector<WordItem> query_date_time(const std::string &input, const LocalDateTime *now = nullptr, int limit = 17);
-// 所属的一组格式："date" / "time" / "week"，都不是时为空。rq / riqi / date 同属一组，共用一份学到的
-// 顺序；指定的日期归 "date"，指定的时间和日期加时间归 "time"。
+// 所属的一组格式："date" / "time" / "week" / "datetime"，都不是时为空。rq / riqi / date 同属一组，共用一份学到的
+// 顺序；指定的日期归 "date"，指定的时间和日期加时间归 "time"；rqsj 等日期加时间的唤醒词自成 "datetime"。
 std::string date_time_category(const std::string &input);
 // 这组格式的全部 ID，按出厂顺序。包括此刻给不出文本、query_date_time 跳过的那些。
 std::vector<std::string> date_time_format_ids(const std::string &keyword);
