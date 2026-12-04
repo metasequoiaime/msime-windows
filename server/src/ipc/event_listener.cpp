@@ -880,12 +880,6 @@ std::vector<WordItem> WithTraditionalVariants(std::vector<WordItem> items)
     return WithTraditionalVariantsFor(std::move(items), FanyNamedPipe::CandidateListCharacterSet());
 }
 
-void ReorderCandidatesAsOneItemPerWord(std::vector<WordItem> &items,
-                                       const std::function<void(std::vector<WordItem> &)> &reorder)
-{
-    items = FanyImeIpc::ReorderAsOneItemPerWord(std::move(items), reorder, WithTraditionalVariants);
-}
-
 std::string RegionalFirstSpellingOfText(const std::string &text)
 {
     const auto spellings = TraditionalSpellingsOfText(text);
