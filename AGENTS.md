@@ -57,11 +57,11 @@ cmake -S ui      -B ui/build -A x64                # GUI 框架
 
 引擎头文件的引用方式两侧不同：**Server** 按 `engine/...` 前缀引用（`#include "engine/core/input_session.h"`），因为 `server/CMakeLists.txt` 把仓库根放进了 include path，不要用相对路径回跳，那会把调用方绑死在自己的目录深度上；**TSF DLL（windows/）没有仓库根**（include path 只有 `./src/*` 平铺项），契约头用相对路径 `../../../engine/contracts/...` 引用——在 windows/ 里写 `engine/...` 前缀编不过。
 
-`scripts/format.sh` 覆盖 `server/`、`windows/`、`ui/`、`log/` 和 `engine/`（排除引擎里的第三方副本和生成的头文件），CI 用 `--check` 卡格式。
+`scripts/format.sh` 覆盖 `server/`、`windows/`、`ui/`、`log/`、`engine/` 和 `i18n/`（排除引擎里的第三方副本和生成的头文件），CI 用 `--check` 卡格式。
 
 **格式化会卡 CI，提交前务必自查，注意两个坑：**
 
-- **版本必须是 clang-format `18.1.8`**。`format.sh` 把版本钉死在这个值并从 PyPI 装，不同版本的默认排版不一致，用系统自带的 clang-format 本地过了、CI 仍可能红。`quality.yml` 的 `Check formatting` 步骤只跑 C++（`server`/`windows`/`ui`/`log`/`engine`）。**PATH 上的 `clang-format` 几乎肯定不是这个版本**，它会报一堆不存在的排版问题。
+- **版本必须是 clang-format `18.1.8`**。`format.sh` 把版本钉死在这个值并从 PyPI 装，不同版本的默认排版不一致，用系统自带的 clang-format 本地过了、CI 仍可能红。`quality.yml` 的 `Check formatting` 步骤只跑 C++（`server`/`windows`/`ui`/`log`/`engine`/`i18n`）。**PATH 上的 `clang-format` 几乎肯定不是这个版本**，它会报一堆不存在的排版问题。
 - **`format.sh` 在 Windows 上跑不起来**：它假设 venv 是 Unix 布局（`bin/pip`、`bin/clang-format`），而 Windows 的 `python -m venv` 生成的是 `Scripts/`，脚本会以 `No such file or directory` 退出。用同一个钉版工具的 PowerShell 入口：
 
   ```powershell
