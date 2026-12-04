@@ -1,4 +1,7 @@
 #include "settings/native/native_settings_window.h"
+#include "msime_i18n/i18n.h"
+#include "msimeui/Controls.h"
+#include "msimeui/Fonts.h"
 
 #include "settings/native/native_page_help_widgets.h"
 #include "settings/native/native_page_skin_common.h"
@@ -177,7 +180,7 @@ class TitleBar : public msimeui::Visual
         TextStyle title;
         title.size = 12.0f;
         title.letterSpacing = 0.2f;
-        DrawTextInRect(dr, L"Settings", title,
+        DrawTextInRect(dr, msime::i18n::trw(msime::i18n::StringId::settings_window_title), title,
                        {bounds_.x + 12.0f, bounds_.y, std::max(0.0f, ButtonRect(HTMINBUTTON).x - bounds_.x - 20.0f),
                         bounds_.height},
                        WithAlpha(p.text, 0.92f * dim));
@@ -264,11 +267,13 @@ class TitleBar : public msimeui::Visual
         switch (button)
         {
         case HTMINBUTTON:
-            return L"Minimize";
+            return msime::i18n::trw(msime::i18n::StringId::settings_window_minimize);
         case HTMAXBUTTON:
-            return window_ && IsZoomed(window_->GetHandle()) ? L"Restore" : L"Maximize";
+            return window_ && IsZoomed(window_->GetHandle())
+                       ? msime::i18n::trw(msime::i18n::StringId::settings_window_restore)
+                       : msime::i18n::trw(msime::i18n::StringId::settings_window_maximize);
         default:
-            return L"Close";
+            return msime::i18n::trw(msime::i18n::StringId::settings_window_close);
         }
     }
 
@@ -384,6 +389,14 @@ class NavItem : public msimeui::Visual
         if (selected_ == selected)
             return;
         selected_ = selected;
+        InvalidateVisual();
+    }
+
+    void SetTitle(std::wstring title)
+    {
+        TextStyle style;
+        style.size = kFontDefault;
+        title_.Set(std::move(title), style);
         InvalidateVisual();
     }
 
@@ -908,12 +921,18 @@ class SidebarHeader : public msimeui::Visual
   public:
     SidebarHeader()
     {
+        RefreshLocale();
+        // padding 0 12px 12px 12px; margin-bottom 8px
+        SetMargin({0.0f, 0.0f, 0.0f, 8.0f});
+    }
+
+    void RefreshLocale()
+    {
         TextStyle style;
         style.size = 19.0f;
         style.weight = DWRITE_FONT_WEIGHT_MEDIUM;
-        title_.Set(L"水杉 IME", style);
-        // padding 0 12px 12px 12px; margin-bottom 8px
-        SetMargin({0.0f, 0.0f, 0.0f, 8.0f});
+        title_.Set(msime::i18n::trw(msime::i18n::StringId::settings_window_brand), style);
+        InvalidateVisual();
     }
 
     SizeF Measure(const SizeF &availableSize) override
@@ -1038,6 +1057,13 @@ class SidebarSearch : public msimeui::Panel
         return true;
     }
 
+    void RefreshLocale()
+    {
+        Close();
+        if (field_)
+            field_->RefreshPlaceholder();
+    }
+
     // The hover delay of a cut-off suggestion ran out: show its full text.
     void ShowPendingToolTip()
     {
@@ -1141,7 +1167,8 @@ class SidebarSearch : public msimeui::Panel
         {
             TextStyle style;
             style.size = kFontCaption;
-            auto empty = std::make_shared<Label>(L"找不到相关设置", style, TextRole::Muted);
+            auto empty = std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::settings_window_search_empty),
+                                                 style, TextRole::Muted);
             empty->SetMargin({12.0f, 10.0f, 12.0f, 10.0f});
             column->Add(empty);
         }
@@ -1253,7 +1280,8 @@ class Sidebar : public msimeui::Panel
 
     Sidebar()
     {
-        AddChild(std::make_shared<SidebarHeader>());
+        header_ = std::make_shared<SidebarHeader>();
+        AddChild(header_);
         search_ = std::make_shared<SidebarSearch>([this](const SettingsIndexEntry &entry) { Activate(entry); });
         AddChild(search_);
         const auto &pages = Pages();
@@ -1263,6 +1291,19 @@ class Sidebar : public msimeui::Panel
             items_.push_back(item);
             AddChild(item);
         }
+    }
+
+    void RefreshLocale()
+    {
+        if (header_)
+            header_->RefreshLocale();
+        if (search_)
+            search_->RefreshLocale();
+        const auto &pages = Pages();
+        const size_t count = std::min(items_.size(), pages.size());
+        for (size_t i = 0; i < count; ++i)
+            items_[i]->SetTitle(pages[i].title);
+        InvalidateVisual();
     }
 
     SidebarSearch *Search()
@@ -1400,6 +1441,7 @@ class Sidebar : public msimeui::Panel
         return item.y - bounds_.y + (item.height - 22.0f) * 0.5f;
     }
 
+    std::shared_ptr<SidebarHeader> header_;
     std::vector<std::shared_ptr<NavItem>> items_;
     std::shared_ptr<SidebarSearch> search_;
     SelectHandler onSelect_;
@@ -2452,10 +2494,26 @@ class SettingsWindowImpl : public HostServices
     void OnHostMessage(const std::wstring &message)
     {
         model_.Receive(wstring_to_string(message));
-        if (model_.HasConfig() && splash_->Covers())
+        if (model_.HasConfig())
         {
-            KillTimer(hwnd_, kSplashTimer);
-            splash_->Dismiss();
+            const msime::i18n::Locale resolved =
+                msime::i18n::ResolveConfiguredLanguage(model_.GetString("general.ui_language", "auto"));
+            if (resolved != activeLocale_)
+            {
+                activeLocale_ = resolved;
+                msime::i18n::SetActiveLocale(resolved);
+                msimeui::SetUiLocale(msime::i18n::ActiveDirectWriteLocale());
+                msimeui::ComboBox::SetDefaultPlaceholderText(
+                    msime::i18n::trw(msime::i18n::StringId::ui_combobox_placeholder));
+                SetWindowTextW(hwnd_, msime::i18n::trw(msime::i18n::StringId::settings_window_os_title));
+                sidebar_->RefreshLocale();
+                RebuildPages();
+            }
+            if (splash_->Covers())
+            {
+                KillTimer(hwnd_, kSplashTimer);
+                splash_->Dismiss();
+            }
         }
         window_->Invalidate();
     }
@@ -2777,6 +2835,7 @@ class SettingsWindowImpl : public HostServices
     size_t current_ = static_cast<size_t>(-1);
     CaptionState caption_;
     bool themed_ = false;
+    msime::i18n::Locale activeLocale_ = msime::i18n::GetActiveLocale();
 };
 
 SettingsWindow::SettingsWindow(HWND hwnd, Callbacks callbacks, const std::string &initialPage)

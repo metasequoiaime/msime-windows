@@ -1,4 +1,5 @@
 #include "api_credential_test.h"
+#include "msime_i18n/i18n.h"
 #include "ai/ai_assistant_reply.h"
 #include "ai/chat_completions.h"
 #include "ai/jev_client.h"
@@ -204,23 +205,25 @@ ApiCredentialTest::Result TestChatOnce(const std::string &provider, const ApiCre
     if (provider == "jev")
     {
         if (model.empty())
-            return {false, "请先填写有效的模型名；Token 留空或填写有效值。"};
+            return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_01da7453)};
         if (!request_token.empty() && !CloudTranslation::IsUsableSecret(request_token))
-            return {false, "Token 格式不对。"};
+            return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_9bd033c5)};
         InitCurl();
-        const std::vector<std::string> candidates{"实施", "事实"};
-        const auto body = Jev::BuildRequest(model, "方案已经通过，明天开始", {"shi", "shi"}, candidates);
+        const std::vector<std::string> candidates{msime::i18n::tr(msime::i18n::StringId::backend_cred_s_ea3759c8),
+                                                  msime::i18n::tr(msime::i18n::StringId::backend_cred_s_b27b76aa)};
+        const auto body = Jev::BuildRequest(model, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_60cdfe8b),
+                                            {"shi", "shi"}, candidates);
         const auto response = Jev::Fetch(endpoint, request_token, body.dump());
         if (response && !Jev::ParseChoice(*response, candidates).empty())
-            return {true, "连接成功，选择器已返回有效的候选选择。"};
-        return {false, "选择器未返回有效选择，请检查地址、Token、模型名和网络。"};
+            return {true, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_d43ea168)};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_046e485e)};
     }
     if (AiAssistant::ProviderUsesToken(provider) && !CloudTranslation::IsUsableSecret(request_token))
-        return {false, "请先填写有效的 API Key。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_63e1ba37)};
     if (!IsHttpEndpoint(endpoint))
-        return {false, "请填写以 http:// 或 https:// 开头的完整接口地址。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_28e88cb8)};
     if (model.empty())
-        return {false, "请先填写模型名。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_e45f59b6)};
 
     const AiAssistantConfig config = ChatProbeConfig(request);
     const auto fetched = ChatCompletions::FetchContent(
@@ -229,16 +232,18 @@ ApiCredentialTest::Result TestChatOnce(const std::string &provider, const ApiCre
     if (!fetched.content)
     {
         // 提示里带上具体原因。用户反馈本地服务报错时，这一句就是全部线索。
-        return {false, "测试失败：" + ChatCompletions::DescribeFailure(fetched.failure, fetched.detail)};
+        return {false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_9b3fa75c)) +
+                           ChatCompletions::DescribeFailure(fetched.failure, fetched.detail)};
     }
     // 请求现在就是真实联想请求，按 candidates 验收才站得住：200 只说明连得上，
     // 模型答的不是 JSON 的话正式使用同样出不了候选，这里提前暴露出来。
     {
         const auto reply = AiAssistant::detail::ParseSuggestion(*fetched.content);
         if (reply.candidate.empty())
-            return {false, "连接成功，但回复格式不对：" + AiAssistant::detail::DescribeReplyFailure(reply)};
+            return {false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_636986d4)) +
+                               AiAssistant::detail::DescribeReplyFailure(reply)};
     }
-    return {true, "连接成功，API Key 和模型配置有效。"};
+    return {true, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_b7a321a6)};
 }
 
 ApiCredentialTest::Result TestPolish(const ApiCredentialTest::Request &request)
@@ -247,11 +252,11 @@ ApiCredentialTest::Result TestPolish(const ApiCredentialTest::Request &request)
     const std::string token = AiAssistant::RequestToken(provider, Value(request, "token"));
     const std::string endpoint = Value(request, "endpoint");
     if (provider == "jev")
-        return {false, "Jev 只能从已有候选中挑选，不能用于语音润色。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_f84edb56)};
     if (AiAssistant::ProviderUsesToken(provider) && !CloudTranslation::IsUsableSecret(token))
-        return {false, "请先填写有效的 API Key。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_63e1ba37)};
     if (!IsHttpEndpoint(endpoint))
-        return {false, "请填写以 http:// 或 https:// 开头的完整接口地址。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_28e88cb8)};
 
     // 润色的真实请求只有 system 与 user 两条消息、不带 response_format，回复按纯文本解析。
     // 探测过去和联想共用 TestChat，被要求返回 candidates JSON，对纯文本服务是必然误报
@@ -269,7 +274,7 @@ ApiCredentialTest::Result TestPolish(const ApiCredentialTest::Request &request)
     config.polish_thinking = Value(request, "polish_thinking");
     const std::string model = VoiceInput::ResolvePolishModel(config);
     if (model.empty())
-        return {false, "请先填写模型名。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_e45f59b6)};
     const std::string prompt = VoiceInput::ResolvePolishSystemPrompt(config);
 
     const nlohmann::json body =
@@ -277,10 +282,11 @@ ApiCredentialTest::Result TestPolish(const ApiCredentialTest::Request &request)
     const auto fetched = ChatCompletions::FetchContent(endpoint, token, body.dump(),
                                                        ApiCredentialTest::detail::PolishProbeTimeoutMs(config));
     if (!fetched.content)
-        return {false, "测试失败：" + ChatCompletions::DescribeFailure(fetched.failure, fetched.detail)};
+        return {false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_9b3fa75c)) +
+                           ChatCompletions::DescribeFailure(fetched.failure, fetched.detail)};
     if (ApiCredentialTest::detail::ParsePolishedText(*fetched.content).empty())
-        return {false, "连接成功，但回复不是可用的润色文本，请检查该模型能否正常返回纯文本。"};
-    return {true, "连接成功，API Key 和模型配置有效。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_851bc9fe)};
+    return {true, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_b7a321a6)};
 }
 
 ApiCredentialTest::Result TestTranslationOnce(const ApiCredentialTest::Request &request)
@@ -297,14 +303,17 @@ ApiCredentialTest::Result TestTranslationOnce(const ApiCredentialTest::Request &
     if (!AiTranslation::IsUsableConfig(config))
     {
         if (config.provider == "jev")
-            return {false, "Jev 只能从已有候选中挑选，不能用于翻译；请在「整句与云候选」页换成生成式服务商。"};
-        return {false, "请先在「整句与云候选」页面填写有效的接口地址、Token（Ollama 不需要）和模型。"};
+            return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_d224fd56)};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_6dc39949)};
     }
     std::string failure;
-    const auto translated = AiTranslation::TextTranslateBatch(config, {"测试"}, "zh", "en", &failure);
+    const auto translated = AiTranslation::TextTranslateBatch(
+        config, {msime::i18n::tr(msime::i18n::StringId::backend_cred_s_0b5d7ed5)}, "zh", "en", &failure);
     if (!translated.empty() && !translated.front().empty())
-        return {true, "连接成功，翻译服务配置有效。"};
-    return {false, "测试失败：" + (failure.empty() ? std::string("服务返回的译文无法解析") : failure)};
+        return {true, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_45e0faf6)};
+    return {false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_9b3fa75c)) +
+                       (failure.empty() ? std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_b10e261a))
+                                        : failure)};
 }
 
 ApiCredentialTest::Result TestChat(const ApiCredentialTest::Request &request)
@@ -352,15 +361,15 @@ ApiCredentialTest::Result TestBatchAsr(const ApiCredentialTest::Request &request
     const std::string endpoint = Value(request, "endpoint");
     const std::string model = Value(request, "model");
     if (!CloudTranslation::IsUsableSecret(token))
-        return {false, "请先填写有效的 API Key。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_63e1ba37)};
     if (!IsHttpEndpoint(endpoint) || model.empty())
-        return {false, "请填写以 http:// 或 https:// 开头的接口地址和模型名。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_afc3cf8a)};
 
     InitCurl();
     HttpResponse response;
     CURL *curl = curl_easy_init();
     if (!curl)
-        return {false, "无法初始化网络请求。"};
+        return {false, msime::i18n::tr(msime::i18n::StringId::voice_s_b8a71f39)};
     char error[CURL_ERROR_SIZE] = {};
     const auto wav = SilentWav();
     curl_mime *mime = curl_mime_init(curl);
@@ -393,8 +402,9 @@ ApiCredentialTest::Result TestBatchAsr(const ApiCredentialTest::Request &request
     curl_mime_free(mime);
     curl_easy_cleanup(curl);
     if (response.code == CURLE_OK && response.status >= 200 && response.status < 300)
-        return {true, "连接成功，API Key 和模型配置有效。"};
-    return {false, "测试失败：" + ErrorDetail(response)};
+        return {true, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_b7a321a6)};
+    return {false,
+            std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_9b3fa75c)) + ErrorDetail(response)};
 }
 
 ApiCredentialTest::Result TestTranslation(const ApiCredentialTest::Request &request)
@@ -406,41 +416,49 @@ ApiCredentialTest::Result TestTranslation(const ApiCredentialTest::Request &requ
                                                   "ap-guangzhou"};
         if (!CloudTranslation::IsUsableSecret(credentials.secret_id) ||
             !CloudTranslation::IsUsableSecret(credentials.secret_key))
-            return {false, "请先填写有效的 SecretId 和 SecretKey。"};
-        translated = TencentTmt::TextTranslateBatch(credentials, {"测试"}, "zh", "en");
+            return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_9b2bab24)};
+        translated = TencentTmt::TextTranslateBatch(
+            credentials, {msime::i18n::tr(msime::i18n::StringId::backend_cred_s_0b5d7ed5)}, "zh", "en");
     }
     else if (request.service == "translation.aliyun")
     {
         const AliyunMt::Credentials credentials{Value(request, "accessKeyId"), Value(request, "accessKeySecret")};
         if (!AliyunMt::IsUsableCredentials(credentials))
-            return {false, "请先填写有效的 AccessKey ID 和 AccessKey Secret。"};
-        translated = AliyunMt::TextTranslateBatch(credentials, {"测试"}, "zh", "en");
+            return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_9bfbb689)};
+        translated = AliyunMt::TextTranslateBatch(
+            credentials, {msime::i18n::tr(msime::i18n::StringId::backend_cred_s_0b5d7ed5)}, "zh", "en");
     }
     else if (request.service == "translation.bilibili")
     {
         const BilibiliTranslation::Config config{BilibiliTranslation::NormalizeModel(Value(request, "model"))};
         std::string detail;
-        translated = BilibiliTranslation::TextTranslateBatch(config, {"测试"}, "zh", "en", &detail);
+        translated = BilibiliTranslation::TextTranslateBatch(
+            config, {msime::i18n::tr(msime::i18n::StringId::backend_cred_s_0b5d7ed5)}, "zh", "en", &detail);
         if (translated.empty() || translated.front().empty())
-            return {false, "测试失败：" + (detail.empty() ? std::string("服务未返回有效译文") : detail)};
+            return {false,
+                    std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_9b3fa75c)) +
+                        (detail.empty() ? std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_940c5268))
+                                        : detail)};
     }
     else if (request.service == "translation.niutrans")
     {
         const NiuTransTranslation::Config config{Value(request, "appId"), Value(request, "apiKey")};
         if (!NiuTransTranslation::IsUsableConfig(config))
-            return {false, "请先填写有效的 APP ID 和 API Key。"};
-        translated = NiuTransTranslation::TextTranslateBatch(config, {"测试"}, "zh", "en");
+            return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_6e7cc94f)};
+        translated = NiuTransTranslation::TextTranslateBatch(
+            config, {msime::i18n::tr(msime::i18n::StringId::backend_cred_s_0b5d7ed5)}, "zh", "en");
     }
     else
     {
         const CustomTranslation::Config config{Value(request, "endpoint"), Value(request, "apiKey")};
         if (!CustomTranslation::IsSupportedEndpoint(config.endpoint))
-            return {false, "请先填写有效的翻译接口地址。"};
-        translated = CustomTranslation::TextTranslateBatch(config, {"测试"}, "ZH", "EN");
+            return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_c443d669)};
+        translated = CustomTranslation::TextTranslateBatch(
+            config, {msime::i18n::tr(msime::i18n::StringId::backend_cred_s_0b5d7ed5)}, "ZH", "EN");
     }
     if (!translated.empty() && !translated.front().empty())
-        return {true, "连接成功，翻译服务配置有效。"};
-    return {false, "测试失败：服务未返回有效译文，请检查凭据、接口地址和网络。"};
+        return {true, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_45e0faf6)};
+    return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_d76f8c33)};
 }
 } // namespace
 
@@ -463,34 +481,40 @@ Result Run(const Request &request)
         const std::string app_id = Value(request, "appId");
         const std::string token = Value(request, "token");
         if (!CloudTranslation::IsUsableSecret(token) || (legacy && !CloudTranslation::IsUsableSecret(app_id)))
-            return {false, legacy ? "请先填写有效的 App ID 和 Access Token。" : "请先填写有效的 API Key。"};
+            return {false, legacy ? msime::i18n::tr(msime::i18n::StringId::backend_cred_s_6814f48b)
+                                  : msime::i18n::tr(msime::i18n::StringId::backend_cred_s_63e1ba37)};
         const std::string error = DoubaoAsrClient::TestCredentials(Value(request, "endpoint"), legacy, app_id, token,
                                                                    Value(request, "resourceId"));
-        return error.empty() ? Result{true, "连接成功，豆包语音识别凭据有效。"} : Result{false, "测试失败：" + error};
+        return error.empty()
+                   ? Result{true, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_258d2d1d)}
+                   : Result{false,
+                            std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_9b3fa75c)) + error};
     }
-    return {false, "不支持的配置测试类型。"};
+    return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_5114e280)};
 }
 
 ModelListResult FetchModels(const Request &request)
 {
     if (request.service == "ai.assistant" && Value(request, "provider") == "jev")
-        return {true, "Jev 不提供模型列表接口，仅列出已验证的内置模型", {Jev::kModel}};
+        return {true, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_a31630ef), {Jev::kModel}};
     // 语音转写和润色页的「查询模型」走同一条路：模型清单端点只依赖 Token 和接口地址，
     // 与服务类型无关。
     if (request.service != "ai.assistant" && request.service != "voice.asr" && request.service != "voice.polish")
-        return {false, "不支持的模型列表类型。", {}};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_bc47d537), {}};
     const std::string provider = Value(request, "provider");
     const std::string token = AiAssistant::RequestToken(provider, Value(request, "token"));
     const std::string endpoint = Value(request, "endpoint");
     if (AiAssistant::ProviderUsesToken(provider) && !CloudTranslation::IsUsableSecret(token))
-        return {false, "请先填写有效的 API Key。", {}};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_63e1ba37), {}};
     if (!IsHttpEndpoint(endpoint))
-        return {false, "请先填写以 http:// 或 https:// 开头的接口地址。", {}};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_03cd0faf), {}};
 
     const HttpResponse response = PerformJsonRequest(ModelListEndpoint(endpoint), token, nullptr, kMaxModelListBytes);
     if (response.code != CURLE_OK || response.status < 200 || response.status >= 300)
     {
-        return {false, "获取模型列表失败：" + ErrorDetail(response), {}};
+        return {false,
+                std::string(msime::i18n::tr(msime::i18n::StringId::backend_cred_s_efed607b)) + ErrorDetail(response),
+                {}};
     }
 
     try
@@ -524,16 +548,16 @@ ModelListResult FetchModels(const Request &request)
 
         if (model_ids.empty())
         {
-            return {false, "获取成功但未解析到可用模型。", {}};
+            return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_71a648fc), {}};
         }
 
         std::sort(model_ids.begin(), model_ids.end());
         model_ids.erase(std::unique(model_ids.begin(), model_ids.end()), model_ids.end());
-        return {true, "获取成功", std::move(model_ids)};
+        return {true, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_159d84f3), std::move(model_ids)};
     }
     catch (...)
     {
-        return {false, "解析服务返回的模型列表失败。", {}};
+        return {false, msime::i18n::tr(msime::i18n::StringId::backend_cred_s_451d9772), {}};
     }
 }
 } // namespace ApiCredentialTest

@@ -531,7 +531,11 @@ constexpr std::uint32_t InsertVoiceText = CancelComposition + 1;
 // block, with FanyImePipeFlags::PagingHelpcodeRewrite and rebuilds its buffer from the CompositionRestored reply.
 // Older DLLs ignore the opcode and keep treating the letter as pinyin.
 constexpr std::uint32_t PagingHelpcodeKeysChanged = 44;
-constexpr std::uint32_t MaxKnown = PagingHelpcodeKeysChanged;
+// Active UI language resolved by the Server from [general].ui_language. Payload is a single character:
+// "0" zh-CN, "1" zh-TW, "2" en-US. TSF updates its in-proc i18n locale and refreshes Language Bar text/tooltips.
+// Older DLLs ignore the opcode and keep their compiled defaults.
+constexpr std::uint32_t UiLanguageChanged = 45;
+constexpr std::uint32_t MaxKnown = UiLanguageChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

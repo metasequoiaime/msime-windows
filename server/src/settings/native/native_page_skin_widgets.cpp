@@ -1,4 +1,5 @@
 #include "settings/native/native_page_skin_common.h"
+#include "msime_i18n/i18n.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
@@ -63,8 +64,13 @@ struct ToolbarIcon
 
 // ftb/default.html after the preview strips #en, #fullwidth and #puncEn.
 const ToolbarIcon kToolbarIcons[] = {
-    {0xE982, L"中", -1}, {0xEC46, L"半", 0}, {0xF111, L"。", 1}, {0xE88D, L"简", 2},
-    {0xE76E, L"表", 3},  {0xE765, L"键", 4}, {0xE713, L"设", 5},
+    {0xE982, msime::i18n::trw(msime::i18n::StringId::settings_skin_s_0869071c), -1},
+    {0xEC46, msime::i18n::trw(msime::i18n::StringId::settings_skin_s_2bff6583), 0},
+    {0xF111, L"。", 1},
+    {0xE88D, msime::i18n::trw(msime::i18n::StringId::settings_skin_s_3aadf710), 2},
+    {0xE76E, msime::i18n::trw(msime::i18n::StringId::settings_skin_s_6a954390), 3},
+    {0xE765, msime::i18n::trw(msime::i18n::StringId::settings_skin_s_5a8c893c), 4},
+    {0xE713, msime::i18n::trw(msime::i18n::StringId::settings_skin_s_ebbdf13f), 5},
 };
 
 // The skin's button keys for kToolbarIcons, in the same order, with the state each icon shows:
@@ -323,7 +329,7 @@ void CaretStatePreview::Render(msimeui::DeviceResources &dr)
     const float caretLeft = middle ? 65.0f : right ? 15.0f : 109.0f;
     const D2D1_COLOR_F text = textOverride_.a > 0.0f ? textOverride_ : look_.text;
     TextStyle badgeStyle;
-    badgeStyle.family = L"Microsoft YaHei UI";
+    badgeStyle.family = msime::i18n::PreferredUiFontFamily();
     badgeStyle.size = 20.0f;
     const float border = CssBorder();
 
@@ -351,12 +357,14 @@ void CaretStatePreview::Render(msimeui::DeviceResources &dr)
         if (punctuation)
         {
             DrawCentered(dr, L"，。", badgeStyle, {badge.x - 1.0f + border, badge.y, 64.0f, badge.height}, text);
-            DrawCentered(dr, L"中", badgeStyle,
+            DrawCentered(dr, msime::i18n::trw(msime::i18n::StringId::settings_skin_s_0869071c), badgeStyle,
                          {badge.x + badge.width - border + 1.0f - 30.0f, badge.y, 30.0f, badge.height}, text);
         }
         else
         {
-            const wchar_t *labels[] = {L"中", L"", L"全", L"简"};
+            const wchar_t *labels[] = {msime::i18n::trw(msime::i18n::StringId::settings_skin_s_0869071c), L"",
+                                       msime::i18n::trw(msime::i18n::StringId::settings_skin_s_32a6d731),
+                                       msime::i18n::trw(msime::i18n::StringId::settings_skin_s_3aadf710)};
             DrawCentered(dr, labels[i], badgeStyle, badge, text);
         }
     }
@@ -948,7 +956,7 @@ VisualPtr BuildPanelPage(PageContext &context, const wchar_t *pageTitle, const w
     PageBuilder page(pageTitle);
     auto card = std::make_shared<FlushCard>();
 
-    auto open = std::make_shared<AccentButton>(L"打开");
+    auto open = std::make_shared<AccentButton>(msime::i18n::trw(msime::i18n::StringId::common_open));
     SettingsModel *model = &context.model;
     const std::string message = openMessage;
     open->SetOnClick([model, message]() { model->Post(message); });
@@ -958,7 +966,8 @@ VisualPtr BuildPanelPage(PageContext &context, const wchar_t *pageTitle, const w
     auto previewColumn = std::make_shared<Column>(0.0f);
     TextStyle labelStyle;
     labelStyle.size = kFontCaption;
-    auto label = std::make_shared<Label>(L"预览", labelStyle, TextRole::Muted);
+    auto label =
+        std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::common_preview), labelStyle, TextRole::Muted);
     label->SetMargin({0.0f, 0.0f, 0.0f, 24.0f});
     previewColumn->Add(label);
     auto image = std::make_shared<PreviewImage>(760.0f, 4.0f);

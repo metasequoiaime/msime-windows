@@ -1,3 +1,4 @@
+#include "msime_i18n/i18n.h"
 #include "settings/native/native_settings_search_field.h"
 
 #include "msimeui/DeviceResources.h"
@@ -73,7 +74,8 @@ bool HoverTextBox::KeepsPopupsOpenOnClick() const
 
 SearchField::SearchField()
 {
-    box_ = std::make_shared<HoverTextBox>(kHeight, L"搜索设置");
+    box_ = std::make_shared<HoverTextBox>(kHeight,
+                                          msime::i18n::trw(msime::i18n::StringId::settings_window_search_placeholder));
     box_->SetChromeVisible(false);
     box_->SetFontSize(kFontBody);
     box_->SetPlaceholderFontSize(kFontBody);
@@ -125,6 +127,12 @@ void SearchField::Clear()
     InvalidateArrange();
     if (onChanged_)
         onChanged_(std::wstring());
+}
+
+void SearchField::RefreshPlaceholder()
+{
+    if (box_)
+        box_->SetPlaceholder(msime::i18n::trw(msime::i18n::StringId::settings_window_search_placeholder));
 }
 
 bool SearchField::IsFocused() const

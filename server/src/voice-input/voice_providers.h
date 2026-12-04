@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/ime_config.h"
+#include "msime_i18n/i18n.h"
 
 #include <string>
 #include <string_view>
@@ -11,8 +12,13 @@ namespace VoiceInput
 struct PolishPromptPreset
 {
     std::string_view id;
-    std::string_view name;
+    msime::i18n::StringId name_id;
     std::string_view prompt;
+
+    std::string_view name() const noexcept
+    {
+        return msime::i18n::tr_sv(name_id);
+    }
 };
 
 // Doubao console generations. The new console issues a single API Key sent as X-Api-Key;

@@ -1,4 +1,5 @@
 #include "settings/native/native_page_skin_common.h"
+#include "msime_i18n/i18n.h"
 #include "settings/native/native_settings_pages.h"
 
 #include "msimeui/DeviceResources.h"
@@ -322,7 +323,8 @@ class FallbackFontEditor
             std::vector<DropdownOption> options;
             std::set<std::wstring> seen;
             if (!font.empty())
-                options.push_back({L"移除此字体", "", false, {}});
+                options.push_back(
+                    {msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_f984ed7a), "", false, {}});
             auto add = [&](const std::wstring &name) {
                 if (!seen.insert(name).second)
                     return;
@@ -341,7 +343,7 @@ class FallbackFontEditor
             settings.menuAlignLeft = true;
             settings.menuMinWidth = 168.0f;
             settings.menuMaxWidth = 320.0f;
-            settings.placeholder = L"搜索字体";
+            settings.placeholder = msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_65a8477b);
             auto dropdown = std::make_shared<Dropdown>(std::move(options), settings);
             if (!font.empty())
                 dropdown->SetValue(Narrow(font));
@@ -696,7 +698,10 @@ int SettingsMonitorWidthPx(HWND hwnd)
 
 std::shared_ptr<Dropdown> SurfaceThemeDropdown(PageContext &context, const char *path)
 {
-    return BindDropdown(context, path, Options({{"follow", L"跟随全局"}, {"dark", L"深色"}, {"light", L"浅色"}}));
+    return BindDropdown(context, path,
+                        Options({{"follow", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_405dfd8d)},
+                                 {"dark", msime::i18n::trw(msime::i18n::StringId::common_dark)},
+                                 {"light", msime::i18n::trw(msime::i18n::StringId::common_light)}}));
 }
 
 // `.theme-surface-details .section-header`: min-height 38px, sub-item titles, no dividers.
@@ -710,15 +715,32 @@ std::shared_ptr<SettingRow> SurfaceRow(PageContext &context, const wchar_t *titl
 
 VisualPtr BuildAppearancePage(PageContext &context)
 {
-    PageBuilder page(L"外观");
+    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_appearance));
     SettingsModel *model = &context.model;
     HostServices *host = &context.host;
+
+    // 界面语言 / Interface Language
+    {
+        auto column = std::make_shared<Column>(0.0f);
+        column->Add(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_language_section_title)));
+        auto dropdown =
+            BindDropdown(context, "general.ui_language",
+                         Options({
+                             {"auto", msime::i18n::trw(msime::i18n::StringId::settings_language_option_auto)},
+                             {"zh-CN", msime::i18n::trw(msime::i18n::StringId::settings_language_option_zh_cn)},
+                             {"zh-TW", msime::i18n::trw(msime::i18n::StringId::settings_language_option_zh_tw)},
+                             {"en-US", msime::i18n::trw(msime::i18n::StringId::settings_language_option_en_us)},
+                         }));
+        column->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_language_row_title),
+                            msime::i18n::trw(msime::i18n::StringId::settings_language_row_desc), std::move(dropdown)));
+        page.AddSection(column);
+    }
 
     // 候选窗口预览: the same preview the skin page uses, so the current skin, theme,
     // fonts, colors and page size show exactly as there.
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(MakeTitle(L"候选窗口预览"));
+        column->Add(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_c98230aa)));
         auto preview = std::make_shared<skinpreview::CandidatePreview>();
         auto box = std::make_shared<PreviewBox>(preview);
         column->Add(box);
@@ -770,20 +792,30 @@ VisualPtr BuildAppearancePage(PageContext &context)
                 rows->Add(std::make_shared<Divider>());
             rows->Add(std::move(row));
         };
-        addRow(MakeRow(L"候选窗口按文字收紧宽度",
-                       L"窗口宽度严格按候选文字所需渲染，不保留最小宽度；皮肤自身开启时始终收紧",
+        addRow(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_86036484),
+                       msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_48f58f43),
                        BindToggle(context, "appearance.candidate_window_fit_content")),
                false);
-        addRow(MakeRow(L"候选窗口跟随光标", L"关闭后保持首次位置，直到候选窗口消失",
+        addRow(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_96c232c6),
+                       msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_f896d0dc),
                        BindToggle(context, "appearance.candidate_window_follow_cursor")));
-        addRow(MakeRow(L"固定候选徽标", L"为手动固定的候选词显示角标，便于辨认",
+        addRow(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_d4030397),
+                       msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_4a4e5c7b),
                        BindToggle(context, "appearance.candidate_fixed_badge")));
-        addRow(MakeRow(L"固定候选徽标样式", L"",
-                       BindDropdown(context, "appearance.candidate_fixed_badge_style",
-                                    Options({{"paperclip", L"回形针"}, {"pushpin", L"图钉"}, {"dot", L"圆点"}}))));
-        addRow(MakeRow(L"AI 联想候选徽标样式", L"AI 联想候选词末尾的来源角标：机器人 🤖 或小鲸鱼 🐳",
-                       BindDropdown(context, "appearance.candidate_ai_badge_style",
-                                    Options({{"robot", L"机器人"}, {"whale", L"小鲸鱼"}}))));
+        addRow(
+            MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_31dc5bb1), L"",
+                    BindDropdown(
+                        context, "appearance.candidate_fixed_badge_style",
+                        Options({{"paperclip", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_6c9dfe9a)},
+                                 {"pushpin", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_7e89f973)},
+                                 {"dot", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_8fba6cd6)}}))));
+        addRow(MakeRow(
+            msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_3a5e9480),
+            msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_196edad2),
+            BindDropdown(
+                context, "appearance.candidate_ai_badge_style",
+                Options({{"robot", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_df3f9d38)},
+                         {"whale", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_c77b3f43)}}))));
 
         // 候选窗主字体: searchable system font list, each row in its own font.
         Dropdown::Options fontOptions;
@@ -792,26 +824,28 @@ VisualPtr BuildAppearancePage(PageContext &context)
         fontOptions.matchToggleWidth = true;
         fontOptions.minWidth = 168.0f;
         auto fontDropdown = BindDropdown(context, "appearance.english_font", {}, fontOptions);
-        addRow(MakeRow(L"候选窗主字体", L"", fontDropdown));
+        addRow(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_787943ad), L"", fontDropdown));
 
-        addRow(MakeRow(L"候选窗补充字体", L"主字体缺字时按以下顺序回落，最后使用系统字体。", nullptr));
+        addRow(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_a1e22a54),
+                       msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_5bceff6a), nullptr));
         auto fallback = std::make_shared<FallbackFontEditor>(context.model, context.host);
         rows->Add(fallback->Panel());
 
-        addRow(MakeRow(L"候选窗字号", L"",
+        addRow(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_34a8150e), L"",
                        BindDropdown(context, "appearance.font_size", NumberOptions(12, 32), Dropdown::Options{true},
                                     ValueKind::Integer)));
-        addRow(MakeRow(L"候选窗预编辑字号", L"",
+        addRow(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_f0a96b72), L"",
                        BindDropdown(context, "appearance.candidate_window_preedit_font_size", NumberOptions(12, 32),
                                     Dropdown::Options{true}, ValueKind::Integer)));
 
         // 候选文字颜色
         auto swatch = std::make_shared<ColorSwatch>();
-        auto reset = std::make_shared<Button>(L"跟随主题", ButtonKind::Soft);
+        auto reset = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_cb7f4c58),
+                                              ButtonKind::Soft);
         auto colorControl = std::make_shared<Row>(10.0f);
         colorControl->Add(swatch);
         colorControl->Add(reset);
-        addRow(MakeRow(L"候选文字颜色", L"", colorControl));
+        addRow(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_5b564579), L"", colorControl));
         swatch->SetOnClick([model, host, swatchWeak = std::weak_ptr<ColorSwatch>(swatch)]() {
             const std::string current = model->GetString("appearance.cand_text_color", "auto");
             D2D1_COLOR_F color{};
@@ -834,7 +868,7 @@ VisualPtr BuildAppearancePage(PageContext &context)
         reset->SetOnClick([model]() { model->Update("appearance.cand_text_color", "auto"); });
 
         // 横排固定宽度时一页放几个由宽度决定，这里的数只是上限，标题跟着改。
-        auto pageSizeTitle = MakeTitle(L"每页候选项数量");
+        auto pageSizeTitle = MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_fc3ae0e9));
         auto pageSizeTitleBlock = std::make_shared<Column>(0.0f);
         pageSizeTitleBlock->Add(pageSizeTitle);
         addRow(std::make_shared<SettingRow>(pageSizeTitleBlock,
@@ -847,7 +881,9 @@ VisualPtr BuildAppearancePage(PageContext &context)
             const bool fixedWidth =
                 model->GetString("appearance.candidate_window_layout", "vertical") == "horizontal" &&
                 model->GetBool("appearance.candidate_window_fixed_width", false);
-            const std::wstring text = fixedWidth ? L"每页候选项数量上限" : L"每页候选项数量";
+            const std::wstring text = fixedWidth
+                                          ? msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_f4425e30)
+                                          : msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_fc3ae0e9);
             if (title->GetText() != text)
                 title->SetText(text);
         });
@@ -899,19 +935,30 @@ VisualPtr BuildAppearancePage(PageContext &context)
     // 主题模式
     {
         auto column = std::make_shared<Column>(0.0f);
-        auto expander = MakeExpander(L"主题模式");
+        auto expander = MakeExpander(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_c6e31aef));
         column->Add(std::make_shared<SettingRow>(
-            expander, BindDropdown(context, "appearance.theme_mode",
-                                   Options({{"dark", L"深色"}, {"light", L"浅色"}, {"system", L"跟随系统"}}))));
+            expander,
+            BindDropdown(context, "appearance.theme_mode",
+                         Options({{"dark", msime::i18n::trw(msime::i18n::StringId::common_dark)},
+                                  {"light", msime::i18n::trw(msime::i18n::StringId::common_light)},
+                                  {"system", msime::i18n::trw(msime::i18n::StringId::common_follow_system)}}))));
         auto details = std::make_shared<Column>(0.0f);
-        details->Add(SurfaceRow(context, L"设置界面主题", "appearance.theme_settings"));
-        details->Add(SurfaceRow(context, L"候选窗口主题", "appearance.theme_cand"));
-        details->Add(SurfaceRow(context, L"悬浮工具栏主题", "appearance.theme_ftb"));
-        details->Add(SurfaceRow(context, L"菜单主题", "appearance.theme_menu"));
-        details->Add(SurfaceRow(context, L"表情面板主题", "appearance.theme_emoji"));
-        details->Add(SurfaceRow(context, L"屏幕键盘主题", "appearance.theme_screen_keyboard"));
-        details->Add(SurfaceRow(context, L"手写识别板主题", "appearance.theme_handwriting"));
-        details->Add(SurfaceRow(context, L"语音输入弹出条主题", "appearance.theme_voice"));
+        details->Add(SurfaceRow(context, msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_f6997756),
+                                "appearance.theme_settings"));
+        details->Add(SurfaceRow(context, msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_9111a193),
+                                "appearance.theme_cand"));
+        details->Add(SurfaceRow(context, msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_1944ba55),
+                                "appearance.theme_ftb"));
+        details->Add(SurfaceRow(context, msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_a7610278),
+                                "appearance.theme_menu"));
+        details->Add(SurfaceRow(context, msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_ea0d0abe),
+                                "appearance.theme_emoji"));
+        details->Add(SurfaceRow(context, msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_5e822ec5),
+                                "appearance.theme_screen_keyboard"));
+        details->Add(SurfaceRow(context, msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_493bd55e),
+                                "appearance.theme_handwriting"));
+        details->Add(SurfaceRow(context, msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_e6232de3),
+                                "appearance.theme_voice"));
         // .theme-surface-details { margin: 4px 0 0 18px }
         details->SetMargin({18.0f, 4.0f, 0.0f, 0.0f});
         auto hideable = std::make_shared<Hideable>(details, false);
@@ -923,9 +970,12 @@ VisualPtr BuildAppearancePage(PageContext &context)
     // 候选项排列方式：横排的强制单行、固定宽度与竖排的固定高度只在对应排列下出现。
     {
         auto rows = std::make_shared<Column>(0.0f);
-        rows->Add(MakeRow(L"候选项排列方式", L"",
-                          BindDropdown(context, "appearance.candidate_window_layout",
-                                       Options({{"horizontal", L"横向"}, {"vertical", L"纵向"}}))));
+        rows->Add(MakeRow(
+            msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_f8bbb1e5), L"",
+            BindDropdown(
+                context, "appearance.candidate_window_layout",
+                Options({{"horizontal", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_5f14560d)},
+                         {"vertical", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_f96695fe)}}))));
         // 分隔线随行一起隐藏。
         const auto withDivider = [](VisualPtr row) {
             auto column = std::make_shared<Column>(0.0f);
@@ -935,13 +985,15 @@ VisualPtr BuildAppearancePage(PageContext &context)
         };
 
         auto singleLine =
-            std::make_shared<Dimmable>(MakeRow(L"强制单行", L"候选窗口最宽可到当前屏幕宽度，超出屏幕才换行",
+            std::make_shared<Dimmable>(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_ceec4829),
+                                               msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_1472b23f),
                                                BindToggle(context, "appearance.candidate_window_single_line")));
         auto singleLineRow = std::make_shared<Hideable>(withDivider(singleLine), false);
         rows->Add(singleLineRow);
 
         auto fixedWidthRow = std::make_shared<Hideable>(
-            withDivider(MakeRow(L"固定宽度", L"候选窗口宽度固定为屏幕宽度的一定比例，一行放不下的候选移到下一页",
+            withDivider(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_c828a589),
+                                msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_b78031a3),
                                 BindToggle(context, "appearance.candidate_window_fixed_width"))),
             false);
         rows->Add(fixedWidthRow);
@@ -950,14 +1002,16 @@ VisualPtr BuildAppearancePage(PageContext &context)
         slider->SetOnCommit(
             [model](double ratio) { model->Update("appearance.candidate_window_fixed_width_ratio", ratio); });
         // 只在开了固定宽度时出现，算作「固定宽度」的一部分：与它左对齐、同一级标题，中间不加分隔线。
-        auto widthRow = MakeRow(L"窗口宽度", L"占当前屏幕宽度的比例，靠近刻度时自动吸附", slider);
+        auto widthRow = MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_fbd8afb6),
+                                msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_f77fbc14), slider);
         widthRow->SetMinHeight(48.0f);
         widthRow->SetMargin({0.0f, 6.0f, 0.0f, 4.0f});
         auto widthRowHideable = std::make_shared<Hideable>(widthRow, false);
         rows->Add(widthRowHideable);
 
         auto fixedHeightRow = std::make_shared<Hideable>(
-            withDivider(MakeRow(L"固定高度", L"候选窗口始终保持放得下每页候选项数量的高度，候选少时下方留空",
+            withDivider(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_694d34b2),
+                                msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_19b3e101),
                                 BindToggle(context, "appearance.candidate_window_fixed_height"))),
             false);
         rows->Add(fixedHeightRow);
@@ -993,19 +1047,26 @@ VisualPtr BuildAppearancePage(PageContext &context)
 
     // 行内预编辑
     page.AddSection(MakeRows({
-        MakeRow(L"行内预编辑", L"",
-                BindDropdown(context, "appearance.tsf_preedit_style",
-                             Options({{"raw", L"原始按键"}, {"pinyin", L"拼音分词"}, {"empty", L"不显示"}}))),
-        MakeRow(L"双拼显示转换后的全拼", L"双拼方案下，原始按键显示不带分词符号的全拼，拼音分词显示带分词符号的全拼",
+        MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_16191183), L"",
+                BindDropdown(
+                    context, "appearance.tsf_preedit_style",
+                    Options({{"raw", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_8be35022)},
+                             {"pinyin", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_b8155af3)},
+                             {"empty", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_5c23be05)}}))),
+        MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_78d319e0),
+                msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_7084492b),
                 BindToggle(context, "appearance.tsf_preedit_shuangpin_quanpin")),
     }));
 
     // 候选窗预编辑
     page.AddSection(MakeRows({
-        MakeRow(L"候选窗预编辑", L"",
-                BindDropdown(context, "appearance.candidate_window_preedit_style",
-                             Options({{"pinyin", L"拼音分词"}, {"empty", L"不显示"}}))),
-        MakeRow(L"双拼显示转换后的全拼", L"双拼方案下，候选窗预编辑显示带分词符号的全拼",
+        MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_12939ce5), L"",
+                BindDropdown(
+                    context, "appearance.candidate_window_preedit_style",
+                    Options({{"pinyin", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_b8155af3)},
+                             {"empty", msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_5c23be05)}}))),
+        MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_78d319e0),
+                msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_9ae10a47),
                 BindToggle(context, "appearance.candidate_window_preedit_shuangpin_quanpin")),
     }));
 

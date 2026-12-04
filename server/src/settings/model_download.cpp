@@ -1,4 +1,5 @@
 #include "model_download.h"
+#include "msime_i18n/i18n.h"
 
 #include "utils/network_proxy.h"
 
@@ -24,6 +25,10 @@ namespace model_download
 
 namespace
 {
+
+// NOTICE.md 是落在模型目录里的来源与许可记录，不是界面文字：固定用简体中文写，
+// 不随界面语言变化。
+constexpr msime::i18n::Locale kNoticeLocale = msime::i18n::Locale::ZhCn;
 
 std::string Sha256Hex(const std::filesystem::path &file)
 {
@@ -118,7 +123,7 @@ void ModelDownloader::InstallPart(bool imported)
     std::filesystem::rename(PartFile(), ModelFile(), rename_error);
     if (rename_error)
     {
-        Fail("模型落位失败");
+        Fail(msime::i18n::tr(msime::i18n::StringId::backend_model_s_8fd300b2));
         return;
     }
     if (spec_.superseded_file != nullptr)
@@ -132,9 +137,14 @@ void ModelDownloader::InstallPart(bool imported)
     if (notice)
     {
         notice << "# " << spec_.title << "\n\n"
-               << "- 来源：" << SourceUrl() << (imported ? "（用户自行下载后本地导入）" : "") << "\n"
-               << "- 许可：" << spec_.license << "\n"
-               << "- 文件：" << spec_.file << "（" << spec_.size << " 字节，SHA256 " << spec_.sha256 << "）\n";
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896, kNoticeLocale) << SourceUrl()
+               << (imported ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_71374d01, kNoticeLocale) : "")
+               << "\n"
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_d2429560, kNoticeLocale) << spec_.license
+               << "\n"
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_00d3c497, kNoticeLocale) << spec_.file << "（"
+               << spec_.size << msime::i18n::tr(msime::i18n::StringId::backend_model_s_9d9ca08e, kNoticeLocale)
+               << spec_.sha256 << "）\n";
         if (spec_.notice[0] != '\0')
             notice << "\n" << spec_.notice << "\n";
     }
@@ -147,14 +157,14 @@ void ModelDownloader::DownloadThread()
     std::filesystem::create_directories(Directory(), fs_error);
     if (fs_error)
     {
-        SetState(State::Error, 0, "无法创建模型目录");
+        SetState(State::Error, 0, msime::i18n::tr(msime::i18n::StringId::backend_model_s_8502fed7));
         return;
     }
 
     HINTERNET session = NetworkProxy::OpenWinHttpSession(L"MetasequoiaImeServer/1.0");
     if (session == nullptr)
     {
-        SetState(State::Error, 0, "无法初始化网络");
+        SetState(State::Error, 0, msime::i18n::tr(msime::i18n::StringId::backend_model_s_e03a2178));
         return;
     }
     WinHttpSetTimeouts(session, 30000, 30000, 30000, 0);
@@ -233,7 +243,9 @@ void ModelDownloader::DownloadThread()
 
     if (!ok)
     {
-        Fail(status != 0 && status != HTTP_STATUS_OK ? "下载响应异常" : "下载中断");
+        Fail(status != 0 && status != HTTP_STATUS_OK
+                 ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_717ca5e6)
+                 : msime::i18n::tr(msime::i18n::StringId::settings_update_s_4d92e73f));
         return;
     }
     InstallPart(false);
@@ -247,13 +259,13 @@ void ModelDownloader::ImportThread(std::filesystem::path source)
     std::filesystem::create_directories(Directory(), fs_error);
     if (fs_error)
     {
-        SetState(State::Error, 0, "无法创建模型目录");
+        SetState(State::Error, 0, msime::i18n::tr(msime::i18n::StringId::backend_model_s_8502fed7));
         return;
     }
     std::filesystem::copy_file(source, PartFile(), std::filesystem::copy_options::overwrite_existing, fs_error);
     if (fs_error)
     {
-        Fail("无法读取所选文件");
+        Fail(msime::i18n::tr(msime::i18n::StringId::backend_model_s_e821aef1));
         return;
     }
     InstallPart(true);
@@ -296,12 +308,14 @@ bool ModelDownloader::Verify(const std::filesystem::path &file, std::string &err
     const auto size = std::filesystem::file_size(file, fs_error);
     if (fs_error || static_cast<long long>(size) != spec_.size)
     {
-        error = std::string("文件大小与 ") + spec_.source + " 不符";
+        error = std::string(msime::i18n::tr(msime::i18n::StringId::backend_model_s_17de9aa4)) + spec_.source +
+                std::string(msime::i18n::tr(msime::i18n::StringId::backend_model_s_ee10ef69));
         return false;
     }
     if (Sha256Hex(file) != spec_.sha256)
     {
-        error = std::string("文件校验和与 ") + spec_.source + " 不符";
+        error = std::string(msime::i18n::tr(msime::i18n::StringId::backend_model_s_b39eaf97)) + spec_.source +
+                std::string(msime::i18n::tr(msime::i18n::StringId::backend_model_s_ee10ef69));
         return false;
     }
     return true;
@@ -356,7 +370,8 @@ std::filesystem::path ModelDownloader::PromptForFile(HWND owner) const
     IFileOpenDialog *dialog = nullptr;
     if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
     {
-        const COMDLG_FILTERSPEC filters[] = {{spec_.filter, spec_.pattern}, {L"所有文件", L"*.*"}};
+        const COMDLG_FILTERSPEC filters[] = {{spec_.filter, spec_.pattern},
+                                             {msime::i18n::trw(msime::i18n::StringId::common_all_files), L"*.*"}};
         dialog->SetFileTypes(ARRAYSIZE(filters), filters);
         dialog->SetTitle(spec_.prompt);
         DWORD options = 0;

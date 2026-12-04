@@ -1,4 +1,5 @@
 #include "settings/native/native_settings_pages.h"
+#include "msime_i18n/i18n.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
@@ -79,7 +80,7 @@ class RichText : public msimeui::Visual
         {
             if (FAILED(factory->CreateTextFormat(UiFontFamily().c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL,
                                                  DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, kFontCaption,
-                                                 L"zh-cn", format_.GetAddressOf())))
+                                                 msime::i18n::ActiveDirectWriteLocale(), format_.GetAddressOf())))
                 return nullptr;
             msimeui::ApplyUiFontFallback(factory, format_.Get());
         }
@@ -201,12 +202,12 @@ class CustomButton : public msimeui::Visual
 
 std::vector<DropdownOption> BuiltinSchemes()
 {
-    return Options({{"lantian", L"蓝天小雨点"},
-                    {"ziranma", L"自然码"},
-                    {"shouyou2_0", L"首右2.0"},
-                    {"shouyouplus", L"首右plus"},
-                    {"xiaohe", L"小鹤"},
-                    {"jiajia", L"拼音加加"}});
+    return Options({{"lantian", msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_c5c23e35)},
+                    {"ziranma", msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_b7a04b12)},
+                    {"shouyou2_0", msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_3cad89e0)},
+                    {"shouyouplus", msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_8f852e2a)},
+                    {"xiaohe", msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_308a2c62)},
+                    {"jiajia", msime::i18n::trw(msime::i18n::StringId::settings_input_s_9945c716)}});
 }
 
 // Built-in schemes followed by the custom ones the host scanned from helpcodes/custom.
@@ -505,12 +506,16 @@ bool CanCoexist(EndMode end, MidMode mid)
 // For notices; the segments themselves are shorter.
 std::wstring EndName(EndMode mode)
 {
-    return mode == EndMode::Trailing ? L"末尾紧跟式" : mode == EndMode::Trigger ? L"末尾引导键式" : L"末尾辅助码";
+    return mode == EndMode::Trailing  ? msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_4b3cb49d)
+           : mode == EndMode::Trigger ? msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_cf677b1d)
+                                      : msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_62299c4c);
 }
 
 std::wstring MidName(MidMode mode)
 {
-    return mode == MidMode::Direct ? L"句中直接紧跟式" : mode == MidMode::Trigger ? L"句中引导键式" : L"句中辅助码";
+    return mode == MidMode::Direct    ? msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_2b2c5133)
+           : mode == MidMode::Trigger ? msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_d7fc2802)
+                                      : msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_e3833707);
 }
 
 // Posts `value` unless the local snapshot already has it.
@@ -529,7 +534,9 @@ void ChooseEnd(SettingsModel &model, EndMode target, std::wstring &notice)
     notice.clear();
     if (!CanCoexist(target, modes.mid))
     {
-        notice = MidName(modes.mid) + L"不能和" + EndName(target) + L"同时开，已关闭句中辅助码。";
+        notice = MidName(modes.mid) +
+                 std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_66ba356b)) + EndName(target) +
+                 std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_0403c33e));
         Set(model, kMidDirect, false);
         Set(model, kMidTrigger, false);
     }
@@ -549,7 +556,10 @@ void ChooseMid(SettingsModel &model, MidMode target, std::wstring &notice)
     if (!CanCoexist(modes.storedEnd, target))
     {
         if (modes.end != EndMode::Off)
-            notice = MidName(target) + L"不能和" + EndName(modes.end) + L"同时开，已关闭末尾辅助码。";
+            notice = MidName(target) +
+                     std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_66ba356b)) +
+                     EndName(modes.end) +
+                     std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_778f4240));
         // The direct helpcode overrides the end one by itself; its setting stays for when the
         // direct one goes off again.
         if (target == MidMode::Trigger)
@@ -575,20 +585,17 @@ void ChooseMid(SettingsModel &model, MidMode target, std::wstring &notice)
 std::wstring EndHint(const HelpcodeModes &modes)
 {
     if (modes.directEndTrigger)
-        return L"句中直接紧跟式开着时，末尾的辅码也由直接紧跟式识别；在输入末尾敲末尾引导键，可以先整理成纯双拼，再按"
-               L"末尾辅助码筛候选。";
+        return msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_0f21413f);
     if (modes.mid == MidMode::Direct)
-        return L"句中直接紧跟式开着时末尾辅助码不生效，末尾的辅码也由直接紧跟式识别。";
+        return msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_1a044eb0);
     switch (modes.end)
     {
     case EndMode::Trailing:
-        return L"音节后直接接辅码：完整音节后多敲一个键是单码（如 ulpbx），一码重排；末尾两键第二个大写是双码（如 "
-               L"ulpbxY），两码筛选。";
+        return msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_63ae4f6b);
     case EndMode::Trigger:
-        return L"在输入末尾敲引导键，再接一到两个辅码，大小写均可（如 ulpb;xy），一码重排、两码筛选。不敲引导键时"
-               L"末尾的字母一律按拼音读。";
+        return msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_eeef55f2);
     default:
-        return L"输入末尾的字母一律按拼音读。";
+        return msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_bb95a2d3);
     }
 }
 
@@ -597,13 +604,11 @@ std::wstring MidHint(MidMode mode)
     switch (mode)
     {
     case MidMode::Direct:
-        return L"不用引导键：三码（如 uia）字优先，四码（如 uiab）词优先，单独敲时直接定字。句中的四码要按下面的"
-               L"标记结束，否则会让位给普通切分。";
+        return msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_4165bc86);
     case MidMode::Trigger:
-        return L"在句中某个完整音节后敲引导键，后面的字母筛这个音节上的字（如 ulpb`xihfa）：第一码大小写均可，第二码"
-               L"要用大写（如 ulpb`xYihfa），之后接着打。整句候选会带着锁住的字重新打分。";
+        return msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_333f0cfb);
     default:
-        return L"不给句中的音节加辅码。";
+        return msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_f14a853e);
     }
 }
 
@@ -628,28 +633,28 @@ struct KeySpec
 };
 
 const KeySpec kKeys[] = {
-    {KeyKind::Backtick, L"` 反引号", "helpcode.shuangpin_helpcode_trigger_backtick",
-     "helpcode.shuangpin_mid_sentence_helpcode_backtick"},
-    {KeyKind::Semicolon, L"; 分号", "helpcode.shuangpin_helpcode_trigger_semicolon",
-     "helpcode.shuangpin_mid_sentence_helpcode_semicolon"},
-    {KeyKind::Uppercase, L"A 大写字母", "helpcode.shuangpin_helpcode_trigger_uppercase",
-     "helpcode.shuangpin_mid_sentence_helpcode_uppercase"},
-    {KeyKind::Slash, L"/ 斜杠", nullptr, nullptr},
+    {KeyKind::Backtick, msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_8f665125),
+     "helpcode.shuangpin_helpcode_trigger_backtick", "helpcode.shuangpin_mid_sentence_helpcode_backtick"},
+    {KeyKind::Semicolon, msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_97f4f6dd),
+     "helpcode.shuangpin_helpcode_trigger_semicolon", "helpcode.shuangpin_mid_sentence_helpcode_semicolon"},
+    {KeyKind::Uppercase, msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_6c316b84),
+     "helpcode.shuangpin_helpcode_trigger_uppercase", "helpcode.shuangpin_mid_sentence_helpcode_uppercase"},
+    {KeyKind::Slash, msime::i18n::trw(msime::i18n::StringId::settings_input_s_79a8b6e5), nullptr, nullptr},
 };
 
 DropdownOption KeyOption(const std::string &value)
 {
-    std::wstring label = L"不用";
+    std::wstring label = msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_78ac1ae0);
     if (value == "end")
-        label = L"末尾引导键";
+        label = msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_bb737a73);
     else if (value == "mid")
-        label = L"句中引导键";
+        label = msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_157f1b2c);
     else if (value == "double")
-        label = L"末尾双码的第二码（ulpbxY）";
+        label = msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_3f348a95);
     else if (value == "four")
-        label = L"直接紧跟式四码的第二位（uiaB）";
+        label = msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_e7c0dd25);
     else if (value == "slash")
-        label = L"直接紧跟式四码结束标记（uiab/）";
+        label = msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_ec5bda55);
     return {std::move(label), value, false, {}};
 }
 
@@ -768,25 +773,22 @@ std::wstring KeyNotes(const HelpcodeModes &modes, const std::vector<KeyChoices> 
         notes += text;
     };
     if (lockedEnd)
-        add(L"末尾引导键至少要留一个。");
+        add(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_b86f571b));
     if (lockedMarker)
-        add(L"句中四码的结束标记至少要留一个。");
+        add(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_41948fda));
     const std::string &semicolon = values[static_cast<size_t>(KeyKind::Semicolon)];
     const std::string &uppercase = values[static_cast<size_t>(KeyKind::Uppercase)];
     if (semicolon == "end" || semicolon == "mid")
-        add(L"分号在微软、搜狗、紫光双拼里也是 ing 韵母，只在完整音节后才当引导键。");
+        add(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_7e080bec));
     if (uppercase == "mid")
-        add(modes.end == EndMode::Trailing
-                ? L"大写字母当句中引导键：完整音节后直接敲大写的第一码，相当于反引号加这个字母（如 ulpbXihfa），第二码"
-                  L"仍要大写。末尾双码（ulpbxY）随之不可用。"
-                : L"大写字母当句中引导键：完整音节后直接敲大写的第一码，相当于反引号加这个字母（如 ulpbXihfa），第二码"
-                  L"仍要大写。");
+        add(modes.end == EndMode::Trailing ? msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_64a08444)
+                                           : msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_317cbcc2));
     if (uppercase == "end")
-        add(L"大写字母当末尾引导键：第一码敲成大写（如 ulpbXy）。");
+        add(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_1c610c7a));
     if (uppercase == "four")
-        add(L"大写字母只当四码的第二位辅码。");
+        add(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_34034918));
     if (values[static_cast<size_t>(KeyKind::Slash)] == "slash")
-        add(L"斜杠分给直接紧跟式后不再当标点。");
+        add(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_be97a7b4));
     return notes;
 }
 
@@ -797,9 +799,9 @@ std::wstring KeyWarnings(const HelpcodeModes &modes, const std::vector<KeyChoice
     };
     std::wstring warnings;
     if (EndTriggerKeysInUse(modes) && !assigned("end"))
-        warnings += L"没有键分给末尾引导键，末尾辅助码不会生效。";
+        warnings += msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_2e8a65a3);
     if (modes.mid == MidMode::Trigger && !assigned("mid"))
-        warnings += L"没有键分给句中引导键，句中辅助码不会生效。";
+        warnings += msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_84f86d47);
     return warnings;
 }
 
@@ -826,9 +828,10 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
 {
     SettingsModel *model = &context.model;
     auto column = std::make_shared<Column>(0.0f);
-    column->Add(MakeTitleBlock(L"双拼辅助码"));
-    column->Add(Spaced(MakeRow(L"双拼辅助码方案", L"", SchemeDropdown(context, "helpcode.shuangpin_helpcode_schema"))));
-    column->Add(Spaced(MakeRow(L"在候选窗口中显示双拼辅助码", L"",
+    column->Add(MakeTitleBlock(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_8d3fe28a)));
+    column->Add(Spaced(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_8d557516), L"",
+                               SchemeDropdown(context, "helpcode.shuangpin_helpcode_schema"))));
+    column->Add(Spaced(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_b2797856), L"",
                                BindToggle(context, "helpcode.show_sp_helpcode_in_candidate_window"))));
     column->Add(std::make_shared<Divider>());
 
@@ -858,8 +861,14 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
     };
     auto c = std::make_shared<Controls>();
 
-    c->end = std::make_shared<SegmentedChoice>(std::vector<std::wstring>{L"关", L"末尾紧跟式", L"引导键式"});
-    c->mid = std::make_shared<SegmentedChoice>(std::vector<std::wstring>{L"关", L"直接紧跟式", L"引导键式"});
+    c->end = std::make_shared<SegmentedChoice>(
+        std::vector<std::wstring>{msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_a3332f1c),
+                                  msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_4b3cb49d),
+                                  msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_125ed851)});
+    c->mid = std::make_shared<SegmentedChoice>(
+        std::vector<std::wstring>{msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_a3332f1c),
+                                  msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_aba4b455),
+                                  msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_125ed851)});
     Controls *self = c.get();
     c->end->SetOnSelect(
         [model, self](size_t index) { ChooseEnd(*model, static_cast<EndMode>(index), self->noticeText); });
@@ -872,9 +881,9 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
     };
     c->endHint = spacedHint(Hint());
     c->midHint = spacedHint(Hint());
-    column->Add(MakeRow(L"末尾辅助码", L"", c->end));
+    column->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_62299c4c), L"", c->end));
     column->Add(c->endHint);
-    column->Add(Spaced(MakeRow(L"句中辅助码", L"", c->mid)));
+    column->Add(Spaced(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_e3833707), L"", c->mid)));
     column->Add(c->midHint);
 
     const auto box = [&column](const std::shared_ptr<Label> &label) {
@@ -884,7 +893,7 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
         return hideable;
     };
     auto struck = Hint();
-    struck->SetText(L"带反斜杠的选项不能和另一边当前的方式同时开，选它会把另一边切成「关」。");
+    struck->SetText(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_4c8f9837));
     c->struckNote = box(struck);
     c->notice = Hint(TextRole::Accent);
     c->noticeBox = box(c->notice);
@@ -894,7 +903,8 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
     // 按键分配
     auto keys = std::make_shared<Column>(0.0f);
     keys->Add(std::make_shared<Divider>());
-    keys->Add(MakeRow(L"按键分配", L"末尾和句中共用，每个键只能有一种用途", nullptr));
+    keys->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_60f9c108),
+                      msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_aadbcfc6), nullptr));
     for (const KeySpec &key : kKeys)
     {
         Dropdown::Options settings;
@@ -923,12 +933,8 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
 
     auto endTrigger = std::make_shared<Column>(0.0f);
     endTrigger->Add(std::make_shared<Divider>());
-    endTrigger->Add(MakeRow(L"用引导键进入末尾辅助码",
-                            L"句中辅助码选直接紧跟式时，在输入末尾敲末尾引导键（在上面的按键分配里把反引号或分号设成"
-                            L"末尾引导键）会删掉各音节上的辅码、整理成纯双拼（如 uixulpb 敲 ; 变成 uiulpb;），再接一到"
-                            L"两个辅码按末尾辅助码筛候选；退格删掉这个引导键时恢复原来的输入。前面每一节都要能看成"
-                            L"「完整双拼 + 0~2 个辅码」，否则引导键仍当标点。微软、搜狗、紫光双拼里分号跟在字母后面时是"
-                            L" ing 韵母，请改用反引号",
+    endTrigger->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_5864bffc),
+                            msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_a3ad74eb),
                             BindToggle(context, "helpcode.shuangpin_direct_helpcode_end_trigger")));
     c->endTrigger = std::make_shared<Dimmable>(endTrigger);
     column->Add(c->endTrigger);
@@ -955,9 +961,11 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
         // Only a config from an older version gets here; it keeps working until either side changes.
         const bool legacy = !CanCoexist(modes.end, modes.mid);
         if (legacy)
-            c->legacy->SetText(L"沿用旧版本的组合：" + EndName(modes.end) + L"和" + MidName(modes.mid) +
-                               L"同时开着，继续按原样生效。现在句中引导键式只能搭配末尾紧跟式，改动末尾或句中任意"
-                               L"一边之后，另一边会切成「关」。");
+            c->legacy->SetText(std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_f4119bdb)) +
+                               EndName(modes.end) +
+                               std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_9a3eb340)) +
+                               MidName(modes.mid) +
+                               std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_86a5339f)));
         c->legacyBox->SetVisible(legacy);
 
         std::vector<KeyChoices> keys;
@@ -1055,13 +1063,13 @@ void CALLBACK RefreshTimeout(HWND, UINT, UINT_PTR id, DWORD)
     state.pending = false;
     state.timer = 0;
     if (state.host)
-        state.host->ShowToast(L"刷新失败，请稍后重试", false);
+        state.host->ShowToast(msime::i18n::trw(msime::i18n::StringId::settings_input_s_c0d1b824), false);
 }
 } // namespace
 
 VisualPtr BuildHelpcodePage(PageContext &context)
 {
-    PageBuilder page(L"辅助码");
+    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_helpcode));
     SettingsModel *model = &context.model;
 
     page.AddSection(ShuangpinHelpcodeSection(context));
@@ -1069,10 +1077,11 @@ VisualPtr BuildHelpcodePage(PageContext &context)
     // 全拼辅助码
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(MakeRow(L"全拼辅助码", L"", BindToggle(context, "helpcode.quanpin_helpcode")));
-        column->Add(
-            Spaced(MakeRow(L"全拼辅助码方案", L"", SchemeDropdown(context, "helpcode.quanpin_helpcode_schema"))));
-        column->Add(Spaced(MakeRow(L"在候选窗口中显示全拼辅助码", L"",
+        column->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_678c8ece), L"",
+                            BindToggle(context, "helpcode.quanpin_helpcode")));
+        column->Add(Spaced(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_9023e794), L"",
+                                   SchemeDropdown(context, "helpcode.quanpin_helpcode_schema"))));
+        column->Add(Spaced(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_e4144e0d), L"",
                                    BindToggle(context, "helpcode.show_qp_helpcode_in_candidate_window"))));
         page.AddSection(column);
     }
@@ -1082,17 +1091,17 @@ VisualPtr BuildHelpcodePage(PageContext &context)
     // 自定义辅助码
     {
         auto left = std::make_shared<Column>(0.0f);
-        left->Add(MakeTitle(L"自定义辅助码"));
+        left->Add(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_f3a6b40a)));
         auto description = std::make_shared<RichText>(std::vector<RichText::Run>{
-            {L"把 UTF-8 编码的 "},
+            {msime::i18n::trw(msime::i18n::StringId::settings_input_s_d18e3b4a)},
             {L".txt", true},
-            {L" 辅助码文件放进下面的文件夹，点击“刷新方案”后即可在上方方案中选择。 每行写作 "},
-            {L"字=辅助码", true},
-            {L"；设置中默认按文件名显示，可在文件开头用 "},
-            {L"# name: 中文名", true},
-            {L" 和 "},
+            {msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_3a85ec73)},
+            {msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_d09224c9), true},
+            {msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_8a0ca2c3)},
+            {msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_a5c8c74e), true},
+            {msime::i18n::trw(msime::i18n::StringId::settings_input_s_a68f4d32)},
             {L"# name_en: English name", true},
-            {L" 注释指定方案名称。修改正在使用的方案文件后，需要切换一次方案或重启输入法才会生效。"},
+            {msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_ecb3a27e)},
         });
         description->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         left->Add(description);
@@ -1109,25 +1118,29 @@ VisualPtr BuildHelpcodePage(PageContext &context)
             auto box = directoryBoxWeak.lock();
             if (!label || !box || !value || !value->is_string())
                 return;
-            label->SetRuns({{L"文件夹：" + Widen(value->get<std::string>())}});
+            label->SetRuns({{std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_38ab33bf)) +
+                             Widen(value->get<std::string>())}});
             box->SetVisible(true);
         });
 
         HostServices *host = &context.host;
         auto actions = std::make_shared<Row>(8.0f);
         actions->SetAlign(Row::Align::Start);
-        actions->Add(std::make_shared<CustomButton>(L"打开目录", [model]() { model->Post("openHelpcodeDirectory"); }));
-        actions->Add(std::make_shared<CustomButton>(L"刷新方案", [model, host]() {
-            // The host rescans the folder and answers with a snapshot; say so once it is
-            // there, or report a failure after 5 seconds. A second click replaces the first.
-            RefreshState &state = Refresh();
-            if (state.timer)
-                KillTimer(nullptr, state.timer);
-            state.host = host;
-            state.pending = true;
-            state.timer = SetTimer(nullptr, 0, 5000, &RefreshTimeout);
-            model->Post("configRequest");
-        }));
+        actions->Add(std::make_shared<CustomButton>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_031c1055),
+                                                    [model]() { model->Post("openHelpcodeDirectory"); }));
+        actions->Add(std::make_shared<CustomButton>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_40d9a495),
+                                                    [model, host]() {
+                                                        // The host rescans the folder and answers with a snapshot; say
+                                                        // so once it is there, or report a failure after 5 seconds. A
+                                                        // second click replaces the first.
+                                                        RefreshState &state = Refresh();
+                                                        if (state.timer)
+                                                            KillTimer(nullptr, state.timer);
+                                                        state.host = host;
+                                                        state.pending = true;
+                                                        state.timer = SetTimer(nullptr, 0, 5000, &RefreshTimeout);
+                                                        model->Post("configRequest");
+                                                    }));
         context.OnConfig([model, host]() {
             RefreshState &state = Refresh();
             if (!state.pending)
@@ -1138,8 +1151,11 @@ VisualPtr BuildHelpcodePage(PageContext &context)
             state.timer = 0;
             const Json *schemas = model->Find("helpcode.custom_schemas");
             const size_t count = schemas && schemas->is_array() ? schemas->size() : 0;
-            host->ShowToast(count > 0 ? L"刷新成功，找到 " + std::to_wstring(count) + L" 个自定义方案"
-                                      : std::wstring(L"刷新成功，文件夹里还没有自定义方案"),
+            host->ShowToast(count > 0
+                                ? std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_a8292e6d)) +
+                                      std::to_wstring(count) +
+                                      std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_input_s_75b9c1cf))
+                                : std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_helpcode_s_bd4d6e6c)),
                             true);
         });
 

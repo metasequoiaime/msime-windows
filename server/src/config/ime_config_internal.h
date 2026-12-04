@@ -136,6 +136,7 @@ extern std::string g_candidate_default_font;
 extern std::vector<std::string> g_candidate_fallback_fonts;
 extern int g_candidate_font_size;
 extern int g_candidate_window_preedit_font_size;
+extern std::string g_ui_language;
 extern std::atomic_bool g_diagnostic_log_enabled;
 extern std::atomic_bool g_tsf_diagnostic_log_enabled;
 extern std::atomic_bool g_statistics_enabled;

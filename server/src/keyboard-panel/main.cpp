@@ -1,5 +1,6 @@
 #include "KeyboardPanel.h"
 
+#include "msime_i18n/i18n.h"
 #include "msimeui/Application.h"
 #include "msimeui/Scene.h"
 #include "msimeui/Theme.h"
@@ -20,6 +21,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow)
     if (!msimeui::Application::Initialize())
         return -1;
 
+    SurfaceThemeConfig::ApplyConfiguredUiLanguage();
     const bool lightTheme = SurfaceThemeConfig::IsLight("theme_screen_keyboard");
     msimeui::Theme theme;
     if (!lightTheme)
@@ -31,7 +33,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow)
     }
     msimeui::ThemeManager::SetCurrent(std::move(theme));
 
-    msimeui::Window window(L"msimeui.KeyboardDemo", L"Touch keyboard", 1100, 400);
+    msimeui::Window window(L"msimeui.KeyboardDemo", msime::i18n::trw(msime::i18n::StringId::keyboard_window_title),
+                           1100, 400);
     // Keep the keyboard visible above the active application without taking
     // focus away from the text field that should receive its synthetic input.
     window.SetWindowStyle(WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST);

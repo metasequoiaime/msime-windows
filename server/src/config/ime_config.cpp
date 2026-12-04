@@ -2,6 +2,7 @@
 #include "window/candidate_view_model.h"
 #include "ime_config.h"
 #include "config/ime_config_internal.h"
+#include "msime_i18n/i18n.h"
 #include <Windows.h>
 #include <algorithm>
 #include <atomic>
@@ -73,6 +74,7 @@ std::string g_candidate_default_font = "Microsoft YaHei";
 std::vector<std::string> g_candidate_fallback_fonts = {"Noto Sans SC", "Microsoft YaHei"};
 int g_candidate_font_size = 16;
 int g_candidate_window_preedit_font_size = 16;
+std::string g_ui_language = "auto";
 std::atomic_bool g_diagnostic_log_enabled{false};
 std::atomic_bool g_tsf_diagnostic_log_enabled{false};
 // 本机输入统计，默认关闭。关闭是整个统计链路的门控：线程收到帧也只丢弃，
@@ -639,6 +641,14 @@ bool LoadImeConfig()
         {
             if (tbl["input"][entry.key].value_or(false))
                 g_fuzzy_pinyin_rules |= static_cast<std::uint32_t>(entry.rule);
+        }
+        {
+            const std::string ui_lang = tbl["general"]["ui_language"].value_or(std::string("auto"));
+            g_ui_language = msime::i18n::IsValidConfiguredLanguage(ui_lang)
+                                ? std::string(msime::i18n::ConfiguredLanguageToString(
+                                      msime::i18n::ParseConfiguredLanguage(ui_lang)))
+                                : std::string("auto");
+            msime::i18n::SetActiveConfiguredLanguage(g_ui_language);
         }
         g_floating_toolbar_enabled = tbl["general"]["floating_toolbar"].value_or(true);
         g_caret_state_indicator_enabled = tbl["general"]["caret_state_indicator"].value_or(false);

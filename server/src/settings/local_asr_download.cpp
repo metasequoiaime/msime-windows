@@ -1,4 +1,5 @@
 #include "local_asr_download.h"
+#include "msime_i18n/i18n.h"
 
 #include "utils/network_proxy.h"
 #include "voice-input/local_asr_catalog.h"
@@ -27,6 +28,10 @@ namespace
 namespace fs = std::filesystem;
 using local_asr::ModelEntry;
 using local_asr::RemoteFile;
+
+// NOTICE.md 是落在安装目录里的来源与许可记录，不是界面文字：固定用简体中文写，
+// 与目录里写死的模型标题、说明一致，也不随界面语言变化。
+constexpr msime::i18n::Locale kNoticeLocale = msime::i18n::Locale::ZhCn;
 
 enum class Component
 {
@@ -191,7 +196,7 @@ bool Promote(const fs::path &staging, const fs::path &target, std::string &error
     fs::rename(staging, target, ec);
     if (ec)
     {
-        error = "安装落位失败，请关闭占用该目录的程序后重试";
+        error = msime::i18n::tr(msime::i18n::StringId::backend_asr_s_4b51b387);
         return false;
     }
     return true;
@@ -206,14 +211,14 @@ bool RunTar(HANDLE archive, const fs::path &destination, int strip, const std::v
     const UINT length = GetSystemDirectoryW(system_directory, MAX_PATH);
     if (length == 0 || length >= MAX_PATH)
     {
-        error = "找不到系统目录";
+        error = msime::i18n::tr(msime::i18n::StringId::backend_asr_s_aa012666);
         return false;
     }
     const fs::path tar = fs::path(system_directory) / L"tar.exe";
     std::error_code ec;
     if (!fs::is_regular_file(tar, ec))
     {
-        error = "系统缺少 tar.exe（需要 Windows 10 1803 或更新版本）";
+        error = msime::i18n::tr(msime::i18n::StringId::backend_asr_s_245eab3d);
         return false;
     }
     std::wstring command = L"\"" + tar.wstring() + L"\" -x -j -f - --strip-components " + std::to_wstring(strip);
@@ -225,7 +230,7 @@ bool RunTar(HANDLE archive, const fs::path &destination, int strip, const std::v
         CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr));
     if (!nul.valid() || !SetHandleInformation(archive, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
     {
-        error = "无法启动解压";
+        error = msime::i18n::tr(msime::i18n::StringId::backend_asr_s_67be707c);
         return false;
     }
     LARGE_INTEGER zero{};
@@ -258,7 +263,7 @@ bool RunTar(HANDLE archive, const fs::path &destination, int strip, const std::v
     SetHandleInformation(archive, HANDLE_FLAG_INHERIT, 0);
     if (!ok)
     {
-        error = "无法启动解压";
+        error = msime::i18n::tr(msime::i18n::StringId::backend_asr_s_67be707c);
         return false;
     }
     CloseHandle(process.hThread);
@@ -268,7 +273,7 @@ bool RunTar(HANDLE archive, const fs::path &destination, int strip, const std::v
     CloseHandle(process.hProcess);
     if (exit_code != 0)
     {
-        error = "解压失败，压缩包可能不完整";
+        error = msime::i18n::tr(msime::i18n::StringId::backend_asr_s_99aa22fc);
         return false;
     }
     return true;
@@ -281,7 +286,7 @@ bool ResetStaging(const fs::path &staging, std::string &error)
     fs::create_directories(staging, ec);
     if (ec)
     {
-        error = "无法创建模型目录";
+        error = msime::i18n::tr(msime::i18n::StringId::backend_model_s_8502fed7);
         return false;
     }
     return true;
@@ -303,14 +308,16 @@ bool InstallRuntime(HANDLE archive, std::string &error)
         Handle file(OpenLocked(staging / library.name));
         if (!file.valid() || !Matches(file.get(), library.size, library.sha256))
         {
-            error = std::string("运行库 ") + library.name + " 校验失败";
+            error = std::string(msime::i18n::tr(msime::i18n::StringId::backend_asr_s_64572b1e)) + library.name +
+                    std::string(msime::i18n::tr(msime::i18n::StringId::backend_asr_s_878d6247));
             return false;
         }
     }
     {
         std::ofstream notice(staging / "NOTICE.md", std::ios::binary | std::ios::trunc);
-        notice << "# sherpa-onnx 1.13.8 运行库（本地语音识别）\n\n"
-               << "- 来源：" << local_asr::SourceUrl(local_asr::RuntimeArchive()) << "\n"
+        notice << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_124afc25, kNoticeLocale)
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896, kNoticeLocale)
+               << local_asr::SourceUrl(local_asr::RuntimeArchive()) << "\n"
                << "- sherpa-onnx：Apache-2.0（https://github.com/k2-fsa/sherpa-onnx）\n"
                << "- ONNX Runtime：MIT（https://github.com/microsoft/onnxruntime）\n";
     }
@@ -335,7 +342,7 @@ bool InstallVad(HANDLE file, std::string &error)
             DWORD read = 0;
             if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr))
             {
-                error = "无法读取 silero_vad.onnx";
+                error = msime::i18n::tr(msime::i18n::StringId::backend_asr_s_74d91b27);
                 return false;
             }
             if (read == 0)
@@ -344,15 +351,16 @@ bool InstallVad(HANDLE file, std::string &error)
         }
         if (!out)
         {
-            error = "无法写入 silero_vad.onnx";
+            error = msime::i18n::tr(msime::i18n::StringId::backend_asr_s_27e4496a);
             return false;
         }
     }
     {
         std::ofstream notice(staging / "NOTICE.md", std::ios::binary | std::ios::trunc);
-        notice << "# Silero VAD（本地语音识别断句）\n\n"
-               << "- 来源：" << local_asr::SourceUrl(local_asr::VadModel()) << "\n"
-               << "- 许可：MIT（https://github.com/snakers4/silero-vad）\n";
+        notice << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_70ec2f30, kNoticeLocale)
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896, kNoticeLocale)
+               << local_asr::SourceUrl(local_asr::VadModel()) << "\n"
+               << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_4a42aad7, kNoticeLocale);
     }
     WriteMarker(staging, local_asr::VadModel().sha256);
     return Promote(staging, target, error);
@@ -374,17 +382,22 @@ bool InstallModel(const ModelEntry &model, HANDLE archive, bool imported, std::s
         std::error_code ec;
         if (!fs::exists(staging / file.path, ec))
         {
-            error = std::string("压缩包里缺少 ") + file.path;
+            error = std::string(msime::i18n::tr(msime::i18n::StringId::backend_asr_s_a12a202e)) + file.path;
             return false;
         }
     }
     {
         std::ofstream notice(staging / "NOTICE.md", std::ios::binary | std::ios::trunc);
-        notice << "# " << model.title << "（本地语音识别模型）\n\n"
-               << "- 来源：" << local_asr::SourceUrl(model.archive) << (imported ? "（用户自行下载后本地导入）" : "")
+        notice << "# " << model.title << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_216019cc, kNoticeLocale)
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896, kNoticeLocale)
+               << local_asr::SourceUrl(model.archive)
+               << (imported ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_71374d01, kNoticeLocale) : "")
                << "\n"
-               << "- 许可：" << model.license << "\n"
-               << "- 压缩包：" << model.archive.name << "（" << model.archive.size << " 字节，SHA256 "
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_d2429560, kNoticeLocale) << model.license
+               << "\n"
+               << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_ba3fb54f, kNoticeLocale) << model.archive.name
+               << "（" << model.archive.size
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_9d9ca08e, kNoticeLocale)
                << model.archive.sha256 << "）\n\n"
                << model.notice << "\n";
     }
@@ -439,7 +452,7 @@ bool DownloadFile(const RemoteFile &file, const fs::path &destination,
     HINTERNET session = NetworkProxy::OpenWinHttpSession(L"MetasequoiaImeSettings/1.0");
     if (session == nullptr)
     {
-        error = "无法初始化网络";
+        error = msime::i18n::tr(msime::i18n::StringId::backend_model_s_e03a2178);
         return false;
     }
     WinHttpSetTimeouts(session, 30000, 30000, 60000, 60000);
@@ -514,7 +527,9 @@ bool DownloadFile(const RemoteFile &file, const fs::path &destination,
     out.close();
     if (!ok)
     {
-        error = status != 0 && status != HTTP_STATUS_OK ? "下载响应异常" : "下载中断";
+        error = status != 0 && status != HTTP_STATUS_OK
+                    ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_717ca5e6)
+                    : msime::i18n::tr(msime::i18n::StringId::settings_update_s_4d92e73f);
         return false;
     }
     return true;
@@ -532,7 +547,7 @@ void DownloadThread(const ModelEntry *model)
     fs::create_directories(DownloadDirectory(), ec);
     if (ec)
     {
-        Finish(id, "无法创建模型目录");
+        Finish(id, msime::i18n::tr(msime::i18n::StringId::backend_model_s_8502fed7));
         return;
     }
     long long done = 0;
@@ -553,7 +568,8 @@ void DownloadThread(const ModelEntry *model)
             Handle file(OpenLocked(part));
             if (!file.valid() || !Matches(file.get(), task.file->size, task.file->sha256))
             {
-                error = std::string(task.file->name) + " 的大小或校验和与发布文件不符";
+                error = std::string(task.file->name) +
+                        std::string(msime::i18n::tr(msime::i18n::StringId::backend_asr_s_d70c85a0));
             }
             else
             {
@@ -565,7 +581,7 @@ void DownloadThread(const ModelEntry *model)
         if (!installed)
         {
             fs::remove_all(DownloadDirectory(), ec);
-            Finish(id, error.empty() ? "安装失败" : error);
+            Finish(id, error.empty() ? msime::i18n::tr(msime::i18n::StringId::backend_asr_s_31d1bb9b) : error);
             return;
         }
         done += task.file->size;
@@ -579,7 +595,7 @@ void ImportThread(std::string id, fs::path source)
     Handle file(OpenLocked(source));
     if (!file.valid())
     {
-        Finish(id, "无法读取所选文件（是否正被其他程序写入？）");
+        Finish(id, msime::i18n::tr(msime::i18n::StringId::backend_asr_s_91e95bd8));
         return;
     }
     const long long size = FileSize(file.get());
@@ -609,7 +625,7 @@ void ImportThread(std::string id, fs::path source)
         Finish(id, {});
         return;
     }
-    Finish(id, "所选文件不是本页列出的模型压缩包、运行库压缩包或 silero_vad.onnx（大小或校验和不符）");
+    Finish(id, msime::i18n::tr(msime::i18n::StringId::backend_asr_s_bbc1e108));
 }
 
 // 占用单槽。已在为同一 id 下载时 satisfied 置 true。
@@ -633,15 +649,15 @@ std::string MissingDetail(const ModelEntry &model)
 {
     std::vector<std::string> missing;
     if (!local_asr::ModelFilesInstalled(model))
-        missing.push_back("模型");
+        missing.push_back(msime::i18n::tr(msime::i18n::StringId::settings_ai_s_98fd0cbd));
     if (!local_asr::RuntimeInstalled())
-        missing.push_back("运行库");
+        missing.push_back(msime::i18n::tr(msime::i18n::StringId::backend_asr_s_60b515ee));
     if (local_asr::NeedsVad(model) && !local_asr::VadInstalled())
-        missing.push_back("断句模型 silero_vad");
+        missing.push_back(msime::i18n::tr(msime::i18n::StringId::backend_asr_s_56d8b6ff));
     // 全缺就是「未下载」，不必列。
     if (missing.size() == (local_asr::NeedsVad(model) ? 3u : 2u))
         return {};
-    std::string detail = "还缺";
+    std::string detail = msime::i18n::tr(msime::i18n::StringId::backend_asr_s_13acc7f8);
     for (size_t i = 0; i < missing.size(); ++i)
         detail += (i == 0 ? "" : "、") + missing[i];
     return detail;
@@ -729,10 +745,11 @@ std::filesystem::path PromptForFile(HWND owner)
     IFileOpenDialog *dialog = nullptr;
     if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
     {
-        const COMDLG_FILTERSPEC filters[] = {{L"模型或运行库 (*.tar.bz2; *.onnx)", L"*.tar.bz2;*.onnx"},
-                                             {L"所有文件", L"*.*"}};
+        const COMDLG_FILTERSPEC filters[] = {
+            {msime::i18n::trw(msime::i18n::StringId::backend_asr_s_d11a3386), L"*.tar.bz2;*.onnx"},
+            {msime::i18n::trw(msime::i18n::StringId::common_all_files), L"*.*"}};
         dialog->SetFileTypes(ARRAYSIZE(filters), filters);
-        dialog->SetTitle(L"选择已下载的模型压缩包、运行库压缩包或 silero_vad.onnx");
+        dialog->SetTitle(msime::i18n::trw(msime::i18n::StringId::backend_asr_s_c3028ba9));
         DWORD options = 0;
         if (SUCCEEDED(dialog->GetOptions(&options)))
             dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);

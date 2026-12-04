@@ -1,4 +1,5 @@
 #include "voice_result_card.h"
+#include "msime_i18n/i18n.h"
 #include "mvi_utils.h"
 #include "config/ime_config.h"
 
@@ -166,14 +167,14 @@ bool VoiceResultCard::init(HINSTANCE instance)
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown **>(&write_factory_))) ||
         FAILED(write_factory_->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-                                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.0f, L"zh-cn",
-                                                &title_text_format_)) ||
+                                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.0f,
+                                                msime::i18n::ActiveDirectWriteLocale(), &title_text_format_)) ||
         FAILED(write_factory_->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
                                                 DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, kBodyFontSize,
-                                                L"zh-cn", &body_text_format_)) ||
+                                                msime::i18n::ActiveDirectWriteLocale(), &body_text_format_)) ||
         FAILED(write_factory_->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 13.0f, L"zh-cn",
-                                                &button_text_format_)))
+                                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 13.0f,
+                                                msime::i18n::ActiveDirectWriteLocale(), &button_text_format_)))
     {
         shutdown();
         return false;
@@ -859,12 +860,12 @@ const wchar_t *VoiceResultCard::copy_label() const
     switch (feedback_)
     {
     case CopyFeedback::Copied:
-        return L"已复制";
+        return msime::i18n::trw(msime::i18n::StringId::voice_s_e381a576);
     case CopyFeedback::Failed:
-        return L"重试复制";
+        return msime::i18n::trw(msime::i18n::StringId::voice_s_eeb05c74);
     case CopyFeedback::None:
     default:
-        return L"复制全文";
+        return msime::i18n::trw(msime::i18n::StringId::voice_s_ecb629bb);
     }
 }
 

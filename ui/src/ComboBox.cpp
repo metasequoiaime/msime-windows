@@ -316,6 +316,26 @@ SizeF ComboBox::Measure(const SizeF &availableSize)
     return {std::min(availableSize.width, textWidth), preferredHeight_};
 }
 
+namespace
+{
+std::wstring &DefaultComboBoxPlaceholder()
+{
+    static std::wstring placeholder = L"Select an option";
+    return placeholder;
+}
+} // namespace
+
+void ComboBox::SetPlaceholderText(std::wstring text)
+{
+    placeholderText_ = std::move(text);
+    InvalidateVisual();
+}
+
+void ComboBox::SetDefaultPlaceholderText(std::wstring text)
+{
+    DefaultComboBoxPlaceholder() = text.empty() ? L"Select an option" : std::move(text);
+}
+
 void ComboBox::Arrange(const RectF &finalRect)
 {
     bounds_ = finalRect;
@@ -338,7 +358,9 @@ void ComboBox::Render(DeviceResources &deviceResources)
     const D2D1_COLOR_F stroke = focused_ || open_ ? theme.primaryFocus : theme.border;
     FillRoundedRect(deviceResources, bounds_, kControlCornerRadius, fill, stroke, focused_ || open_ ? 2.0f : 1.0f);
 
-    const std::wstring text = GetSelectedText().empty() ? L"Select an option" : GetSelectedText();
+    const std::wstring &fallbackPlaceholder =
+        placeholderText_.empty() ? DefaultComboBoxPlaceholder() : placeholderText_;
+    const std::wstring text = GetSelectedText().empty() ? fallbackPlaceholder : GetSelectedText();
     const D2D1_COLOR_F textColor = GetSelectedText().empty() ? theme.textSecondary : theme.textPrimary;
     DrawLabel(deviceResources, text, 15.0f, false, textColor,
               {bounds_.x + 16.0f, bounds_.y, std::max(bounds_.width - 44.0f, 0.0f), bounds_.height},

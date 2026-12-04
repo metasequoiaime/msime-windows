@@ -1,5 +1,6 @@
 #include "HandwritingPanel.h"
 
+#include "msime_i18n/i18n.h"
 #include "msimeui/Application.h"
 #include "msimeui/Scene.h"
 #include "msimeui/Theme.h"
@@ -20,6 +21,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow)
     if (!msimeui::Application::Initialize())
         return -1;
 
+    SurfaceThemeConfig::ApplyConfiguredUiLanguage();
     const bool lightTheme = SurfaceThemeConfig::IsLight("theme_handwriting");
     msimeui::Theme theme;
     if (!lightTheme)
@@ -34,7 +36,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow)
     }
     msimeui::ThemeManager::SetCurrent(std::move(theme));
 
-    msimeui::Window window(L"msimeui.HandwritingDemo", L"\u6c34\u6749\u624b\u5199\u8bc6\u522b\u677f", 980, 650);
+    msimeui::Window window(L"msimeui.HandwritingDemo",
+                           msime::i18n::trw(msime::i18n::StringId::handwriting_window_title), 980, 650);
     window.SetWindowStyle(WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
     window.SetDragRegionHeight(38.0f);
     window.SetRoundedCorners(true);

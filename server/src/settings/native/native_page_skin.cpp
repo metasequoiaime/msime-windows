@@ -1,4 +1,5 @@
 #include "settings/native/native_page_skin_common.h"
+#include "msime_i18n/i18n.h"
 
 #include "skin/candidate_skin_catalog.h"
 
@@ -248,12 +249,13 @@ std::shared_ptr<SkinCard> SkinPage::MakeCard(const std::string &id, const Json *
         {
             description = Widen(JsonString(*external, "description"));
             if (description.empty())
-                description = L"基于 " + Widen(skinpreview::SkinBase(*model_, id));
+                description = std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_skin_s_eca4f918)) +
+                              Widen(skinpreview::SkinBase(*model_, id));
         }
         else
         {
-            description =
-                L"当前布局或明暗模式不受支持（" + JoinList(card->layouts) + L"，" + JoinList(card->themes) + L"）";
+            description = std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_skin_s_e9105407)) +
+                          JoinList(card->layouts) + L"，" + JoinList(card->themes) + L"）";
         }
     }
     else
@@ -280,7 +282,8 @@ std::shared_ptr<SkinCard> SkinPage::MakeCard(const std::string &id, const Json *
     }
     titles->Add(card->description);
 
-    card->badge = std::make_shared<Label>(L"使用中", CaptionMuted(), TextRole::Accent);
+    card->badge = std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::settings_skin_badge_active),
+                                          CaptionMuted(), TextRole::Accent);
     card->badgeHost = std::make_shared<Hideable>(card->badge, false);
     auto actions = std::make_shared<Column>(8.0f);
     actions->SetHorizontalContentAlignment(msimeui::HorizontalAlignment::Trailing);
@@ -352,8 +355,10 @@ void SkinPage::FillStage(PreviewStage &stage, const std::string &id, bool light,
     };
     if (!SupportsLayout(layouts))
     {
-        stage.unsupportedLabel->SetText(previewKind_ == PreviewKind::Vertical ? L"这个皮肤没有竖排的候选窗口"
-                                                                              : L"这个皮肤没有横排的候选窗口");
+        stage.unsupportedLabel->SetText(
+            previewKind_ == PreviewKind::Vertical
+                ? msime::i18n::trw(msime::i18n::StringId::settings_skin_no_vertical_preview)
+                : msime::i18n::trw(msime::i18n::StringId::settings_skin_no_horizontal_preview));
         show(stage.unsupported, Thickness{24.0f, 14.0f, 36.0f, 38.0f}, false);
         return;
     }
@@ -388,7 +393,8 @@ void SkinPage::ApplyCardState(SkinCard &card)
     std::wstring title = card.name;
     // Only say which theme a card is in when it cannot follow the page's choice.
     if (light != RequestedLight())
-        title += light ? L" · 浅色" : L" · 深色";
+        title += std::wstring(L" · ") +
+                 msime::i18n::trw(light ? msime::i18n::StringId::common_light : msime::i18n::StringId::common_dark);
     card.title->SetText(std::move(title));
     card.badgeHost->SetVisible(active);
     card.card->SetActive(active);
@@ -453,25 +459,31 @@ void SkinPage::UpdateCurrentSkin()
 
     std::wstring hint;
     if (card && !card->compatible)
-        hint = L"当前布局或明暗不受该皮肤支持，候选窗会回退到 Fluent";
+        hint = msime::i18n::trw(msime::i18n::StringId::settings_skin_hint_incompatible);
     else if (!card)
     {
         // Built-in cards always exist, so this is an external or official skin the catalog
         // does not list. Its layouts and decorations come from the catalog, so the preview
         // below cannot honor them; say so rather than let it fall back silently.
         hint = model_->GetBool("appearance.candidate_skin_catalog_scanned", false)
-                   ? L"皮肤目录里没有找到这个皮肤，下面的预览可能不准确"
-                   : L"尚未扫描皮肤目录，点击“刷新皮肤”后预览才准确";
+                   ? msime::i18n::trw(msime::i18n::StringId::settings_skin_hint_not_found)
+                   : msime::i18n::trw(msime::i18n::StringId::settings_skin_hint_not_scanned);
     }
     else
     {
-        const wchar_t *shown = light ? L"浅色" : L"深色";
+        const wchar_t *shown =
+            msime::i18n::trw(light ? msime::i18n::StringId::common_light : msime::i18n::StringId::common_dark);
         // A skin without the requested theme previews its own; say why the choice did not take.
-        const std::wstring only = light != RequestedLight() ? std::wstring(L"，这个皮肤只有") + shown : std::wstring();
+        const std::wstring only =
+            light != RequestedLight()
+                ? std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_skin_hint_only_prefix)) + shown
+                : std::wstring();
         if (previewLight_ < 0)
-            hint = std::wstring(L"预览跟随候选窗口主题：") + shown + only;
+            hint =
+                std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_skin_hint_follow_theme)) + shown + only;
         else
-            hint = std::wstring(L"正在预览") + shown + only + L"，不影响主题设置";
+            hint = std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_skin_hint_previewing_prefix)) + shown +
+                   only + msime::i18n::trw(msime::i18n::StringId::settings_skin_hint_previewing_suffix);
     }
     currentHint_->SetText(std::move(hint));
 
@@ -566,8 +578,8 @@ void SkinPage::RebuildExternal()
     if (external_.empty())
     {
         auto text = std::make_shared<Label>(model_->GetBool("appearance.candidate_skin_catalog_scanned", false)
-                                                ? L"没有发现外部皮肤。"
-                                                : L"尚未扫描。点击“刷新皮肤”读取皮肤目录。",
+                                                ? msime::i18n::trw(msime::i18n::StringId::settings_skin_s_5e8c6996)
+                                                : msime::i18n::trw(msime::i18n::StringId::settings_skin_s_ed86555e),
                                             BodyStyle(), TextRole::Muted);
         auto centered = std::make_shared<Row>(0.0f);
         centered->SetJustify(Row::Justify::Center);
@@ -604,9 +616,12 @@ void SkinPage::RebuildExternal()
         diagnostics->SetMargin({4.0f, external_.empty() ? 0.0f : 10.0f, 4.0f, 0.0f});
         std::wstring summary;
         if (invalid > 0)
-            summary = L"已忽略 " + std::to_wstring(invalid) + L" 个无效皮肤目录";
+            summary = std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_skin_s_d98c0b2f)) +
+                      std::to_wstring(invalid) +
+                      std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_skin_s_b41fa12d));
         if (noticed > 0)
-            summary += (summary.empty() ? L"" : L"，") + std::to_wstring(noticed) + L" 个皮肤有未生效的字段";
+            summary += (summary.empty() ? L"" : L"，") + std::to_wstring(noticed) +
+                       std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_skin_s_4d05402e));
         auto toggle =
             std::make_shared<Label>((diagnosticsOpen_ ? L"▾ " : L"▸ ") + summary, CaptionMuted(), TextRole::Muted);
         auto list = std::make_shared<Column>(0.0f);
@@ -675,14 +690,14 @@ void SkinPage::Sync()
 
 VisualPtr SkinPage::Build(PageContext &)
 {
-    PageBuilder page(L"皮肤");
+    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_skin));
 
     // 当前皮肤: the page's summary of what is in use, with the preview controls. The controls
     // only change what this page draws; the real theme is on the appearance page.
     {
         auto block = std::make_shared<FlushCard>();
         auto titles = std::make_shared<Column>(0.0f);
-        titles->Add(MakeCaption(L"当前皮肤"));
+        titles->Add(MakeCaption(msime::i18n::trw(msime::i18n::StringId::settings_skin_current_skin)));
         currentName_ = std::make_shared<Label>(L"", SectionTitleStyle());
         currentName_->SetMargin({0.0f, 2.0f, 0.0f, 0.0f});
         titles->Add(currentName_);
@@ -693,8 +708,12 @@ VisualPtr SkinPage::Build(PageContext &)
         auto controls = std::make_shared<Column>(6.0f);
         controls->SetHorizontalContentAlignment(msimeui::HorizontalAlignment::Trailing);
         auto kindRow = std::make_shared<Row>(6.0f);
-        kindRow->Add(MakeCaption(L"布局"));
-        const wchar_t *kindLabels[] = {L"横排", L"竖排", L"工具栏"};
+        kindRow->Add(MakeCaption(msime::i18n::trw(msime::i18n::StringId::settings_skin_preview_layout)));
+        const wchar_t *kindLabels[] = {
+            msime::i18n::trw(msime::i18n::StringId::settings_skin_preview_horizontal),
+            msime::i18n::trw(msime::i18n::StringId::settings_skin_preview_vertical),
+            msime::i18n::trw(msime::i18n::StringId::settings_skin_preview_toolbar),
+        };
         for (int i = 0; i < 3; ++i)
         {
             auto pill = std::make_shared<PillButton>(kindLabels[i]);
@@ -705,8 +724,12 @@ VisualPtr SkinPage::Build(PageContext &)
         }
         controls->Add(kindRow);
         auto lightRow = std::make_shared<Row>(6.0f);
-        lightRow->Add(MakeCaption(L"明暗"));
-        const wchar_t *lightLabels[] = {L"跟随主题", L"浅色", L"深色"};
+        lightRow->Add(MakeCaption(msime::i18n::trw(msime::i18n::StringId::settings_skin_preview_tone)));
+        const wchar_t *lightLabels[] = {
+            msime::i18n::trw(msime::i18n::StringId::settings_appearance_s_cb7f4c58),
+            msime::i18n::trw(msime::i18n::StringId::common_light),
+            msime::i18n::trw(msime::i18n::StringId::common_dark),
+        };
         for (int i = 0; i < 3; ++i)
         {
             auto pill = std::make_shared<PillButton>(lightLabels[i]);
@@ -728,12 +751,14 @@ VisualPtr SkinPage::Build(PageContext &)
         page.AddRaw(block, 14.0f);
     }
 
-    page.AddRaw(std::make_shared<Band>(
-                    MakeDescription(L"点击下面的卡片即可切换皮肤。布局和明暗只影响本页的预览，不会改动外观设置。"),
-                    Thickness{4.0f, 0.0f, 4.0f, 0.0f}),
-                10.0f);
+    page.AddRaw(
+        std::make_shared<Band>(MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_skin_preview_help)),
+                               Thickness{4.0f, 0.0f, 4.0f, 0.0f}),
+        10.0f);
 
-    page.AddRaw(std::make_shared<Band>(MakeTitle(L"内置皮肤"), Thickness{4.0f, 0.0f, 4.0f, 0.0f}), 10.0f);
+    page.AddRaw(std::make_shared<Band>(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_skin_builtin_skins)),
+                                       Thickness{4.0f, 0.0f, 4.0f, 0.0f}),
+                10.0f);
     const auto &skins = skinpreview::BuiltinSkins();
     for (size_t i = 0; i < skins.size(); ++i)
     {
@@ -747,17 +772,18 @@ VisualPtr SkinPage::Build(PageContext &)
 
     // `.external-skin-heading`.
     auto titles = std::make_shared<Column>(0.0f);
-    titles->Add(MakeTitle(L"外部皮肤"));
-    titles->Add(MakeDescription(L"把包含 skin.toml 的皮肤文件夹复制到下面的目录，然后刷新。"));
+    titles->Add(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_skin_s_ba50b4a1)));
+    titles->Add(MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_skin_s_8b545680)));
     directory_ = std::make_shared<CodeChip>();
     directory_->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
     auto chipRow = std::make_shared<Row>(0.0f);
     chipRow->Add(directory_);
     titles->Add(chipRow);
     SettingsModel *model = model_;
-    auto open = std::make_shared<PillButton>(L"打开目录", 30.0f);
+    auto open = std::make_shared<PillButton>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_031c1055), 30.0f);
     open->SetOnClick([model]() { model->Post("openSkinDirectory"); });
-    auto refresh = std::make_shared<PillButton>(L"刷新皮肤", 30.0f);
+    auto refresh =
+        std::make_shared<PillButton>(msime::i18n::trw(msime::i18n::StringId::settings_skin_s_47b6b0eb), 30.0f);
     refresh->SetOnClick([model]() { model->Post("skinCatalogRequest"); });
     auto buttons = std::make_shared<Row>(8.0f);
     buttons->Add(open);

@@ -180,6 +180,12 @@ void TextBox::SetAppearance(Appearance appearance)
     InvalidateVisual();
 }
 
+void TextBox::SetPlaceholder(std::wstring placeholder)
+{
+    placeholder_ = std::move(placeholder);
+    InvalidateVisual();
+}
+
 void TextBox::SetText(const std::wstring &text)
 {
     if (!editor_)

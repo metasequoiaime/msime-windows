@@ -1,4 +1,5 @@
 #include "settings/native/native_page_help_widgets.h"
+#include "msime_i18n/i18n.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Window.h"
@@ -172,13 +173,15 @@ class DocumentNote : public msimeui::Panel
 
 VisualPtr BuildFeedbackPage(PageContext &context)
 {
-    PageBuilder page(L"反馈");
+    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_feedback));
     page.SetTitleRole(TextRole::Secondary);
     SettingsModel *model = &context.model;
     const auto openUrl = [model](const std::string &url) { model->Post("openExternalUrl", Json(url)); };
 
     auto hero = std::make_shared<PaddedSection>(
-        MakeDocumentHero(L"反馈与交流", L"告诉我们你的想法", L"遇到问题或有功能建议时，可以通过以下渠道提交和交流。"),
+        MakeDocumentHero(msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_f46f0838),
+                         msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_5853b87b),
+                         msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_44f60f7c)),
         Thickness{28.0f, 26.0f, 28.0f, 26.0f});
     page.AddRaw(hero);
 
@@ -193,13 +196,16 @@ VisualPtr BuildFeedbackPage(PageContext &context)
         const char *copy;
     };
     const Channel channels[] = {
-        {L"GH", L"GitHub Issues", L"适合提交可复现的问题、功能建议和开发讨论。",
+        {L"GH", L"GitHub Issues", msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_adf72275),
          L"github.com/metasequoiaime/MSIME-Windows/issues", "https://github.com/metasequoiaime/MSIME-Windows/issues",
-         L"查看 Issues", nullptr},
-        {L"QQ", L"QQ 交流群", L"适合中文用户进行日常交流、测试反馈和使用讨论。", L"群号：829919142", nullptr,
-         L"复制群号", "829919142"},
-        {L"TG", L"Telegram 群组", L"面向国际用户和开发者的即时讨论频道。", L"t.me/msimegroup",
-         "https://t.me/msimegroup", L"打开群组", nullptr},
+         msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_6a9aa0f9), nullptr},
+        {L"QQ", msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_de31363d),
+         msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_c35eee5e),
+         msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_fb844dbd), nullptr,
+         msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_f596ae9e), "829919142"},
+        {L"TG", msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_f4e91c55),
+         msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_8c1f1a28), L"t.me/msimegroup",
+         "https://t.me/msimegroup", msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_674ceb56), nullptr},
     };
     for (const Channel &channel : channels)
     {
@@ -229,7 +235,7 @@ VisualPtr BuildFeedbackPage(PageContext &context)
             action->SetOnClick([model, copy, label, weak, hwnd, timer]() {
                 model->Post("copyText", Json(copy));
                 if (auto button = weak.lock())
-                    button->SetText(L"已复制");
+                    button->SetText(msime::i18n::trw(msime::i18n::StringId::voice_s_e381a576));
                 *timer = std::make_unique<UiTimer>(hwnd, 1600, [weak, label, timer]() {
                     if (auto button = weak.lock())
                         button->SetText(label);
@@ -250,8 +256,9 @@ VisualPtr BuildFeedbackPage(PageContext &context)
         page.AddSection(row);
     }
 
-    page.AddSection(std::make_shared<DocumentNote>(
-        L"提交问题时建议附上", L"系统版本、输入方案、复现步骤、相关截图，以及 Debug 输出中的关键日志。"));
+    page.AddSection(
+        std::make_shared<DocumentNote>(msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_835a325a),
+                                       msime::i18n::trw(msime::i18n::StringId::settings_feedback_s_2214b8d6)));
     return page.Build();
 }
 } // namespace native_settings

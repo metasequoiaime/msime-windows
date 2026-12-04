@@ -1,4 +1,5 @@
 #include "settings/native/native_settings_update_download.h"
+#include "msime_i18n/i18n.h"
 
 #include "utils/network_proxy.h"
 
@@ -182,7 +183,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
     INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
     if (!CrackHttps(url, host, path, port))
     {
-        attempt.message = "下载地址无效";
+        attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_96779ce8);
         return attempt;
     }
 
@@ -190,7 +191,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
     HINTERNET session = NetworkProxy::OpenWinHttpSession(L"MetasequoiaImeSettings/1.0");
     if (!session)
     {
-        attempt.message = "无法建立网络会话";
+        attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_b85aae78);
         return attempt;
     }
     // 连接与发送保持短超时；接收留给停滞判定，不用统一超时把慢速连接一刀切掉。
@@ -244,7 +245,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
                             WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size, WINHTTP_NO_HEADER_INDEX);
     if (!responded)
     {
-        attempt.message = "连不上下载服务器";
+        attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_6b16c7c0);
         attempt.seconds = ElapsedSeconds(started);
         close_all();
         return attempt;
@@ -254,7 +255,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
     if (status == HTTP_STATUS_NOT_FOUND)
     {
         attempt.outcome = Outcome::NotFound;
-        attempt.message = "服务器没有这个安装包";
+        attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_edb67de7);
         attempt.seconds = ElapsedSeconds(started);
         close_all();
         return attempt;
@@ -274,7 +275,8 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
     }
     if (status != HTTP_STATUS_OK && status != HTTP_STATUS_PARTIAL_CONTENT)
     {
-        attempt.message = "下载服务器返回了 " + std::to_string(status);
+        attempt.message =
+            std::string(msime::i18n::tr(msime::i18n::StringId::settings_update_s_ad8c661c)) + std::to_string(status);
         attempt.seconds = ElapsedSeconds(started);
         close_all();
         return attempt;
@@ -310,7 +312,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
             range_start != resume_from)
         {
             std::filesystem::remove(target, ec);
-            attempt.message = "续传响应与本地文件对不上";
+            attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_0dad6a12);
             attempt.seconds = ElapsedSeconds(started);
             close_all();
             return attempt;
@@ -337,7 +339,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
     if (total > kMaxInstallerBytes)
     {
         std::filesystem::remove(target, ec);
-        attempt.message = "安装包超过允许的大小";
+        attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_35ddea12);
         attempt.seconds = ElapsedSeconds(started);
         close_all();
         return attempt;
@@ -347,7 +349,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
         // 服务器这次报的整包比本地前缀还短，说明上游换了文件或响应有问题，
         // 不能拿旧前缀继续拼。
         std::filesystem::remove(target, ec);
-        attempt.message = "续传文件与服务器长度对不上";
+        attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_bc868987);
         attempt.seconds = ElapsedSeconds(started);
         close_all();
         return attempt;
@@ -356,7 +358,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
     std::ofstream file(target, std::ios::binary | (resume_from > 0 ? std::ios::app : std::ios::trunc));
     if (!file)
     {
-        attempt.message = "无法写入下载文件";
+        attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_0519fb4f);
         attempt.seconds = ElapsedSeconds(started);
         close_all();
         return attempt;
@@ -377,7 +379,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
     {
         if (Clock::now() > deadline)
         {
-            attempt.message = "下载超时";
+            attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_6e486527);
             ok = false;
             break;
         }
@@ -388,7 +390,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
         const BOOL available_ok = WinHttpQueryDataAvailable(request, &available);
         if (!available_ok)
         {
-            attempt.message = "下载中断";
+            attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_4d92e73f);
             ok = false;
             break;
         }
@@ -400,7 +402,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
         // 接收超时那一档，避免正常的长等待被误判。
         if (ElapsedSeconds(wait_started) >= kStallSeconds)
         {
-            attempt.message = "下载停滞";
+            attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_7a092b35);
             ok = false;
             break;
         }
@@ -408,13 +410,13 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
         DWORD read = 0;
         if (!WinHttpReadData(request, buffer.data(), want, &read) || read == 0)
         {
-            attempt.message = "下载中断";
+            attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_4d92e73f);
             ok = false;
             break;
         }
         if (resume_from + received + read > kMaxInstallerBytes)
         {
-            attempt.message = "安装包超过允许的大小";
+            attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_35ddea12);
             ok = false;
             discard_part = true;
             break;
@@ -422,7 +424,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
         file.write(buffer.data(), static_cast<std::streamsize>(read));
         if (!file)
         {
-            attempt.message = "写入下载文件失败";
+            attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_3ad76c83);
             ok = false;
             discard_part = true;
             break;
@@ -443,7 +445,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
             {
                 if (received * 1000 < kProbeFloorBytesPerSecond * static_cast<std::uint64_t>(probe_ms))
                 {
-                    attempt.message = "下载速度低于 8 KB/s";
+                    attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_0fe96331);
                     ok = false;
                     break;
                 }
@@ -468,14 +470,14 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
     if (total != 0 && attempt.bytes > total)
     {
         std::filesystem::remove(target, ec);
-        attempt.message = "下载内容超过声明长度";
+        attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_4c8a123b);
         attempt.bytes = 0;
         return attempt;
     }
     if (total != 0 && attempt.bytes < total)
     {
         // 连接正常结束但没给全。留着前缀，下一次 Range 接着要。
-        attempt.message = "下载不完整";
+        attempt.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_539d61c6);
         return attempt;
     }
     attempt.outcome = Outcome::Ok;
@@ -695,18 +697,18 @@ Result Download(const Request &request)
     // 意义，所以在这里一刀切，而不是让它们下到一半再失败。
     if (!IsReleaseVersion(request.current_version))
     {
-        result.message = "当前构建不是正式版，不自动下载安装包";
+        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_fee2ded7);
         return result;
     }
     if (!IsInstallerName(request.installer_name))
     {
-        result.message = "更新清单里的安装包名无效";
+        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_8b70679d);
         return result;
     }
     // 没有摘要就不下载：清单不给校验值等于放弃完整性判断。
     if (!IsSha256Hex(request.installer_sha256))
     {
-        result.message = "更新清单没有提供有效的 SHA256";
+        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_91c6fb73);
         return result;
     }
     std::vector<std::string> channels = request.override_channel_urls;
@@ -714,14 +716,14 @@ Result Download(const Request &request)
         channels = ChannelUrls(request.release_url, request.installer_name);
     if (channels.empty())
     {
-        result.message = "无法从发布页地址推出下载地址";
+        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_e425eaf7);
         return result;
     }
     std::error_code ec;
     std::filesystem::create_directories(request.directory, ec);
     if (ec)
     {
-        result.message = "无法创建下载目录";
+        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_3aa58b73);
         return result;
     }
 
@@ -763,7 +765,7 @@ Result Download(const Request &request)
             {
                 std::filesystem::remove(part_path, ec);
                 result.outcome = Outcome::Failed;
-                result.message = "下载超时";
+                result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_6e486527);
                 return result;
             }
             // 按剩余可用通道数分配预算。第一条通道再慢也不能把全局预算吃光，
@@ -806,7 +808,7 @@ Result Download(const Request &request)
                         }
                         std::filesystem::remove(part_path, ec);
                         result.outcome = Outcome::Failed;
-                        result.message = "无法保存安装包";
+                        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_53ddad1d);
                         return result;
                     }
                     // 摘要不对。字节里有续传拼出来的前缀时，可能是某条坏连接留下的，
@@ -814,11 +816,11 @@ Result Download(const Request &request)
                     // 或上游内容不对，再下多少遍都一样，直接判校验失败。
                     std::filesystem::remove(part_path, ec);
                     result.attempts.back().outcome = Outcome::Checksum;
-                    result.attempts.back().message = "SHA256 与清单不符";
+                    result.attempts.back().message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_3bedd428);
                     if (!attempt.resumed)
                     {
                         result.outcome = Outcome::Checksum;
-                        result.message = "安装包校验失败";
+                        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_0fef4bc4);
                         return result;
                     }
                     continue;
@@ -854,12 +856,12 @@ Result Download(const Request &request)
     }
     result.outcome = last_checksum ? Outcome::Checksum : Outcome::Failed;
     if (last_checksum)
-        result.message = "安装包校验失败";
+        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_0fef4bc4);
     else if (all_not_found)
-        result.message = "下载通道上都没有这个安装包";
+        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_3b007a63);
     else
     {
-        result.message = "所有下载通道都失败了";
+        result.message = msime::i18n::tr(msime::i18n::StringId::settings_update_s_45d8e319);
         if (best_attempt != nullptr && !best_attempt->message.empty())
             result.message += "：" + best_attempt->message;
     }
