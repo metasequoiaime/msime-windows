@@ -25,6 +25,7 @@
 #include "engine/common/helpcode_utils.h"
 #include "engine/core/wubi_profile.h"
 #include "engine/quanpin/quanpin_query.h"
+#include "engine/quanpin/quanpin_utils.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "cloud/cloud_translation.h"
 #include "conversion/chinese_converter.h"
@@ -305,20 +306,21 @@ std::string BuildCurrentCandidatePage()
 
     int maxCount = 0;
     std::string candidate_string;
-    bool fuzzy_pinyin_hint_shown = false;
     const std::string typed_pinyin =
         current_scheme == SchemeType::Shuangpin && GlobalIme::composition.has_shuangpin_forms()
             ? GlobalIme::composition.shuangpin_quanpin_segmentation
             : g_inputSession->get_pinyin_segmentation();
-    const auto typed_pinyin_segments = quanpin::split_segments(typed_pinyin);
+    std::vector<std::string> page_output_texts;
+    page_output_texts.reserve(loop);
+    std::vector<CandidateViewItem> page_candidate_views;
+    page_candidate_views.reserve(loop);
     for (int i = 0; i < loop; i++)
     {
-        const auto &item = ui.items[start + i];
-        const std::string word = CandidateOutputText(item);
-
+        const WordItem &item = ui.items[start + i];
+        page_output_texts.push_back(CandidateOutputText(item));
         CandidateViewItem view;
         // 含换行的候选用首行加 ↵ 显示（目前只有多行快捷短语）。提交与调频读 item.word，不受影响。
-        view.text = FanyImeIpc::QuickPhraseDisplayText(word);
+        view.text = FanyImeIpc::QuickPhraseDisplayText(page_output_texts.back());
         if (show_autocorrect_marker && !item.corrected_from.empty() && !item.jianpin_expansion)
         {
             // Correction-sourced candidates carry a light visible marker (PRD R5/AC7),
@@ -331,11 +333,17 @@ std::string BuildCurrentCandidatePage()
             // the marker suffix.
             view.text += "*";
         }
-        if (item.fuzzy && ApplyFuzzyPinyinHint(view, !fuzzy_pinyin_hint_shown, typed_pinyin_segments,
-                                               quanpin::split_segments(FuzzyPinyinDisplayReading(item))))
-        {
-            fuzzy_pinyin_hint_shown = true;
-        }
+        page_candidate_views.push_back(std::move(view));
+    }
+    ApplyFuzzyPinyinHintsToPage(ui.items.begin() + start, ui.items.begin() + start + loop, page_candidate_views,
+                                current_scheme, typed_pinyin, quanpin::split_segments,
+                                quanpin::canonical_umlaut_spelling);
+    for (int i = 0; i < loop; i++)
+    {
+        const auto &item = ui.items[start + i];
+        const std::string &word = page_output_texts[i];
+
+        CandidateViewItem view = std::move(page_candidate_views[i]);
         if (radical_mode)
         {
             // U 模式：候选上反显该字的读音（多音字最多两个，逗号分隔的原文由表带来）。读音随
