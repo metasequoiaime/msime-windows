@@ -7,6 +7,7 @@
 #include "../providers/provider_registry.h"
 #include "../schemes/input_scheme.h"
 #include "../schemes/wubi_scheme.h"
+#include "../schemes/zhuyin_scheme.h"
 #include "../contracts/mid_sentence_helpcode.h"
 #include "../shuangpin/shuangpin_profile.h"
 #include <memory>
@@ -91,6 +92,7 @@ class ImeSession
     void replace_wubi_raw_input(const std::string &raw_input, const std::string &raw_input_with_cases,
                                 bool literal_input = false);
     void replace_japanese_raw_input(const std::string &raw_input, const std::string &raw_input_with_cases);
+    void replace_zhuyin_raw_input(const std::string &raw_input, const std::string &raw_input_with_cases);
     // Writes back to whichever scheme is composing. Committing a pinyin answer out of a longer
     // mixed composition has to shorten the live composition, and the pinyin-shaped caller would
     // otherwise address a scheme that is not the active one and be ignored.
@@ -131,6 +133,20 @@ class ImeSession
     {
         return wubi_scheme_ != nullptr && wubi_scheme_->has_complete_code();
     }
+    ZhuyinScheme *zhuyin_scheme() noexcept
+    {
+        return zhuyin_scheme_;
+    }
+    const ZhuyinScheme *zhuyin_scheme() const noexcept
+    {
+        return zhuyin_scheme_;
+    }
+    bool zhuyin_list_open() const noexcept
+    {
+        return zhuyin_scheme_ != nullptr && zhuyin_scheme_->list_open();
+    }
+    bool select_zhuyin_candidate(std::size_t index);
+    std::string take_zhuyin_committed();
     const std::vector<WordItem> &get_candidates() const;
     // 只判断还能不能展开首字母候选，不查库也不改候选；候选窗据此决定满页末页的下一页箭头。
     bool can_expand_initial_candidates() const;
@@ -165,7 +181,8 @@ class ImeSession
     void configure_quanpin_scheme(IInputScheme *scheme) const;
     // 换方案或改纠错开关时把掩码绑到当前方案上，和 bind_shuangpin_scheme 同一模式。
     void bind_quanpin_scheme();
-    std::unique_ptr<IInputScheme> create_scheme(SchemeType scheme_type) const;
+    void bind_zhuyin_scheme();
+    std::unique_ptr<IInputScheme> create_scheme(SchemeType scheme_type);
 
   private:
     ProviderRegistry provider_registry_;
@@ -190,4 +207,5 @@ class ImeSession
     metasequoia::WubiInputOptions wubi_options_;
     // Resolved when the scheme changes rather than on every keystroke.
     WubiScheme *wubi_scheme_ = nullptr;
+    ZhuyinScheme *zhuyin_scheme_ = nullptr;
 };

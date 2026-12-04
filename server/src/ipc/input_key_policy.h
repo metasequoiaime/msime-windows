@@ -167,10 +167,10 @@ constexpr bool InputSessionMatchesConfig(bool configured_scheme_matches, bool te
 // 样式和 UILess 下同样要等这一帧。
 constexpr bool ShouldSendCompositionReply(bool is_alpha_key, bool is_manual_pinyin_separator,
                                           bool is_microsoft_shuangpin_ing_key, bool is_japanese_long_vowel,
-                                          bool is_date_time_input_key = false)
+                                          bool is_date_time_input_key = false, bool is_zhuyin_composition_key = false)
 {
     return is_alpha_key || is_manual_pinyin_separator || is_microsoft_shuangpin_ing_key || is_japanese_long_vowel ||
-           is_date_time_input_key;
+           is_date_time_input_key || is_zhuyin_composition_key;
 }
 
 // Backspace inside a live creating-word state retracts the newest selection

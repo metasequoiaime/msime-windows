@@ -388,10 +388,11 @@ vim_mode_apps = []
 session_backend = "engine"
 # 输入模式，可选："chinese", "japanese"。切换模式时保留各语言上次使用的方案。
 mode = "chinese"
-# 输入方案，可选："quanpin", "shuangpin", "wubi"
+# 输入方案，可选："quanpin", "shuangpin", "wubi", "zhuyin"
 schema = "quanpin"
 # schema = "quanpin"
 # schema = "wubi"
+# schema = "zhuyin"
 # engine + shuangpin 时的 preedit 显示方式，可选："quanpin", "shuangpin"
 #   quanpin   -> 预编辑显示转换后的全拼分词
 #   shuangpin -> 预编辑显示原始双拼输入串

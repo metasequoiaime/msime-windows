@@ -63,6 +63,7 @@ constexpr SchemeChoice kSchemeChoices[] = {
     {"quanpin", msime::i18n::StringId::tray_scheme_quanpin},
     {"shuangpin", msime::i18n::StringId::tray_scheme_shuangpin},
     {"wubi", msime::i18n::StringId::tray_scheme_wubi},
+    {"zhuyin", msime::i18n::StringId::tray_scheme_zhuyin},
 };
 
 const char kSvgInputScheme[] =
@@ -263,8 +264,13 @@ void TrayMenuPresenter::RebuildScene()
 
     auto schemeStack = std::make_shared<msimeui::StackPanel>(2.0f);
     const std::string currentScheme = GetConfiguredInputSchemeName();
+    const bool showZhuyin = currentScheme == "zhuyin" || IsZhuyinDictionaryAvailable();
     for (const SchemeChoice &choice : kSchemeChoices)
     {
+        if (std::string_view(choice.name) == "zhuyin" && !showZhuyin)
+        {
+            continue;
+        }
         auto item = std::make_shared<msimeui::MenuFlyoutItem>(msime::i18n::trw(choice.label_id), false);
         item->SetLeadingSvg(currentScheme == choice.name ? kSvgCheck : kSvgBlank);
         const std::string scheme = choice.name;

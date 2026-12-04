@@ -37,6 +37,7 @@
 #include "engine/contracts/date_time_input.h"
 #include "engine/contracts/uiless_page.h"
 #include "engine/contracts/v_mode_input.h"
+#include "engine/contracts/zhuyin_key_policy.h"
 #include "conversion/chinese_converter.h"
 #include "conversion/traditional_spelling_index.h"
 #include "log/candidate_diag_log.h"
@@ -1110,6 +1111,10 @@ bool SendUiLessCompositionToClient(uint64_t client_id, uint64_t activation_epoch
     if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
     {
         preedit = GetTsfPreedit();
+    }
+    if (!g_english_input_mode && g_inputSession && g_inputSession->current_scheme_type() == SchemeType::Zhuyin)
+    {
+        preedit = FanyImeZhuyin::EncodePreeditListOpen(std::move(preedit), g_inputSession->zhuyin_list_open());
     }
     Global::MsgTypeToTsf = Global::DataFromServerMsgType::UiLessComposition;
     Global::candidate_ui.selected_text = BuildUiLessPagePayload(preedit);

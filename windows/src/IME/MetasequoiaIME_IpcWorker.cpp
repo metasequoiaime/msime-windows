@@ -441,7 +441,9 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::AiContextUploadChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged))
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinSchemeChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinCandidateListOpenChanged))
         {
             bool hasTerminator = false;
             for (const wchar_t ch : buf.data)
@@ -773,6 +775,19 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             {
                 PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
             }
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinSchemeChanged)
+        {
+            const bool enabled = buf.data[0] == L'1';
+            Global::ZhuyinSchemeEnabled.store(enabled, std::memory_order_relaxed);
+            if (!enabled)
+            {
+                Global::ZhuyinCandidateListOpen.store(false, std::memory_order_relaxed);
+            }
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinCandidateListOpenChanged)
+        {
+            Global::ZhuyinCandidateListOpen.store(buf.data[0] == L'1', std::memory_order_relaxed);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged)
         {

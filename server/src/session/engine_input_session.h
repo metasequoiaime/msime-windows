@@ -54,6 +54,10 @@ class EngineInputSession : public IInputSession
     bool reads_as_pinyin() const override;
     bool wubi_unique_four_code() const override;
     bool wubi_four_code_is_complete() const override;
+    bool zhuyin_list_open() const override;
+    std::string zhuyin_converted_text() const override;
+    std::string take_zhuyin_committed() override;
+    bool select_zhuyin_candidate(std::size_t index) override;
     bool has_active_helpcode() const override;
     bool accepts_mid_sentence_helpcode_marker(std::size_t caret) const override;
     bool accepts_end_helpcode_marker(std::size_t caret) const override;

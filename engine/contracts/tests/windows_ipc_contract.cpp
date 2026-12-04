@@ -61,8 +61,11 @@ int main()
     CHECK(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged == 36);
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
+    CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
     CHECK(FanyImeWorkerReplyType::UiLanguageChanged == 45);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::UiLanguageChanged);
+    CHECK(FanyImeWorkerReplyType::ZhuyinSchemeChanged == 46);
+    CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -277,7 +280,9 @@ int main()
     CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
     CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
     CHECK(FanyImeWorkerReplyType::UiLanguageChanged == 45);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::UiLanguageChanged);
+    CHECK(FanyImeWorkerReplyType::ZhuyinSchemeChanged == 46);
+    CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged);
     // PagingHelpcodeKeysChanged 的载荷：五组翻页键各一位，一个字符 '0'..'O'。
     CHECK(FanyImePagingHelpcode::PayloadFor<wchar_t>(0) == L'0' &&
           FanyImePagingHelpcode::PayloadFor<wchar_t>(FanyImePagingHelpcode::kAllGroups) == L'O');

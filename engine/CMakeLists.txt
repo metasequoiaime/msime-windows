@@ -78,6 +78,7 @@ set(METASEQUOIA_IME_ENGINE_SOURCES
     schemes/quanpin_scheme.cpp
     schemes/shuangpin_scheme.cpp
     schemes/wubi_scheme.cpp
+    schemes/zhuyin_scheme.cpp
     shuangpin/engine.cpp
     shuangpin/shuangpin_custom_profile.cpp
     shuangpin/shuangpin_dictionary.cpp
@@ -326,6 +327,13 @@ if(BUILD_TESTING)
     endif()
     target_link_libraries(test_zhuyin_provider PRIVATE MetasequoiaIme::Engine)
     add_test(NAME zhuyin_provider COMMAND test_zhuyin_provider)
+
+    add_executable(test_zhuyin_scheme tests/src/test_zhuyin_scheme.cpp)
+    if(MSVC)
+        target_compile_options(test_zhuyin_scheme PRIVATE /utf-8)
+    endif()
+    target_link_libraries(test_zhuyin_scheme PRIVATE MetasequoiaIme::Engine)
+    add_test(NAME zhuyin_scheme COMMAND test_zhuyin_scheme)
 
     add_executable(test_local_modes tests/src/test_local_modes.cpp)
     target_link_libraries(test_local_modes PRIVATE MetasequoiaIme::Engine)

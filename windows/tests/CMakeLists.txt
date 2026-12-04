@@ -40,6 +40,11 @@ target_include_directories(test_candidate_digit_policy PRIVATE ../src)
 target_compile_features(test_candidate_digit_policy PRIVATE cxx_std_17)
 add_test(NAME candidate_digit_policy COMMAND test_candidate_digit_policy)
 
+add_executable(test_zhuyin_key_policy zhuyin_key_policy.cpp)
+target_include_directories(test_zhuyin_key_policy PRIVATE ../src)
+target_compile_features(test_zhuyin_key_policy PRIVATE cxx_std_17)
+add_test(NAME zhuyin_key_policy COMMAND test_zhuyin_key_policy)
+
 add_executable(test_pinyin_commit_shortcut_policy pinyin_commit_shortcut_policy.cpp)
 target_include_directories(test_pinyin_commit_shortcut_policy PRIVATE ../src)
 target_compile_features(test_pinyin_commit_shortcut_policy PRIVATE cxx_std_17)

@@ -36,8 +36,8 @@ std::string ResolveEffectiveBackend(std::string configured_backend, SchemeType s
             return "engine-wubi";
         case SchemeType::JapaneseRomaji:
             return "engine-japanese-romaji";
-        // SchemeType::Zhuyin has no session backend yet: ZhuyinScheme and its session wiring land together with the
-        // settings and TSF integration. Until then it resolves like any unknown scheme.
+        case SchemeType::Zhuyin:
+            return "engine-zhuyin";
         default:
             throw std::runtime_error("Unknown input scheme.");
         }
@@ -77,6 +77,10 @@ std::shared_ptr<IInputSession> CreateInputSessionFromConfig()
     if (backend == "engine-japanese-romaji")
     {
         return std::make_shared<EngineInputSession>(SchemeType::JapaneseRomaji);
+    }
+    if (backend == "engine-zhuyin")
+    {
+        return std::make_shared<EngineInputSession>(SchemeType::Zhuyin);
     }
 
     throw std::runtime_error("Unsupported effective input session backend: " + backend);

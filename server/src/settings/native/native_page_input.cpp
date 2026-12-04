@@ -4,6 +4,7 @@
 
 #include "cloud/bilibili_translation.h"
 #include "config/ai_provider.h"
+#include "config/ime_config.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
@@ -1299,6 +1300,7 @@ struct InputPage
     std::string schema = "quanpin";
     std::shared_ptr<RadioGroup> modeGroup = std::make_shared<RadioGroup>();
     std::shared_ptr<RadioGroup> schemeGroup = std::make_shared<RadioGroup>();
+    std::shared_ptr<Hideable> zhuyinSchemeOption;
     std::shared_ptr<RadioGroup> japaneseGroup = std::make_shared<RadioGroup>();
     std::shared_ptr<Dropdown> shuangpin;
     std::shared_ptr<Label> shuangpinDirectory;
@@ -1330,6 +1332,8 @@ struct InputPage
         show(quanpinSections, "quanpin");
         show(shuangpinSections, "shuangpin");
         show(wubiSections, "wubi");
+        if (zhuyinSchemeOption)
+            zhuyinSchemeOption->SetVisible(IsZhuyinDictionaryAvailable() || schema == "zhuyin");
         japaneseSection->SetVisible(japanese);
     }
 };
@@ -1662,15 +1666,18 @@ VisualPtr BuildInputPage(PageContext &context)
         auto shuangpin =
             s->schemeGroup->Add(msime::i18n::trw(msime::i18n::StringId::tray_scheme_shuangpin), "shuangpin");
         auto wubi = s->schemeGroup->Add(msime::i18n::trw(msime::i18n::StringId::tray_scheme_wubi), "wubi");
+        auto zhuyin = s->schemeGroup->Add(msime::i18n::trw(msime::i18n::StringId::tray_scheme_zhuyin), "zhuyin");
         s->schemeGroup->SetValue("quanpin");
         s->schemeGroup->SetOnChanged([s, model](const std::string &value) {
             s->schema = value;
             s->SyncSections();
             model->Update("input.schema", value);
         });
+        s->zhuyinSchemeOption = std::make_shared<Hideable>(
+            Col({std::make_shared<Divider>(Divider::Kind::Option), zhuyin}, 8.0f), IsZhuyinDictionaryAvailable());
         // .input-option-content: margin-top 12px, gap 8px
         auto options = Col({quanpin, std::make_shared<Divider>(Divider::Kind::Option), shuangpin,
-                            std::make_shared<Divider>(Divider::Kind::Option), wubi},
+                            std::make_shared<Divider>(Divider::Kind::Option), wubi, s->zhuyinSchemeOption},
                            8.0f);
         options->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
         s->chineseSections.push_back(AddHideableSection(
@@ -2028,7 +2035,7 @@ VisualPtr BuildInputPage(PageContext &context)
         s->modeGroup->SetValue(mode);
         s->mode = mode;
         const std::string schema = model->GetString("input.schema");
-        if (schema == "quanpin" || schema == "shuangpin" || schema == "wubi")
+        if (schema == "quanpin" || schema == "shuangpin" || schema == "wubi" || schema == "zhuyin")
         {
             s->schemeGroup->SetValue(schema);
             s->schema = schema;
