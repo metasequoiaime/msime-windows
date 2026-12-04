@@ -61,11 +61,18 @@ void PrepareCandidateTranslationRequest();
 
 std::string g_candidate_translation_scope;
 
+// 键的推导本身在 FanyImeIpc::CandidateTranslationQuery，发请求、组页和重绘判断都走这一个入口，两边的键才一致。
+// 注音候选是原生繁体，没有简体底词，键取它的简体形式（OpenCC）；其余方案的键与转换无关。
+bool CanonicalTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
+{
+    return FanyImeIpc::CandidateTranslationQuery(
+        item, query, [](const std::string &text) { return ChineseConverter::ToSimplified(text); });
+}
+
 // 只认开关打开的那一边：英文候选的译文由英文候选那边的开关管，中文里混输的英文也一样。
-// 键的推导本身在 FanyImeIpc::CandidateTranslationQuery，发请求、组页和重绘判断共用那一份。
 bool BuildTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
 {
-    return FanyImeIpc::CandidateTranslationQuery(item, query) && CandidateTranslationsEnabledFor(query.direction);
+    return CanonicalTranslationQuery(item, query) && CandidateTranslationsEnabledFor(query.direction);
 }
 
 bool IsQuickPhraseInput(const std::string &raw)
@@ -385,7 +392,7 @@ std::string BuildCurrentCandidatePage()
         std::string raw_translation;
         bool dictionary_translation = false;
         EnglishIme::TranslationQuery translation_query;
-        const bool has_query = !translation_page && FanyImeIpc::CandidateTranslationQuery(item, translation_query);
+        const bool has_query = !translation_page && CanonicalTranslationQuery(item, translation_query);
         const bool english_source =
             has_query && translation_query.direction == EnglishIme::TranslationDirection::EnglishToChinese;
         if (has_query && CandidateTranslationsEnabledFor(translation_query.direction))
