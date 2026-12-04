@@ -251,6 +251,28 @@ TEST_CASE(variant_expansion_leaves_every_japanese_candidate_alone)
     }
 }
 
+// 注音方案直接从原生台湾繁体词库出词，不论来源一律原样保留、不经 OpenCC 简转繁与异体展开。
+TEST_CASE(variant_expansion_leaves_every_zhuyin_candidate_alone)
+{
+    for (const auto source :
+         {CandidateSource::Database, CandidateSource::UserDatabase, CandidateSource::Generated,
+          CandidateSource::Fallback, CandidateSource::NeuralDesktop, CandidateSource::NeuralKeyboard,
+          CandidateSource::Collocation, CandidateSource::CloudSuggestion, CandidateSource::AiSuggestion})
+    {
+        WordItem zhuyin("ㄊㄞˊ ㄨㄢ", "台灣", 124258, source, "ㄊㄞˊ ㄨㄢ");
+        zhuyin.scheme = SchemeType::Zhuyin;
+        REQUIRE(FanyImeIpc::VariantExpansionFor(zhuyin) == FanyImeIpc::VariantExpansion::Unchanged);
+        const auto expanded = Expand({zhuyin});
+        REQUIRE_EQ(expanded.size(), size_t{1});
+        RequireUnchanged(expanded[0], zhuyin);
+    }
+    WordItem cloud("ㄊㄞˊ ㄨㄢ", "台灣", 0, CandidateSource::CloudSuggestion, "ㄊㄞˊ ㄨㄢ");
+    cloud.scheme = SchemeType::Zhuyin;
+    const FanyImeIpc::CandidateSpellingSettings settings{FakeIndex(), FanyImeIpc::TraditionalRegion::Taiwan, true,
+                                                         SchemeType::Zhuyin, false};
+    RequireUnchanged(FanyImeIpc::WithFirstTraditionalSpellingOf(cloud, settings), cloud);
+}
+
 // 去重只在填了 output_text 的项之间比；原样保留的来源不参与，也不会被删。
 TEST_CASE(variant_expansion_does_not_deduplicate_against_sources_it_keeps_unchanged)
 {
@@ -599,8 +621,9 @@ TEST_CASE(async_insertion_without_conversion_compares_words_only)
     WordItem fu("fu", "复", 8);
     fu.output_text = "復";
     const std::vector<WordItem> items = {tai, fu};
-    for (const auto &settings : {Settings(false), Settings(true, SchemeType::JapaneseRomaji),
-                                 Settings(true, SchemeType::Quanpin, /*radical_candidate_list=*/true)})
+    for (const auto &settings :
+         {Settings(false), Settings(true, SchemeType::JapaneseRomaji), Settings(true, SchemeType::Zhuyin),
+          Settings(true, SchemeType::Quanpin, /*radical_candidate_list=*/true)})
     {
         for (const auto source : kAsyncSources)
         {

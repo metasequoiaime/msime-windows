@@ -1,4 +1,4 @@
-"""构建流程：按 Rust 构建器的阶段顺序生成四个产物，写清单与校验和，整套检查通过后再替换 MetasequoiaImeDict/out/。"""
+"""构建流程：按 Rust 构建器的阶段顺序生成四个产物和注音词库，写清单与校验和，整套检查通过后再替换 MetasequoiaImeDict/out/。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import english_db, inputs, japanese_model, others_db, pinyin_db, symbols_db, textutil
+from . import english_db, inputs, japanese_model, others_db, pinyin_db, symbols_db, textutil, zhuyin_db
 
 ROOT = Path(__file__).resolve().parents[2]
 DICT_ROOT = ROOT / "MetasequoiaImeDict"
@@ -25,6 +25,9 @@ REPOSITORY = "metasequoiaime/msime-dictionary"
 
 # 随产物放在 out/ 里的声明：Mozc 要求分发模型时附上 README 与 LICENSE，SCOWL 要求每份拷贝附上它的版权声明。
 NOTICE_FILES = ("mozc_dictionary_oss_README.txt", "mozc_LICENSE.txt", "scowl_Copyright.txt")
+# 注音词库还不在产品锁的 dict-* Release 里，所以不进 dictionary-manifest.json（DESKTOP_FILES 要求文件集合完全一致），
+# 只由 local-dictionary.json 的摘要覆盖；安装包在 out/ 里找到它才带上。
+OPTIONAL_FILES = (zhuyin_db.DATABASE_NAME, zhuyin_db.LICENSE_NAME)
 
 _spec = importlib.util.spec_from_file_location("dictionary_product", ROOT / "scripts" / "dictionary_product.py")
 _product = importlib.util.module_from_spec(_spec)
@@ -221,12 +224,30 @@ def build_japanese(source: inputs.Inputs, path: Path, stage: Stages) -> None:
     stage("japanese-model", model)
 
 
+def build_zhuyin(source: inputs.Inputs, path: Path, stage: Stages) -> None:
+    def dictionary():
+        rows = []
+        for relative in (zhuyin_db.PHRASES, zhuyin_db.CHARACTERS, zhuyin_db.SUPPLEMENT):
+            rows.extend(zhuyin_db.parse_rows(textutil.read(source.source(relative)), relative))
+        occurrences = zhuyin_db.parse_occurrences(textutil.read(source.source(zhuyin_db.OCCURRENCES)),
+                                                  zhuyin_db.OCCURRENCES)
+        data = zhuyin_db.build_dictionary(rows, occurrences)
+        zhuyin_db.write(data, path, zhuyin_db.source_commit(source.dictionary))
+        return (f"{len(data.syllables)} syllables, {len(data.entries)} entries ({data.filled} weighed by phrase.occ "
+                f"at {data.occurrence_scale} each, {data.capped} capped; {data.reordered} keys reordered)")
+
+    stage("zhuyin", dictionary)
+    textutil.freeze(path)
+
+
 def build_all(source: inputs.Inputs, staging: Path) -> None:
     stage = Stages()
     build_msime(source, staging / "msime.db", stage)
     copyright_text = build_english(source, staging / "english.db", staging / "msime.db", stage)
     build_others(source, staging / "others.db", stage)
     build_japanese(source, staging / "dict_japanese.dat", stage)
+    build_zhuyin(source, staging / zhuyin_db.DATABASE_NAME, stage)
+    shutil.copyfile(zhuyin_db.LICENSE_SOURCE, staging / zhuyin_db.LICENSE_NAME)
     shutil.copyfile(source.source(japanese_model.NOTICE), staging / "mozc_dictionary_oss_README.txt")
     shutil.copyfile(source.source(japanese_model.LICENSE), staging / "mozc_LICENSE.txt")
     (staging / "scowl_Copyright.txt").write_bytes(copyright_text)
@@ -252,6 +273,7 @@ def check_outputs(directory: Path) -> None:
     with (directory / "dict_japanese.dat").open("rb") as model:
         if model.read(8) != japanese_model.MAGIC:
             raise ValueError("dict_japanese.dat 头部不是 MSJPDT1")
+    zhuyin_db.verify(directory / zhuyin_db.DATABASE_NAME)
 
 
 def write_manifests(directory: Path, commit: str, dirty: bool, msime_commit: str) -> None:
@@ -281,7 +303,7 @@ def write_manifests(directory: Path, commit: str, dirty: bool, msime_commit: str
                                                     encoding="utf-8")
     _product.verify_product(directory, "desktop")
 
-    outputs = sorted(set(_product.DESKTOP_FILES) | set(NOTICE_FILES) | {_product.MANIFEST_NAME})
+    outputs = sorted(set(_product.DESKTOP_FILES) | set(NOTICE_FILES) | set(OPTIONAL_FILES) | {_product.MANIFEST_NAME})
     (directory / "SHA256SUMS.txt").write_text(
         "".join(f"{inputs.sha256(directory / name)}  {name}\n" for name in outputs), encoding="utf-8")
     marker = {
@@ -301,7 +323,8 @@ def builder_digest() -> str:
     """构建器自身（本目录的 .py 与 inputs.lock.json，加上入口脚本）的摘要：构建规则变了，同一份源数据也要重建。"""
     digest = hashlib.sha256()
     here = Path(__file__).resolve().parent
-    for path in sorted([*here.glob("*.py"), here / "inputs.lock.json", ROOT / "scripts" / "build-dictionary.py"]):
+    for path in sorted([*here.glob("*.py"), here / "inputs.lock.json", zhuyin_db.LICENSE_SOURCE,
+                        ROOT / "scripts" / "build-dictionary.py"]):
         digest.update(path.name.encode("utf-8") + b"\0" + path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
     return digest.hexdigest()
 

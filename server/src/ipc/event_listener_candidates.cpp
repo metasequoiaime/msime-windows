@@ -27,6 +27,7 @@
 #include "engine/quanpin/quanpin_query.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "cloud/cloud_translation.h"
+#include "conversion/chinese_converter.h"
 #include "english/english_ime.h"
 #include "config/ime_config.h"
 #include "ai/jev_candidate_policy.h"
@@ -60,11 +61,18 @@ void PrepareCandidateTranslationRequest();
 
 std::string g_candidate_translation_scope;
 
+// 键的推导本身在 FanyImeIpc::CandidateTranslationQuery，发请求、组页和重绘判断都走这一个入口，两边的键才一致。
+// 注音候选是原生繁体，没有简体底词，键取它的简体形式（OpenCC）；其余方案的键与转换无关。
+bool CanonicalTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
+{
+    return FanyImeIpc::CandidateTranslationQuery(
+        item, query, [](const std::string &text) { return ChineseConverter::ToSimplified(text); });
+}
+
 // 只认开关打开的那一边：英文候选的译文由英文候选那边的开关管，中文里混输的英文也一样。
-// 键的推导本身在 FanyImeIpc::CandidateTranslationQuery，发请求、组页和重绘判断共用那一份。
 bool BuildTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
 {
-    return FanyImeIpc::CandidateTranslationQuery(item, query) && CandidateTranslationsEnabledFor(query.direction);
+    return CanonicalTranslationQuery(item, query) && CandidateTranslationsEnabledFor(query.direction);
 }
 
 bool IsQuickPhraseInput(const std::string &raw)
@@ -384,7 +392,7 @@ std::string BuildCurrentCandidatePage()
         std::string raw_translation;
         bool dictionary_translation = false;
         EnglishIme::TranslationQuery translation_query;
-        const bool has_query = !translation_page && FanyImeIpc::CandidateTranslationQuery(item, translation_query);
+        const bool has_query = !translation_page && CanonicalTranslationQuery(item, translation_query);
         const bool english_source =
             has_query && translation_query.direction == EnglishIme::TranslationDirection::EnglishToChinese;
         if (has_query && CandidateTranslationsEnabledFor(translation_query.direction))
@@ -830,6 +838,15 @@ std::pair<std::string, std::string> RankingKeysForCandidate(const WordItem &item
             item.pinyin.empty() && g_inputSession ? g_inputSession->get_pinyin_sequence() : item.pinyin;
         return {WubiRankingContextKey(key), item.pinyin};
     }
+    if (item.scheme == SchemeType::Zhuyin)
+    {
+        const std::string key =
+            !item.canonical_pinyin.empty()
+                ? item.canonical_pinyin
+                : (!item.pinyin.empty() ? item.pinyin
+                                        : (g_inputSession ? g_inputSession->get_pinyin_sequence() : std::string{}));
+        return {"zhuyin:" + key, key};
+    }
     const std::string context_key = CurrentRankingContextKey();
     return {context_key, CandidateDatabaseKey(item, context_key)};
 }
@@ -1261,9 +1278,9 @@ bool RespellCandidatesForCharacterSetChange()
     if (!g_inputSession || Global::candidate_ui.items.empty() || IsCandidateSubPageActive() ||
         g_candidate_list_character_set == GetConfiguredCharacterSet())
         return false;
-    if (!FanyImeIpc::CandidateListFollowsCharacterSet(
-            /*japanese_scheme=*/g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji,
-            /*radical_candidate_list=*/IsRadicalCandidateListActive(), /*english_input_mode=*/g_english_input_mode))
+    if (!FanyImeIpc::CandidateListFollowsCharacterSet(g_inputSession->current_scheme_type(),
+                                                      /*radical_candidate_list=*/IsRadicalCandidateListActive(),
+                                                      /*english_input_mode=*/g_english_input_mode))
         return false;
     const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();
     if (!owner || !IsPipeActivationCurrent(owner.client_id, owner.activation_epoch))

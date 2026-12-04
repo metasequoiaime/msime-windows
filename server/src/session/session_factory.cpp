@@ -36,6 +36,8 @@ std::string ResolveEffectiveBackend(std::string configured_backend, SchemeType s
             return "engine-wubi";
         case SchemeType::JapaneseRomaji:
             return "engine-japanese-romaji";
+        // SchemeType::Zhuyin has no session backend yet: ZhuyinScheme and its session wiring land together with the
+        // settings and TSF integration. Until then it resolves like any unknown scheme.
         default:
             throw std::runtime_error("Unknown input scheme.");
         }

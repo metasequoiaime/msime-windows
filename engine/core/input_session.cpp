@@ -1353,7 +1353,8 @@ std::optional<std::string> InputSession::learn_candidate(std::size_t index)
         return std::nullopt;
     }
     if ((selected.source != CandidateSource::Database && selected.source != CandidateSource::UserDatabase) ||
-        engine_.current_scheme_type() == SchemeType::JapaneseRomaji)
+        engine_.current_scheme_type() == SchemeType::JapaneseRomaji ||
+        engine_.current_scheme_type() == SchemeType::Zhuyin)
     {
         return std::nullopt;
     }
@@ -1371,7 +1372,7 @@ KeyResult InputSession::pin_candidate(std::size_t index)
         return {};
     if (source != CandidateSource::EnglishDictionary &&
         ((source != CandidateSource::Database && source != CandidateSource::UserDatabase) ||
-         scheme() == SchemeType::JapaneseRomaji))
+         scheme() == SchemeType::JapaneseRomaji || scheme() == SchemeType::Zhuyin))
         return {};
 
     // Manual pinning is independent of automatic learning preferences and never selects text.
