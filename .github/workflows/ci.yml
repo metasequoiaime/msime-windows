@@ -33,6 +33,13 @@ jobs:
         run: python3 scripts/check-product-lock-contract.py
       - name: Check i18n locale contract
         run: python3 scripts/check-i18n-contract.py
+      # zh-TW.json is generated from zh-CN.json by OpenCC plus i18n/zh-TW-glossary.txt; a hand edit,
+      # or a zh-CN change without regenerating, shows up here as drift.
+      - name: Check zh-TW.json is generated from zh-CN.json
+        run: |
+          python3 -m venv "$RUNNER_TEMP/opencc"
+          "$RUNNER_TEMP/opencc/bin/pip" install --quiet opencc==1.4.2
+          "$RUNNER_TEMP/opencc/bin/python" i18n/sync_zh_tw.py --check
       # The voice activity detector is committed rather than downloaded, and it is executed inside
       # the IME process. The engine's own voice.yml used to re-check its digest; that workflow left
       # with the submodule, so the check moves here rather than disappearing.
