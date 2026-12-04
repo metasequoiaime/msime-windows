@@ -305,20 +305,10 @@ const std::wstring &UiFontFamily()
         }
         return std::wstring(L"Microsoft JhengHei UI");
     }();
-    static const std::wstring enFamily = [] {
-        for (const wchar_t *candidate : {L"Segoe UI Variable", L"Segoe UI", L"Microsoft YaHei"})
-        {
-            if (IsFontInstalled(candidate))
-                return std::wstring(candidate);
-        }
-        return std::wstring(L"Segoe UI");
-    }();
     switch (msime::i18n::GetActiveLocale())
     {
     case msime::i18n::Locale::ZhTw:
         return tcFamily;
-    case msime::i18n::Locale::EnUs:
-        return enFamily;
     case msime::i18n::Locale::ZhCn:
     default:
         return scFamily;

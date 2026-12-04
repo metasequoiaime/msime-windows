@@ -15,7 +15,8 @@ import re
 import sys
 from pathlib import Path
 
-LOCALES = ("zh-CN", "zh-TW", "en-US")
+# 界面只做简体与繁体两种，不做其他语言。
+LOCALES = ("zh-CN", "zh-TW")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$")
 PLACEHOLDER_RE = re.compile(r"(?<!\{)\{([a-zA-Z0-9_.:+-]*)\}(?!\})")
 
@@ -224,10 +225,8 @@ def render_table_cpp(keys: list[str], catalogs: dict[str, dict[str, str]]) -> st
         lines.append("};")
         lines.append("")
 
-    lines.append("extern const char *const *const kUtf8Tables[3] = {")
-    lines.append("    kUtf8_0,")
-    lines.append("    kUtf8_1,")
-    lines.append("    kUtf8_2,")
+    lines.append(f"extern const char *const *const kUtf8Tables[{len(LOCALES)}] = {{")
+    lines.extend(f"    kUtf8_{loc_idx}," for loc_idx in range(len(LOCALES)))
     lines.append("};")
     lines.append("")
 
@@ -240,10 +239,8 @@ def render_table_cpp(keys: list[str], catalogs: dict[str, dict[str, str]]) -> st
         lines.append("};")
         lines.append("")
 
-    lines.append("extern const wchar_t *const *const kUtf16Tables[3] = {")
-    lines.append("    kUtf16_0,")
-    lines.append("    kUtf16_1,")
-    lines.append("    kUtf16_2,")
+    lines.append(f"extern const wchar_t *const *const kUtf16Tables[{len(LOCALES)}] = {{")
+    lines.extend(f"    kUtf16_{loc_idx}," for loc_idx in range(len(LOCALES)))
     lines.append("};")
     lines.append("} // namespace msime::i18n::detail")
     lines.append("")

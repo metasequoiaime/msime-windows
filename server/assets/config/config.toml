@@ -10,7 +10,7 @@ theme = "dark"
 # 通用
 #
 [general]
-# 界面语言：auto（跟随系统）/ zh-CN / zh-TW / en-US
+# 界面语言：auto（跟随系统，繁体中文系统用 zh-TW，其余用 zh-CN）/ zh-CN / zh-TW
 ui_language = "auto"
 # Server 端诊断日志（默认关闭；不记录输入内容或候选文本）
 diagnostic_log = false

@@ -24,19 +24,19 @@ int main()
     CHECK(IsValidConfiguredLanguage("auto"));
     CHECK(IsValidConfiguredLanguage("zh-CN"));
     CHECK(IsValidConfiguredLanguage("zh-TW"));
-    CHECK(IsValidConfiguredLanguage("en-US"));
+    // 界面只做简繁两种：en-US 不是有效值，旧配置里留下的 en-US 按 auto 处理。
+    CHECK(!IsValidConfiguredLanguage("en-US"));
     CHECK(!IsValidConfiguredLanguage("fr-FR"));
 
     CHECK(ParseConfiguredLanguage("auto") == ConfiguredLanguage::Auto);
     CHECK(ParseConfiguredLanguage("zh-CN") == ConfiguredLanguage::ZhCn);
     CHECK(ParseConfiguredLanguage("zh-tw") == ConfiguredLanguage::ZhTw);
-    CHECK(ParseConfiguredLanguage("en-us") == ConfiguredLanguage::EnUs);
+    CHECK(ParseConfiguredLanguage("en-us") == ConfiguredLanguage::Auto);
     CHECK(ParseConfiguredLanguage("invalid") == ConfiguredLanguage::Auto);
 
     CHECK(ConfiguredLanguageToString(ConfiguredLanguage::Auto) == "auto");
     CHECK(ConfiguredLanguageToString(ConfiguredLanguage::ZhCn) == "zh-CN");
     CHECK(ConfiguredLanguageToString(ConfiguredLanguage::ZhTw) == "zh-TW");
-    CHECK(ConfiguredLanguageToString(ConfiguredLanguage::EnUs) == "en-US");
 
     // Windows LANGID resolution
     CHECK(ResolveSystemLangId(0x0404) == Locale::ZhTw); // Taiwan
@@ -60,7 +60,7 @@ int main()
     Locale parsed = Locale::ZhCn;
     CHECK(TryParseLocaleIpcPayload(LocaleToIpcPayload(Locale::ZhCn), parsed) && parsed == Locale::ZhCn);
     CHECK(TryParseLocaleIpcPayload(LocaleToIpcPayload(Locale::ZhTw), parsed) && parsed == Locale::ZhTw);
-    CHECK(TryParseLocaleIpcPayload(LocaleToIpcPayload(Locale::EnUs), parsed) && parsed == Locale::EnUs);
+    CHECK(!TryParseLocaleIpcPayload(L'2', parsed)); // the retired en-US payload
     CHECK(!TryParseLocaleIpcPayload(L'9', parsed));
 
     // tr() / trw() / tr_key() / trw_key()
@@ -74,10 +74,9 @@ int main()
     CHECK(tr_key("nonexistent.key") == nullptr);
     CHECK(trw_key("nonexistent.key") == nullptr);
 
-    // Distinct zh-CN vs zh-TW vs en-US translations
+    // Distinct zh-CN vs zh-TW translations
     CHECK(std::wstring(trw(StringId::tray_settings, Locale::ZhCn)) == L"\x8bbe\x7f6e"); // 设置
     CHECK(std::wstring(trw(StringId::tray_settings, Locale::ZhTw)) == L"\x8a2d\x5b9a"); // 設定
-    CHECK(std::wstring(trw(StringId::tray_settings, Locale::EnUs)) == L"Settings");
 
     // Placeholder formatting
     SetActiveLocale(Locale::ZhTw);
@@ -91,8 +90,10 @@ int main()
     // System locale test override
     SetSystemLocaleOverrideForTests(Locale::ZhTw);
     CHECK(ResolveConfiguredLanguage("auto") == Locale::ZhTw);
-    SetSystemLocaleOverrideForTests(Locale::EnUs);
-    CHECK(ResolveConfiguredLanguage("auto") == Locale::EnUs);
+    SetSystemLocaleOverrideForTests(Locale::ZhCn);
+    CHECK(ResolveConfiguredLanguage("auto") == Locale::ZhCn);
+    SetSystemLocaleOverrideForTests(Locale::ZhTw);
+    CHECK(ResolveConfiguredLanguage("en-US") == Locale::ZhTw); // stale en-US follows the system like auto
     CHECK(ResolveConfiguredLanguage("zh-CN") == Locale::ZhCn);
     ClearSystemLocaleOverrideForTests();
 

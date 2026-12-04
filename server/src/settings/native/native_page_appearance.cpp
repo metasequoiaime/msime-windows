@@ -729,7 +729,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
                              {"auto", msime::i18n::trw(msime::i18n::StringId::settings_language_option_auto)},
                              {"zh-CN", msime::i18n::trw(msime::i18n::StringId::settings_language_option_zh_cn)},
                              {"zh-TW", msime::i18n::trw(msime::i18n::StringId::settings_language_option_zh_tw)},
-                             {"en-US", msime::i18n::trw(msime::i18n::StringId::settings_language_option_en_us)},
                          }));
         column->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_language_row_title),
                             msime::i18n::trw(msime::i18n::StringId::settings_language_row_desc), std::move(dropdown)));

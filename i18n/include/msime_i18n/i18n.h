@@ -11,11 +11,11 @@
 namespace msime::i18n
 {
 
+// 界面只做简体与繁体两种：没有英文界面，旧配置里的 en-US 按 auto 处理。
 enum class Locale : std::uint8_t
 {
     ZhCn = 0,
     ZhTw = 1,
-    EnUs = 2,
 };
 
 enum class ConfiguredLanguage : std::uint8_t
@@ -23,7 +23,6 @@ enum class ConfiguredLanguage : std::uint8_t
     Auto = 0,
     ZhCn = 1,
     ZhTw = 2,
-    EnUs = 3,
 };
 
 bool IsValidConfiguredLanguage(std::string_view value) noexcept;
@@ -50,7 +49,7 @@ std::string_view ActiveLocaleTag() noexcept;
 const wchar_t *LocaleTagW(Locale locale) noexcept;
 const wchar_t *ActiveLocaleTagW() noexcept;
 
-// DirectWrite locale name ("zh-CN", "zh-TW", "en-US") for proper CJK glyph variant selection.
+// DirectWrite locale name ("zh-CN", "zh-TW") for proper CJK glyph variant selection.
 const wchar_t *DirectWriteLocale(Locale locale) noexcept;
 const wchar_t *ActiveDirectWriteLocale() noexcept;
 
@@ -62,7 +61,7 @@ const wchar_t *PreferredUiFontFamily() noexcept;
 const wchar_t *PreferredSansFallbackFontFamily(Locale locale) noexcept;
 const wchar_t *PreferredSansFallbackFontFamily() noexcept;
 
-// IPC wire payload helpers ("0" = zh-CN, "1" = zh-TW, "2" = en-US).
+// IPC wire payload helpers ("0" = zh-CN, "1" = zh-TW).
 wchar_t LocaleToIpcPayload(Locale locale) noexcept;
 bool TryParseLocaleIpcPayload(wchar_t payload, Locale &out) noexcept;
 

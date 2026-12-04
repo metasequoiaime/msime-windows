@@ -1197,7 +1197,6 @@
   "settings.input.s_fb0fe76b": "請填寫 SecretId 和 SecretKey 後使用雲端翻譯",
   "settings.input.s_fdbd6bf0": "新世紀五筆",
   "settings.language.option_auto": "跟隨系統",
-  "settings.language.option_en_us": "English",
   "settings.language.option_zh_cn": "簡體中文",
   "settings.language.option_zh_tw": "繁體中文（台灣）",
   "settings.language.row_desc": "切換設定視窗、系統匣、懸浮工具列與面板的介面語言，無需重新啟動",

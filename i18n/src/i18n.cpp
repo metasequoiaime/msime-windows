@@ -20,13 +20,13 @@ namespace msime::i18n
 namespace detail
 {
 extern const char *const kStringKeys[];
-extern const char *const *const kUtf8Tables[3];
-extern const wchar_t *const *const kUtf16Tables[3];
+extern const char *const *const kUtf8Tables[2];
+extern const wchar_t *const *const kUtf16Tables[2];
 } // namespace detail
 
 namespace
 {
-constexpr std::size_t kLocaleCount = 3;
+constexpr std::size_t kLocaleCount = 2;
 constexpr std::uint8_t kNoSystemLocaleOverride = 0xFFu;
 std::atomic<std::uint8_t> g_active_locale{static_cast<std::uint8_t>(Locale::ZhCn)};
 std::atomic<std::uint8_t> g_system_locale_override{kNoSystemLocaleOverride};
@@ -192,7 +192,7 @@ std::basic_string<CharT> FormatNamedImpl(
 bool IsValidConfiguredLanguage(std::string_view value) noexcept
 {
     return EqualsIgnoreCaseAscii(value, "auto") || EqualsIgnoreCaseAscii(value, "zh-CN") ||
-           EqualsIgnoreCaseAscii(value, "zh-TW") || EqualsIgnoreCaseAscii(value, "en-US");
+           EqualsIgnoreCaseAscii(value, "zh-TW");
 }
 
 ConfiguredLanguage ParseConfiguredLanguage(std::string_view value) noexcept
@@ -207,11 +207,6 @@ ConfiguredLanguage ParseConfiguredLanguage(std::string_view value) noexcept
     {
         return ConfiguredLanguage::ZhTw;
     }
-    if (EqualsIgnoreCaseAscii(value, "en-US") || EqualsIgnoreCaseAscii(value, "en_US") ||
-        EqualsIgnoreCaseAscii(value, "en"))
-    {
-        return ConfiguredLanguage::EnUs;
-    }
     return ConfiguredLanguage::Auto;
 }
 
@@ -223,8 +218,6 @@ std::string_view ConfiguredLanguageToString(ConfiguredLanguage language) noexcep
         return "zh-CN";
     case ConfiguredLanguage::ZhTw:
         return "zh-TW";
-    case ConfiguredLanguage::EnUs:
-        return "en-US";
     case ConfiguredLanguage::Auto:
     default:
         return "auto";
@@ -237,9 +230,7 @@ Locale ResolveSystemLangId(std::uint16_t lang_id) noexcept
     // (0x0C04), Macau (0x1404), zh-Hant (0x7C04).
     if (lang_id == 0x0404u || lang_id == 0x0C04u || lang_id == 0x1404u || lang_id == 0x7C04u)
         return Locale::ZhTw;
-    // Simplified Chinese regions and any other OS language fall back to zh-CN so
-    // existing users on English/Japanese Windows keep Chinese UI unless they
-    // explicitly pick en-US.
+    // Simplified Chinese regions and any other OS language (English, Japanese, ...) use zh-CN.
     return Locale::ZhCn;
 }
 
@@ -251,8 +242,6 @@ Locale ResolveConfiguredLanguage(ConfiguredLanguage language) noexcept
         return Locale::ZhCn;
     case ConfiguredLanguage::ZhTw:
         return Locale::ZhTw;
-    case ConfiguredLanguage::EnUs:
-        return Locale::EnUs;
     case ConfiguredLanguage::Auto:
     default: {
         const auto overridden = g_system_locale_override.load(std::memory_order_relaxed);
@@ -306,8 +295,6 @@ std::string_view LocaleTag(Locale locale) noexcept
     {
     case Locale::ZhTw:
         return "zh-TW";
-    case Locale::EnUs:
-        return "en-US";
     case Locale::ZhCn:
     default:
         return "zh-CN";
@@ -325,8 +312,6 @@ const wchar_t *LocaleTagW(Locale locale) noexcept
     {
     case Locale::ZhTw:
         return L"zh-TW";
-    case Locale::EnUs:
-        return L"en-US";
     case Locale::ZhCn:
     default:
         return L"zh-CN";
@@ -364,8 +349,6 @@ const wchar_t *PreferredUiFontFamily(Locale locale) noexcept
     {
     case Locale::ZhTw:
         return L"Microsoft JhengHei UI";
-    case Locale::EnUs:
-        return L"Segoe UI";
     case Locale::ZhCn:
     default:
         return L"Microsoft YaHei UI";
@@ -383,8 +366,6 @@ const wchar_t *PreferredSansFallbackFontFamily(Locale locale) noexcept
     {
     case Locale::ZhTw:
         return L"Noto Sans TC";
-    case Locale::EnUs:
-        return L"Segoe UI";
     case Locale::ZhCn:
     default:
         return L"Noto Sans SC";
@@ -402,8 +383,6 @@ wchar_t LocaleToIpcPayload(Locale locale) noexcept
     {
     case Locale::ZhTw:
         return L'1';
-    case Locale::EnUs:
-        return L'2';
     case Locale::ZhCn:
     default:
         return L'0';
@@ -419,9 +398,6 @@ bool TryParseLocaleIpcPayload(wchar_t payload, Locale &out) noexcept
         return true;
     case L'1':
         out = Locale::ZhTw;
-        return true;
-    case L'2':
-        out = Locale::EnUs;
         return true;
     default:
         return false;

@@ -1197,7 +1197,6 @@
   "settings.input.s_fb0fe76b": "请填写 SecretId 和 SecretKey 后使用云端翻译",
   "settings.input.s_fdbd6bf0": "新世纪五笔",
   "settings.language.option_auto": "跟随系统",
-  "settings.language.option_en_us": "English",
   "settings.language.option_zh_cn": "简体中文",
   "settings.language.option_zh_tw": "繁體中文（台灣）",
   "settings.language.row_desc": "切换设置窗口、系统托盘、悬浮工具栏与面板的界面语言，无需重启",

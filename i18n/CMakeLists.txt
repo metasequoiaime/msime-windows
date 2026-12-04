@@ -12,7 +12,6 @@ if(NOT TARGET msime_i18n)
     set(MSIME_I18N_LOCALE_FILES
         "${MSIME_I18N_LOCALES_DIR}/zh-CN.json"
         "${MSIME_I18N_LOCALES_DIR}/zh-TW.json"
-        "${MSIME_I18N_LOCALES_DIR}/en-US.json"
     )
 
     # Reconfigure automatically when locale JSON files or the generator change so

@@ -2,7 +2,7 @@
 """CI contract validation for i18n/locales/*.json.
 
 Checks:
-  1. Key syntax, key parity, and placeholder parity across zh-CN, zh-TW, en-US.
+  1. Key syntax, key parity, and placeholder parity across zh-CN and zh-TW (the UI ships only these two).
   2. No empty values (unless explicitly empty in zh-CN).
   3. zh-TW authenticity guard: rejects leftover Simplified Chinese characters and
      Mainland China UI terminology (e.g., 设置/默认/窗口/提示词/词库/光标/悬浮/托盘/剪贴板).
@@ -299,7 +299,7 @@ def main() -> int:
     for key in keys:
         base_val = catalogs["zh-CN"][key]
         if base_val != "":
-            for loc in ("zh-TW", "en-US"):
+            for loc in generate.LOCALES[1:]:
                 if catalogs[loc][key] == "":
                     issues.append(f"{loc}.json '{key}' is unexpectedly empty")
 
