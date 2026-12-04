@@ -7,12 +7,13 @@
 //   V123        一百二十三、壹佰贰拾叁……
 //   V123.45     壹佰贰拾叁元肆角伍分……
 //   V1+2*3      7
+//   V2^10       1024（乘方是 ^，不是 **；% 是取余）
 //
 // 双拼和五笔只认大写 V（小写 v 是双拼的编码键，也是五笔的码字，五笔下 v+数字是选词）；全拼大小写
 // 都认，全拼里 v 不会出现在开头。小写 v 只有后面接了数字或左括号才算 V 模式，vip 这类输入照旧走
 // 拼音和英文混输。
 //
-// 进了 V 模式后，数字和 . + - * / ( ) ** 都是编码键，数字不再选词：字母是选词键，a/A 是第一个候选、
+// 进了 V 模式后，数字和 . + - * / % ^ ( ) 都是编码键，数字不再选词：字母是选词键，a/A 是第一个候选、
 // b/B 第二个，依此类推，空格上屏高亮的那个。Shift+数字不再是选词键，Shift+4 打出的 ￥ 直接上屏货币格式
 // 大写的金额（见 IsCurrencySymbol），回车（含小键盘回车）直接上屏算术结果。
 //
@@ -36,11 +37,11 @@ template <typename Char> constexpr bool IsDigit(Char ch)
     return ch >= Char('0') && ch <= Char('9');
 }
 
-// 算式里除数字以外的字符。
+// 算式里除数字以外的字符，与 Rust 版 expression.rs 的 SPELLING_SYMBOLS 是同一张表：^ 是乘方，% 是取余。
 template <typename Char> constexpr bool IsOperator(Char ch)
 {
     return ch == Char('.') || ch == Char('+') || ch == Char('-') || ch == Char('*') || ch == Char('/') ||
-           ch == Char('(') || ch == Char(')');
+           ch == Char('%') || ch == Char('^') || ch == Char('(') || ch == Char(')');
 }
 
 template <typename Char> constexpr bool IsInputChar(Char ch)
