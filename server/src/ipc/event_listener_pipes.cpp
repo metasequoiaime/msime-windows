@@ -1,6 +1,5 @@
 // 命名管道服务端：各管道的监听线程、主管道客户端的握手与事件路由，以及关停时唤醒监听。
 #include "ipc/event_listener_internal.h"
-#include "msime_i18n/i18n.h"
 #include <Windows.h>
 #include <namedpipeapi.h>
 #include <string>
@@ -935,9 +934,6 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
             SendToTsfWorkerThreadClientViaNamedpipe(
                 hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged,
                 GetConfiguredAiAssistant().enabled ? L"1" : L"0");
-            SendToTsfWorkerThreadClientViaNamedpipe(
-                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::UiLanguageChanged,
-                std::wstring(1, msime::i18n::LocaleToIpcPayload(msime::i18n::GetActiveLocale())));
         }
     }
 

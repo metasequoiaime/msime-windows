@@ -1,5 +1,4 @@
 #include "settings/sync_service.h"
-#include "msime_i18n/i18n.h"
 
 #include "settings/sync_merge.h"
 #include "settings/user_data_backup.h"
@@ -248,13 +247,13 @@ bool SyncService::WriteDeviceInfo(const DeviceInfo &info, std::string &message)
         std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
         if (!file)
         {
-            message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_2646ecc4);
+            message = "无法写入设备信息";
             return false;
         }
         file << json.str();
         if (!file)
         {
-            message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_2646ecc4);
+            message = "无法写入设备信息";
             return false;
         }
     }
@@ -283,7 +282,7 @@ bool SyncService::ReadDeviceInfo(const std::string &device_id, DeviceInfo &info,
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     if (text.empty())
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_8a27b4c9);
+        message = "设备信息为空";
         return false;
     }
     info.device_id = device_id;
@@ -341,12 +340,12 @@ UploadResult SyncService::Upload(const ArchiveBuilder &build_archive, const Prog
     UploadResult result;
     if (device_id_.empty())
     {
-        result.message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_0b88843a);
+        result.message = "没有可用的设备标识";
         return result;
     }
     if (!build_archive)
     {
-        result.message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_ff4d05a7);
+        result.message = "缺少归档生成器";
         return result;
     }
     const std::string revision = MakeRevision();
@@ -387,13 +386,13 @@ UploadResult SyncService::Upload(const ArchiveBuilder &build_archive, const Prog
     {
         result.ok = true;
         result.revision = revision;
-        result.message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_sync_s_c32833e3)) + info_message;
+        result.message = "快照已上传，但设备信息更新失败：" + info_message;
         return result;
     }
     PruneSnapshots(device_id_, revision);
     result.ok = true;
     result.revision = revision;
-    result.message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_18c5a59a);
+    result.message = "已上传备份快照";
     return result;
 }
 
@@ -455,13 +454,12 @@ DownloadResult SyncService::Download(const std::string &device_id, const Progres
     }
     if (!target)
     {
-        result.message = device_id.empty() ? msime::i18n::tr(msime::i18n::StringId::backend_sync_s_dacc07b7)
-                                           : msime::i18n::tr(msime::i18n::StringId::backend_sync_s_5eea9f8f);
+        result.message = device_id.empty() ? "云端没有其他设备的备份" : "云端没有这台设备的备份";
         return result;
     }
     if (target->revision.empty() || !SafeRevision(target->revision))
     {
-        result.message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_f6fd0478);
+        result.message = "这台设备没有可下载的快照";
         return result;
     }
     const std::filesystem::path archive =
@@ -491,13 +489,12 @@ DownloadResult SyncService::Download(const std::string &device_id, const Progres
     if (!SettingsUserDataBackup::Validate(archive, validate_message))
     {
         std::filesystem::remove(archive, error);
-        result.message =
-            std::string(msime::i18n::tr(msime::i18n::StringId::backend_sync_s_42994e53)) + validate_message;
+        result.message = "云端备份已损坏：" + validate_message;
         return result;
     }
     result.ok = true;
     result.archive = archive;
-    result.message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_477ad040);
+    result.message = "已下载备份";
     return result;
 }
 
@@ -505,7 +502,7 @@ bool SyncService::Probe(std::string &message)
 {
     if (!store_)
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_79cfd78b);
+        message = "未配置同步目标";
         return false;
     }
     if (!store_->Probe(message))
@@ -513,7 +510,7 @@ bool SyncService::Probe(std::string &message)
     // 成功时也留一句话：设置页把回执正文原样写进状态行，空字符串会让「测试连接」
     // 看起来像按钮没反应。
     if (message.empty())
-        message = msime::i18n::tr(msime::i18n::StringId::backend_sync_s_b87308a9);
+        message = "连接正常，凭据可用。";
     return true;
 }
 } // namespace user_data_sync

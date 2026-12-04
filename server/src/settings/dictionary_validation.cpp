@@ -1,5 +1,4 @@
 #include "dictionary_validation.h"
-#include "msime_i18n/i18n.h"
 
 #include "ipc/ipc_protocol_limits.h"
 #include "utils/common_utils.h"
@@ -224,7 +223,7 @@ bool ParseCodedImportLine(const std::string &line, std::string &word, std::strin
     }
     if (fields.size() != 2 && fields.size() != 3)
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_a1f867f1);
+        message = "格式错误，应为：词语<Tab>编码[<Tab>权重]";
         return false;
     }
 
@@ -232,7 +231,7 @@ bool ParseCodedImportLine(const std::string &line, std::string &word, std::strin
     code = fields[1];
     if (word.empty() || code.empty())
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_c2e2e123);
+        message = "词语和编码不能为空";
         return false;
     }
     if (fields.size() == 2)
@@ -249,7 +248,7 @@ bool ParseCodedImportLine(const std::string &line, std::string &word, std::strin
     }
     if (!std::all_of(weight_text.begin(), weight_text.end(), [](unsigned char ch) { return std::isdigit(ch); }))
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_a8c274f8);
+        message = "权重必须是非负整数";
         return false;
     }
     try
@@ -259,7 +258,7 @@ bool ParseCodedImportLine(const std::string &line, std::string &word, std::strin
     }
     catch (...)
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d8d250d5);
+        message = "权重数值无效";
         return false;
     }
 }

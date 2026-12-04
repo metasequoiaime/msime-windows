@@ -1,5 +1,4 @@
 #include "settings/native/native_page_voice_fields.h"
-#include "msime_i18n/i18n.h"
 
 #include "ai/ai_provider_store.h"
 #include "config/ai_provider.h"
@@ -975,7 +974,7 @@ CredentialTest::CredentialTest(PageContext &context, std::shared_ptr<PlainButton
         Finish();
         if (!configMatches)
         {
-            status_->Set(msime::i18n::trw(msime::i18n::StringId::settings_input_s_71283656), "");
+            status_->Set(L"配置已变更，请重新测试", "");
             return;
         }
         status_->Set(Widen(message.value("message", std::string())), message.value("ok", false) ? "success" : "error");
@@ -995,11 +994,11 @@ void CredentialTest::Start()
         if (pendingId_ != requestId)
             return;
         Finish();
-        status_->Set(msime::i18n::trw(msime::i18n::StringId::settings_input_s_7e0d1d3d), "error");
+        status_->Set(L"测试超时，请重试", "error");
     });
     button_->SetDisabled(true);
-    button_->SetText(msime::i18n::trw(msime::i18n::StringId::settings_input_s_49562bf1));
-    status_->Set(msime::i18n::trw(msime::i18n::StringId::settings_input_s_ca069145), "pending");
+    button_->SetText(L"测试中…");
+    status_->Set(L"正在连接服务，请稍候…", "pending");
     context_->model.Post("apiCredentialTest",
                          Json{{"requestId", pendingId_}, {"service", pendingService_}, {"config", pendingSnapshot_}});
 }
@@ -1191,24 +1190,18 @@ std::wstring AiDefaultModel(const std::string &provider)
 namespace
 {
 // 内置服务商的显示名。注册表里内置项的 name 就是 id，所以这里单独维护一份。
-// 不缓存已翻译的指针，每次按当前语言解析，确保免重启切换语言后立即同步。
-std::map<std::string, std::wstring> BuiltinAiNames()
+const std::map<std::string, std::wstring> &BuiltinAiNames()
 {
-    return {
-        {"deepseek", L"DeepSeek"},
-        {"openai", L"OpenAI"},
-        {"siliconflow", L"SiliconFlow"},
-        {"groq", L"Groq"},
-        {"minimax", L"MiniMax"},
-        {"moonshot", L"Moonshot Kimi"},
-        {"zhipu", msime::i18n::trw(msime::i18n::StringId::settings_voice_s_5e4d6369)},
-        {"dashscope", msime::i18n::trw(msime::i18n::StringId::settings_voice_s_b1663a13)},
-        {"volcengine", msime::i18n::trw(msime::i18n::StringId::settings_voice_s_8d0a89d2)},
-        {"openrouter", L"OpenRouter"},
-        {"ollama", L"Ollama"},
-        {"custom", msime::i18n::trw(msime::i18n::StringId::settings_voice_s_9d9ec9f0)},
+    static const std::map<std::string, std::wstring> names{
+        {"deepseek", L"DeepSeek"},       {"openai", L"OpenAI"},
+        {"siliconflow", L"SiliconFlow"}, {"groq", L"Groq"},
+        {"minimax", L"MiniMax"},         {"moonshot", L"Moonshot Kimi"},
+        {"zhipu", L"智谱 GLM"},          {"dashscope", L"通义千问"},
+        {"volcengine", L"火山方舟"},     {"openrouter", L"OpenRouter"},
+        {"ollama", L"Ollama"},           {"custom", L"自定义接口"},
         {"jev", L"Jev (TypeSafe)"},
     };
+    return names;
 }
 
 // 出厂默认值来自 ai_provider_store，配置层与设置页读同一份表。
@@ -1257,9 +1250,8 @@ std::wstring AiProviderLabel(const std::string &provider, const Json *providers)
         if (!text.empty() && text != provider)
             return Widen(text);
     }
-    const auto names = BuiltinAiNames();
-    const auto known = names.find(provider);
-    return known != names.end() ? known->second : Widen(provider);
+    const auto known = BuiltinAiNames().find(provider);
+    return known != BuiltinAiNames().end() ? known->second : Widen(provider);
 }
 
 std::vector<std::pair<std::string, std::wstring>> AiProviderChoices(const Json *providers, const std::string &mode)
@@ -1269,8 +1261,7 @@ std::vector<std::pair<std::string, std::wstring>> AiProviderChoices(const Json *
         // Jev 是另一种联想模式，不参与生成式服务商列表。
         return id == "jev" && mode == "generate";
     };
-    const auto names = BuiltinAiNames();
-    for (const auto &[id, name] : names)
+    for (const auto &[id, name] : BuiltinAiNames())
     {
         if (skip(id))
             continue;
@@ -1283,7 +1274,7 @@ std::vector<std::pair<std::string, std::wstring>> AiProviderChoices(const Json *
             if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_string())
                 continue;
             const std::string id = entry["id"].get<std::string>();
-            if (id.empty() || skip(id) || names.count(id) != 0)
+            if (id.empty() || skip(id) || BuiltinAiNames().count(id) != 0)
                 continue;
             choices.emplace_back(id, AiProviderLabel(id, providers));
         }

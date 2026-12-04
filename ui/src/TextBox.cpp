@@ -2,6 +2,7 @@
 
 #include "DebugLog.h"
 #include "msimeui/DeviceResources.h"
+#include "msimeui/Fonts.h"
 #include "msimeui/Theme.h"
 #include "msimeui/Window.h"
 
@@ -177,12 +178,6 @@ void TextBox::SetAppearance(Appearance appearance)
     appearance_ = std::move(appearance);
     ApplyFont();
     RefreshEditorLayout();
-    InvalidateVisual();
-}
-
-void TextBox::SetPlaceholder(std::wstring placeholder)
-{
-    placeholder_ = std::move(placeholder);
     InvalidateVisual();
 }
 
@@ -458,7 +453,8 @@ void TextBox::Render(DeviceResources &deviceResources)
             const float top = PixelsToDips(static_cast<float>(padding.top), dpi);
             const float right = PixelsToDips(static_cast<float>(padding.right), dpi);
             const float bottom = PixelsToDips(static_cast<float>(padding.bottom), dpi);
-            target->DrawTextW(placeholder_.c_str(), static_cast<UINT32>(placeholder_.size()), placeholderFormat,
+            const std::wstring placeholder = DisplayText(placeholder_);
+            target->DrawTextW(placeholder.c_str(), static_cast<UINT32>(placeholder.size()), placeholderFormat,
                               D2D1::RectF(left, top, contentWidth - right, contentHeight - bottom), placeholderBrush,
                               D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }

@@ -2,7 +2,6 @@
 #include "window/candidate_view_model.h"
 #include "ime_config.h"
 #include "config/ime_config_internal.h"
-#include "msime_i18n/i18n.h"
 #include <Windows.h>
 #include <algorithm>
 #include <atomic>
@@ -74,7 +73,6 @@ std::string g_candidate_default_font = "Microsoft YaHei";
 std::vector<std::string> g_candidate_fallback_fonts = {"Noto Sans SC", "Microsoft YaHei"};
 int g_candidate_font_size = 16;
 int g_candidate_window_preedit_font_size = 16;
-std::string g_ui_language = "auto";
 std::atomic_bool g_diagnostic_log_enabled{false};
 std::atomic_bool g_tsf_diagnostic_log_enabled{false};
 // 本机输入统计，默认关闭。关闭是整个统计链路的门控：线程收到帧也只丢弃，
@@ -258,6 +256,7 @@ std::string g_candidate_fixed_badge_style = "paperclip";
 std::string g_candidate_ai_badge_style = "robot";
 std::string g_settings_window_linger = "off";
 bool g_settings_launch_animation = true;
+bool g_settings_traditional = false;
 // 发现新版本时由后台自动下载安装包并校验。出厂关闭：自动下载会占带宽和磁盘，
 // 属于要用户主动打开的行为。
 bool g_auto_download_update = false;
@@ -642,14 +641,6 @@ bool LoadImeConfig()
             if (tbl["input"][entry.key].value_or(false))
                 g_fuzzy_pinyin_rules |= static_cast<std::uint32_t>(entry.rule);
         }
-        {
-            const std::string ui_lang = tbl["general"]["ui_language"].value_or(std::string("auto"));
-            g_ui_language = msime::i18n::IsValidConfiguredLanguage(ui_lang)
-                                ? std::string(msime::i18n::ConfiguredLanguageToString(
-                                      msime::i18n::ParseConfiguredLanguage(ui_lang)))
-                                : std::string("auto");
-            msime::i18n::SetActiveConfiguredLanguage(g_ui_language);
-        }
         g_floating_toolbar_enabled = tbl["general"]["floating_toolbar"].value_or(true);
         g_caret_state_indicator_enabled = tbl["general"]["caret_state_indicator"].value_or(false);
         g_caret_state_indicator_on_focus = tbl["general"]["caret_state_indicator_on_focus"].value_or(false);
@@ -936,6 +927,7 @@ bool LoadImeConfig()
             g_settings_window_linger = IsValidSettingsWindowLinger(linger) ? linger : "off";
         }
         g_settings_launch_animation = tbl["appearance"]["settings_launch_animation"].value_or(true);
+        g_settings_traditional = tbl["appearance"]["settings_traditional"].value_or(false);
         g_auto_download_update = tbl["appearance"]["auto_download_update"].value_or(false);
         {
             const std::string theme_mode = tbl["appearance"]["theme_mode"].value_or(std::string("system"));

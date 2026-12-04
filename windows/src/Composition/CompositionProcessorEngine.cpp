@@ -1,5 +1,4 @@
 #include "Private.h"
-#include "msime_i18n/i18n.h"
 #include "MetasequoiaIME.h"
 #include "CompositionProcessorEngine.h"
 #include "TfInputProcessorProfile.h"
@@ -589,18 +588,15 @@ void CCompositionProcessorEngine::SetupLanguageBar(_In_ ITfThreadMgr *pThreadMgr
     const FanyUtils::LanguageBarVisibility langBar = FanyUtils::ReadConfiguredLanguageBarVisibility();
 
     DWORD dwEnable = 1;
-    CreateLanguageBarButton(
-        dwEnable, GUID_LBI_INPUTMODE, msime::i18n::trw(msime::i18n::StringId::tsf_langbar_ime_mode_desc),
-        msime::i18n::trw(msime::i18n::StringId::tsf_langbar_ime_mode_tooltip), Global::ImeModeOnIcoIndex,
-        Global::ImeModeOffIcoIndex, &_pLanguageBar_IMEMode, isSecureMode);
+    CreateLanguageBarButton(dwEnable, GUID_LBI_INPUTMODE, Global::LangbarImeModeDescription, Global::ImeModeDescription,
+                            Global::ImeModeOnIcoIndex, Global::ImeModeOffIcoIndex, &_pLanguageBar_IMEMode,
+                            isSecureMode);
     CreateLanguageBarButton(dwEnable, Global::MetasequoiaIMEGuidLangBarDoubleSingleByte,
-                            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_fullwidth_desc),
-                            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_fullwidth_tooltip),
+                            Global::LangbarDoubleSingleByteDescription, Global::DoubleSingleByteDescription,
                             Global::DoubleSingleByteOnIcoIndex, Global::DoubleSingleByteOffIcoIndex,
                             &_pLanguageBar_DoubleSingleByte, isSecureMode);
     CreateLanguageBarButton(dwEnable, Global::MetasequoiaIMEGuidLangBarPunctuation,
-                            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_punctuation_desc),
-                            msime::i18n::trw(msime::i18n::StringId::tsf_langbar_punctuation_tooltip),
+                            Global::LangbarPunctuationDescription, Global::PunctuationDescription,
                             Global::PunctuationOnIcoIndex, Global::PunctuationOffIcoIndex, &_pLanguageBar_Punctuation,
                             isSecureMode);
 

@@ -1,6 +1,5 @@
 // 通用功能开关：诊断日志、输入统计、中英与表情混输、候选翻译、云候选、整句联想、各工具模式与剪贴板历史。
 #include "config/ime_config_internal.h"
-#include "msime_i18n/i18n.h"
 #include <atomic>
 #include <string>
 #include "clipboard/clipboard_history.h"
@@ -8,24 +7,6 @@
 #include "statistics/stats_store.h"
 
 using namespace ime_config_detail;
-
-const std::string &GetConfiguredUiLanguage()
-{
-    return g_ui_language;
-}
-
-bool SetConfiguredUiLanguage(const std::string &language)
-{
-    if (!msime::i18n::IsValidConfiguredLanguage(language))
-        return false;
-    const std::string normalized(
-        msime::i18n::ConfiguredLanguageToString(msime::i18n::ParseConfiguredLanguage(language)));
-    if (!WriteConfiguredValue("general", "ui_language", EscapeTomlBasicString(normalized)))
-        return false;
-    g_ui_language = normalized;
-    msime::i18n::SetActiveConfiguredLanguage(g_ui_language);
-    return true;
-}
 
 bool GetConfiguredDiagnosticLogEnabled()
 {

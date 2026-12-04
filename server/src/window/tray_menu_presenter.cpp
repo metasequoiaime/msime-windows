@@ -1,5 +1,4 @@
 #include "window/tray_menu_presenter.h"
-#include "msime_i18n/i18n.h"
 
 #include "config/ime_config.h"
 #include "defines/globals.h"
@@ -56,14 +55,14 @@ constexpr float kItemInset = 4.0f;
 struct SchemeChoice
 {
     const char *name;
-    msime::i18n::StringId label_id;
+    const wchar_t *label;
 };
 
 constexpr SchemeChoice kSchemeChoices[] = {
-    {"quanpin", msime::i18n::StringId::tray_scheme_quanpin},
-    {"shuangpin", msime::i18n::StringId::tray_scheme_shuangpin},
-    {"wubi", msime::i18n::StringId::tray_scheme_wubi},
-    {"zhuyin", msime::i18n::StringId::tray_scheme_zhuyin},
+    {"quanpin", L"全拼"},
+    {"shuangpin", L"双拼"},
+    {"wubi", L"五笔"},
+    {"zhuyin", L"注音（大千）"},
 };
 
 const char kSvgInputScheme[] =
@@ -236,8 +235,7 @@ void TrayMenuPresenter::RebuildScene()
         return item;
     };
 
-    impl_->floatingToggle =
-        addItem(msime::i18n::trw(msime::i18n::StringId::settings_nav_floating_toolbar), kSvgToolbar, true);
+    impl_->floatingToggle = addItem(L"悬浮工具栏", kSvgToolbar, true);
     impl_->floatingToggle->SetOnClick([this]() {
         if (!impl_->floatingToggle)
         {
@@ -250,8 +248,7 @@ void TrayMenuPresenter::RebuildScene()
         }
     });
 
-    impl_->schemeItem =
-        std::make_shared<msimeui::MenuFlyoutItem>(msime::i18n::trw(msime::i18n::StringId::tray_s_98a699fd), true);
+    impl_->schemeItem = std::make_shared<msimeui::MenuFlyoutItem>(L"输入方案", true);
     impl_->schemeItem->SetLeadingSvg(kSvgInputScheme);
     impl_->schemeItem->SetOnHover([this](bool hovered) {
         if (hovered)
@@ -271,7 +268,7 @@ void TrayMenuPresenter::RebuildScene()
         {
             continue;
         }
-        auto item = std::make_shared<msimeui::MenuFlyoutItem>(msime::i18n::trw(choice.label_id), false);
+        auto item = std::make_shared<msimeui::MenuFlyoutItem>(choice.label, false);
         item->SetLeadingSvg(currentScheme == choice.name ? kSvgCheck : kSvgBlank);
         const std::string scheme = choice.name;
         item->SetOnClick([this, scheme]() {
@@ -301,20 +298,15 @@ void TrayMenuPresenter::RebuildScene()
             fn();
         };
     };
-    addItem(msime::i18n::trw(msime::i18n::StringId::tray_s_b0957d5e), kSvgEmoji, false)
-        ->SetOnClick(launch(OpenEmojiPanelApplication));
-    addItem(msime::i18n::trw(msime::i18n::StringId::settings_nav_handwriting), kSvgHandwriting, false)
-        ->SetOnClick(launch(OpenHandwritingPanelApplication));
-    addItem(msime::i18n::trw(msime::i18n::StringId::settings_nav_screenkb), kSvgKeyboard, false)
-        ->SetOnClick(launch(OpenKeyboardPanelApplication));
-    addItem(msime::i18n::trw(msime::i18n::StringId::settings_nav_voice), kSvgVoice, false)->SetOnClick([this]() {
+    addItem(L"表情/符号面板", kSvgEmoji, false)->SetOnClick(launch(OpenEmojiPanelApplication));
+    addItem(L"手写识别板", kSvgHandwriting, false)->SetOnClick(launch(OpenHandwritingPanelApplication));
+    addItem(L"屏幕键盘", kSvgKeyboard, false)->SetOnClick(launch(OpenKeyboardPanelApplication));
+    addItem(L"语音输入", kSvgVoice, false)->SetOnClick([this]() {
         Hide();
         VoiceInput::ToggleRecording();
     });
-    addItem(msime::i18n::trw(msime::i18n::StringId::settings_window_title), kSvgSettings, false)
-        ->SetOnClick(launch(OpenSettingsApplication));
-    addItem(msime::i18n::trw(msime::i18n::StringId::settings_nav_about), kSvgAbout, false)
-        ->SetOnClick(launch(OpenSettingsAboutApplication));
+    addItem(L"设置", kSvgSettings, false)->SetOnClick(launch(OpenSettingsApplication));
+    addItem(L"关于", kSvgAbout, false)->SetOnClick(launch(OpenSettingsAboutApplication));
 
     msimeui::Brush brush;
     brush.fill = impl_->fill;

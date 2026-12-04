@@ -1,5 +1,4 @@
 #include "voice_providers.h"
-#include "msime_i18n/i18n.h"
 
 #include <map>
 
@@ -339,10 +338,10 @@ std::string ResolvePolishModel(const VoiceInputConfig &config)
 const std::vector<PolishPromptPreset> &BuiltinPolishPromptPresets()
 {
     static const std::vector<PolishPromptPreset> presets = {
-        {"cleanup", msime::i18n::StringId::voice_s_879f033d, kCleanupPrompt},
-        {"faithful", msime::i18n::StringId::voice_s_d1fc81f6, kFaithfulPrompt},
-        {"zh2en", msime::i18n::StringId::voice_s_8d3a9608, kZh2enPrompt},
-        {"casual", msime::i18n::StringId::voice_s_98c20a29, kCasualPrompt},
+        {"cleanup", "精炼整理", kCleanupPrompt},
+        {"faithful", "忠实校对", kFaithfulPrompt},
+        {"zh2en", "中翻英", kZh2enPrompt},
+        {"casual", "口语整理", kCasualPrompt},
     };
     return presets;
 }

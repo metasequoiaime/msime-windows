@@ -1,5 +1,4 @@
 #include "settings/native/native_page_dictionary_panel.h"
-#include "msime_i18n/i18n.h"
 #include "settings/foreign_dictionary.h"
 
 #include "msimeui/DeviceResources.h"
@@ -185,22 +184,18 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         options.checkSelected = true;
         sources_ = std::make_shared<Dropdown>(std::vector<DropdownOption>{}, options);
         sources_->SetOnChanged([this](size_t, const DropdownOption &) { SelectSource(); });
-        toggle_ = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_d989e551),
-                                           ButtonKind::Neutral);
+        toggle_ = std::make_shared<Button>(L"停用", ButtonKind::Neutral);
         toggle_->SetOnClick([this]() {
             const Source *source = Selected();
             if (source != nullptr)
                 Post("setSourceEnabled", {{"sourceId", source->id}, {"enabled", !source->enabled}});
         });
-        remove_ = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5be9cbfa),
-                                           ButtonKind::Neutral);
+        remove_ = std::make_shared<Button>(L"删除词库", ButtonKind::Neutral);
         remove_->SetOnClick([this]() {
             if (Selected() == nullptr)
                 return;
             const Source source = *Selected();
-            context_.host.Confirm(std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_8d399102)) +
-                                      Widen(source.name) +
-                                      std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5ec00a0e)),
+            context_.host.Confirm(L"确定删除种子词库“" + Widen(source.name) + L"”吗？其中的词条会一并删除。",
                                   [weak = weak_from_this(), source](bool confirmed) {
                                       if (confirmed)
                                           if (const auto manager = weak.lock())
@@ -223,23 +218,24 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
 
         auto intro = std::make_shared<Column>(0.0f);
         intro->SetPadding({22.0f, 18.0f, 22.0f, 16.0f});
-        intro->Add(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_6ef6a62e),
-                             msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5c8d2575)));
-        auto description = MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_9cf8fecd));
+        intro->Add(
+            MakeTitle(L"种子词库", L"导入其他输入法的词库，每次导入形成独立词库，可整库启停，也可逐条修改、删除"));
+        auto description =
+            MakeDescription(L"支持 Rime、LibIME（fcitx5）词库，每次导入形成一个独立的词库，与个人词库分开保存。"
+                            L"已有的词条会跳过，名称留空时使用文件名");
         description->SetMargin({0.0f, 4.0f, 0.0f, 12.0f});
         intro->Add(description);
 
         std::vector<DropdownOption> options;
         for (const auto &format : ForeignDictionary::Formats())
-            options.push_back({format.label(), format.id});
+            options.push_back({format.label, format.id});
         Dropdown::Options settings;
         settings.minWidth = 200.0f;
         settings.menuAlignLeft = true;
         settings.checkSelected = true;
         formats_ = std::make_shared<Dropdown>(std::move(options), settings);
         formats_->SetSelectedIndex(0);
-        name_ =
-            std::make_shared<DictInput>(kFontBody, msime::i18n::trw(msime::i18n::StringId::settings_dict_s_fac15ae5));
+        name_ = std::make_shared<DictInput>(kFontBody, L"词库名称（可选，留空使用文件名）");
         name_->SetHeight(kSeedControlHeight);
         const auto importFile = [this]() {
             if (entries_)
@@ -247,8 +243,7 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         };
         // 名称框里按 Enter 等于点导入。
         name_->SetOnSubmit(importFile);
-        auto import = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_60e2bcad),
-                                               ButtonKind::Primary);
+        auto import = std::make_shared<Button>(L"导入", ButtonKind::Primary);
         import->SetMinWidth(68.0f);
         import->SetOnClick(importFile);
         // 不换行：Row 换行时不分配 grow，输入框就撑不满。两侧定宽控件加起来不到 300，最窄的窗口也放得下。
@@ -312,8 +307,7 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         toggle_->SetDisabled(source == nullptr);
         remove_->SetDisabled(source == nullptr);
         if (source != nullptr)
-            toggle_->SetText(source->enabled ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_d989e551)
-                                             : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_d4e9ca3d));
+            toggle_->SetText(source->enabled ? L"停用" : L"启用");
     }
 
     void Post(const std::string &action, Json data)
@@ -353,18 +347,12 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         if (!message.value("ok", false))
         {
             if (action != "listSources")
-                context_.host.ShowToast(
-                    Widen(message.value("message",
-                                        std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_09e424b5)))),
-                    false);
+                context_.host.ShowToast(Widen(message.value("message", std::string("操作失败"))), false);
             return;
         }
         if (action != "listSources")
         {
-            context_.host.ShowToast(
-                Widen(message.value("message",
-                                    std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_3c5be5f2)))),
-                true);
+            context_.host.ShowToast(Widen(message.value("message", std::string("操作成功"))), true);
             if (action == "deleteSource")
                 selectedId_.clear();
             RequestSources();
@@ -381,13 +369,9 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
                 source.name = object.value("name", std::string());
                 source.enabled = object.value("enabled", false);
                 source.entryCount = object.value("entryCount", uint64_t{0});
-                options.push_back(
-                    {Widen(source.name) + L"（" + std::to_wstring(source.entryCount) +
-                         std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_a24de91a)) +
-                         (source.enabled ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_25d28431)
-                                         : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_6c7dcbb7)) +
-                         L"）",
-                     source.id});
+                options.push_back({Widen(source.name) + L"（" + std::to_wstring(source.entryCount) + L" 条，" +
+                                       (source.enabled ? L"已启用" : L"已停用") + L"）",
+                                   source.id});
                 items_.push_back(std::move(source));
             }
         }
@@ -422,8 +406,7 @@ VisualPtr MakeExportRow(const std::wstring &label, std::function<void()> onExpor
     TextStyle style;
     style.size = kFontDefault;
     row->Add(std::make_shared<Label>(label, style), 1.0f);
-    auto button = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_18889679),
-                                           ButtonKind::Primary);
+    auto button = std::make_shared<Button>(L"导出", ButtonKind::Primary);
     button->SetMinWidth(68.0f);
     button->SetOnClick(std::move(onExport));
     row->Add(button);
@@ -432,16 +415,12 @@ VisualPtr MakeExportRow(const std::wstring &label, std::function<void()> onExpor
 
 VisualPtr BuildDictionaryPage(PageContext &context)
 {
-    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_dict));
+    PageBuilder page(L"词库");
     auto panel = std::make_shared<DictionaryPanel>(context, DictionaryPanel::Kind::Dictionary);
 
     // .dict-card
     auto cardBody = std::make_shared<Column>(0.0f);
-    auto tabs = std::make_shared<DictTabs>(
-        std::vector<std::wstring>{msime::i18n::trw(msime::i18n::StringId::settings_dict_s_3a4e8335),
-                                  msime::i18n::trw(msime::i18n::StringId::settings_dict_s_03700c76),
-                                  msime::i18n::trw(msime::i18n::StringId::settings_dict_s_4f550070),
-                                  msime::i18n::trw(msime::i18n::StringId::settings_dict_s_46cad4fd)});
+    auto tabs = std::make_shared<DictTabs>(std::vector<std::wstring>{L"全拼词库", L"五笔词库", L"英文词库", L"字母词"});
     cardBody->Add(tabs);
     panel->AddTo(*cardBody);
     auto card = std::make_shared<PageCard>(cardBody, PageCard::Style::DictCard, Thickness{});
@@ -451,11 +430,9 @@ VisualPtr BuildDictionaryPage(PageContext &context)
     TextStyle hansStyle = SectionTitleStyle();
     hansStyle.lineHeight = 1.45f;
     hansStyle.wrap = true;
-    auto hansTitle =
-        std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_e226eeca), hansStyle);
-    IndexSettingTitle(hansTitle, msime::i18n::trw(msime::i18n::StringId::settings_dict_s_e226eeca));
-    auto hansButton = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_60e2bcad),
-                                               ButtonKind::Primary);
+    auto hansTitle = std::make_shared<Label>(L"批量导入纯汉字词组(e.g.人名)到拼音词库", hansStyle);
+    IndexSettingTitle(hansTitle, L"批量导入纯汉字词组(e.g.人名)到拼音词库");
+    auto hansButton = std::make_shared<Button>(L"导入", ButtonKind::Primary);
     hansButton->SetMinWidth(68.0f);
     hansButton->SetOnClick([panel]() { panel->Import("importHans"); });
     auto hansRow = std::make_shared<Row>(10.0f);
@@ -489,11 +466,10 @@ VisualPtr BuildDictionaryPage(PageContext &context)
         // 纯汉字导入按当前标签页出码；英文词库收不了纯汉字，整块隐藏。字母词页换成按词导入、自动注音。
         const std::string &dictionary = locked->Dictionary();
         hans->SetVisible(dictionary != "english");
-        hansTitle->SetText(dictionary == "quanpin" ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_e226eeca)
+        hansTitle->SetText(dictionary == "quanpin" ? L"批量导入纯汉字词组(e.g.人名)到拼音词库"
                            : dictionary == "latin"
-                               ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_0091f1a4)
-                               : std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_268d5913)) +
-                                     WubiDictionaryLabel(dictionary));
+                               ? L"批量导入字母词(e.g.T恤)，每行一个词，自动注音"
+                               : L"批量导入纯汉字词组(e.g.人名)到" + WubiDictionaryLabel(dictionary));
     });
 
     auto seedEntries = std::make_shared<DictionaryPanel>(context, DictionaryPanel::Kind::Seed);
@@ -516,28 +492,16 @@ VisualPtr BuildDictionaryPage(PageContext &context)
 
     // .dict-export-section: padding-top 18px, padding-bottom 0.
     auto exportBody = std::make_shared<Column>(0.0f);
-    auto exportTitle = MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_a00728b4));
+    auto exportTitle = MakeTitle(L"导出词库");
     exportTitle->SetMargin({0.0f, 0.0f, 0.0f, 14.0f});
     exportBody->Add(exportTitle);
-    exportBody->Add(MakeExportRow(
-        msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2a5d6719), [panel]() { panel->Export("quanpin"); },
-        62.0f, true));
+    exportBody->Add(MakeExportRow(L"导出拼音用户词库", [panel]() { panel->Export("quanpin"); }, 62.0f, true));
     // 三版五笔的用户词各记各的，各导各的；86 沿用原来的词库 id 和文件名。
-    exportBody->Add(MakeExportRow(
-        msime::i18n::trw(msime::i18n::StringId::settings_dict_s_e5cb76bc), [panel]() { panel->Export("wubi"); }, 62.0f,
-        true));
-    exportBody->Add(MakeExportRow(
-        msime::i18n::trw(msime::i18n::StringId::settings_dict_s_ddab7975), [panel]() { panel->Export("wubi98"); },
-        62.0f, true));
-    exportBody->Add(MakeExportRow(
-        msime::i18n::trw(msime::i18n::StringId::settings_dict_s_6ba38f9d), [panel]() { panel->Export("wubixsj"); },
-        62.0f, true));
-    exportBody->Add(MakeExportRow(
-        msime::i18n::trw(msime::i18n::StringId::settings_dict_s_b800b920), [panel]() { panel->Export("english"); },
-        62.0f, true));
-    exportBody->Add(MakeExportRow(
-        msime::i18n::trw(msime::i18n::StringId::settings_dict_s_bc04d823), [panel]() { panel->Export("latin"); }, 62.0f,
-        true));
+    exportBody->Add(MakeExportRow(L"导出 86 五笔用户词库", [panel]() { panel->Export("wubi"); }, 62.0f, true));
+    exportBody->Add(MakeExportRow(L"导出 98 五笔用户词库", [panel]() { panel->Export("wubi98"); }, 62.0f, true));
+    exportBody->Add(MakeExportRow(L"导出新世纪五笔用户词库", [panel]() { panel->Export("wubixsj"); }, 62.0f, true));
+    exportBody->Add(MakeExportRow(L"导出英文用户词库", [panel]() { panel->Export("english"); }, 62.0f, true));
+    exportBody->Add(MakeExportRow(L"导出字母词用户词库", [panel]() { panel->Export("latin"); }, 62.0f, true));
     page.AddRaw(std::make_shared<PageCard>(exportBody, PageCard::Style::Section, Thickness{24.0f, 18.0f, 24.0f, 0.0f}),
                 18.0f);
 

@@ -67,7 +67,6 @@ class SearchField : public msimeui::Visual
     std::wstring GetText() const;
     // Clears the text and reports it, the same as the clear button.
     void Clear();
-    void RefreshPlaceholder();
     bool IsFocused() const;
     void Focus();
 

@@ -1,7 +1,6 @@
 #include "EmojiPanel.h"
 #include "emoji_panel_splash.h"
 
-#include "msime_i18n/i18n.h"
 #include "msimeui/Application.h"
 #include "msimeui/Scene.h"
 #include "msimeui/Theme.h"
@@ -65,7 +64,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow)
         return -1;
     }
 
-    SurfaceThemeConfig::ApplyConfiguredUiLanguage();
     const bool lightTheme = SurfaceThemeConfig::IsLight("theme_emoji");
     msimeui::Theme theme;
     if (!lightTheme)
@@ -86,7 +84,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow)
     msimeui::ThemeManager::SetCurrent(std::move(theme));
 
     // Window sizes are physical pixels; the panel renders its design surface at 2/3 scale.
-    msimeui::Window window(kWindowClassName, msime::i18n::trw(msime::i18n::StringId::emoji_window_title), 550, 610);
+    msimeui::Window window(kWindowClassName, L"Emoji and more", 550, 610);
     window.SetWindowStyle(WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
     window.SetDragRegionHeight(56.0f * 2.0f / 3.0f);
     window.SetRoundedCorners(true);

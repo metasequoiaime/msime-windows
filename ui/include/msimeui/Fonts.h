@@ -2,17 +2,10 @@
 
 #include <dwrite.h>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace msimeui
 {
-// Sets the active BCP-47 UI locale (e.g. L"zh-CN", L"zh-TW", L"en-US").
-// Used for DirectWrite glyph-variant selection and CJK font fallback preference.
-void SetUiLocale(std::wstring_view locale);
-const wchar_t *UiLocale();
-bool IsTraditionalChineseUiLocale();
-
 const wchar_t *UiFontFamily();
 const wchar_t *UiFontFallbackFamily();
 void ApplyUiFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format);
@@ -34,4 +27,12 @@ IconGlyph ResolveIconGlyph(wchar_t fluentCodepoint, wchar_t mdl2Codepoint = 0);
 
 // Ordered, per-format fallback for missing glyphs, followed by the system mappings.
 void ApplyFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format, const std::vector<std::wstring> &families);
+
+// Optional rewrite of the text controls display (labels, buttons, list rows, menus, placeholders), applied
+// when the text is laid out; the strings the controls hold are unchanged. Editable text (TextBox content,
+// a TextBlock showing a caret) is never rewritten. The product installs it once before building its UI;
+// nullptr turns it off. The transform runs on every layout, so it should cache its results.
+using DisplayTextTransform = std::wstring (*)(const std::wstring &text);
+void SetDisplayTextTransform(DisplayTextTransform transform);
+std::wstring DisplayText(const std::wstring &text);
 } // namespace msimeui

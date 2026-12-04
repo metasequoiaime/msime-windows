@@ -1,7 +1,4 @@
 #include "engine/contracts/webview/validator.h"
-#include "msime_i18n/i18n.h"
-#include "msimeui/Controls.h"
-#include "msimeui/Fonts.h"
 #include "config/ime_config.h"
 #include "engine/contracts/paging_helpcode.h"
 #include "engine/core/data_path.h"
@@ -19,6 +16,7 @@
 #include "settings/profile_icon.h"
 #include "settings/input_method_install.h"
 #include "settings/dictionary_manager.h"
+#include "settings/native/native_settings_traditional.h"
 #include "settings/native/native_settings_window.h"
 #include "settings/user_data_backup.h"
 #include "settings/sync_merge.h"
@@ -111,6 +109,10 @@ std::atomic<bool> g_user_data_backup_busy{false};
 std::atomic<bool> g_user_data_sync_busy{false};
 // appearance.settings_window_linger 的 UI 线程副本，由 ConfigCompletion 更新。
 std::string g_settings_window_linger = "off";
+// appearance.settings_traditional 的 UI 线程副本（由 ConfigCompletion 更新），和本进程启动时装上的那一份。
+// 两者不同说明用户这次改了开关：关窗时直接退出，下次打开按新设置建界面。
+bool g_settings_traditional = false;
+bool g_settings_traditional_applied = false;
 std::wstring g_last_config_message;
 bool g_worker_com_initialized = false; // worker-only
 void CloseSettings(HWND hwnd);
@@ -166,14 +168,14 @@ std::unique_ptr<user_data_sync::RemoteStore> MakeSyncStore(const SyncConfig &con
 {
     if (!config.enabled && !allow_disabled)
     {
-        message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_9f5eb881);
+        message = "同步未开启，请先在设置里打开。";
         return nullptr;
     }
     if (config.backend == "webdav")
     {
         if (config.webdav_url.empty())
         {
-            message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_1a6f2523);
+            message = "请先填写 WebDAV 地址。";
             return nullptr;
         }
         user_data_sync::WebDavOptions options;
@@ -186,7 +188,7 @@ std::unique_ptr<user_data_sync::RemoteStore> MakeSyncStore(const SyncConfig &con
     {
         if (config.s3_endpoint.empty() || config.s3_bucket.empty())
         {
-            message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_76c6e018);
+            message = "请先填写 S3 服务地址与存储桶。";
             return nullptr;
         }
         user_data_sync::S3Options options;
@@ -201,7 +203,7 @@ std::unique_ptr<user_data_sync::RemoteStore> MakeSyncStore(const SyncConfig &con
         options.prefix = config.s3_prefix;
         return user_data_sync::MakeS3Store(std::move(options));
     }
-    message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_4f0b6901);
+    message = "请先选择同步方式。";
     return nullptr;
 }
 
@@ -414,7 +416,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
     for (const auto &preset : VoiceInput::BuiltinPolishPromptPresets())
     {
         polish_presets.push_back({{"id", std::string(preset.id)},
-                                  {"name", std::string(preset.name())},
+                                  {"name", std::string(preset.name)},
                                   {"prompt", std::string(preset.prompt)}});
     }
     // 规则位取不门控视图：总开关关闭时复选框仍要展示用户已存的勾选；
@@ -464,8 +466,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"fuzzy_ian_iang", fuzzy_rules.enabled(metasequoia::FuzzyPinyinRule::IAN_IANG)},
             {"fuzzy_uan_uang", fuzzy_rules.enabled(metasequoia::FuzzyPinyinRule::UAN_UANG)}}},
           {"general",
-           {{"ui_language", GetConfiguredUiLanguage()},
-            {"diagnostic_log", GetConfiguredDiagnosticLogEnabled()},
+           {{"diagnostic_log", GetConfiguredDiagnosticLogEnabled()},
             {"candidate_window_diagnostic_log", GetConfiguredDiagnosticLogEnabled()},
             {"tsf_diagnostic_log", GetConfiguredTsfDiagnosticLogEnabled()},
             {"floating_toolbar", GetConfiguredFloatingToolbarEnabled()},
@@ -549,8 +550,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
                  for (const auto &entry : collocation::Catalog())
                  {
                      catalog.push_back(nlohmann::json{{"id", entry.id},
-                                                      {"displayName", entry.display_name()},
-                                                      {"sizeHint", entry.size_hint()},
+                                                      {"displayName", entry.display_name},
+                                                      {"sizeHint", entry.size_hint},
                                                       {"license", entry.license},
                                                       {"url", collocation::SourceUrl(entry)}});
                  }
@@ -599,6 +600,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
           {"appearance",
            {{"settings_window_linger", GetConfiguredSettingsWindowLinger()},
             {"settings_launch_animation", GetConfiguredSettingsLaunchAnimation()},
+            {"settings_traditional", GetConfiguredSettingsTraditional()},
             {"auto_download_update", GetConfiguredAutoDownloadUpdate()},
             {"candidate_window_layout", GetConfiguredCandidateWindowLayout()},
             {"candidate_window_follow_cursor", GetConfiguredCandidateWindowFollowCursor()},
@@ -812,9 +814,11 @@ SerialTaskQueue::Completion ConfigCompletion(bool refresh_skin_catalog = false, 
     auto message = BuildConfigMessage(refresh_skin_catalog);
     TraceStartup("worker: BuildConfigMessage end");
     const bool light = ResolveConfiguredTheme(GetConfiguredThemeSettings()) == "light";
-    return [message = std::move(message), light, linger = GetConfiguredSettingsWindowLinger(), force_snapshot] {
+    return [message = std::move(message), light, linger = GetConfiguredSettingsWindowLinger(),
+            traditional = GetConfiguredSettingsTraditional(), force_snapshot] {
         g_settings_light = light;
         g_settings_window_linger = linger;
+        g_settings_traditional = traditional;
         ApplySettingsChromeTheme();
         if (g_native)
             g_native->SetLightTheme(light);
@@ -913,6 +917,8 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredSettingsWindowLinger(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.settings_launch_animation")
         return SetConfiguredSettingsLaunchAnimation(json::value_to<bool>(data.at("value")));
+    if (path == "appearance.settings_traditional")
+        return SetConfiguredSettingsTraditional(json::value_to<bool>(data.at("value")));
     if (path == "appearance.auto_download_update")
         return SetConfiguredAutoDownloadUpdate(json::value_to<bool>(data.at("value")));
     if (path == "appearance.candidate_window_layout")
@@ -978,8 +984,6 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredThemeHandwriting(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.theme_voice")
         return SetConfiguredThemeVoice(json::value_to<std::string>(data.at("value")));
-    if (path == "general.ui_language")
-        return SetConfiguredUiLanguage(json::value_to<std::string>(data.at("value")));
     if (path == "general.floating_toolbar")
         return SetConfiguredFloatingToolbarEnabled(json::value_to<bool>(data.at("value")));
     if (path == "general.caret_state_indicator")
@@ -1454,7 +1458,7 @@ json::object HandleStatsRequest(const json::object &data, HWND hwnd)
     response["requestId"] = request_id;
     response["action"] = action;
     response["ok"] = true;
-    response["message"] = msime::i18n::tr(msime::i18n::StringId::settings_app_s_51991a5d);
+    response["message"] = "成功";
 
     if (action == "openDirectory")
     {
@@ -1462,13 +1466,13 @@ json::object HandleStatsRequest(const json::object &data, HWND hwnd)
         std::error_code error_code;
         std::filesystem::create_directories(directory, error_code);
         ShellExecuteW(hwnd, L"open", directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        response["message"] = msime::i18n::tr(msime::i18n::StringId::settings_app_s_d9b9dc8f);
+        response["message"] = "已打开数据目录";
         return response;
     }
     if (action != "overview" && action != "clearAll")
     {
         response["ok"] = false;
-        response["message"] = msime::i18n::tr(msime::i18n::StringId::settings_app_s_b40b4fb1);
+        response["message"] = "未知的统计操作。";
         return response;
     }
 
@@ -1486,7 +1490,7 @@ json::object HandleStatsRequest(const json::object &data, HWND hwnd)
         if (!store)
         {
             response["ok"] = false;
-            response["message"] = std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_517b1452)) + error;
+            response["message"] = "无法打开统计数据库：" + error;
             return response;
         }
     }
@@ -1501,17 +1505,13 @@ json::object HandleStatsRequest(const json::object &data, HWND hwnd)
             if (!store->ClearAll(removed_days, error))
             {
                 response["ok"] = false;
-                response["message"] =
-                    std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_6a152fa2)) + error;
+                response["message"] = "清空统计数据失败：" + error;
                 return response;
             }
         }
         response["removedDays"] = removed_days;
-        response["message"] = removed_days > 0
-                                  ? std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_ba62f92b)) +
-                                        std::to_string(removed_days) +
-                                        std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_d7c5336d))
-                                  : msime::i18n::tr(msime::i18n::StringId::settings_app_s_fe371d53);
+        response["message"] =
+            removed_days > 0 ? "已清空 " + std::to_string(removed_days) + " 天数据" : "没有需要清空的数据";
     }
 
     MsimeStats::Overview overview;
@@ -1523,7 +1523,7 @@ json::object HandleStatsRequest(const json::object &data, HWND hwnd)
         if (!store->DailyRows(daily, error) || !store->HourlyRows(today, hourly, error))
         {
             response["ok"] = false;
-            response["message"] = std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_38e941c8)) + error;
+            response["message"] = "读取统计数据失败：" + error;
             return response;
         }
         overview = MsimeStats::ComputeOverview(daily, hourly, today);
@@ -1536,7 +1536,7 @@ json::object HandleStatsRequest(const json::object &data, HWND hwnd)
     }
     response["overview"] = OverviewToJson(overview);
     if (action == "overview")
-        response["message"] = msime::i18n::tr(msime::i18n::StringId::settings_app_s_f7ea1ca0);
+        response["message"] = "已加载统计数据";
     return response;
 }
 
@@ -1710,7 +1710,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 return [saved, completion = std::move(completion)] {
                     completion();
                     if (!saved)
-                        ShowSettingsFailure(msime::i18n::trw(msime::i18n::StringId::settings_app_s_515515bb));
+                        ShowSettingsFailure(L"设置保存失败，请重试");
                 };
             });
         }
@@ -1733,7 +1733,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 }
                 catch (...)
                 {
-                    result = {false, msime::i18n::tr(msime::i18n::StringId::settings_app_s_fac5bb79)};
+                    result = {false, "测试失败：内部错误。"};
                 }
                 json::value response = {{"type", "apiCredentialTestResult"},
                                         {"requestId", request_id},
@@ -1765,7 +1765,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 }
                 catch (...)
                 {
-                    result = {false, msime::i18n::tr(msime::i18n::StringId::settings_app_s_c62a1a8f), {}};
+                    result = {false, "获取模型列表失败：内部错误。", {}};
                 }
                 json::array models_array;
                 for (const auto &m : result.models)
@@ -1799,11 +1799,8 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 entries.push_back(std::move(entry));
             }
             const bool ok = SetAiAssistantProviders(entries);
-            const std::string result_message =
-                ok ? std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_3ac430ad)) +
-                         std::to_string(entries.size()) +
-                         std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_976724a1))
-                   : msime::i18n::tr(msime::i18n::StringId::settings_app_s_55d205ce);
+            const std::string result_message = ok ? "已保存 " + std::to_string(entries.size()) + " 个服务商"
+                                                  : "保存失败：服务商列表为空或包含无效条目。";
             json::value response = {{"type", "aiProviderSyncResult"},
                                     {"requestId", request_id},
                                     {"ok", ok},
@@ -1832,7 +1829,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             const bool ok = NotifyImeServerRestart();
             if (!ok)
             {
-                ShowSettingsFailure(msime::i18n::trw(msime::i18n::StringId::settings_app_s_e85d6654));
+                ShowSettingsFailure(L"未能重启输入法进程，请稍后重试");
             }
             else
             {
@@ -1862,14 +1859,14 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             };
             if (action != "export" && action != "import")
             {
-                post_done(action, false, msime::i18n::tr(msime::i18n::StringId::settings_app_s_e574fdef));
+                post_done(action, false, "未知的备份操作。");
             }
             else if (g_user_data_backup_busy.exchange(true))
             {
                 // A DPI rebuild recreates the About page and its disabled buttons;
                 // the process-wide flag keeps a second import from queueing behind
                 // the first one and stopping/restarting the Server twice.
-                post_done(action, false, msime::i18n::tr(msime::i18n::StringId::settings_app_s_707ca0ca));
+                post_done(action, false, "已有备份操作正在进行，请稍后再试。");
             }
             else
             {
@@ -1898,7 +1895,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                         catch (...)
                         {
                             ok = false;
-                            message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_0ba8e381);
+                            message = "用户数据备份失败，请重试。";
                         }
                         return [action, ok, message = std::move(message), refresh = action == "import", post_done] {
                             g_user_data_backup_busy.store(false);
@@ -1913,7 +1910,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 catch (...)
                 {
                     g_user_data_backup_busy.store(false);
-                    post_done(action, false, msime::i18n::tr(msime::i18n::StringId::settings_app_s_0ba8e381));
+                    post_done(action, false, "用户数据备份失败，请重试。");
                 }
             }
         }
@@ -1944,14 +1941,12 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
             };
             if (action != "probe" && action != "listDevices" && action != "upload" && action != "download")
             {
-                post_sync(request_id, action, false, msime::i18n::tr(msime::i18n::StringId::settings_app_s_b17b4365),
-                          json::array{}, false, {});
+                post_sync(request_id, action, false, "未知的同步操作。", json::array{}, false, {});
             }
             else if (g_user_data_sync_busy.exchange(true))
             {
                 // 上传会生成完整归档、下载会覆盖本地数据，两者都不能并行。
-                post_sync(request_id, action, false, msime::i18n::tr(msime::i18n::StringId::settings_app_s_5be37d4a),
-                          json::array{}, false, {});
+                post_sync(request_id, action, false, "已有同步操作正在进行，请稍后再试。", json::array{}, false, {});
             }
             else
             {
@@ -2042,7 +2037,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                         catch (...)
                         {
                             ok = false;
-                            message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_41260db1);
+                            message = "同步操作失败，请重试。";
                         }
                         // 恢复的落位必须在 worker 上做：Import 会停 Server 并等待进程退出，
                         // 对 Server 与 Watchdog 各等最多 15 秒。放到 Completion（UI 线程）会把
@@ -2061,16 +2056,15 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                                 {
                                     // 日志合并了但没回放时要说清楚：墓碑与远端权重要等下次
                                     // 安装才生效，不能只报"已恢复"。
-                                    import_message =
-                                        report.replay_skipped
-                                            ? msime::i18n::tr(msime::i18n::StringId::settings_app_s_1445bf70)
-                                            : msime::i18n::tr(msime::i18n::StringId::settings_app_s_f3f787b7);
+                                    import_message = report.replay_skipped
+                                                         ? "已从云端恢复并导入。部分词条改动要等下次安装时才生效。"
+                                                         : "已从云端恢复并导入。";
                                 }
                             }
                             catch (...)
                             {
                                 ok = false;
-                                import_message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_53d437d0);
+                                import_message = "导入下载的备份失败，请重试。";
                             }
                             std::error_code remove_error;
                             std::filesystem::remove(downloaded, remove_error);
@@ -2092,17 +2086,14 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                     if (!submitted)
                     {
                         g_user_data_sync_busy.store(false);
-                        post_sync(request_id, action, false,
-                                  msime::i18n::tr(msime::i18n::StringId::settings_app_s_0452a3fa), json::array{}, false,
+                        post_sync(request_id, action, false, "设置窗口正在关闭，同步已取消。", json::array{}, false,
                                   {});
                     }
                 }
                 catch (...)
                 {
                     g_user_data_sync_busy.store(false);
-                    post_sync(request_id, action, false,
-                              msime::i18n::tr(msime::i18n::StringId::settings_app_s_41260db1), json::array{}, false,
-                              {});
+                    post_sync(request_id, action, false, "同步操作失败，请重试。", json::array{}, false, {});
                 }
             }
         }
@@ -2128,9 +2119,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 catch (...)
                 {
                     response =
-                        json::object{{"ok", false},
-                                     {"message", msime::i18n::tr(msime::i18n::StringId::settings_app_s_e12dba1a)},
-                                     {"rows", json::array{}}};
+                        json::object{{"ok", false}, {"message", "词库操作失败，请重试"}, {"rows", json::array{}}};
                 }
                 auto &object = response.as_object();
                 object["type"] = "dictionaryResponse";
@@ -2159,7 +2148,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 {
                     ok = default_input_method::SetAsDefault(message);
                     if (ok)
-                        message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_db118a77);
+                        message = "已设为默认输入法，水杉输入法在中文（简体）中排第一位。";
                 }
                 const default_input_method::Status status = default_input_method::QueryStatus();
                 json::value response = {{"type", "defaultImeResponse"},
@@ -2192,8 +2181,8 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 {
                     ok = game_compat_name::Apply(hwnd, enabled, name, message);
                     if (ok)
-                        message = enabled ? msime::i18n::tr(msime::i18n::StringId::settings_app_s_629e468a)
-                                          : msime::i18n::tr(msime::i18n::StringId::settings_app_s_b254d686);
+                        message = enabled ? "已应用。请完全退出并重新启动游戏后生效。"
+                                          : "已恢复原名称。请重新启动游戏后生效。";
                 }
                 const game_compat_name::Status status = game_compat_name::QueryStatus();
                 json::value response = {
@@ -2237,13 +2226,13 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                     {
                         ok = profile_icon::ApplyBuiltin(hwnd, icon, assets, message);
                         if (ok)
-                            message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_82688e67);
+                            message = "已更换输入法图标。";
                     }
                     else if (action == "import" && !cancelled)
                     {
                         ok = profile_icon::ApplyCustom(hwnd, image, message);
                         if (ok)
-                            message = msime::i18n::tr(msime::i18n::StringId::settings_app_s_055b42e6);
+                            message = "已更换为自定义图标。";
                     }
                     const profile_icon::Status status = profile_icon::QueryStatus();
                     json::value response = {{"type", "profileIconResponse"},
@@ -2273,7 +2262,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 catch (...)
                 {
                     response["ok"] = false;
-                    response["message"] = msime::i18n::tr(msime::i18n::StringId::settings_app_s_157ce809);
+                    response["message"] = "统计操作失败，请重试";
                 }
                 response["requestId"] = data.at("requestId");
                 response["action"] = data.at("action");
@@ -2360,7 +2349,7 @@ void HideSettings(HWND hwnd)
     if (g_closing)
         return;
     const std::optional<UINT> linger_ms = SettingsLingerTimeoutMs(g_settings_window_linger);
-    if (linger_ms == 0u)
+    if (linger_ms == 0u || g_settings_traditional != g_settings_traditional_applied)
     {
         CloseSettings(hwnd);
         return;
@@ -2649,13 +2638,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     if (!hwnd)
         return 1;
     g_settings_hwnd = hwnd;
-    g_worker = std::make_unique<SerialTaskQueue>(
-        [hwnd] { PostMessageW(hwnd, kWorkerCompleted, 0, 0); },
-        [] { ShowSettingsFailure(msime::i18n::trw(msime::i18n::StringId::settings_app_s_4ac7becb)); },
-        [] {
-            if (g_worker_com_initialized)
-                CoUninitialize();
-        });
+    g_worker = std::make_unique<SerialTaskQueue>([hwnd] { PostMessageW(hwnd, kWorkerCompleted, 0, 0); },
+                                                 [] { ShowSettingsFailure(L"设置操作失败，请重试"); },
+                                                 [] {
+                                                     if (g_worker_com_initialized)
+                                                         CoUninitialize();
+                                                 });
     auto initial_config = std::make_shared<std::promise<bool>>();
     std::future<bool> initial_light = initial_config->get_future();
     g_worker->Submit([initial_config] {
@@ -2678,14 +2666,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
             g_settings_light = initial_light.get();
             // 拿到主题时 worker 上的 InitImeConfig 已经跑完，这里读配置全局量是安全的。
             launch_animation = GetConfiguredSettingsLaunchAnimation();
+            // 繁体显示要在建页面之前装上：控件缓存排好的文字，之后再切换不会重排。
+            g_settings_traditional = GetConfiguredSettingsTraditional();
+            g_settings_traditional_applied = g_settings_traditional;
+            native_settings::ApplySettingsTraditionalDisplay(g_settings_traditional_applied);
         }
         catch (...)
         {
         }
     }
-    msimeui::SetUiLocale(msime::i18n::ActiveDirectWriteLocale());
-    msimeui::ComboBox::SetDefaultPlaceholderText(msime::i18n::trw(msime::i18n::StringId::ui_combobox_placeholder));
-    SetWindowTextW(hwnd, msime::i18n::trw(msime::i18n::StringId::settings_window_os_title));
 
     DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
     DWM_SYSTEMBACKDROP_TYPE backdrop = DWMSBT_NONE;

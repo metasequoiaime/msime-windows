@@ -1,5 +1,4 @@
 #include "collocation_model.h"
-#include "msime_i18n/i18n.h"
 
 #include "config/ime_config.h"
 #include "engine/core/data_path.h"
@@ -31,32 +30,23 @@ namespace collocation
 const std::vector<CatalogEntry> &Catalog()
 {
     static const std::vector<CatalogEntry> kCatalog = {
-        {kRecommendedModelId, msime::i18n::StringId::backend_model_s_aa9eb313,
-         msime::i18n::StringId::backend_model_s_d351915c, L"github.com",
-         L"/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram",
-         msime::i18n::StringId::backend_model_s_d0bddc4f, "CC-BY-4.0", msime::i18n::StringId::backend_model_s_a7041eee,
-         true, L"cnb.cool", L"/amzxyz/rime-wanxiang/-/releases/download/model/wanxiang-lts-zh-hans.gram"},
-        {"zh-hans-t-essay-bgw", msime::i18n::StringId::backend_model_s_154c2ddc,
-         msime::i18n::StringId::backend_model_s_aceaf1e3, L"github.com",
-         L"/lotem/rime-octagram-data/releases/download/20260712/zh-hans-t-essay-bgw.gram",
-         msime::i18n::StringId::backend_model_s_9c441196, "LGPL", std::nullopt},
-        {"zh-hans-t-essay-bgw-compact", msime::i18n::StringId::backend_model_s_630302a8,
-         msime::i18n::StringId::backend_model_s_aceaf1e3, L"github.com",
-         L"/lotem/rime-octagram-data/releases/download/20260712/zh-hans-t-essay-bgw-compact.gram",
-         msime::i18n::StringId::backend_model_s_adc994b0, "LGPL", std::nullopt},
-        {"zh-moqi", msime::i18n::StringId::backend_model_s_ae914074, msime::i18n::StringId::backend_model_s_9313ebbd,
-         L"raw.githubusercontent.com", L"/gaboolic/rime-frost/master/zh-moqi.gram",
-         msime::i18n::StringId::backend_model_s_0ae65c9b, "GPL-3.0", msime::i18n::StringId::backend_model_s_129ebdb8},
+        {kRecommendedModelId, "万象 LTS（推荐）", "万象", L"github.com",
+         L"/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram", "约 390 MB", "CC-BY-4.0",
+         "© amzxyz / rime-wanxiang 项目", true, L"cnb.cool",
+         L"/amzxyz/rime-wanxiang/-/releases/download/model/wanxiang-lts-zh-hans.gram"},
+        {"zh-hans-t-essay-bgw", "八股文·词级", "八股", L"github.com",
+         L"/lotem/rime-octagram-data/releases/download/20260712/zh-hans-t-essay-bgw.gram", "约 197 MB", "LGPL", ""},
+        {"zh-hans-t-essay-bgw-compact", "八股文·词级紧凑", "八股", L"github.com",
+         L"/lotem/rime-octagram-data/releases/download/20260712/zh-hans-t-essay-bgw-compact.gram", "约 39 MB", "LGPL",
+         ""},
+        {"zh-moqi", "白霜（实验）", "墨奇", L"raw.githubusercontent.com", L"/gaboolic/rime-frost/master/zh-moqi.gram",
+         "约 7 MB", "GPL-3.0", "随 GPL-3.0 仓库（gaboolic/rime-frost）分发，构建链未声明许可，实验性收录"},
     };
     return kCatalog;
 }
 
 namespace
 {
-
-// NOTICE.md 是落在模型目录里的来源与许可记录，不是界面文字：固定用简体中文写，
-// 同一个模型在不同界面语言的机器上生成的文件才一致。
-constexpr msime::i18n::Locale kNoticeLocale = msime::i18n::Locale::ZhCn;
 
 const CatalogEntry *FindEntry(const std::string &model_id)
 {
@@ -397,7 +387,7 @@ void DownloadThread(CatalogEntry entry, bool replacing)
     std::filesystem::create_directories(directory, fs_error);
     if (fs_error)
     {
-        SetState(model_id, DownloadState::Error, 0, msime::i18n::tr(msime::i18n::StringId::backend_model_s_8502fed7));
+        SetState(model_id, DownloadState::Error, 0, "无法创建模型目录");
         return;
     }
     // 上次失败可能留下半截 .part；重新下载前先清掉，避免续写错位的字节。
@@ -428,7 +418,7 @@ void DownloadThread(CatalogEntry entry, bool replacing)
     HINTERNET session = NetworkProxy::OpenWinHttpSession(L"MetasequoiaImeServer/1.0");
     if (session == nullptr)
     {
-        SetState(model_id, DownloadState::Error, 0, msime::i18n::tr(msime::i18n::StringId::backend_model_s_e03a2178));
+        SetState(model_id, DownloadState::Error, 0, "无法初始化网络");
         return;
     }
     // 400MB 不是快操作：连接、发送各给 30 秒，接收超时取停滞阈值。接收超时是单次接收操作的
@@ -548,7 +538,7 @@ void DownloadThread(CatalogEntry entry, bool replacing)
         std::string reason;
         if (ok && expected > 0 && received != expected)
         {
-            reason = msime::i18n::tr(msime::i18n::StringId::backend_model_s_f59f3b6d);
+            reason = "下载字节数与响应声明不符";
             ok = false;
         }
         if (ok)
@@ -558,9 +548,9 @@ void DownloadThread(CatalogEntry entry, bool replacing)
         if (reason.empty())
         {
             if (status != 0 && status != HTTP_STATUS_OK)
-                reason = msime::i18n::tr(msime::i18n::StringId::backend_model_s_717ca5e6);
+                reason = "下载响应异常";
             else
-                reason = msime::i18n::tr(msime::i18n::StringId::settings_update_s_4d92e73f);
+                reason = "下载中断";
         }
         // 停滞没有单独的原因档：连接是活的、只是不再给字节，与读到一半断掉同类，本源先按
         // 「下载中断」记，是否把文案换成「下载停滞中断」留到收尾时按最终原因判断。
@@ -584,10 +574,9 @@ void DownloadThread(CatalogEntry entry, bool replacing)
         // 停滞说明连接活着却彻底不给字节，比一次普通读失败更能解释「为什么等了这么久」。
         // 只有在最终原因就是「下载中断」时才用它——HTTP 异常 / 长度不符都是更具体的诊断；
         // 这一档本身仍是「连接/读/停滞」，优先级不变。
-        std::string reported =
-            failure.empty() ? msime::i18n::tr(msime::i18n::StringId::settings_update_s_4d92e73f) : failure;
+        std::string reported = failure.empty() ? "下载中断" : failure;
         if (reported == "下载中断" && failure_stalled)
-            reported = msime::i18n::tr(msime::i18n::StringId::backend_model_s_81902cc3);
+            reported = "下载停滞中断";
         SetState(model_id, DownloadState::Error, 0, std::move(reported));
         std::error_code cleanup;
         std::filesystem::remove(PartFile(model_id), cleanup);
@@ -607,13 +596,13 @@ void ImportThread(CatalogEntry entry, std::filesystem::path source)
     std::filesystem::create_directories(ModelDirectory(model_id), fs_error);
     if (fs_error)
     {
-        SetState(model_id, DownloadState::Error, 0, msime::i18n::tr(msime::i18n::StringId::backend_model_s_8502fed7));
+        SetState(model_id, DownloadState::Error, 0, "无法创建模型目录");
         return;
     }
     std::filesystem::copy_file(source, PartFile(model_id), std::filesystem::copy_options::overwrite_existing, fs_error);
     if (fs_error)
     {
-        SetState(model_id, DownloadState::Error, 0, msime::i18n::tr(msime::i18n::StringId::backend_model_s_e821aef1));
+        SetState(model_id, DownloadState::Error, 0, "无法读取所选文件");
         std::error_code cleanup;
         std::filesystem::remove(PartFile(model_id), cleanup);
         return;
@@ -630,14 +619,11 @@ void WriteNotice(const CatalogEntry &entry, bool imported)
     std::ofstream notice(ModelDirectory(entry.id) / "NOTICE.md", std::ios::binary | std::ios::trunc);
     if (!notice)
         return;
-    const std::string note = entry.license_note_id ? msime::i18n::tr(*entry.license_note_id, kNoticeLocale) : "";
-    notice << "# " << msime::i18n::tr(entry.display_name_id, kNoticeLocale) << "（" << entry.id << "）\n\n"
-           << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896, kNoticeLocale) << SourceUrl(entry)
-           << (imported ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_71374d01, kNoticeLocale) : "") << "\n"
-           << msime::i18n::tr(msime::i18n::StringId::backend_model_s_d2429560, kNoticeLocale) << entry.license
-           << (note.empty() ? "" : "（" + note + "）") << "\n"
-           << msime::i18n::tr(msime::i18n::StringId::backend_model_s_00d3c497, kNoticeLocale) << entry.id << ".gram（"
-           << model_bytes << msime::i18n::tr(msime::i18n::StringId::backend_model_s_5d6368a6, kNoticeLocale);
+    const std::string note = entry.license_note == nullptr ? std::string() : std::string(entry.license_note);
+    notice << "# " << entry.display_name << "（" << entry.id << "）\n\n"
+           << "- 来源：" << SourceUrl(entry) << (imported ? "（用户自行下载后本地导入）" : "") << "\n"
+           << "- 许可：" << entry.license << (note.empty() ? "" : "（" + note + "）") << "\n"
+           << "- 文件：" << entry.id << ".gram（" << model_bytes << " 字节）\n";
 }
 
 // PartFile 已完整写好之后的公共尾段：格式校验 -> 原子落位 -> NOTICE。下载与本地导入都走这里，
@@ -652,8 +638,7 @@ void InstallPart(const CatalogEntry &entry, bool imported, const RemoteIdentity 
     std::string format_error;
     if (!ValidateFormat(PartFile(model_id), format_error))
     {
-        SetState(model_id, DownloadState::Error, 0,
-                 std::string(msime::i18n::tr(msime::i18n::StringId::backend_model_s_36efba2e)) + format_error);
+        SetState(model_id, DownloadState::Error, 0, "模型格式校验失败（上游可能改了格式）：" + format_error);
         std::error_code cleanup;
         std::filesystem::remove(PartFile(model_id), cleanup);
         return;
@@ -701,8 +686,7 @@ void InstallPart(const CatalogEntry &entry, bool imported, const RemoteIdentity 
         std::filesystem::rename(part, pending, pending_error);
         if (pending_error)
         {
-            SetState(model_id, DownloadState::Error, 0,
-                     msime::i18n::tr(msime::i18n::StringId::backend_model_s_8fd300b2));
+            SetState(model_id, DownloadState::Error, 0, "模型落位失败");
             std::error_code cleanup;
             std::filesystem::remove(part, cleanup);
             return;
@@ -720,7 +704,7 @@ void InstallPart(const CatalogEntry &entry, bool imported, const RemoteIdentity 
     {
         // 其他失败（目标存在但不是映射冲突、同一目录 rename 被拒）沿用原有 error 路径：
         // .part 不留，重试会整个重下，旧模型不受影响。
-        SetState(model_id, DownloadState::Error, 0, msime::i18n::tr(msime::i18n::StringId::backend_model_s_8fd300b2));
+        SetState(model_id, DownloadState::Error, 0, "模型落位失败");
         std::error_code cleanup;
         std::filesystem::remove(part, cleanup);
         return;
@@ -1123,10 +1107,12 @@ void ApplyPendingUpdates()
 
 // 手填的 id（自备模型、目录收录前就装好的包）不在目录里。八股是 octagram 这套格式的通称，
 // 不属于任何一家，用它兜底比挂一个猜出来的品牌名诚实。
+constexpr const char *kGenericBadge = "八股";
+
 const char *BadgeForModel(const std::string &model_id)
 {
     const CatalogEntry *entry = FindEntry(model_id);
-    return entry == nullptr ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_aceaf1e3) : entry->badge();
+    return entry == nullptr ? kGenericBadge : entry->badge;
 }
 
 bool StartDownload(const std::string &model_id)
@@ -1164,11 +1150,9 @@ std::filesystem::path PromptForModelFile(HWND owner)
     IFileOpenDialog *dialog = nullptr;
     if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
     {
-        const COMDLG_FILTERSPEC filters[] = {
-            {msime::i18n::trw(msime::i18n::StringId::backend_model_s_32380a4c), L"*.gram"},
-            {msime::i18n::trw(msime::i18n::StringId::common_all_files), L"*.*"}};
+        const COMDLG_FILTERSPEC filters[] = {{L"octagram 语法模型 (*.gram)", L"*.gram"}, {L"所有文件", L"*.*"}};
         dialog->SetFileTypes(ARRAYSIZE(filters), filters);
-        dialog->SetTitle(msime::i18n::trw(msime::i18n::StringId::backend_model_s_abfe765c));
+        dialog->SetTitle(L"选择已下载的 .gram 模型文件");
         DWORD options = 0;
         if (SUCCEEDED(dialog->GetOptions(&options)))
             dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);

@@ -1,5 +1,4 @@
 #include "settings/native/native_page_help_widgets.h"
-#include "msime_i18n/i18n.h"
 #include "settings/native/native_page_voice_fields.h"
 #include "settings/native/native_settings_pages.h"
 
@@ -71,7 +70,7 @@ std::wstring FormatBytes(std::uint64_t bytes)
 std::wstring FormatTime(std::int64_t unix_seconds)
 {
     if (unix_seconds <= 0)
-        return msime::i18n::trw(msime::i18n::StringId::settings_sync_s_53695a85);
+        return L"未知时间";
     const std::time_t stamp = static_cast<std::time_t>(unix_seconds);
     std::tm local{};
     localtime_s(&local, &stamp);
@@ -117,7 +116,7 @@ class DeviceList : public Column
         if (!empty_hint_)
         {
             empty_hint_ = std::make_shared<Hideable>(
-                SyncDescription(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_080b43a8)), false);
+                SyncDescription(L"云端还没有其他设备的备份。上传一次后，换台电脑就能在这里看到。"), false);
             Add(empty_hint_);
         }
         empty_hint_->SetVisible(visible);
@@ -136,8 +135,7 @@ class DeviceList : public Column
             auto left = std::make_shared<Column>(0.0f);
             left->Add(row.title);
             left->Add(row.detail);
-            row.restore = MakeSyncButton(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_89ce35c8),
-                                         CssButton::Look::Secondary);
+            row.restore = MakeSyncButton(L"恢复…", CssButton::Look::Secondary);
             // Hideable 是仓库里唯一控制可见性的容器；SettingRow 本身没有可见性开关。
             row.holder = std::make_shared<Hideable>(std::make_shared<SettingRow>(left, row.restore), false);
             Add(row.holder);
@@ -214,7 +212,7 @@ void SetBusy(SyncState &state, bool busy)
         state.refresh->SetDisabled(busy);
     if (busy && state.status)
     {
-        state.status->SetText(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_f6337b00));
+        state.status->SetText(L"正在处理，请稍候…");
         state.status->SetRole(TextRole::Muted);
     }
 }
@@ -263,9 +261,8 @@ void RebuildDeviceList(const std::shared_ptr<SyncState> &state, SettingsModel *m
         std::wstring detail = FormatTime(uploaded) + L" · " + FormatBytes(size);
         const bool local = !state->localDeviceId.empty() && deviceId == state->localDeviceId;
         if (local)
-            detail = std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_3270898c)) + detail;
-        row.title->SetText(hostname.empty() ? msime::i18n::trw(msime::i18n::StringId::settings_sync_s_008d52a0)
-                                            : hostname);
+            detail = L"本机 · " + detail;
+        row.title->SetText(hostname.empty() ? L"未命名设备" : hostname);
         row.detail->SetText(detail);
         // 本机那份也允许恢复：设备标识跨重装保留，本机数据坏了时云端最近的就是"本机"这一行。
         // 恢复是合并而不是覆盖（词库较新者胜、配置只采纳改过的键），从自己的旧快照恢复
@@ -276,11 +273,15 @@ void RebuildDeviceList(const std::shared_ptr<SyncState> &state, SettingsModel *m
             auto locked = weak.lock();
             if (!locked || locked->busy || deviceId.empty())
                 return;
-            const wchar_t *prompt = local ? msime::i18n::trw(msime::i18n::StringId::settings_sync_s_eafd0492)
-                                          : msime::i18n::trw(msime::i18n::StringId::settings_sync_s_918fc3c9);
-            const int answer = MessageBoxW(GetActiveWindow(), prompt,
-                                           msime::i18n::trw(msime::i18n::StringId::settings_sync_s_b75af5b1),
-                                           MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2);
+            const wchar_t *prompt =
+                local ? L"这是本机此前上传的快照。恢复会先停止输入法后台进程，把云端快照里有、本机已经丢失的"
+                        L"词条与设置合并回来；本机之后做的改动不会被冲掉。将被覆盖的皮肤和模型会先备份到数据目录的 "
+                        L".backup-before-import。\n\n继续恢复吗？"
+                      : L"恢复会先停止输入法后台进程，并把将被覆盖的配置、皮肤和模型备份到数据目录的 "
+                        L".backup-before-import。词库按日志合并，不会替换现有数据库；本机的同步设置、代理和"
+                        L"输入统计保持不变。\n\n继续恢复吗？";
+            const int answer =
+                MessageBoxW(GetActiveWindow(), prompt, L"从云端恢复", MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2);
             if (answer != IDOK)
                 return;
             SetBusy(*locked, true);
@@ -293,7 +294,7 @@ void RebuildDeviceList(const std::shared_ptr<SyncState> &state, SettingsModel *m
 
 VisualPtr BuildSyncPage(PageContext &context)
 {
-    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_sync));
+    PageBuilder page(L"数据同步");
     page.SetTitleRole(TextRole::Secondary);
     SettingsModel *model = &context.model;
     auto state = std::make_shared<SyncState>();
@@ -301,14 +302,14 @@ VisualPtr BuildSyncPage(PageContext &context)
     // 同步方式与目标
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_64fe726b)));
-        column->Add(SyncDescription(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_2069f47b)));
+        column->Add(MakeTitle(L"同步目标"));
+        column->Add(
+            SyncDescription(L"把配置、用户词条和输入统计备份到自己的网盘或对象存储。凭据不参与同步，也不会写进备份。"));
         auto options = std::make_shared<Column>(0.0f);
         options->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
-        const std::pair<const char *, const wchar_t *> modes[] = {
-            {"off", msime::i18n::trw(msime::i18n::StringId::settings_sync_s_6df5cf3c)},
-            {"webdav", msime::i18n::trw(msime::i18n::StringId::settings_sync_s_fc66ea70)},
-            {"s3", msime::i18n::trw(msime::i18n::StringId::settings_sync_s_fbc63618)}};
+        const std::pair<const char *, const wchar_t *> modes[] = {{"off", L"不启用"},
+                                                                  {"webdav", L"WebDAV（坚果云、Nextcloud 等）"},
+                                                                  {"s3", L"S3 兼容（MinIO、R2、B2、OSS 等）"}};
         for (size_t i = 0; i < std::size(modes); ++i)
         {
             if (i > 0)
@@ -325,15 +326,14 @@ VisualPtr BuildSyncPage(PageContext &context)
         // WebDAV 字段组
         auto webdav = std::make_shared<Column>(10.0f);
         state->webdavUrl = MakeField(L"https://dav.jianguoyun.com/dav");
-        state->webdavUser = MakeField(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_90138491));
-        state->webdavPassword = MakeField(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_c839a8ff), true);
+        state->webdavUser = MakeField(L"账号");
+        state->webdavPassword = MakeField(L"密码", true);
+        webdav->Add(FieldWithCaption(L"网盘地址", state->webdavUrl));
+        webdav->Add(FieldWithCaption(L"用户名", state->webdavUser));
+        webdav->Add(FieldWithCaption(L"密码", state->webdavPassword));
         webdav->Add(
-            FieldWithCaption(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_d2732007), state->webdavUrl));
-        webdav->Add(
-            FieldWithCaption(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_a1aaf352), state->webdavUser));
-        webdav->Add(
-            FieldWithCaption(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_c839a8ff), state->webdavPassword));
-        webdav->Add(SyncDescription(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_6648965d)));
+            SyncDescription(L"网盘上放备份的位置，自动创建 msime 目录。坚果云填 https://dav.jianguoyun.com/dav，"
+                            L"Nextcloud 填 https://你的域名/remote.php/dav/files/用户名。"));
         state->webdavFields = std::make_shared<Hideable>(webdav, false);
         column->Add(state->webdavFields);
 
@@ -341,20 +341,23 @@ VisualPtr BuildSyncPage(PageContext &context)
         auto s3 = std::make_shared<Column>(10.0f);
         state->s3Endpoint = MakeField(L"https://s3.us-east-1.amazonaws.com");
         state->s3Region = MakeField(L"us-east-1");
-        state->s3Bucket = MakeField(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_00b96896));
+        state->s3Bucket = MakeField(L"存储桶名称");
         state->s3AccessKey = MakeField(L"Access Key");
         state->s3SecretKey = MakeField(L"Secret Key", true);
         state->s3Prefix = MakeField(L"msime");
-        s3->Add(FieldWithCaption(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_86e11829), state->s3Endpoint));
-        s3->Add(FieldWithCaption(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_17fc93c9), state->s3Region));
-        s3->Add(FieldWithCaption(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_426272ba), state->s3Bucket));
+        s3->Add(FieldWithCaption(L"服务地址", state->s3Endpoint));
+        s3->Add(FieldWithCaption(L"区域", state->s3Region));
+        s3->Add(FieldWithCaption(L"存储桶", state->s3Bucket));
         s3->Add(FieldWithCaption(L"Access Key", state->s3AccessKey));
         s3->Add(FieldWithCaption(L"Secret Key", state->s3SecretKey));
-        s3->Add(FieldWithCaption(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_b96df6e7), state->s3Prefix));
-        s3->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_34120399),
-                        msime::i18n::trw(msime::i18n::StringId::settings_sync_s_9cd444ae),
+        s3->Add(FieldWithCaption(L"对象前缀", state->s3Prefix));
+        s3->Add(MakeRow(L"路径风格",
+                        L"MinIO、Cloudflare R2、Backblaze B2 需要打开；AWS S3 与阿里云 OSS 通常关闭，"
+                        L"改用虚拟主机风格（bucket.域名）。开错时服务端会返回签名或地址错误。",
                         BindToggle(context, "sync.s3_path_style")));
-        s3->Add(SyncDescription(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_f5878288)));
+        s3->Add(SyncDescription(
+            L"Cloudflare R2 的区域填 auto，Backblaze B2 填它给出的 region，阿里云 OSS 的地址形如"
+            L" https://bucket.oss-cn-hangzhou.aliyuncs.com。自建 MinIO 用路径风格，把存储桶填在单独的字段里。"));
         state->s3Fields = std::make_shared<Hideable>(s3, false);
         column->Add(state->s3Fields);
         page.AddSection(column);
@@ -392,19 +395,16 @@ VisualPtr BuildSyncPage(PageContext &context)
     // 露出这一项：用户选了「每天一次」就会以为有了定期备份。
     {
         auto rows = std::make_shared<Column>(0.0f);
-        rows->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_1334e2b7),
-                          msime::i18n::trw(msime::i18n::StringId::settings_sync_s_c9c9cec1),
-                          BindToggle(context, "sync.enabled")));
+        rows->Add(MakeRow(L"启用同步", L"关闭后不再上传，也不影响已经上传的快照", BindToggle(context, "sync.enabled")));
         rows->Add(std::make_shared<Divider>());
         Dropdown::Options keep;
         keep.minWidth = 110.0f;
         rows->Add(
-            MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_b6c29f68),
-                    msime::i18n::trw(msime::i18n::StringId::settings_sync_s_92efb07b),
+            MakeRow(L"保留快照份数", L"每台设备在云端保留最近几份，旧的自动删除",
                     BindDropdown(context, "sync.keep_snapshots", NumberOptions(1, 20), keep, ValueKind::Integer)));
         rows->Add(std::make_shared<Divider>());
-        rows->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_7948ebc2),
-                          msime::i18n::trw(msime::i18n::StringId::settings_sync_s_0ade5877),
+        rows->Add(MakeRow(L"包含已下载模型",
+                          L"勾选时把数据目录 models/ 下的模型一起打包。模型动辄几百 MB，通常不必同步。",
                           BindToggle(context, "sync.include_models")));
         page.AddSection(rows);
     }
@@ -413,12 +413,9 @@ VisualPtr BuildSyncPage(PageContext &context)
     {
         auto column = std::make_shared<Column>(0.0f);
         auto actions = std::make_shared<Row>(10.0f);
-        state->probe =
-            MakeSyncButton(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_10b7d8ec), CssButton::Look::Secondary);
-        state->upload =
-            MakeSyncButton(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_45199dea), CssButton::Look::Accent);
-        state->refresh = MakeSyncButton(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_251a0e8c),
-                                        CssButton::Look::Secondary);
+        state->probe = MakeSyncButton(L"测试连接", CssButton::Look::Secondary);
+        state->upload = MakeSyncButton(L"立即上传", CssButton::Look::Accent);
+        state->refresh = MakeSyncButton(L"刷新设备", CssButton::Look::Secondary);
         actions->Add(state->probe);
         actions->Add(state->upload);
         actions->Add(state->refresh);
@@ -428,7 +425,7 @@ VisualPtr BuildSyncPage(PageContext &context)
         state->status->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
         column->Add(state->status);
 
-        auto heading = MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_sync_s_50de430a));
+        auto heading = MakeTitle(L"云端设备");
         heading->SetMargin({0.0f, 20.0f, 0.0f, 0.0f});
         column->Add(heading);
         state->devices = std::make_shared<DeviceList>();
@@ -481,11 +478,9 @@ VisualPtr BuildSyncPage(PageContext &context)
             locked->pendingRequestId.clear();
             SetBusy(*locked, false);
             const bool ok = message.contains("ok") && message["ok"].is_boolean() && message["ok"].get<bool>();
-            const std::string text =
-                message.contains("message") && message["message"].is_string()
-                    ? message["message"].get<std::string>()
-                    : std::string(ok ? msime::i18n::tr(msime::i18n::StringId::settings_sync_s_66c63401)
-                                     : msime::i18n::tr(msime::i18n::StringId::settings_dict_s_09e424b5));
+            const std::string text = message.contains("message") && message["message"].is_string()
+                                         ? message["message"].get<std::string>()
+                                         : std::string(ok ? "操作完成" : "操作失败");
             if (locked->status)
             {
                 locked->status->SetText(Widen(text));

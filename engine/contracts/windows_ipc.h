@@ -531,10 +531,8 @@ constexpr std::uint32_t InsertVoiceText = CancelComposition + 1;
 // block, with FanyImePipeFlags::PagingHelpcodeRewrite and rebuilds its buffer from the CompositionRestored reply.
 // Older DLLs ignore the opcode and keep treating the letter as pinyin.
 constexpr std::uint32_t PagingHelpcodeKeysChanged = 44;
-// Active UI language resolved by the Server from [general].ui_language. Payload is a single character:
-// "0" zh-CN, "1" zh-TW, "2" en-US. TSF updates its in-proc i18n locale and refreshes Language Bar text/tooltips.
-// Older DLLs ignore the opcode and keep their compiled defaults.
-constexpr std::uint32_t UiLanguageChanged = 45;
+// 45 was UiLanguageChanged, removed together with the UI language setting. Do not reuse it: a DLL built in
+// between still treats 45 as a language change.
 // Whether the active Chinese input scheme is Zhuyin (Dachen standard layout). Payload "0"/"1".
 // While "1", TSF sync and deferred classifiers apply FanyImeZhuyin::ClassifyKey rules (IDLE_SYMBOLS,
 // DACHEN_SYMBOLS, LIST_OPEN_SYMBOLS, Space as tone 1 / list open without clearing shadow composition,

@@ -154,7 +154,6 @@ set(BUILD_TESTING OFF)
 set(METASEQUOIA_IME_BUILD_VOICE ON CACHE BOOL "" FORCE)
 set(MSIME_VOICE_CAPTURE ON CACHE BOOL "" FORCE)
 add_subdirectory("${MSIME_ENGINE_DIR}" "${CMAKE_BINARY_DIR}/engine" EXCLUDE_FROM_ALL)
-add_subdirectory("${MSIME_REPO_ROOT}/i18n" "${CMAKE_BINARY_DIR}/i18n" EXCLUDE_FROM_ALL)
 set(BUILD_TESTING "${_metasequoia_saved_build_testing}")
 unset(_metasequoia_saved_build_testing)
 
@@ -464,7 +463,7 @@ target_include_directories(${PROJECT_NAME}
     "${MSIME_ENGINE_DIR}/voice/third_party/miniaudio"
 )
 
-target_link_libraries(${PROJECT_NAME} PRIVATE MetasequoiaIme::Engine MetasequoiaIme::Voice MetasequoiaIme::VoiceCapture MetasequoiaIme::I18n)
+target_link_libraries(${PROJECT_NAME} PRIVATE MetasequoiaIme::Engine MetasequoiaIme::Voice MetasequoiaIme::VoiceCapture)
 target_link_libraries(${PROJECT_NAME} PRIVATE unofficial::sqlite3::sqlite3 fmt::fmt spdlog::spdlog Boost::locale Boost::json nlohmann_json::nlohmann_json)
 target_link_libraries(${PROJECT_NAME} PRIVATE OpenCC::OpenCC)
 add_dependencies(${PROJECT_NAME} Dictionaries)
@@ -536,7 +535,7 @@ add_executable(${EMOJI_EXECUTABLE_NAME} WIN32
 add_dependencies(${MY_EXECUTABLE_NAME} ${WATCHDOG_EXECUTABLE_NAME})
 target_compile_definitions(${PROJECT_NAME} PRIVATE NOMINMAX=1)
 target_link_libraries(${PROJECT_NAME} PRIVATE msimeui d3d11 dxgi dcomp)
-target_link_libraries(${EMOJI_EXECUTABLE_NAME} PRIVATE msimeui MetasequoiaIme::I18n unofficial::sqlite3::sqlite3 shell32 advapi32 ole32)
+target_link_libraries(${EMOJI_EXECUTABLE_NAME} PRIVATE msimeui unofficial::sqlite3::sqlite3 shell32 advapi32 ole32)
 target_compile_definitions(${EMOJI_EXECUTABLE_NAME} PRIVATE
     NOMINMAX=1
     WIN32_LEAN_AND_MEAN=1
@@ -562,7 +561,7 @@ add_executable(${KEYBOARD_EXECUTABLE_NAME} WIN32
     "./src/utils/surface_theme_config.cpp"
     "./src/utils/surface_theme_config.h"
 )
-target_link_libraries(${KEYBOARD_EXECUTABLE_NAME} PRIVATE msimeui MetasequoiaIme::I18n shell32 advapi32 ole32)
+target_link_libraries(${KEYBOARD_EXECUTABLE_NAME} PRIVATE msimeui shell32 advapi32 ole32)
 target_compile_definitions(${KEYBOARD_EXECUTABLE_NAME} PRIVATE
     NOMINMAX=1
     WIN32_LEAN_AND_MEAN=1
@@ -583,7 +582,7 @@ add_executable(${HANDWRITING_EXECUTABLE_NAME} WIN32
     "./src/utils/surface_theme_config.cpp"
     "./src/utils/surface_theme_config.h"
 )
-target_link_libraries(${HANDWRITING_EXECUTABLE_NAME} PRIVATE msimeui MetasequoiaIme::I18n windowsapp.lib shell32 advapi32 ole32)
+target_link_libraries(${HANDWRITING_EXECUTABLE_NAME} PRIVATE msimeui windowsapp.lib shell32 advapi32 ole32)
 target_compile_definitions(${HANDWRITING_EXECUTABLE_NAME} PRIVATE
     NOMINMAX=1
     WIN32_LEAN_AND_MEAN=1
@@ -767,6 +766,11 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/utils/ime_paths.cpp"
     "./src/utils/network_proxy.cpp"
     "./src/utils/network_proxy.h"
+    # 设置窗口的繁体显示：绘制时用 OpenCC 把界面文字转成台湾字形。
+    "./src/conversion/chinese_converter.cpp"
+    "./src/conversion/chinese_converter.h"
+    "./src/settings/native/native_settings_traditional.cpp"
+    "./src/settings/native/native_settings_traditional.h"
     "./src/resource/resource.rc"
 )
 target_include_directories(${SETTINGS_EXECUTABLE_NAME}
@@ -775,8 +779,8 @@ target_include_directories(${SETTINGS_EXECUTABLE_NAME}
 )
 target_link_libraries(${SETTINGS_EXECUTABLE_NAME} PRIVATE
     msimeui
+    OpenCC::OpenCC
     MetasequoiaIme::Engine
-    MetasequoiaIme::I18n
     fmt::fmt
     Boost::locale
     Boost::json

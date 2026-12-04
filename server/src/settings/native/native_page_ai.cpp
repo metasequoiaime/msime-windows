@@ -1,5 +1,4 @@
 #include "settings/native/native_page_voice_fields.h"
-#include "msime_i18n/i18n.h"
 #include "settings/native/native_page_model_combo.h"
 #include "settings/native/native_settings_pill.h"
 
@@ -260,25 +259,21 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             const bool set = !text.empty() && text.front() != '<';
             const std::wstring picked = Trim(model->Input()->GetText());
             const std::wstring shown = picked.empty() ? Widen(DefaultModel()) : picked;
-            pill->Set(
-                std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_b479f1f6)) +
-                    (saving ? std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_a032e8fd)) : shown),
-                saving ? "pending" : (set ? "success" : "pending"));
-            statusText->SetText(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_09eb25f0));
+            pill->Set(L"从候选里挑 · " + (saving ? std::wstring(L"保存中") : shown),
+                      saving ? "pending" : (set ? "success" : "pending"));
+            statusText->SetText(L"只把分段拼音、前文和最多 32 个本地候选发给选择器，由它挑一个；不生成新文字。"
+                                L"官方 TypeSafe 之外，Laya、OpenJev 这类自建实现也照同一套协议，在下方填它们的地址。");
             return;
         }
         const std::wstring name = AiProviderLabel(provider, context.model.Find("ai_assistant.providers"));
         const std::wstring modelText = Trim(model->Input()->GetText());
         const std::wstring shown = modelText.empty() ? Widen(DefaultModel()) : modelText;
         const bool ready = context.model.GetBool("ai_assistant.enabled");
-        pill->Set(
-            name + L" · " +
-                (saving ? std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_a032e8fd))
-                        : (shown.empty() ? std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_fbb8b240))
-                                         : shown)),
-            saving ? "pending" : (ready ? "success" : "pending"));
-        statusText->SetText(ready ? msime::i18n::trw(msime::i18n::StringId::settings_ai_s_86e7758b)
-                                  : msime::i18n::trw(msime::i18n::StringId::settings_ai_s_784d6120));
+        pill->Set(name + L" · " +
+                      (saving ? std::wstring(L"保存中") : (shown.empty() ? std::wstring(L"未选模型") : shown)),
+                  saving ? "pending" : (ready ? "success" : "pending"));
+        statusText->SetText(ready ? L"已启用。每次输入完整拼音后，拼音、前文和字数上限会发给上方服务商。"
+                                  : L"尚未启用；下面的配置保存后，打开总开关才会生效。");
     }
 
     void RefreshFeedback()
@@ -288,8 +283,8 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         // Each operation keeps its own record; identical messages stay on separate rows so the
         // attribution is never lost.
         const bool twoRows = hasTest && hasModels;
-        testStatus->SetDisplayPrefix(twoRows ? msime::i18n::trw(msime::i18n::StringId::settings_ai_s_9592013f) : L"");
-        fetchStatus->SetDisplayPrefix(twoRows ? msime::i18n::trw(msime::i18n::StringId::settings_ai_s_d7c48192) : L"");
+        testStatus->SetDisplayPrefix(twoRows ? L"连接测试：" : L"");
+        fetchStatus->SetDisplayPrefix(twoRows ? L"模型查询：" : L"");
         testStatus->SetVisible(hasTest);
         fetchStatus->SetVisible(hasModels);
         const float topPadding = twoRows ? 4.0f : 0.0f;
@@ -301,7 +296,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
     {
         pendingFetch.clear();
         fetchButton->SetDisabled(mode == "select");
-        fetchButton->SetText(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_563188cd));
+        fetchButton->SetText(L"查询模型");
         if (clearModels)
             model->SetModels({});
         fetchStatus->Clear();
@@ -362,8 +357,8 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             return;
         pendingFetch = context.model.NewRequestId("models");
         fetchButton->SetDisabled(true);
-        fetchButton->SetText(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_08af00df));
-        fetchStatus->Set(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_507ed8dc), "pending");
+        fetchButton->SetText(L"获取中…");
+        fetchStatus->Set(L"正在向服务商查询模型列表…", "pending");
         context.model.Post("apiModelList",
                            Json{{"requestId", pendingFetch}, {"service", "ai.assistant"}, {"config", CurrentConfig()}});
     }
@@ -374,7 +369,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             return;
         pendingFetch.clear();
         fetchButton->SetDisabled(mode == "select");
-        fetchButton->SetText(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_563188cd));
+        fetchButton->SetText(L"查询模型");
         if (!message.value("ok", false))
         {
             fetchStatus->Set(Widen(message.value("message", std::string())), "error");
@@ -393,14 +388,10 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         if (names.empty())
         {
             const std::string text = message.value("message", std::string());
-            fetchStatus->Set(
-                text.empty() ? msime::i18n::trw(msime::i18n::StringId::settings_ai_s_587f7761) : Widen(text), "error");
+            fetchStatus->Set(text.empty() ? L"服务商没有返回可用模型" : Widen(text), "error");
             return;
         }
-        fetchStatus->Set(std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_3989f952)) +
-                             std::to_wstring(names.size()) +
-                             std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_0a9e5805)),
-                         "success");
+        fetchStatus->Set(L"获取到 " + std::to_wstring(names.size()) + L" 个模型", "success");
         model->Open();
     }
 
@@ -442,18 +433,20 @@ struct AiPage : std::enable_shared_from_this<AiPage>
     VisualPtr BuildProviderSection()
     {
         auto column = std::make_shared<Column>(0.0f);
-        auto heading = MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_c08681d1));
+        auto heading = MakeTitle(L"服务商");
         heading->SetMargin({0.0f, 0.0f, 0.0f, 18.0f});
         column->Add(heading);
-        auto description = MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_d986cd20));
+        auto description =
+            MakeDescription(L"OpenAI 兼容的 Chat Completions 接口。接口地址与模型留空时使用各家的默认值；"
+                            L"凭据按服务商分开保存。Ollama 连接本机服务，不需要 API Token，"
+                            L"模型用「查询模型」从已下载的模型里选。");
         description->SetMargin({0.0f, -10.0f, 0.0f, 16.0f});
         column->Add(description);
 
         auto grid = std::make_shared<FormGrid>();
         providerDropdown = GridDropdown({});
         providerDropdown->SetOnChanged([this](size_t, const DropdownOption &option) { SwitchProvider(option.value); });
-        providerField = std::make_shared<Hideable>(
-            std::make_shared<Field>(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_f73eee9e), providerDropdown));
+        providerField = std::make_shared<Hideable>(std::make_shared<Field>(L"服务提供商", providerDropdown));
         grid->Add(providerField);
         model = std::make_shared<ModelCombo>();
         model->SetOnPicked([this](const std::wstring &value) {
@@ -466,23 +459,20 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             // 空值表示回到默认模型：写空串让后端补默认值，界面上显示占位符。
             WriteProviderValue("model", Trimmed(Narrow(text)));
         });
-        fetchButton = std::make_shared<PlainButton>(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_563188cd),
-                                                    ModelFetchButtonStyle());
+        fetchButton = std::make_shared<PlainButton>(L"查询模型", ModelFetchButtonStyle());
         fetchButton->SetOnClick([this]() { Fetch(); });
         auto modelRow = std::make_shared<Row>(8.0f);
         modelRow->SetAlign(Row::Align::Stretch);
         modelRow->Add(model, 1.0f);
         modelRow->Add(fetchButton);
-        auto testButton = std::make_shared<PlainButton>(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_10b7d8ec),
-                                                        CredentialButtonStyle());
+        auto testButton = std::make_shared<PlainButton>(L"测试连接", CredentialButtonStyle());
         testStatus = std::make_shared<StatusText>();
         auto actions = std::make_shared<Row>(10.0f);
         actions->Add(testButton);
         fetchStatus = std::make_shared<StatusText>();
         testStatus->SetOnChanged([this]() { RefreshFeedback(); });
         fetchStatus->SetOnChanged([this]() { RefreshFeedback(); });
-        auto modelField =
-            std::make_shared<Field>(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_98fd0cbd), modelRow);
+        auto modelField = std::make_shared<Field>(L"模型", modelRow);
         auto tail = std::make_shared<Column>(0.0f);
         tail->Add(std::make_shared<MinHeight>(actions, 20.0f));
         auto feedbackRows = std::make_shared<Column>(0.0f);
@@ -516,7 +506,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         grid->Add(tokenField);
 
         limit = GridInput();
-        limit->SetPlaceholder(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_f8f5f077));
+        limit->SetPlaceholder(L"1-10，默认 3");
         limit->SetOnCommit([this](const std::wstring &text) {
             int value = 3;
             try
@@ -532,33 +522,26 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             Write("ai_assistant.candidate_limit", value);
             ClearFeedback(false);
         });
-        auto limitField =
-            std::make_shared<Field>(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_a2bd274f), limit);
-        limitField->Add(MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_921ea917)));
+        auto limitField = std::make_shared<Field>(L"候选数量", limit);
+        limitField->Add(MakeDescription(L"每次输入最多生成几个候选，范围 1-10。"));
         limitDimmable = std::make_shared<Dimmable>(limitField);
         grid->Add(limitDimmable);
         auto thinking =
             BindDropdown(context, "ai_assistant.thinking",
-                         Options({{"disabled", msime::i18n::trw(msime::i18n::StringId::common_close)},
-                                  {"low", msime::i18n::trw(msime::i18n::StringId::settings_ai_s_b9ee259b)},
-                                  {"high", msime::i18n::trw(msime::i18n::StringId::settings_ai_s_b096b3f5)},
-                                  {"max", msime::i18n::trw(msime::i18n::StringId::settings_ai_s_2cd489b0)}}));
+                         Options({{"disabled", L"关闭"}, {"low", L"低"}, {"high", L"高"}, {"max", L"最高"}}));
         thinking->SetHeight(40.0f);
-        auto thinkingColumn =
-            std::make_shared<Field>(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_6164ce65), thinking);
-        thinkingColumn->Add(MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_579f357d)));
+        auto thinkingColumn = std::make_shared<Field>(L"思考强度", thinking);
+        thinkingColumn->Add(MakeDescription(L"只对 DeepSeek 生效。开启后候选更准，但要多等几秒到几十秒。"));
         thinkingDimmable = std::make_shared<Dimmable>(thinkingColumn);
         grid->Add(thinkingDimmable);
 
-        auto jsonMode =
-            BindDropdown(context, "ai_assistant.json_mode",
-                         Options({{"auto", msime::i18n::trw(msime::i18n::StringId::common_auto)},
-                                  {"force", msime::i18n::trw(msime::i18n::StringId::settings_ai_s_91316b8f)},
-                                  {"off", msime::i18n::trw(msime::i18n::StringId::settings_ai_s_8e45de6a)}}));
+        auto jsonMode = BindDropdown(context, "ai_assistant.json_mode",
+                                     Options({{"auto", L"自动"}, {"force", L"强制 JSON"}, {"off", L"兼容模式"}}));
         jsonMode->SetHeight(40.0f);
-        auto jsonModeColumn =
-            std::make_shared<Field>(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_b0154099), jsonMode);
-        jsonModeColumn->Add(MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_c5b2d157)));
+        auto jsonModeColumn = std::make_shared<Field>(L"输出格式", jsonMode);
+        jsonModeColumn->Add(
+            MakeDescription(L"请求里是否带 response_format。自动档对本机地址与未知服务不带，"
+                            L"只对 OpenAI、DeepSeek 这类原生实现带上。本地模型报 400 时改成兼容模式。"));
         grid->Add(jsonModeColumn);
 
         endpoint = GridInput();
@@ -568,9 +551,8 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             // 端点变了，思考强度是否生效也跟着变（后端按域名判定）。
             SyncLayout();
         });
-        auto endpointField =
-            std::make_shared<Field>(msime::i18n::trw(msime::i18n::StringId::settings_input_s_29f5babe), endpoint);
-        endpointField->Add(MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_14a3811d)));
+        auto endpointField = std::make_shared<Field>(L"接口地址", endpoint);
+        endpointField->Add(MakeDescription(L"留空使用官方地址。服务商会收到你的敏感信息，只填你信任的地址。"));
         grid->Add(endpointField, true);
 
         column->Add(grid);
@@ -579,7 +561,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
 
     VisualPtr Build()
     {
-        PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_ai));
+        PageBuilder page(L"整句与云候选");
 
         // 整句模型与云候选在前：都是本地或无需配置就能用的候选来源，AI 联想要填服务商才能用，放在后面。
         AddSentenceSection(page, context);
@@ -593,8 +575,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
                 if (auto page = weakPage.lock())
                     page->SyncLayout();
             });
-            auto header = MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_0741327b),
-                                  msime::i18n::trw(msime::i18n::StringId::settings_ai_s_ef8d3805), toggle);
+            auto header = MakeRow(L"启用 AI 联想", L"关闭后不再向后端请求任何联想候选，已保存的配置保持不变。", toggle);
             header->SetMargin({0.0f, 0.0f, 0.0f, 14.0f});
             column->Add(header);
             auto pillRow = std::make_shared<Row>(10.0f);
@@ -608,7 +589,10 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             statusText->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
             column->Add(statusText);
 
-            auto privacy = MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_4196fdb8));
+            auto privacy = MakeDescription(
+                L"开启后，每次输入完整拼音都会把拼音、本焦点会话最近上屏的文本（最多 1024 字节）和候选数量发给你配置"
+                L"的服务商，对方按自己的隐私条款处理。像密码、密钥的连续英文数字串会被剔除；中文正文原样发送。"
+                L"宿主标记为敏感字段的输入框不发送。关闭总开关即可停止。");
             privacy->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
             column->Add(privacy);
             page.AddSection(column);
@@ -617,21 +601,21 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         // 联想模式：生成式与从候选里挑是两种接入方式，属于同一个页面的两个层次。
         {
             auto column = std::make_shared<Column>(0.0f);
-            auto heading = MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_9b3a0d92));
+            auto heading = MakeTitle(L"联想模式");
             heading->SetMargin({0.0f, 0.0f, 0.0f, 16.0f});
             column->Add(heading);
             modeGroup = std::make_shared<RadioGroup>();
-            auto generate = modeGroup->Add(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_c21503c4), "generate");
+            auto generate = modeGroup->Add(L"生成式", "generate");
             generate->SetInnerPadding({4.0f, 8.0f, 4.0f, 8.0f});
-            auto select = modeGroup->Add(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_bc730f57), "select");
+            auto select = modeGroup->Add(L"从候选里挑", "select");
             select->SetInnerPadding({4.0f, 8.0f, 4.0f, 8.0f});
             modeGroup->SetValue("generate");
             modeGroup->SetOnChanged([this](const std::string &value) { SwitchMode(value); });
             auto group = std::make_shared<Column>(2.0f);
             group->Add(generate);
             group->Add(select);
-            auto row = MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_9b3a0d92),
-                               msime::i18n::trw(msime::i18n::StringId::settings_ai_s_0562c616), group);
+            auto row = MakeRow(L"联想模式", L"生成式让模型按拼音和前文写出新候选；从候选里挑只让服务商在本地候选里挑。",
+                               group);
             column->Add(row);
             page.AddSection(column);
         }
@@ -641,23 +625,20 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         // 提示词：跟服务商配置分开，只在生成式且已启用时才有意义。
         {
             auto column = std::make_shared<Column>(0.0f);
-            auto heading = MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_b6714f38));
+            auto heading = MakeTitle(L"自定义提示词");
             heading->SetMargin({0.0f, 0.0f, 0.0f, 16.0f});
             column->Add(heading);
             Dropdown::Options slotOptions;
             slotOptions.fixedWidth = 168.0f;
             slotOptions.weight = DWRITE_FONT_WEIGHT_MEDIUM;
             promptSlot = std::make_shared<Dropdown>(
-                Options({{"custom_1", msime::i18n::trw(msime::i18n::StringId::settings_ai_s_d0deaf13)},
-                         {"custom_2", msime::i18n::trw(msime::i18n::StringId::settings_ai_s_2ca0b7d0)},
-                         {"custom_3", msime::i18n::trw(msime::i18n::StringId::settings_ai_s_e692d072)}}),
+                Options({{"custom_1", L"自定义一"}, {"custom_2", L"自定义二"}, {"custom_3", L"自定义三"}}),
                 slotOptions);
             promptSlot->SetOnChanged([this](size_t, const DropdownOption &option) {
                 Write("ai_assistant.prompt_id", option.value);
                 SwitchPrompt(option.value);
             });
-            auto header =
-                std::make_shared<Field>(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_48b6b5a3), promptSlot);
+            auto header = std::make_shared<Field>(L"提示词槽位", promptSlot);
             header->SetWidth(168.0f);
             header->SetHorizontalAlignment(msimeui::HorizontalAlignment::Leading);
             header->SetMargin({0.0f, 0.0f, 0.0f, 16.0f});
@@ -678,7 +659,8 @@ struct AiPage : std::enable_shared_from_this<AiPage>
                 ClearFeedback(false);
             });
             column->Add(prompt);
-            auto hint = MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_ai_s_ebaa17db));
+            auto hint = MakeDescription(
+                L"三个槽位各存一份提示词，切换只改当前生效的那一个。自定义一为空时沿用旧版的提示词内容。");
             hint->SetMargin({0.0f, 6.0f, 0.0f, 0.0f});
             column->Add(hint);
             promptSection = std::make_shared<Hideable>(column);

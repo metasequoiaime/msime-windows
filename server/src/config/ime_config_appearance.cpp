@@ -436,6 +436,21 @@ bool SetConfiguredSettingsLaunchAnimation(bool enabled)
     return true;
 }
 
+bool GetConfiguredSettingsTraditional()
+{
+    return g_settings_traditional;
+}
+
+bool SetConfiguredSettingsTraditional(bool enabled)
+{
+    if (!WriteConfiguredValue("appearance", "settings_traditional", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_settings_traditional = enabled;
+    return true;
+}
+
 bool GetConfiguredAutoDownloadUpdate()
 {
     return g_auto_download_update;

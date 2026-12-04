@@ -26,9 +26,6 @@
 #include "utils/ime_utils.h"
 #include "log/candidate_diag_log.h"
 #include "voice-input/voice_input_service.h"
-#include "msime_i18n/i18n.h"
-#include "msimeui/Controls.h"
-#include "msimeui/Fonts.h"
 
 using namespace ime_windows_detail;
 
@@ -618,8 +615,6 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         }
         if (wParam == TIMER_ID_CONFIG_SYNC)
         {
-            const std::string previous_ui_language = GetConfiguredUiLanguage();
-            const msime::i18n::Locale previous_active_locale = msime::i18n::GetActiveLocale();
             const SchemeType previous_input_scheme = GetConfiguredActiveInputScheme();
             const bool previous_trilingual_cycle = GetConfiguredTrilingualCycleEnabled();
             const std::string previous_shuangpin_schema = GetConfiguredShuangpinSchema();
@@ -856,17 +851,6 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                     BroadcastToTsfWorkerThreadViaNamedpipe(
                         Global::DataFromServerMsgTypeToTsfWorkerThread::StatisticsEnabledChanged,
                         GetConfiguredStatisticsEnabled() ? L"1" : L"0");
-                }
-                if (previous_ui_language != GetConfiguredUiLanguage() ||
-                    previous_active_locale != msime::i18n::GetActiveLocale())
-                {
-                    msimeui::SetUiLocale(msime::i18n::ActiveDirectWriteLocale());
-                    msimeui::ComboBox::SetDefaultPlaceholderText(
-                        msime::i18n::trw(msime::i18n::StringId::ui_combobox_placeholder));
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::UiLanguageChanged,
-                        std::wstring(1, msime::i18n::LocaleToIpcPayload(msime::i18n::GetActiveLocale())));
-                    ApplyConfiguredUiThemes();
                 }
                 if (previous_ai_assistant_enabled != GetConfiguredAiAssistant().enabled)
                 {

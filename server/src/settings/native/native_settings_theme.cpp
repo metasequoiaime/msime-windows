@@ -1,4 +1,3 @@
-#include "msime_i18n/i18n.h"
 #include "settings/native/native_settings_theme.h"
 
 #include <windows.h>
@@ -288,7 +287,7 @@ bool IsFontInstalled(const std::wstring &family)
 
 const std::wstring &UiFontFamily()
 {
-    static const std::wstring scFamily = [] {
+    static const std::wstring family = [] {
         for (const wchar_t *candidate : {L"Noto Sans SC", L"Microsoft YaHei", L"Segoe UI Variable", L"Segoe UI"})
         {
             if (IsFontInstalled(candidate))
@@ -296,33 +295,7 @@ const std::wstring &UiFontFamily()
         }
         return std::wstring(L"Microsoft YaHei");
     }();
-    static const std::wstring tcFamily = [] {
-        for (const wchar_t *candidate :
-             {L"Noto Sans TC", L"Microsoft JhengHei UI", L"Microsoft JhengHei", L"Microsoft YaHei", L"Segoe UI"})
-        {
-            if (IsFontInstalled(candidate))
-                return std::wstring(candidate);
-        }
-        return std::wstring(L"Microsoft JhengHei UI");
-    }();
-    static const std::wstring enFamily = [] {
-        for (const wchar_t *candidate : {L"Segoe UI Variable", L"Segoe UI", L"Microsoft YaHei"})
-        {
-            if (IsFontInstalled(candidate))
-                return std::wstring(candidate);
-        }
-        return std::wstring(L"Segoe UI");
-    }();
-    switch (msime::i18n::GetActiveLocale())
-    {
-    case msime::i18n::Locale::ZhTw:
-        return tcFamily;
-    case msime::i18n::Locale::EnUs:
-        return enFamily;
-    case msime::i18n::Locale::ZhCn:
-    default:
-        return scFamily;
-    }
+    return family;
 }
 
 const std::wstring &SystemFontFamily()
