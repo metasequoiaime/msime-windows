@@ -1186,12 +1186,11 @@ IDWriteTextFormat *DeviceResources::GetTextFormat(const std::wstring &fontFamily
         return nullptr;
     }
 
-    const std::wstring locale = UiLocale();
     for (auto &entry : textFormatCache_)
     {
-        if (entry.fontFamily == fontFamily && entry.locale == locale && entry.fontSize == fontSize &&
-            entry.fontWeight == fontWeight && entry.textAlignment == textAlignment &&
-            entry.paragraphAlignment == paragraphAlignment && entry.wordWrapping == wordWrapping && entry.format)
+        if (entry.fontFamily == fontFamily && entry.fontSize == fontSize && entry.fontWeight == fontWeight &&
+            entry.textAlignment == textAlignment && entry.paragraphAlignment == paragraphAlignment &&
+            entry.wordWrapping == wordWrapping && entry.format)
         {
             return entry.format.Get();
         }
@@ -1199,7 +1198,6 @@ IDWriteTextFormat *DeviceResources::GetTextFormat(const std::wstring &fontFamily
 
     TextFormatCacheEntry entry;
     entry.fontFamily = fontFamily;
-    entry.locale = locale;
     entry.fontSize = fontSize;
     entry.fontWeight = fontWeight;
     entry.textAlignment = textAlignment;
@@ -1207,11 +1205,11 @@ IDWriteTextFormat *DeviceResources::GetTextFormat(const std::wstring &fontFamily
     entry.wordWrapping = wordWrapping;
     if (FAILED(dwriteFactory_->CreateTextFormat(entry.fontFamily.c_str(), nullptr, entry.fontWeight,
                                                 DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, entry.fontSize,
-                                                entry.locale.c_str(), entry.format.GetAddressOf())))
+                                                L"", entry.format.GetAddressOf())))
     {
-        if (FAILED(dwriteFactory_->CreateTextFormat(UiFontFallbackFamily(), nullptr, entry.fontWeight,
+        if (FAILED(dwriteFactory_->CreateTextFormat(L"Microsoft YaHei", nullptr, entry.fontWeight,
                                                     DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                                    entry.fontSize, entry.locale.c_str(), entry.format.GetAddressOf())))
+                                                    entry.fontSize, L"", entry.format.GetAddressOf())))
         {
             return nullptr;
         }

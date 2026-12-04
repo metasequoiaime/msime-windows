@@ -89,153 +89,9 @@ UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={commonpf64}\metasequoiaime\MetasequoiaIME.ico
 VersionInfoVersion={#MyVersionInfo}
 
-#define MSIME_HAS_CUSTOM_MESSAGES
-
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
-Name: "chinesetraditional"; MessagesFile: "compiler:Default.isl,languages\ChineseTraditional.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
-
-[CustomMessages]
-chinesesimplified.UninstallShortcut=卸载 %1
-chinesetraditional.UninstallShortcut=解除安裝 %1
-english.UninstallShortcut=Uninstall %1
-
-chinesesimplified.BrowseDataDirPrompt=请选择输入法数据的存放位置：
-chinesetraditional.BrowseDataDirPrompt=請選擇輸入法資料的存放位置：
-english.BrowseDataDirPrompt=Please choose a folder for Metasequoia IME data:
-
-chinesesimplified.DataDirTitle=选择数据位置
-chinesetraditional.DataDirTitle=選擇資料位置
-english.DataDirTitle=Choose Data Folder
-
-chinesesimplified.DataDirSubtitle=输入法数据存放在哪里
-chinesetraditional.DataDirSubtitle=輸入法資料存放在哪裡
-english.DataDirSubtitle=Where should Metasequoia IME store its data?
-
-chinesesimplified.DataDirDesc=请选择输入法数据（词库、配置、皮肤）的存放位置。
-chinesetraditional.DataDirDesc=請選擇輸入法資料（詞庫、設定檔、外觀主題）的存放位置。
-english.DataDirDesc=Select the folder for dictionaries, configuration, and skins.
-
-chinesesimplified.NetworkTitle=联网功能
-chinesetraditional.NetworkTitle=網路功能
-english.NetworkTitle=Network Features
-
-chinesesimplified.NetworkSubtitle=选择安装后哪些功能可以联网
-chinesetraditional.NetworkSubtitle=選擇安裝後哪些功能可以連線至網路
-english.NetworkSubtitle=Choose which online features are enabled after installation
-
-chinesesimplified.NetworkDesc=拼音切分、候选排序和词频学习全部在本机完成，不联网。%n下面这一项是唯一一个装完就会生效的联网功能。AI 联想、候选翻译、语音输入都需要你自己填入 API token 之后才会发出任何请求。%n%n安装后随时可以在「设置 → 输入」里改变这个选择。
-chinesetraditional.NetworkDesc=拼音切分、候選排序與詞頻學習皆於本機完成，不會連線至網路。%n以下項目是唯一在安裝後即刻生效的網路功能。AI 聯想、候選翻譯與語音輸入皆需您自行填入 API Token 後才會送出請求。%n%n安裝完成後，您隨時可在「設定 → 輸入」中變更此選項。
-english.NetworkDesc=Syllable segmentation, candidate ranking, and frequency learning all run locally offline.%nThe option below is the only network feature active immediately after installation. AI suggestions, translation, and voice input send requests only after you enter an API token.%n%nYou can change this anytime in Settings -> Input.
-
-chinesesimplified.CloudCandOption=启用云候选：输入过程中把当前正在输入的拼写通过 HTTPS 发送给 Google 的 input-tools 服务（inputtools.google.com），换回一条额外候选。已上屏的文本、词库内容和学习到的词频都不会发送。
-chinesetraditional.CloudCandOption=啟用雲端候選：輸入過程中將目前正在輸入的編碼透過 HTTPS 傳送至 Google input-tools 服務（inputtools.google.com），以取得額外候選詞。已送出的文字、詞庫內容與學習到的詞頻皆不會傳送。
-english.CloudCandOption=Enable cloud candidates: sends the current composing text over HTTPS to Google input-tools (inputtools.google.com) for an extra suggestion. Committed text, dictionaries, and learned frequencies are never sent.
-
-chinesesimplified.DataDirNotEmptyConfirm=目录 %1 里已经有其他文件（或是驱动器根目录）。%n为了卸载时不误删这些文件，输入法数据将放在它的子目录里：%n%n    %2%n%n确定吗？
-chinesetraditional.DataDirNotEmptyConfirm=資料夾 %1 中已包含其他檔案（或為磁碟根目錄）。%n為避免解除安裝時誤刪這些檔案，輸入法資料將存放於以下子資料夾：%n%n    %2%n%n確定要繼續嗎？
-english.DataDirNotEmptyConfirm=Folder %1 already contains other files (or is a drive root).%nTo avoid deleting unrelated files on uninstall, IME data will be placed in this subfolder:%n%n    %2%n%nContinue?
-
-chinesesimplified.ReadyDataDir=数据目录（词库、用户配置、皮肤）：
-chinesetraditional.ReadyDataDir=資料目錄（詞庫、使用者設定、外觀主題）：
-english.ReadyDataDir=Data folder (dictionaries, config, skins):
-
-chinesesimplified.ReadyMigrateFrom=现有数据将从这里迁移：
-chinesetraditional.ReadyMigrateFrom=現有資料將從此處遷移：
-english.ReadyMigrateFrom=Existing data will be migrated from:
-
-chinesesimplified.StatusBuildingDict=正在生成词库，可能需要十几秒到一分钟……
-chinesetraditional.StatusBuildingDict=正在建置詞庫，可能需要十幾秒至一分鐘……
-english.StatusBuildingDict=Building dictionaries, this may take up to a minute...
-
-chinesesimplified.DictBuildStartFailed=无法启动词库生成程序。请确认安装文件完整后重试。
-chinesetraditional.DictBuildStartFailed=無法啟動詞庫建置程式。請確認安裝檔完整後重試。
-english.DictBuildStartFailed=Failed to start the dictionary builder. Please verify the installer integrity and retry.
-
-chinesesimplified.DictBuildFailedRetry=生成词库失败（退出码：%1）。%n%n原因写在 %2 的最后一行。常见的是数据目录里的词库文件正被其他程序占用，或磁盘空间不足（约需 350 MB）。%n%n点「重试」重新生成；点「取消」放弃，输入法将没有词库可用。
-chinesetraditional.DictBuildFailedRetry=建置詞庫失敗（結束碼：%1）。%n%n原因記錄於 %2 的最後一行。常見原因為資料目錄中的詞庫檔案正被其他程式佔用，或磁碟空間不足（約需 350 MB）。%n%n點選「重試」重新建置；點選「取消」放棄，輸入法將沒有詞庫可用。
-english.DictBuildFailedRetry=Failed to build dictionaries (exit code: %1).%n%nSee the last line of %2 for details. Common causes include dictionary files in the data folder being locked by another process, or insufficient disk space (about 350 MB required).%n%nClick Retry to try again, or Cancel to abort (the IME will have no dictionaries available).
-
-chinesesimplified.DictBuildFailedAbort=生成词库失败（退出码：%1），详情见 %2。%n请重新运行安装程序。
-chinesetraditional.DictBuildFailedAbort=建置詞庫失敗（結束碼：%1），詳情請見 %2。%n請重新執行安裝程式。
-english.DictBuildFailedAbort=Failed to build dictionaries (exit code: %1). See %2 for details.%nPlease run the installer again.
-
-chinesesimplified.DictReplayStartFailed=无法启动用户词库回放程序。请确认安装文件完整后重试。
-chinesetraditional.DictReplayStartFailed=無法啟動使用者詞庫重播程式。請確認安裝檔完整後重試。
-english.DictReplayStartFailed=Failed to start the user dictionary replay tool. Please verify the installer integrity and retry.
-
-chinesesimplified.DictReplayFailed=用户词库回放失败（退出码：%1）。安装已停止，以避免启动未恢复用户词库的新版本。
-chinesetraditional.DictReplayFailed=使用者詞庫重播失敗（結束碼：%1）。安裝已停止，以避免啟動尚未還原使用者詞庫的新版本。
-english.DictReplayFailed=Failed to replay the user dictionary (exit code: %1). Installation was stopped to avoid launching the new version without restoring your user dictionary.
-
-chinesesimplified.VCRuntimeHeader=这台电脑缺少输入法用到的系统组件，或版本过旧：%n%n● Visual C++ 2015-2022 可再发行组件包（x64），需要 14.%1 或更高版本%n
-chinesetraditional.VCRuntimeHeader=這台電腦缺少輸入法所需的系統元件，或版本過舊：%n%n● Visual C++ 2015-2022 可轉散發套件（x64），需要 14.%1 或更新版本%n
-english.VCRuntimeHeader=This computer is missing a required system component, or the installed version is too old:%n%n● Visual C++ 2015-2022 Redistributable (x64), version 14.%1 or later is required%n
-
-chinesesimplified.VCRuntimeOutdated=   当前已安装 %1，版本过旧，设置页等程序会启动即闪退。%n
-chinesetraditional.VCRuntimeOutdated=   目前已安裝 %1，版本過舊，設定視窗等程式可能會於啟動時閃退。%n
-english.VCRuntimeOutdated=   Currently installed version %1 is outdated; Settings and other components may crash on startup.%n
-
-chinesesimplified.VCRuntimeMissing=   缺少它输入法主程序根本无法启动（提示找不到 VCRUNTIME140.dll 之类）。%n
-chinesetraditional.VCRuntimeMissing=   缺少此元件將導致輸入法主程式無法啟動（提示找不到 VCRUNTIME140.dll 等錯誤）。%n
-english.VCRuntimeMissing=   Without it, the IME cannot start (for example, missing VCRUNTIME140.dll).%n
-
-chinesesimplified.VCRuntimeFooter=   直接下载：%1%n   说明页面：%2%n%n点击「是」直接下载该组件并结束本次安装，装好后重新运行本安装程序；%n点击「否」继续安装（装完仍需自行补齐该组件，输入法才能正常使用）。
-chinesetraditional.VCRuntimeFooter=   直接下載：%1%n   說明頁面：%2%n%n點選「是」直接下載此元件並結束本次安裝，安裝完成後請重新執行本安裝程式；%n點選「否」繼續安裝（完成後仍須自行安裝此元件，輸入法才能正常運作）。
-english.VCRuntimeFooter=   Direct download: %1%n   Info page: %2%n%nClick Yes to download the component and exit setup (re-run this installer afterwards);%nClick No to continue installing (you will still need to install the component before using the IME).
-
-chinesesimplified.ConfigConflictMsg=目标数据目录已有 config.toml，不能覆盖原有配置。请选择其他数据目录。
-chinesetraditional.ConfigConflictMsg=目標資料目錄已有 config.toml，無法覆蓋原有設定。請選擇其他資料目錄。
-english.ConfigConflictMsg=The target data folder already contains config.toml and cannot be overwritten. Please choose another folder.
-
-chinesesimplified.TranslationConflictMsg=目标数据目录已有内容不同的 custom_translations.txt，不能覆盖原有的自定义翻译。%n请选择其他数据目录，或先手动合并两份文件。
-chinesetraditional.TranslationConflictMsg=目標資料目錄已有內容不同的 custom_translations.txt，無法覆蓋原有的自訂翻譯。%n請選擇其他資料目錄，或先手動合併兩份檔案。
-english.TranslationConflictMsg=The target data folder already contains a different custom_translations.txt.%nPlease choose another folder or merge both files manually first.
-
-chinesesimplified.ConfigMigrateFailMsg=无法把用户配置从 %1 移动到 %2。%n请确认输入法相关进程已全部退出、目标磁盘可写，然后重试安装。%n你的配置仍留在 %1，本次安装没有改动它。
-chinesetraditional.ConfigMigrateFailMsg=無法將使用者設定從 %1 移動至 %2。%n請確認輸入法相關程式已全部結束、目標磁碟可寫入，然後重試安裝。%n您的設定仍保留於 %1，本次安裝未做任何更動。
-english.ConfigMigrateFailMsg=Failed to move user configuration from %1 to %2.%nEnsure all IME processes have exited and the destination disk is writable, then retry.%nYour configuration remains untouched in %1.
-
-chinesesimplified.TranslationMigrateFailMsg=无法把自定义翻译 custom_translations.txt 从 %1 移动到 %2。%n请确认文件没有被其他程序占用、目标磁盘可写，然后重试安装。%n该文件仍留在 %1，本次安装没有改动它。
-chinesetraditional.TranslationMigrateFailMsg=無法將自訂翻譯 custom_translations.txt 從 %1 移動至 %2。%n請確認檔案未被其他程式佔用、目標磁碟可寫入，然後重試安裝。%n該檔案仍保留於 %1，本次安裝未做任何更動。
-english.TranslationMigrateFailMsg=Failed to move custom_translations.txt from %1 to %2.%nEnsure the file is not in use and the destination disk is writable, then retry.%nThe file remains untouched in %1.
-
-chinesesimplified.CloudChoiceWriteFailMsg=无法把「不启用云候选」写入 %1（%2）。%n云候选目前仍是开启状态，请在安装完成后到「设置 → 输入」里关闭它。
-chinesetraditional.CloudChoiceWriteFailMsg=無法將「不啟用雲端候選」寫入 %1（%2）。%n雲端候選目前仍為開啟狀態，請於安裝完成後前往「設定 → 輸入」關閉。
-english.CloudChoiceWriteFailMsg=Could not write disabled cloud candidates setting to %1 (%2).%nCloud candidates remain enabled; please disable them in Settings -> Input after installation.
-
-chinesesimplified.DataDirNeedFullPath=请填写本机磁盘上的完整路径，例如 D:\MetasequoiaIME。
-chinesetraditional.DataDirNeedFullPath=請填寫本機磁碟上的完整路徑，例如 D:\MetasequoiaIME。
-english.DataDirNeedFullPath=Please enter a full path on a local drive, e.g. D:\MetasequoiaIME.
-
-chinesesimplified.DataDirNoDrive=找不到驱动器 %1，请换一个位置。
-chinesetraditional.DataDirNoDrive=找不到磁碟機 %1，請改選其他位置。
-english.DataDirNoDrive=Drive %1 was not found. Please choose another location.
-
-chinesesimplified.DataDirNoRoot=不能直接使用驱动器根目录，请指定一个子目录。
-chinesetraditional.DataDirNoRoot=不可直接使用磁碟根目錄，請指定一個子資料夾。
-english.DataDirNoRoot=A drive root cannot be used directly. Please specify a subfolder.
-
-chinesesimplified.DataDirInsideApp=数据目录不能放在输入法的程序目录里面。
-chinesetraditional.DataDirInsideApp=資料目錄不可放在輸入法的程式資料夾內。
-english.DataDirInsideApp=The data folder cannot be inside the application installation folder.
-
-chinesesimplified.DataDirContainsCritical=这个目录包含了系统或用户的重要目录（%1），卸载时会连它一起删除。请另选一个专用目录。
-chinesetraditional.DataDirContainsCritical=此資料夾包含系統或使用者的重要目錄（%1），解除安裝時會一併刪除。請另選專用資料夾。
-english.DataDirContainsCritical=This folder contains a critical system or user directory (%1) that would be removed on uninstall. Please choose a dedicated folder.
-
-chinesesimplified.DataDirNotEmptyErr=目录 %1 里已经有其他文件。为避免卸载时误删，请选择一个空目录。
-chinesetraditional.DataDirNotEmptyErr=資料夾 %1 中已有其他檔案。為避免解除安裝時誤刪，請選擇空白資料夾。
-english.DataDirNotEmptyErr=Folder %1 already contains other files. Please choose an empty folder to avoid accidental deletion on uninstall.
-
-chinesesimplified.DataDirCreateErr=无法创建目录 %1，请检查权限或换一个位置。
-chinesetraditional.DataDirCreateErr=無法建立資料夾 %1，請檢查權限或改選其他位置。
-english.DataDirCreateErr=Unable to create folder %1. Please check permissions or choose another location.
-
-chinesesimplified.DataDirReadOnlyErr=目录 %1 不可写，请换一个位置。
-chinesetraditional.DataDirReadOnlyErr=資料夾 %1 無法寫入，請改選其他位置。
-english.DataDirReadOnlyErr=Folder %1 is not writable. Please choose another location.
 
 [Dirs]
 Name: "{#MyTsfRoot32}\{code:GetVersionDir}"
@@ -342,7 +198,7 @@ Source: "{#MySourceRoot}\app_data\config.default.toml"; \
 Name: "{group}\{#MyAppName}"; \
     Filename: "{commonpf64}\metasequoiaime\server\{#MySettingsExeName}"; \
     WorkingDir: "{commonpf64}\metasequoiaime\server"
-Name: "{group}\{cm:UninstallShortcut,{#MyAppName}}"; Filename: "{uninstallexe}"
+Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]
 Root: HKLM; Subkey: "Software\Metasequoia\MetasequoiaIME"; \
@@ -474,12 +330,20 @@ begin
   if not NeedsVCRuntime then
     exit;
 
-  Prompt := FmtMessage(CustomMessage('VCRuntimeHeader'), [IntToStr(VCRuntimeMinMinor)]);
+  Prompt := '这台电脑缺少输入法用到的系统组件，或版本过旧：' + #13#10 + #13#10 +
+    '● Visual C++ 2015-2022 可再发行组件包（x64），需要 14.' +
+    IntToStr(VCRuntimeMinMinor) + ' 或更高版本' + #13#10;
   if VCRuntimeVersion <> '' then
-    Prompt := Prompt + FmtMessage(CustomMessage('VCRuntimeOutdated'), [VCRuntimeVersion])
+    Prompt := Prompt +
+      '   当前已安装 ' + VCRuntimeVersion + '，版本过旧，设置页等程序会启动即闪退。' + #13#10
   else
-    Prompt := Prompt + CustomMessage('VCRuntimeMissing');
-  Prompt := Prompt + FmtMessage(CustomMessage('VCRuntimeFooter'), [VCRuntimeDirectUrl, VCRuntimeDownloadUrl]);
+    Prompt := Prompt +
+      '   缺少它输入法主程序根本无法启动（提示找不到 VCRUNTIME140.dll 之类）。' + #13#10;
+  Prompt := Prompt +
+    '   直接下载：' + VCRuntimeDirectUrl + #13#10 +
+    '   说明页面：' + VCRuntimeDownloadUrl + #13#10 + #13#10 +
+    '点击「是」直接下载该组件并结束本次安装，装好后重新运行本安装程序；' + #13#10 +
+    '点击「否」继续安装（装完仍需自行补齐该组件，输入法才能正常使用）。';
 
   { 静默安装（CI、企业批量部署）不该被一个对话框卡住：默认继续，缺什么已经写进日志了。}
   if
@@ -642,17 +506,17 @@ begin
 
   if (Length(Directory) < 4) or (Directory[2] <> ':') or (Directory[3] <> '\') then
   begin
-    Result := CustomMessage('DataDirNeedFullPath');
+    Result := '请填写本机磁盘上的完整路径，例如 D:\MetasequoiaIME。';
     exit;
   end;
   if not DirExists(Copy(Directory, 1, 3)) then
   begin
-    Result := FmtMessage(CustomMessage('DataDirNoDrive'), [Copy(Directory, 1, 2)]);
+    Result := '找不到驱动器 ' + Copy(Directory, 1, 2) + '，请换一个位置。';
     exit;
   end;
   if CompareText(RemoveBackslashUnlessRoot(Directory), Copy(Directory, 1, 2)) = 0 then
   begin
-    Result := CustomMessage('DataDirNoRoot');
+    Result := '不能直接使用驱动器根目录，请指定一个子目录。';
     exit;
   end;
 
@@ -663,7 +527,7 @@ begin
     IsPathInside(Directory, ExpandConstant('{commonpf32}\metasequoiaime'))
   then
   begin
-    Result := CustomMessage('DataDirInsideApp');
+    Result := '数据目录不能放在输入法的程序目录里面。';
     exit;
   end;
 
@@ -679,7 +543,9 @@ begin
   begin
     if (Critical[Index] <> '') and IsPathInside(Critical[Index], Directory) then
     begin
-      Result := FmtMessage(CustomMessage('DataDirContainsCritical'), [Critical[Index]]);
+      Result :=
+        '这个目录包含了系统或用户的重要目录（' + Critical[Index] + '），' +
+        '卸载时会连它一起删除。请另选一个专用目录。';
       exit;
     end;
   end;
@@ -692,19 +558,21 @@ begin
     (not OwnsDataDirExclusively(Directory))
   then
   begin
-    Result := FmtMessage(CustomMessage('DataDirNotEmptyErr'), [Directory]);
+    Result :=
+      '目录 ' + Directory + ' 里已经有其他文件。' +
+      '为避免卸载时误删，请选择一个空目录。';
     exit;
   end;
 
   if not ForceDirectories(Directory) then
   begin
-    Result := FmtMessage(CustomMessage('DataDirCreateErr'), [Directory]);
+    Result := '无法创建目录 ' + Directory + '，请检查权限或换一个位置。';
     exit;
   end;
   ProbePath := AddBackslash(Directory) + 'msime-write-probe.tmp';
   if not SaveStringToFile(ProbePath, 'probe', False) then
   begin
-    Result := FmtMessage(CustomMessage('DataDirReadOnlyErr'), [Directory]);
+    Result := '目录 ' + Directory + ' 不可写，请换一个位置。';
     exit;
   end;
   DeleteFile(ProbePath);
@@ -732,7 +600,7 @@ var
   Chosen: String;
 begin
   Chosen := Trim(DataDirPage.Values[0]);
-  if BrowseForFolder(CustomMessage('BrowseDataDirPrompt'), Chosen, True) then
+  if BrowseForFolder('请选择输入法数据的存放位置：', Chosen, True) then
     DataDirPage.Values[0] := Chosen;
 end;
 
@@ -748,9 +616,9 @@ begin
     Server 带 uiAccess=true，只有装在受信任目录里这个标志才生效。}
   DataDirPage := CreateInputDirPage(
     wpLicense,
-    CustomMessage('DataDirTitle'),
-    CustomMessage('DataDirSubtitle'),
-    CustomMessage('DataDirDesc'),
+    '选择数据位置',
+    '输入法数据存放在哪里',
+    '请选择输入法数据（词库、配置、皮肤）的存放位置。',
     True,
     'metasequoiaime'
   );
@@ -761,13 +629,17 @@ begin
 #ifndef LightPackage
   NetworkPage := CreateInputOptionPage(
     DataDirPage.ID,
-    CustomMessage('NetworkTitle'),
-    CustomMessage('NetworkSubtitle'),
-    CustomMessage('NetworkDesc'),
+    '联网功能',
+    '选择安装后哪些功能可以联网',
+    '拼音切分、候选排序和词频学习全部在本机完成，不联网。' + #13#10 +
+    '下面这一项是唯一一个装完就会生效的联网功能。AI 联想、候选翻译、语音输入都需要你自己填入 API token 之后才会发出任何请求。' + #13#10#13#10 +
+    '安装后随时可以在「设置 → 输入」里改变这个选择。',
     False,
     False
   );
-  CloudCandidatesIndex := NetworkPage.Add(CustomMessage('CloudCandOption'));
+  CloudCandidatesIndex := NetworkPage.Add(
+    '启用云候选：输入过程中把当前正在输入的拼写通过 HTTPS 发送给 Google 的 input-tools 服务' +
+    '（inputtools.google.com），换回一条额外候选。已上屏的文本、词库内容和学习到的词频都不会发送。');
   NetworkPage.Values[CloudCandidatesIndex] := True;
 #endif
 end;
@@ -824,7 +696,10 @@ begin
     if
       (CompareText(Adopted, Chosen) <> 0) and
       (MsgBox(
-         FmtMessage(CustomMessage('DataDirNotEmptyConfirm'), [Chosen, Adopted]),
+         '目录 ' + Chosen + ' 里已经有其他文件（或是驱动器根目录）。' + #13#10 +
+         '为了卸载时不误删这些文件，输入法数据将放在它的子目录里：' + #13#10 + #13#10 +
+         '    ' + Adopted + #13#10 + #13#10 +
+         '确定吗？',
          mbConfirmation, MB_OKCANCEL) <> IDOK)
     then
     begin
@@ -860,10 +735,10 @@ function UpdateReadyMemo(
   MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 begin
   Result := MemoDirInfo + NewLine + NewLine +
-    CustomMessage('ReadyDataDir') + NewLine + Space + GetDataDir('');
+    '数据目录（词库、用户配置、皮肤）：' + NewLine + Space + GetDataDir('');
   if CompareText(GetDataDir(''), ResolvePreviousDataDir) <> 0 then
     Result := Result + NewLine + NewLine +
-      CustomMessage('ReadyMigrateFrom') + NewLine + Space + ResolvePreviousDataDir;
+      '现有数据将从这里迁移：' + NewLine + Space + ResolvePreviousDataDir;
 end;
 
 // 本进程能直接访问的 TSF 根目录。Inno Setup 6 的 64 位模式下脚本函数不经重定向，
@@ -1565,7 +1440,7 @@ begin
     StopProcess('{#MyWatchdogName}');
     StopProcess('{#MyAppExeName}');
     Log('Starting dictionary build.');
-    WizardForm.StatusLabel.Caption := CustomMessage('StatusBuildingDict');
+    WizardForm.StatusLabel.Caption := '正在生成词库，可能需要十几秒到一分钟……';
     WizardForm.FilenameLabel.Caption := '';
     WizardForm.ProgressGauge.Style := npbstMarquee;
     try
@@ -1582,7 +1457,8 @@ begin
       WizardForm.ProgressGauge.Style := npbstNormal;
     end;
     if not Started then
-      RaiseException(CustomMessage('DictBuildStartFailed'));
+      RaiseException(
+        '无法启动词库生成程序。请确认安装文件完整后重试。');
     if ResultCode = 0 then
     begin
       Log('Dictionary build completed successfully.');
@@ -1591,10 +1467,14 @@ begin
     Log('Dictionary build failed with exit code ' + IntToStr(ResultCode) + '.');
   { 静默安装没人点按钮，默认取消，不能无限重试。}
   until SuppressibleMsgBox(
-    FmtMessage(CustomMessage('DictBuildFailedRetry'), [IntToStr(ResultCode), LogPath]),
+    '生成词库失败（退出码：' + IntToStr(ResultCode) + '）。' + #13#10 + #13#10 +
+    '原因写在 ' + LogPath + ' 的最后一行。常见的是数据目录里的词库文件正被其他程序占用，' +
+    '或磁盘空间不足（约需 350 MB）。' + #13#10 + #13#10 +
+    '点「重试」重新生成；点「取消」放弃，输入法将没有词库可用。',
     mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY;
   RaiseException(
-    FmtMessage(CustomMessage('DictBuildFailedAbort'), [IntToStr(ResultCode), LogPath]));
+    '生成词库失败（退出码：' + IntToStr(ResultCode) + '），详情见 ' + LogPath + '。' + #13#10 +
+    '请重新运行安装程序。');
 end;
 
 procedure ReplayUserDictionary;
@@ -1621,11 +1501,13 @@ begin
     ewWaitUntilTerminated,
     ResultCode
   ) then
-    RaiseException(CustomMessage('DictReplayStartFailed'));
+    RaiseException(
+      '无法启动用户词库回放程序。请确认安装文件完整后重试。');
 
   if ResultCode <> 0 then
     RaiseException(
-      FmtMessage(CustomMessage('DictReplayFailed'), [IntToStr(ResultCode)]));
+      '用户词库回放失败（退出码：' + IntToStr(ResultCode) +
+      '）。安装已停止，以避免启动未恢复用户词库的新版本。');
   Log('User dictionary replay completed successfully.');
 end;
 

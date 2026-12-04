@@ -10,8 +10,6 @@ theme = "dark"
 # 通用
 #
 [general]
-# 界面语言：auto（跟随系统）/ zh-CN / zh-TW / en-US
-ui_language = "auto"
 # 界面诊断日志总开关（默认关闭；不记录输入内容或候选文本）
 diagnostic_log = false
 tsf_diagnostic_log = false

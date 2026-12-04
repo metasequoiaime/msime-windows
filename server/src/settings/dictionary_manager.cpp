@@ -1,5 +1,4 @@
 #include "settings/dictionary_manager.h"
-#include "msime_i18n/i18n.h"
 #include "settings/dictionary_page.h"
 #include <set>
 
@@ -181,26 +180,26 @@ bool AnnotateHansToPinyin(const std::string &word, std::string &code, std::strin
 {
     if (word.empty())
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_310631b1);
+        message = "词条不能为空";
         return false;
     }
     if (!IsPureHanPhrase(word))
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1b02df62);
+        message = "仅支持纯汉字词组";
         return false;
     }
 
     Pinyin::Pinyin *annotator = HanziPinyin::Engine();
     if (annotator == nullptr)
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_a5a85871);
+        message = "拼音注音引擎初始化失败";
         return false;
     }
     const auto results =
         annotator->hanziToPinyin(word, Pinyin::ManTone::Style::NORMAL, Pinyin::Error::Default, false, false, false);
     if (results.empty())
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_9d241a44);
+        message = "注音失败";
         return false;
     }
 
@@ -209,13 +208,13 @@ bool AnnotateHansToPinyin(const std::string &word, std::string &code, std::strin
     {
         if (item.error)
         {
-            message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_5b200c1c);
+            message = "注音失败：无法识别的汉字";
             return false;
         }
         const std::string syllable = NormalizeAnnotatedSyllable(item.pinyin);
         if (syllable.empty())
         {
-            message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_0c2d1287);
+            message = "注音失败：拼音为空";
             return false;
         }
         if (!joined.empty())
@@ -251,7 +250,7 @@ Db OpenDatabase(const std::string &name, std::string &error)
     const std::string path = CommonUtils::get_ime_data_path() + "\\" + name;
     if (sqlite3_open_v2(path.c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK)
     {
-        error = raw ? sqlite3_errmsg(raw) : msime::i18n::tr(msime::i18n::StringId::backend_dict_s_13bdc9c8);
+        error = raw ? sqlite3_errmsg(raw) : "无法打开数据库";
         if (raw)
             sqlite3_close(raw);
         return {};
@@ -335,12 +334,10 @@ struct WubiTable
     const char *export_filename;
 };
 
-const WubiTable kWubiTables[] = {
+constexpr WubiTable kWubiTables[] = {
     {"wubi", "wubi86", user_dictionary::DictionaryKind::Wubi, "86 五笔", "水杉IME-五笔用户词库.txt"},
     {"wubi98", "wubi98", user_dictionary::DictionaryKind::Wubi98, "98 五笔", "水杉IME-98五笔用户词库.txt"},
-    {"wubixsj", "wubixsj", user_dictionary::DictionaryKind::WubiXsj,
-     msime::i18n::tr(msime::i18n::StringId::settings_input_s_fdbd6bf0),
-     msime::i18n::tr(msime::i18n::StringId::backend_dict_s_451d23d4)},
+    {"wubixsj", "wubixsj", user_dictionary::DictionaryKind::WubiXsj, "新世纪五笔", "水杉IME-新世纪五笔用户词库.txt"},
 };
 
 const WubiTable *FindWubiTable(const std::string &dictionary)
@@ -373,7 +370,7 @@ Db OpenUserDatabaseReadOnly(const std::string &path, std::string &error)
     sqlite3 *raw = nullptr;
     if (sqlite3_open_v2(path.c_str(), &raw, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK)
     {
-        error = raw ? sqlite3_errmsg(raw) : msime::i18n::tr(msime::i18n::StringId::backend_dict_s_eede9e64);
+        error = raw ? sqlite3_errmsg(raw) : "无法打开用户词库";
         if (raw)
             sqlite3_close(raw);
         return nullptr;
@@ -387,24 +384,23 @@ json::object ExportUserDictionary(const std::string &dictionary)
 {
     const char *journal_kind = JournalKind(dictionary);
     if (journal_kind == nullptr)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d5103a58));
+        return Result(false, "未知词库");
     const auto *wubi = FindWubiTable(dictionary);
-    const std::string filename =
-        dictionary == "quanpin"   ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_aee7cff5)
-        : wubi != nullptr         ? wubi->export_filename
-        : dictionary == "english" ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_dcd26d2f)
-                                  : msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e705dd47);
+    const std::string filename = dictionary == "quanpin"   ? "水杉IME-拼音用户词库.txt"
+                                 : wubi != nullptr         ? wubi->export_filename
+                                 : dictionary == "english" ? "水杉IME-英文用户词库.txt"
+                                                           : "水杉IME-快捷短语用户词库.txt";
 
     const std::string path = user_dictionary::default_user_db_path();
     if (!std::filesystem::exists(path))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d1e36357));
+        return Result(false, "当前没有可导出的用户新增词条");
     if (!user_dictionary::ensure_user_database(path))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e9328beb));
+        return Result(false, "升级用户词库格式失败");
 
     std::string error;
     Db db = OpenUserDatabaseReadOnly(path, error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fb5986bf)) + error);
+        return Result(false, "打开用户词库失败：" + error);
 
     const std::string export_filter = dictionary == "quanpin"
                                           ? "WHERE dictionary=?1 AND operation='upsert' "
@@ -414,7 +410,7 @@ json::object ExportUserDictionary(const std::string &dictionary)
                             "ORDER BY key,value",
                         error);
     if (!stmt || !BindText(stmt.get(), 1, journal_kind))
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2402522a)) + error);
+        return Result(false, "读取用户词库失败：" + error);
 
     std::ostringstream content;
     int count = 0;
@@ -442,12 +438,9 @@ json::object ExportUserDictionary(const std::string &dictionary)
         ++count;
     }
     if (count == 0)
-        return Result(false, dictionary == "quanpin" ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_f79b7a69)
-                                                     : msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d1e36357));
+        return Result(false, dictionary == "quanpin" ? "当前没有可导出的多字拼音词条" : "当前没有可导出的用户新增词条");
 
-    json::object result = Result(
-        true, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_0d1ea2df)) + std::to_string(count) +
-                  std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_326d8e78)));
+    json::object result = Result(true, "已导出 " + std::to_string(count) + " 条用户词条");
     result["content"] = content.str();
     result["filename"] = std::move(filename);
     result["entryCount"] = count;
@@ -461,24 +454,24 @@ json::object QueryUserEntries(const std::string &dictionary, const json::object 
     const bool latin = dictionary == "latin";
     const char *journal_kind = latin ? nullptr : JournalKind(dictionary);
     if (!latin && journal_kind == nullptr)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d5103a58));
+        return Result(false, "未知词库");
 
     const std::string path = user_dictionary::default_user_db_path();
     if (!std::filesystem::exists(path))
     {
-        json::object empty = Result(true, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_ad3b5612));
+        json::object empty = Result(true, "没有找到词条");
         empty["hasMore"] = false;
         empty["offset"] = Paging::Integer(request, "offset", 0, 2147483647);
         empty["total"] = 0;
         return empty;
     }
     if (!user_dictionary::ensure_user_database(path))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e9328beb));
+        return Result(false, "升级用户词库格式失败");
 
     std::string error;
     Db db = OpenUserDatabaseReadOnly(path, error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fb5986bf)) + error);
+        return Result(false, "打开用户词库失败：" + error);
 
     Stmt stmt;
     const std::string from_where =
@@ -490,12 +483,12 @@ json::object QueryUserEntries(const std::string &dictionary, const json::object 
     bool total_ok = true;
     const std::optional<int64_t> total = PageTotal(db.get(), from_where, bindings, request, error, total_ok);
     if (!total_ok)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_ef6d8ce9)) + error);
+        return Result(false, "查询用户词库失败：" + error);
     stmt = Prepare(
         db.get(),
         "SELECT key,value,weight " + from_where + " ORDER BY updated_at DESC,key,value" + Paging::Sql(request), error);
     if (!stmt || (!latin && !BindText(stmt.get(), 1, journal_kind)))
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_ef6d8ce9)) + error);
+        return Result(false, "查询用户词库失败：" + error);
     return Paging::Read(stmt.get(), request, dictionary == "english", total);
 }
 
@@ -505,7 +498,7 @@ bool NormalizePinyin(const std::string &mode, const std::string &input, quanpin:
     (void)mode;
     if (!Validation::NormalizeFullPinyin(input, segments, normalized))
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8a52979a);
+        message = "全拼必须由拼音表中的完整音节组成，不能使用简拼";
         return false;
     }
     return true;
@@ -517,22 +510,19 @@ bool ValidateChineseEntry(const std::string &mode, const std::string &code, cons
     (void)mode;
     if (word.empty())
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_310631b1);
+        message = "词条不能为空";
         return false;
     }
     const size_t han_count = HelpcodeUtils::count_han_chars(word);
     if (!Validation::NormalizeFullPinyin(code, segments, normalized, han_count))
     {
-        message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8a52979a);
+        message = "全拼必须由拼音表中的完整音节组成，不能使用简拼";
         return false;
     }
     if (han_count != segments.size())
     {
-        message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d99a12a4)) +
-                  std::to_string(han_count) +
-                  std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_4cd2908b)) +
-                  std::to_string(segments.size()) +
-                  std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_eac2e169));
+        message = "拼音音节数量必须与汉字数量一致（词 " + std::to_string(han_count) + " 字，拼音 " +
+                  std::to_string(segments.size()) + " 音节）";
         return false;
     }
     return true;
@@ -559,7 +549,7 @@ json::object QueryChinese(const std::string &mode, const std::string &search, co
     std::string error;
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e5517bb3)) + error);
+        return Result(false, "打开拼音词库失败：" + error);
     quanpin::Segments segments;
     std::string normalized;
     if (!search.empty() && !NormalizePinyin(mode, search, segments, normalized, error))
@@ -573,16 +563,15 @@ json::object QueryChinese(const std::string &mode, const std::string &search, co
         bool total_ok = true;
         const std::optional<int64_t> total = PageTotal(db.get(), from_where, {normalized}, request, error, total_ok);
         if (!total_ok)
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+            return Result(false, "查询失败：" + error);
         Stmt stmt = Prepare(
             db.get(), "SELECT key,value,weight " + from_where + " ORDER BY weight DESC,value" + Paging::Sql(request),
             error);
         if (!stmt || !BindText(stmt.get(), 1, normalized))
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+            return Result(false, "查询失败：" + error);
         return Paging::Read(stmt.get(), request, false, total);
     }
-    json::object result = Result(true, rows.empty() ? msime::i18n::tr(msime::i18n::StringId::settings_dict_s_ad3b5612)
-                                                    : msime::i18n::tr(msime::i18n::StringId::backend_dict_s_eabbc2c9));
+    json::object result = Result(true, rows.empty() ? "没有找到词条" : "查询成功");
     result["rows"] = std::move(rows);
     return result;
 }
@@ -621,28 +610,22 @@ bool InsertChineseWord(sqlite3 *db, const quanpin::Segments &segments, const std
 json::object SummarizeImport(int inserted, int skipped, int failed, const std::vector<std::string> &error_details)
 {
     if (inserted == 0 && skipped == 0 && failed == 0)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1c51bab4));
+        return Result(false, "文件中没有可导入的词条");
 
     std::string message;
     if (inserted > 0)
-        message += std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_aeadf111)) +
-                   std::to_string(inserted) +
-                   std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_eb8c2d5a));
+        message += "成功导入 " + std::to_string(inserted) + " 条";
     if (skipped > 0)
     {
         if (!message.empty())
             message += "，";
-        message += std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_eeff9c39)) +
-                   std::to_string(skipped) +
-                   std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_35d3d8b2));
+        message += "跳过 " + std::to_string(skipped) + " 条（已存在）";
     }
     if (failed > 0)
     {
         if (!message.empty())
             message += "，";
-        message += std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e0056e58)) +
-                   std::to_string(failed) +
-                   std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_eb8c2d5a));
+        message += "失败 " + std::to_string(failed) + " 条";
         if (!error_details.empty())
         {
             message += "。";
@@ -653,7 +636,7 @@ json::object SummarizeImport(int inserted, int skipped, int failed, const std::v
                 message += error_details[i];
             }
             if (static_cast<int>(error_details.size()) < failed)
-                message += msime::i18n::tr(msime::i18n::StringId::backend_dict_s_3d3e17a1);
+                message += "等";
         }
     }
     if (inserted > 0)
@@ -754,8 +737,7 @@ bool WubiTableExists(sqlite3 *db, const WubiTable &wubi)
 
 std::string MissingWubiTableMessage(const WubiTable &wubi)
 {
-    return std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_a9501d40)) + wubi.label +
-           std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_31080a42));
+    return std::string("当前词库里没有") + wubi.label + "码表，请更新词库后再试";
 }
 
 bool BoolValue(const json::object &obj, const char *key)
@@ -784,7 +766,7 @@ std::optional<quanpin::LatinEntry> AnnotateLatinEntry(const std::string &word, s
     {
         if (!IsPureHanPhrase(run))
         {
-            message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_18669d1f);
+            message = "词里有无法自动注音的汉字，请在第二列写出读音（例如 T恤<Tab>t'xu）";
             return std::nullopt;
         }
         std::string code;
@@ -849,7 +831,7 @@ bool ParseLatinImportLine(const std::string &line, LatinImportLine &parsed, std:
         parsed.frequency.reset();
         if (parsed.word.empty())
         {
-            message = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2baa0035);
+            message = "词语不能为空";
             return false;
         }
         return true;
@@ -916,7 +898,7 @@ void ImportLatinLines(const std::vector<LatinImportLine> &lines, int &inserted, 
             ++skipped;
             break;
         default:
-            append_error(line_numbers[i], msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e92dc225));
+            append_error(line_numbers[i], "写入失败");
             break;
         }
     }
@@ -929,7 +911,7 @@ json::object ImportLatin(const json::object &request)
         static_cast<unsigned char>(content[1]) == 0xBB && static_cast<unsigned char>(content[2]) == 0xBF)
         content.erase(0, 3);
     if (content.find_first_not_of(" \t\r\n") == std::string::npos)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_fc15ad62));
+        return Result(false, "文件内容为空");
 
     int inserted = 0;
     int skipped = 0;
@@ -938,9 +920,7 @@ json::object ImportLatin(const json::object &request)
     const auto append_error = [&](int line_no, const std::string &detail) {
         ++failed;
         if (error_details.size() < 5)
-            error_details.push_back(
-                std::string(msime::i18n::tr(msime::i18n::StringId::candidate_s_f495347d)) + std::to_string(line_no) +
-                std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7f9c94e0)) + detail);
+            error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
     std::vector<LatinImportLine> lines;
@@ -978,23 +958,23 @@ json::object QueryLatin(const json::object &request)
         if (ch == '\'' || ch == ' ')
             continue;
         if (!std::isalpha(ch))
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8d217546));
+            return Result(false, "请输入字母词的编码，只能是英文字母（例如 txu）");
         code.push_back(static_cast<char>(std::tolower(ch)));
     }
     if (code.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8d217546));
+        return Result(false, "请输入字母词的编码，只能是英文字母（例如 txu）");
 
     std::string error;
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e5517bb3)) + error);
+        return Result(false, "打开拼音词库失败：" + error);
     // 还没有这张表的旧词库：没有字母词，不是错误。
     Stmt exists = Prepare(db.get(), "SELECT 1 FROM sqlite_master WHERE type='table' AND name='latin_words'", error);
     if (!exists)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+        return Result(false, "查询失败：" + error);
     if (sqlite3_step(exists.get()) != SQLITE_ROW)
     {
-        json::object result = Result(true, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_ad3b5612));
+        json::object result = Result(true, "没有找到词条");
         result["hasMore"] = false;
         result["offset"] = 0;
         result["total"] = 0;
@@ -1008,7 +988,7 @@ json::object QueryLatin(const json::object &request)
     bool total_ok = true;
     const std::optional<int64_t> total = PageTotal(db.get(), from_where, {code, upper}, request, error, total_ok);
     if (!total_ok)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+        return Result(false, "查询失败：" + error);
     Stmt stmt = Prepare(db.get(),
                         "SELECT \"key\",\"value\",\"weight\" " + from_where +
                             " ORDER BY CASE WHEN replace(\"key\",'''','')=?1 THEN 0 ELSE 1 END,\"weight\" DESC,\"key\","
@@ -1016,7 +996,7 @@ json::object QueryLatin(const json::object &request)
                             Paging::Sql(request),
                         error);
     if (!stmt || !BindText(stmt.get(), 1, code) || !BindText(stmt.get(), 2, upper))
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+        return Result(false, "查询失败：" + error);
     return Paging::Read(stmt.get(), request, false, total);
 }
 
@@ -1038,15 +1018,15 @@ json::object MutateLatin(const json::object &request)
         {
         case user_dictionary::LatinWordWrite::Written:
             NotifyImeServerClearDictCache();
-            return Result(true, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_ab3eab15));
+            return Result(true, "词条删除成功");
         case user_dictionary::LatinWordWrite::Missing:
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e11e71c0));
+            return Result(false, "内置字母词不能删除，只能删除自己加的字母词");
         default:
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_72250c59));
+            return Result(false, "删除失败");
         }
     }
     if (action != "create" && action != "update")
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fedca630));
+        return Result(false, "未知操作");
 
     std::string message;
     const auto entry = ResolveLatinEntry(StringValue(request, "word"), StringValue(request, "code"), message);
@@ -1060,11 +1040,11 @@ json::object MutateLatin(const json::object &request)
         {
         case user_dictionary::LatinWordWrite::Written:
             NotifyImeServerClearDictCache();
-            return Result(true, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2f8d2145));
+            return Result(true, "词条新增成功");
         case user_dictionary::LatinWordWrite::Exists:
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_6b221c3d));
+            return Result(false, "词条已经存在");
         default:
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_ca0f83a0));
+            return Result(false, "新增失败");
         }
     }
     switch (user_dictionary::update_user_latin_word(MainDictionaryPath(), journal, old_key(),
@@ -1072,13 +1052,13 @@ json::object MutateLatin(const json::object &request)
     {
     case user_dictionary::LatinWordWrite::Written:
         NotifyImeServerClearDictCache();
-        return Result(true, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_654b6a1f));
+        return Result(true, "词条修改成功");
     case user_dictionary::LatinWordWrite::Exists:
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_38016a0f));
+        return Result(false, "修改后的词条已经存在");
     case user_dictionary::LatinWordWrite::Missing:
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_041490d5));
+        return Result(false, "内置字母词不能修改，只能修改自己加的字母词");
     default:
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_9abb4650));
+        return Result(false, "修改失败");
     }
 }
 
@@ -1086,17 +1066,14 @@ json::object ExportLatin()
 {
     const auto words = user_dictionary::user_latin_words(user_dictionary::default_user_db_path());
     if (words.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_65fea63d));
+        return Result(false, "当前没有可导出的用户字母词");
     std::ostringstream content;
     for (const auto &word : words)
         content << SanitizeExportField(word.value) << '\t' << SanitizeExportField(word.key) << '\t' << word.weight
                 << '\n';
-    json::object result =
-        Result(true, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_0d1ea2df)) +
-                         std::to_string(words.size()) +
-                         std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_591014c8)));
+    json::object result = Result(true, "已导出 " + std::to_string(words.size()) + " 条用户字母词");
     result["content"] = content.str();
-    result["filename"] = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_060dd56b);
+    result["filename"] = "水杉IME-字母词用户词库.txt";
     result["entryCount"] = words.size();
     return result;
 }
@@ -1122,12 +1099,12 @@ json::object ImportChinese(const json::object &request)
         content.erase(0, 3);
 
     if (content.find_first_not_of(" \t\r\n") == std::string::npos)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_fc15ad62));
+        return Result(false, "文件内容为空");
 
     std::string error;
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e5517bb3)) + error);
+        return Result(false, "打开拼音词库失败：" + error);
 
     int inserted = 0;
     int skipped = 0;
@@ -1136,9 +1113,7 @@ json::object ImportChinese(const json::object &request)
     const auto append_error = [&](int line_no, const std::string &detail) {
         ++failed;
         if (error_details.size() < 5)
-            error_details.push_back(
-                std::string(msime::i18n::tr(msime::i18n::StringId::candidate_s_f495347d)) + std::to_string(line_no) +
-                std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7f9c94e0)) + detail);
+            error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
     // 含英文字母的词（Rime 词库里混着的 T恤、卡拉OK）按字母词导入：它们不是拼音表的词，拼音表也
@@ -1192,8 +1167,7 @@ json::object ImportChinese(const json::object &request)
         }
         if (!InsertChineseWord(db.get(), segments, key, entry.word, entry.weight, message))
         {
-            append_error(entry.line_no,
-                         std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8b046d23)) + message);
+            append_error(entry.line_no, "写入失败：" + message);
             continue;
         }
         ++inserted;
@@ -1212,18 +1186,18 @@ json::object ImportHans(const json::object &request)
         content.erase(0, 3);
 
     if (content.find_first_not_of(" \t\r\n") == std::string::npos)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_fc15ad62));
+        return Result(false, "文件内容为空");
 
     Pinyin::Pinyin *annotator = HanziPinyin::Engine();
     if (annotator == nullptr)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_a5a85871));
+        return Result(false, "拼音注音引擎初始化失败");
     if (!annotator->initialized())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e0bfbd5d));
+        return Result(false, "拼音词典未就绪，请确认 dict 目录与设置程序同级");
 
     std::string error;
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e5517bb3)) + error);
+        return Result(false, "打开拼音词库失败：" + error);
 
     // 纯汉字名单只有位置没有词频：一律最低档。
     constexpr int kDefaultWeight = Validation::kMinImportWeight;
@@ -1234,9 +1208,7 @@ json::object ImportHans(const json::object &request)
     const auto append_error = [&](int line_no, const std::string &detail) {
         ++failed;
         if (error_details.size() < 5)
-            error_details.push_back(
-                std::string(msime::i18n::tr(msime::i18n::StringId::candidate_s_f495347d)) + std::to_string(line_no) +
-                std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7f9c94e0)) + detail);
+            error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
     sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
@@ -1276,8 +1248,7 @@ json::object ImportHans(const json::object &request)
         }
         if (!InsertChineseWord(db.get(), segments, key, word, kDefaultWeight, message))
         {
-            append_error(line_no,
-                         std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8b046d23)) + message);
+            append_error(line_no, "写入失败：" + message);
             continue;
         }
         ++inserted;
@@ -1318,20 +1289,19 @@ Db BeginSeedTransaction(std::string &error)
     const std::string journal_path = user_dictionary::default_user_db_path();
     if (!user_dictionary::ensure_user_database(journal_path))
     {
-        error = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e9328beb);
+        error = "升级用户词库格式失败";
         return {};
     }
     Db db = OpenDatabase("msime.db", error);
     if (!db)
     {
-        error = std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e5517bb3)) + error;
+        error = "打开拼音词库失败：" + error;
         return {};
     }
     Stmt attach = Prepare(db.get(), std::string("ATTACH DATABASE ?1 AS ") + kSeedJournal, error);
     if (!attach || !BindText(attach.get(), 1, journal_path) || sqlite3_step(attach.get()) != SQLITE_DONE)
     {
-        error = std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fb5986bf)) +
-                std::string(sqlite3_errmsg(db.get()));
+        error = "打开用户词库失败：" + std::string(sqlite3_errmsg(db.get()));
         return {};
     }
     attach.reset();
@@ -1450,16 +1420,16 @@ bool LatinWordExists(sqlite3 *db, const std::string &key, const std::string &val
 json::object ListDictionarySources()
 {
     const std::string path = user_dictionary::default_user_db_path();
-    json::object result = Result(true, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_eabbc2c9));
+    json::object result = Result(true, "查询成功");
     result["sources"] = json::array{};
     if (!std::filesystem::exists(string_to_wstring(path)))
         return result;
     if (!user_dictionary::ensure_user_database(path))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e9328beb));
+        return Result(false, "升级用户词库格式失败");
     std::string error;
     Db db = OpenUserDatabaseReadOnly(path, error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fb5986bf)) + error);
+        return Result(false, "打开用户词库失败：" + error);
     Stmt stmt = Prepare(db.get(),
                         std::string("SELECT id,name,format,enabled,"
                                     "(SELECT COUNT(*) FROM seed_entries e WHERE e.source_id=s.id AND ") +
@@ -1468,7 +1438,7 @@ json::object ListDictionarySources()
                             "FROM dictionary_sources s WHERE deleted=0 ORDER BY created_at DESC,name,id",
                         error);
     if (!stmt)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_10cf6b7c)) + error);
+        return Result(false, "查询种子词库失败：" + error);
     auto &sources = result["sources"].as_array();
     int status = SQLITE_ROW;
     while ((status = sqlite3_step(stmt.get())) == SQLITE_ROW)
@@ -1484,8 +1454,7 @@ json::object ListDictionarySources()
                            {"entryCount", sqlite3_column_int64(stmt.get(), 4)}});
     }
     if (status != SQLITE_DONE)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_10cf6b7c)) +
-                                 std::string(sqlite3_errmsg(db.get())));
+        return Result(false, "查询种子词库失败：" + std::string(sqlite3_errmsg(db.get())));
     return result;
 }
 
@@ -1493,14 +1462,14 @@ json::object QueryDictionarySourceEntries(const json::object &request)
 {
     const std::string source_id = StringValue(request, "sourceId");
     if (source_id.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7975a65f));
+        return Result(false, "没有选择种子词库");
     const std::string path = user_dictionary::default_user_db_path();
     if (!std::filesystem::exists(string_to_wstring(path)) || !user_dictionary::ensure_user_database(path))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1e9ebe6b));
+        return Result(false, "打开用户词库失败");
     std::string error;
     Db db = OpenUserDatabaseReadOnly(path, error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fb5986bf)) + error);
+        return Result(false, "打开用户词库失败：" + error);
     // 用户在设置页改过权重的词显示改后的权重（个人日志里那条才是生效的值）。
     Stmt stmt = Prepare(db.get(),
                         std::string("SELECT e.key,e.value,COALESCE((SELECT o.weight FROM user_dictionary_operations o "
@@ -1511,7 +1480,7 @@ json::object QueryDictionarySourceEntries(const json::object &request)
                             kSeedEntryVisibleSql + " ORDER BY e.dictionary DESC,e.key,e.value" + Paging::Sql(request),
                         error);
     if (!stmt || !BindText(stmt.get(), 1, source_id))
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_10cf6b7c)) + error);
+        return Result(false, "查询种子词库失败：" + error);
     std::optional<int64_t> total;
     if (Paging::WantsTotal(request))
     {
@@ -1519,8 +1488,7 @@ json::object QueryDictionarySourceEntries(const json::object &request)
             db.get(),
             std::string("SELECT COUNT(*) FROM seed_entries e WHERE e.source_id=?1 AND ") + kSeedEntryVisibleSql, error);
         if (!count || !BindText(count.get(), 1, source_id) || sqlite3_step(count.get()) != SQLITE_ROW)
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_10cf6b7c)) +
-                                     std::string(sqlite3_errmsg(db.get())));
+            return Result(false, "查询种子词库失败：" + std::string(sqlite3_errmsg(db.get())));
         total = sqlite3_column_int64(count.get(), 0);
     }
     return Paging::Read(stmt.get(), request, false, total);
@@ -1531,12 +1499,12 @@ json::object SetDictionarySourceState(const json::object &request, bool remove)
 {
     const std::string source_id = StringValue(request, "sourceId");
     if (source_id.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7975a65f));
+        return Result(false, "没有选择种子词库");
     const bool enable = !remove && BoolValue(request, "enabled");
     std::string error;
     Db db = BeginSeedTransaction(error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7c206ddd)) + error);
+        return Result(false, "更新种子词库失败：" + error);
     const auto fail = [&](const std::string &message) {
         (void)sqlite3_exec(db.get(), "ROLLBACK", nullptr, nullptr, nullptr);
         return Result(false, message);
@@ -1548,7 +1516,7 @@ json::object SetDictionarySourceState(const json::object &request, bool remove)
 
     Stmt source = Prepare(db.get(), "SELECT 1 FROM seed_journal.dictionary_sources WHERE id=?1 AND deleted=0", error);
     if (!source || !BindText(source.get(), 1, source_id) || sqlite3_step(source.get()) != SQLITE_ROW)
-        return fail(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d467f2ff));
+        return fail("种子词库不存在");
     source.reset();
 
     if (remove)
@@ -1565,8 +1533,7 @@ json::object SetDictionarySourceState(const json::object &request, bool remove)
             !run("DELETE FROM seed_journal.seed_entries WHERE source_id=?1") ||
             !run("UPDATE seed_journal.dictionary_sources SET enabled=0,deleted=1,updated_at=unixepoch() "
                  "WHERE id=?1"))
-            return fail(std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1288ef78)) +
-                        std::string(sqlite3_errmsg(db.get())));
+            return fail("删除种子词库失败：" + std::string(sqlite3_errmsg(db.get())));
     }
     else
     {
@@ -1575,15 +1542,12 @@ json::object SetDictionarySourceState(const json::object &request, bool remove)
                     "UPDATE seed_journal.dictionary_sources SET enabled=?2,updated_at=unixepoch() WHERE id=?1", error);
         if (!update || !BindText(update.get(), 1, source_id) ||
             sqlite3_bind_int(update.get(), 2, enable ? 1 : 0) != SQLITE_OK || sqlite3_step(update.get()) != SQLITE_DONE)
-            return fail(std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7c206ddd)) +
-                        std::string(sqlite3_errmsg(db.get())));
+            return fail("更新种子词库失败：" + std::string(sqlite3_errmsg(db.get())));
     }
     if (!CommitSeedTransaction(db.get(), error))
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7c206ddd)) + error);
+        return Result(false, "更新种子词库失败：" + error);
     NotifyImeServerClearDictCache();
-    return Result(true, remove   ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_b5ff41f7)
-                        : enable ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_563a402f)
-                                 : msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd0c2d79));
+    return Result(true, remove ? "已删除种子词库" : enable ? "已启用种子词库" : "已停用种子词库");
 }
 
 // 导入其他输入法的词库（Rime、LibIME）为独立的种子词库。
@@ -1595,10 +1559,10 @@ json::object ImportForeign(const json::object &request)
 {
     const std::string format = StringValue(request, "format");
     if (!ForeignDictionary::FindFormat(format))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1ab8ec6e));
+        return Result(false, "不支持的词库格式");
     const std::string path = StringValue(request, "path");
     if (path.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_84b0ffb2));
+        return Result(false, "没有选择词库文件");
     std::string name = StringValue(request, "name");
     if (name.empty())
     {
@@ -1606,9 +1570,9 @@ json::object ImportForeign(const json::object &request)
         name.assign(reinterpret_cast<const char *>(stem.data()), stem.size());
     }
     if (name.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8dde4dd9));
+        return Result(false, "词库名称不能为空");
     if (HelpcodeUtils::count_utf8_chars(name) > 80)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_37eace5f));
+        return Result(false, "词库名称不能超过 80 个字符");
 
     std::string bytes;
     {
@@ -1618,16 +1582,16 @@ json::object ImportForeign(const json::object &request)
         // 已知最大的外部词库也只有几十 MB；再大只会是选错了文件。
         constexpr std::uintmax_t kMaxFileSize = 512ull * 1024 * 1024;
         if (size_error)
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_901273eb));
+            return Result(false, "读取文件失败");
         if (size > kMaxFileSize)
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2a7fcca3));
+            return Result(false, "文件过大，不是可导入的词库");
         std::ifstream stream(file, std::ios::binary);
         if (!stream)
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_901273eb));
+            return Result(false, "读取文件失败");
         bytes.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
     }
     if (bytes.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_fc15ad62));
+        return Result(false, "文件内容为空");
 
     std::vector<ForeignDictionary::Entry> entries;
     std::string parse_error;
@@ -1636,15 +1600,15 @@ json::object ImportForeign(const json::object &request)
     bytes.clear();
     bytes.shrink_to_fit();
     if (entries.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_936367f6));
+        return Result(false, "文件中没有可导入的词条，请确认选择的格式与文件一致");
 
     const std::string source_id = NewDictionarySourceId();
     if (source_id.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_446464cf));
+        return Result(false, "创建种子词库标识失败");
     std::string error;
     Db db = BeginSeedTransaction(error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d83bc76a)) + error);
+        return Result(false, "准备导入种子词库失败：" + error);
     const auto fail = [&](const std::string &message) {
         (void)sqlite3_exec(db.get(), "ROLLBACK", nullptr, nullptr, nullptr);
         return Result(false, message);
@@ -1654,13 +1618,11 @@ json::object ImportForeign(const json::object &request)
             Prepare(db.get(), "INSERT INTO seed_journal.dictionary_sources(id,name,format) VALUES(?1,?2,?3)", error);
         if (!create || !BindText(create.get(), 1, source_id) || !BindText(create.get(), 2, name) ||
             !BindText(create.get(), 3, format) || sqlite3_step(create.get()) != SQLITE_DONE)
-            return fail(std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_48000924)) +
-                        std::string(sqlite3_errmsg(db.get())));
+            return fail("创建种子词库失败：" + std::string(sqlite3_errmsg(db.get())));
     }
     SeedEntryWriter writer(db.get(), source_id);
     if (!writer.Ready())
-        return fail(std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d83bc76a)) +
-                    std::string(sqlite3_errmsg(db.get())));
+        return fail("准备导入种子词库失败：" + std::string(sqlite3_errmsg(db.get())));
 
     std::vector<std::optional<double>> frequencies;
     frequencies.reserve(entries.size());
@@ -1675,9 +1637,7 @@ json::object ImportForeign(const json::object &request)
     const auto append_error = [&](int index, const std::string &detail) {
         ++failed;
         if (error_details.size() < 5)
-            error_details.push_back(
-                std::string(msime::i18n::tr(msime::i18n::StringId::candidate_s_f495347d)) + std::to_string(index) +
-                std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8f7cbe6b)) + detail);
+            error_details.push_back("第 " + std::to_string(index) + " 条：" + detail);
     };
 
     // 含英文字母的词（T恤、卡拉OK）按字母词导入并自动注音，理由同 ImportChinese。
@@ -1709,10 +1669,7 @@ json::object ImportForeign(const json::object &request)
         }
         if (!valid)
         {
-            append_error(index, entry.word + "：" +
-                                    (message.empty()
-                                         ? std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fa71fb37))
-                                         : message));
+            append_error(index, entry.word + "：" + (message.empty() ? std::string("没有可用的读音") : message));
             continue;
         }
         switch (writer.Add("pinyin", key, entry.word, weights[i], false,
@@ -1725,8 +1682,7 @@ json::object ImportForeign(const json::object &request)
             ++skipped;
             break;
         case SeedEntryWriter::Outcome::Failed:
-            return fail(std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_4290d40c)) +
-                        std::string(sqlite3_errmsg(db.get())));
+            return fail("导入种子词库失败，已回滚：" + std::string(sqlite3_errmsg(db.get())));
         }
     }
     for (const auto &line : latin_lines)
@@ -1748,8 +1704,7 @@ json::object ImportForeign(const json::object &request)
             ++skipped;
             break;
         case SeedEntryWriter::Outcome::Failed:
-            return fail(std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_4290d40c)) +
-                        std::string(sqlite3_errmsg(db.get())));
+            return fail("导入种子词库失败，已回滚：" + std::string(sqlite3_errmsg(db.get())));
         }
     }
     // 一条都没收进来就不留下空来源。
@@ -1759,7 +1714,7 @@ json::object ImportForeign(const json::object &request)
         return SummarizeImport(inserted, skipped, failed, error_details);
     }
     if (!CommitSeedTransaction(db.get(), error))
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_4290d40c)) + error);
+        return Result(false, "导入种子词库失败，已回滚：" + error);
 
     json::object result = SummarizeImport(inserted, skipped, failed, error_details);
     result["sourceId"] = source_id;
@@ -1776,20 +1731,20 @@ json::object ImportHansWubi(const json::object &request, const WubiTable &wubi)
         static_cast<unsigned char>(content[1]) == 0xBB && static_cast<unsigned char>(content[2]) == 0xBF)
         content.erase(0, 3);
     if (content.find_first_not_of(" \t\r\n") == std::string::npos)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_fc15ad62));
+        return Result(false, "文件内容为空");
 
     std::string error;
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_0d1ce48f)) + error);
+        return Result(false, "打开五笔词库失败：" + error);
 
     if (!WubiTableExists(db.get(), wubi))
         return Result(false, MissingWubiTableMessage(wubi));
     Validation::WubiCharCodes char_codes;
     if (!LoadWubiCharCodes(db.get(), wubi, char_codes, error))
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_0840d143)) + error);
+        return Result(false, "读取五笔码表失败：" + error);
     if (char_codes.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8cc12346));
+        return Result(false, "五笔码表未就绪，请确认词库完整");
 
     const std::string table = std::string("\"") + wubi.table + "\"";
     Stmt insert =
@@ -1798,7 +1753,7 @@ json::object ImportHansWubi(const json::object &request, const WubiTable &wubi)
                     " WHERE key=?1 AND value=?2)",
                 error);
     if (!insert)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_24b12b3a)) + error);
+        return Result(false, "准备导入失败：" + error);
 
     constexpr int kWeight = Validation::kDefaultWubiImportWeight;
     int inserted = 0;
@@ -1808,9 +1763,7 @@ json::object ImportHansWubi(const json::object &request, const WubiTable &wubi)
     const auto append_error = [&](int line_no, const std::string &detail) {
         ++failed;
         if (error_details.size() < 5)
-            error_details.push_back(
-                std::string(msime::i18n::tr(msime::i18n::StringId::candidate_s_f495347d)) + std::to_string(line_no) +
-                std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7f9c94e0)) + detail);
+            error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
     sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
@@ -1830,13 +1783,13 @@ json::object ImportHansWubi(const json::object &request, const WubiTable &wubi)
 
         if (!IsPureHanPhrase(word, IsWubiComposableHan))
         {
-            append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1b02df62));
+            append_error(line_no, "仅支持纯汉字词组");
             continue;
         }
         const std::string code = Validation::ComposeWubiPhraseCode(word, char_codes);
         if (code.empty())
         {
-            append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_09e9bb8d));
+            append_error(line_no, "五笔码表中缺少词内某字的编码");
             continue;
         }
 
@@ -1847,8 +1800,7 @@ json::object ImportHansWubi(const json::object &request, const WubiTable &wubi)
                         sqlite3_step(insert.get()) == SQLITE_DONE;
         if (!ok)
         {
-            append_error(line_no, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8b046d23)) +
-                                      std::string(sqlite3_errmsg(db.get())));
+            append_error(line_no, "写入失败：" + std::string(sqlite3_errmsg(db.get())));
             continue;
         }
         if (sqlite3_changes(db.get()) == 0)
@@ -1882,16 +1834,16 @@ json::object MutateChinese(const json::object &request)
         return Result(false, error);
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e5517bb3)) + error);
+        return Result(false, "打开拼音词库失败：" + error);
 
     if (action == "create")
     {
         if (ChineseExists(db.get(), segments, key, word))
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_6b221c3d));
+            return Result(false, "词条已经存在");
         if (!InsertChineseWord(db.get(), segments, key, word, weight, error))
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1bd8bc7c)) + error);
+            return Result(false, "新增失败：" + error);
         NotifyImeServerClearDictCache();
-        return Result(true, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2f8d2145));
+        return Result(true, "词条新增成功");
     }
 
     const std::string old_code = StringValue(request, "oldCode");
@@ -1899,28 +1851,27 @@ json::object MutateChinese(const json::object &request)
     quanpin::Segments old_segments;
     std::string old_key;
     if (!ValidateChineseEntry(mode, old_code, old_word, old_segments, old_key, error))
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7faf4068)) + error);
+        return Result(false, "原词条无效：" + error);
     const std::string old_table = quanpin::build_table_name(old_segments);
     if (!ChineseExists(db.get(), old_segments, old_key, old_word))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_353c8555));
+        return Result(false, "原词条不存在或已被删除");
 
     if (action == "delete")
     {
         Stmt stmt = Prepare(db.get(), "DELETE FROM \"" + old_table + "\" WHERE key=?1 AND value=?2", error);
         if (!stmt || !BindText(stmt.get(), 1, old_key) || !BindText(stmt.get(), 2, old_word) ||
             sqlite3_step(stmt.get()) != SQLITE_DONE)
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2b5829a3)) +
-                                     std::string(sqlite3_errmsg(db.get())));
+            return Result(false, "删除失败：" + std::string(sqlite3_errmsg(db.get())));
         (void)user_dictionary::record_delete(user_dictionary::default_user_db_path(),
                                              user_dictionary::DictionaryKind::Pinyin, old_key, old_word);
         NotifyImeServerClearDictCache();
-        return Result(true, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_ab3eab15));
+        return Result(true, "词条删除成功");
     }
 
     if (action != "update")
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fedca630));
+        return Result(false, "未知操作");
     if ((old_key != key || old_word != word) && ChineseExists(db.get(), segments, key, word))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_38016a0f));
+        return Result(false, "修改后的词条已经存在");
     const std::string table = quanpin::build_table_name(segments);
     sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
     Stmt remove = Prepare(db.get(), "DELETE FROM \"" + old_table + "\" WHERE key=?1 AND value=?2", error);
@@ -1946,9 +1897,7 @@ json::object MutateChinese(const json::object &request)
                                                       user_dictionary::DictionaryKind::Pinyin, key, word, weight);
         NotifyImeServerClearDictCache();
     }
-    return Result(ok, ok ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_654b6a1f)
-                         : std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_9353e0ea)) +
-                               std::string(sqlite3_errmsg(db.get())));
+    return Result(ok, ok ? "词条修改成功" : "修改失败：" + std::string(sqlite3_errmsg(db.get())));
 }
 
 // ---- 种子词条的修改与删除 ----
@@ -2183,17 +2132,17 @@ json::object ImportEnglish(const json::object &request)
         static_cast<unsigned char>(content[1]) == 0xBB && static_cast<unsigned char>(content[2]) == 0xBF)
         content.erase(0, 3);
     if (content.find_first_not_of(" \t\r\n") == std::string::npos)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_fc15ad62));
+        return Result(false, "文件内容为空");
 
     std::string error;
     if (!EnsureEnglishSchema())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_11f42888));
+        return Result(false, "英文词库初始化失败");
     Db db = OpenDatabase("english.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_80335878)) + error);
+        return Result(false, "打开英文词库失败：" + error);
     Stmt insert = Prepare(db.get(), "INSERT OR IGNORE INTO english_words(word,display,weight) VALUES(?1,?2,?3)", error);
     if (!insert)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_24b12b3a)) + error);
+        return Result(false, "准备导入失败：" + error);
 
     const auto trim = [](std::string value) {
         const auto begin = value.find_first_not_of(" \t");
@@ -2209,9 +2158,7 @@ json::object ImportEnglish(const json::object &request)
     const auto append_error = [&](int line_no, const std::string &detail) {
         ++failed;
         if (error_details.size() < 5)
-            error_details.push_back(
-                std::string(msime::i18n::tr(msime::i18n::StringId::candidate_s_f495347d)) + std::to_string(line_no) +
-                std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7f9c94e0)) + detail);
+            error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
     sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
@@ -2238,7 +2185,7 @@ json::object ImportEnglish(const json::object &request)
         }
         if (fields.size() != 2 && fields.size() != 3)
         {
-            append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fb6c3e7a));
+            append_error(line_no, "格式错误，应为：单词<Tab>显示内容<Tab>权重");
             continue;
         }
 
@@ -2248,7 +2195,7 @@ json::object ImportEnglish(const json::object &request)
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         if (!IsAsciiWord(word) || display.empty())
         {
-            append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_5f5fd31e));
+            append_error(line_no, "英文单词仅支持英文字母、连字符和撇号，显示内容不能为空");
             continue;
         }
         int weight = 0;
@@ -2258,7 +2205,7 @@ json::object ImportEnglish(const json::object &request)
             if (weight_text.empty() ||
                 !std::all_of(weight_text.begin(), weight_text.end(), [](unsigned char ch) { return std::isdigit(ch); }))
             {
-                append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_a8c274f8));
+                append_error(line_no, "权重必须是非负整数");
                 continue;
             }
             try
@@ -2267,7 +2214,7 @@ json::object ImportEnglish(const json::object &request)
             }
             catch (...)
             {
-                append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d8d250d5));
+                append_error(line_no, "权重数值无效");
                 continue;
             }
         }
@@ -2279,8 +2226,7 @@ json::object ImportEnglish(const json::object &request)
                         sqlite3_step(insert.get()) == SQLITE_DONE;
         if (!ok)
         {
-            append_error(line_no, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8b046d23)) +
-                                      std::string(sqlite3_errmsg(db.get())));
+            append_error(line_no, "写入失败：" + std::string(sqlite3_errmsg(db.get())));
             continue;
         }
         if (sqlite3_changes(db.get()) == 0)
@@ -2310,14 +2256,14 @@ json::object HandleEnglish(const json::object &request)
                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
     std::string error;
     if (!EnsureEnglishSchema())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_11f42888));
+        return Result(false, "英文词库初始化失败");
     Db db = OpenDatabase("english.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_80335878)) + error);
+        return Result(false, "打开英文词库失败：" + error);
     if (action == "query")
     {
         if (!IsAsciiWord(word))
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_27f3e38d));
+            return Result(false, "请输入英文单词前缀");
         std::string upper = word;
         ++upper.back(); // ASCII prefix upper bound, compatible with the BINARY primary key.
         const std::string from_where = "FROM english_words WHERE word>=?1 AND word<?3";
@@ -2325,7 +2271,7 @@ json::object HandleEnglish(const json::object &request)
         const std::optional<int64_t> total =
             PageTotal(db.get(), from_where, {word, word, upper}, request, error, total_ok);
         if (!total_ok)
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+            return Result(false, "查询失败：" + error);
         Stmt stmt = Prepare(db.get(),
                             "SELECT word,display,weight " + from_where +
                                 " ORDER BY CASE WHEN word=?2 THEN 0 ELSE 1 END,weight DESC,length(word),word,display" +
@@ -2333,12 +2279,12 @@ json::object HandleEnglish(const json::object &request)
                             error);
         if (!stmt || !BindText(stmt.get(), 1, word) || !BindText(stmt.get(), 2, word) ||
             !BindText(stmt.get(), 3, upper))
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+            return Result(false, "查询失败：" + error);
         return Paging::Read(stmt.get(), request, true, total);
     }
 
     if (!IsAsciiWord(word) || display.empty())
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_5f5fd31e));
+        return Result(false, "英文单词仅支持英文字母、连字符和撇号，显示内容不能为空");
     std::string old_word = StringValue(request, "oldWord");
     const std::string old_display = StringValue(request, "oldDisplay");
     std::transform(old_word.begin(), old_word.end(), old_word.begin(),
@@ -2351,7 +2297,7 @@ json::object HandleEnglish(const json::object &request)
     else if (action == "delete")
         sql = "DELETE FROM english_words WHERE word=?1 AND display=?2";
     else
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fedca630));
+        return Result(false, "未知操作");
     Stmt stmt = Prepare(db.get(), sql, error);
     bool ok = stmt != nullptr;
     if (ok && action == "delete")
@@ -2388,14 +2334,9 @@ json::object HandleEnglish(const json::object &request)
                                                           weight, display);
         }
     }
-    const char *label = action == "create"   ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2cd9e6ce)
-                        : action == "update" ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_c9c77517)
-                                             : msime::i18n::tr(msime::i18n::StringId::common_delete);
-    return Result(ok, ok ? std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e43b5462)) + label +
-                               std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_51991a5d))
-                         : std::string(label) +
-                               std::string(msime::i18n::tr(msime::i18n::StringId::settings_voice_s_8703d7ba)) +
-                               sqlite3_errmsg(db.get()));
+    const char *label = action == "create" ? "新增" : action == "update" ? "修改" : "删除";
+    return Result(ok, ok ? std::string("英文词条") + label + "成功"
+                         : std::string(label) + "失败：" + sqlite3_errmsg(db.get()));
 }
 
 json::object ImportWubi(const json::object &request, const WubiTable &wubi)
@@ -2405,12 +2346,12 @@ json::object ImportWubi(const json::object &request, const WubiTable &wubi)
         static_cast<unsigned char>(content[1]) == 0xBB && static_cast<unsigned char>(content[2]) == 0xBF)
         content.erase(0, 3);
     if (content.find_first_not_of(" \t\r\n") == std::string::npos)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_fc15ad62));
+        return Result(false, "文件内容为空");
 
     std::string error;
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_0d1ce48f)) + error);
+        return Result(false, "打开五笔词库失败：" + error);
     if (!WubiTableExists(db.get(), wubi))
         return Result(false, MissingWubiTableMessage(wubi));
     const std::string table = std::string("\"") + wubi.table + "\"";
@@ -2420,7 +2361,7 @@ json::object ImportWubi(const json::object &request, const WubiTable &wubi)
                     " WHERE key=?1 AND value=?2)",
                 error);
     if (!insert)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_24b12b3a)) + error);
+        return Result(false, "准备导入失败：" + error);
 
     const auto valid_code = [](const std::string &value) {
         return !value.empty() &&
@@ -2433,9 +2374,7 @@ json::object ImportWubi(const json::object &request, const WubiTable &wubi)
     const auto append_error = [&](int line_no, const std::string &detail) {
         ++failed;
         if (error_details.size() < 5)
-            error_details.push_back(
-                std::string(msime::i18n::tr(msime::i18n::StringId::candidate_s_f495347d)) + std::to_string(line_no) +
-                std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7f9c94e0)) + detail);
+            error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
     sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
@@ -2464,7 +2403,7 @@ json::object ImportWubi(const json::object &request, const WubiTable &wubi)
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         if (!valid_code(code))
         {
-            append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d95c5f20));
+            append_error(line_no, "五笔编码只能包含英文字母");
             continue;
         }
 
@@ -2475,8 +2414,7 @@ json::object ImportWubi(const json::object &request, const WubiTable &wubi)
                         sqlite3_step(insert.get()) == SQLITE_DONE;
         if (!ok)
         {
-            append_error(line_no, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8b046d23)) +
-                                      std::string(sqlite3_errmsg(db.get())));
+            append_error(line_no, "写入失败：" + std::string(sqlite3_errmsg(db.get())));
             continue;
         }
         if (sqlite3_changes(db.get()) == 0)
@@ -2506,7 +2444,7 @@ json::object HandleWubi(const json::object &request, const WubiTable &wubi)
     std::string error;
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_0d1ce48f)) + error);
+        return Result(false, "打开五笔词库失败：" + error);
     if (!WubiTableExists(db.get(), wubi))
         return Result(false, MissingWubiTableMessage(wubi));
     const std::string table = std::string("\"") + wubi.table + "\"";
@@ -2514,22 +2452,22 @@ json::object HandleWubi(const json::object &request, const WubiTable &wubi)
     {
         if (code.empty() ||
             !std::all_of(code.begin(), code.end(), [](unsigned char ch) { return ch >= 'a' && ch <= 'z'; }))
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_33987e83));
+            return Result(false, "请输入合法的五笔编码");
         const std::string from_where = "FROM " + table + " WHERE key LIKE ?1";
         bool total_ok = true;
         const std::optional<int64_t> total = PageTotal(db.get(), from_where, {code + "%"}, request, error, total_ok);
         if (!total_ok)
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+            return Result(false, "查询失败：" + error);
         Stmt stmt = Prepare(
             db.get(),
             "SELECT key,value,weight " + from_where + " ORDER BY weight DESC,key,value" + Paging::Sql(request), error);
         if (!stmt || !BindText(stmt.get(), 1, code + "%"))
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+            return Result(false, "查询失败：" + error);
         return Paging::Read(stmt.get(), request, false, total);
     }
     if (code.empty() || word.empty() ||
         !std::all_of(code.begin(), code.end(), [](unsigned char ch) { return ch >= 'a' && ch <= 'z'; }))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2c1f1ab2));
+        return Result(false, "五笔编码和词条不能为空，编码只能包含英文字母");
     const std::string old_code = StringValue(request, "oldCode");
     const std::string old_word = StringValue(request, "oldWord");
     std::string sql;
@@ -2540,7 +2478,7 @@ json::object HandleWubi(const json::object &request, const WubiTable &wubi)
     else if (action == "delete")
         sql = "DELETE FROM " + table + " WHERE key=?1 AND value=?2";
     else
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fedca630));
+        return Result(false, "未知操作");
     Stmt stmt = Prepare(db.get(), sql, error);
     bool ok = stmt != nullptr;
     if (ok && action == "delete")
@@ -2570,14 +2508,9 @@ json::object HandleWubi(const json::object &request, const WubiTable &wubi)
                 (void)user_dictionary::record_weight_edit(journal, wubi.kind, code, word, weight);
         }
     }
-    const char *label = action == "create"   ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2cd9e6ce)
-                        : action == "update" ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_c9c77517)
-                                             : msime::i18n::tr(msime::i18n::StringId::common_delete);
-    return Result(ok, ok ? std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_551f647a)) + label +
-                               std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_51991a5d))
-                         : std::string(label) +
-                               std::string(msime::i18n::tr(msime::i18n::StringId::settings_voice_s_8703d7ba)) +
-                               sqlite3_errmsg(db.get()));
+    const char *label = action == "create" ? "新增" : action == "update" ? "修改" : "删除";
+    return Result(ok, ok ? std::string("五笔词条") + label + "成功"
+                         : std::string(label) + "失败：" + sqlite3_errmsg(db.get()));
 }
 
 json::object ImportQuickPhrase(const json::object &request)
@@ -2587,15 +2520,15 @@ json::object ImportQuickPhrase(const json::object &request)
         static_cast<unsigned char>(content[1]) == 0xBB && static_cast<unsigned char>(content[2]) == 0xBF)
         content.erase(0, 3);
     if (content.find_first_not_of(" \t\r\n") == std::string::npos)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_fc15ad62));
+        return Result(false, "文件内容为空");
 
     std::string error;
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_f150ce2b)) + error);
+        return Result(false, "打开快捷短语表失败：" + error);
     Stmt insert = Prepare(db.get(), "INSERT OR IGNORE INTO quick_parases(key,value,weight) VALUES(?1,?2,?3)", error);
     if (!insert)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_24b12b3a)) + error);
+        return Result(false, "准备导入失败：" + error);
 
     const auto trim = [](std::string value) {
         const auto begin = value.find_first_not_of(" \t");
@@ -2615,9 +2548,7 @@ json::object ImportQuickPhrase(const json::object &request)
     const auto append_error = [&](int line_no, const std::string &detail) {
         ++failed;
         if (error_details.size() < 5)
-            error_details.push_back(
-                std::string(msime::i18n::tr(msime::i18n::StringId::candidate_s_f495347d)) + std::to_string(line_no) +
-                std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_7f9c94e0)) + detail);
+            error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
     sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
@@ -2644,7 +2575,7 @@ json::object ImportQuickPhrase(const json::object &request)
         }
         if (fields.size() != 2 && fields.size() != 3)
         {
-            append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_b48e00e2));
+            append_error(line_no, "格式错误，应为：编码<Tab>短语<Tab>权重；短语内的换行请写成 \\n");
             continue;
         }
 
@@ -2655,12 +2586,12 @@ json::object ImportQuickPhrase(const json::object &request)
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         if (!valid_code(code) || IsBlankQuickPhrase(phrase))
         {
-            append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_0e9b3b11));
+            append_error(line_no, "编码只能包含英文字母，短语不能为空");
             continue;
         }
         if (!Validation::QuickPhraseFitsNamedPipe(phrase))
         {
-            append_error(line_no, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_60ad488f));
+            append_error(line_no, "快捷短语不能超过 199 个 wchar 字符");
             continue;
         }
         int weight = 10;
@@ -2670,7 +2601,7 @@ json::object ImportQuickPhrase(const json::object &request)
             if (weight_text.empty() ||
                 !std::all_of(weight_text.begin(), weight_text.end(), [](unsigned char ch) { return std::isdigit(ch); }))
             {
-                append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_a8c274f8));
+                append_error(line_no, "权重必须是非负整数");
                 continue;
             }
             try
@@ -2679,7 +2610,7 @@ json::object ImportQuickPhrase(const json::object &request)
             }
             catch (...)
             {
-                append_error(line_no, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d8d250d5));
+                append_error(line_no, "权重数值无效");
                 continue;
             }
         }
@@ -2691,8 +2622,7 @@ json::object ImportQuickPhrase(const json::object &request)
                         sqlite3_step(insert.get()) == SQLITE_DONE;
         if (!ok)
         {
-            append_error(line_no, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_8b046d23)) +
-                                      std::string(sqlite3_errmsg(db.get())));
+            append_error(line_no, "写入失败：" + std::string(sqlite3_errmsg(db.get())));
             continue;
         }
         if (sqlite3_changes(db.get()) == 0)
@@ -2707,27 +2637,21 @@ json::object ImportQuickPhrase(const json::object &request)
     sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr);
 
     if (inserted == 0 && skipped == 0 && failed == 0)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1c51bab4));
+        return Result(false, "文件中没有可导入的词条");
     std::string message;
     if (inserted > 0)
-        message += std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_aeadf111)) +
-                   std::to_string(inserted) +
-                   std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_eb8c2d5a));
+        message += "成功导入 " + std::to_string(inserted) + " 条";
     if (skipped > 0)
     {
         if (!message.empty())
             message += "，";
-        message += std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_eeff9c39)) +
-                   std::to_string(skipped) +
-                   std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_35d3d8b2));
+        message += "跳过 " + std::to_string(skipped) + " 条（已存在）";
     }
     if (failed > 0)
     {
         if (!message.empty())
             message += "，";
-        message += std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_e0056e58)) +
-                   std::to_string(failed) +
-                   std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_eb8c2d5a));
+        message += "失败 " + std::to_string(failed) + " 条";
         if (!error_details.empty())
         {
             message += "。";
@@ -2738,7 +2662,7 @@ json::object ImportQuickPhrase(const json::object &request)
                 message += error_details[i];
             }
             if (static_cast<int>(error_details.size()) < failed)
-                message += msime::i18n::tr(msime::i18n::StringId::backend_dict_s_3d3e17a1);
+                message += "等";
         }
     }
     return Result(inserted > 0 || (failed == 0 && skipped > 0), message);
@@ -2761,12 +2685,12 @@ json::object HandleQuickPhrase(const json::object &request)
     std::string error;
     Db db = OpenDatabase("msime.db", error);
     if (!db)
-        return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_f150ce2b)) + error);
+        return Result(false, "打开快捷短语表失败：" + error);
 
     if (action == "query")
     {
         if (!code.empty() && !valid_code(code))
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_c97b2f28));
+            return Result(false, "编码只能包含英文字母");
         // 默认按编码前缀查；精确匹配只认编码完全相同的行。编码留空时两种方式都列出全部。
         const bool exact = !code.empty() && StringValue(request, "match") == "exact";
         const std::string from_where = std::string("FROM quick_parases WHERE ") + (exact ? "key = ?1" : "key LIKE ?1");
@@ -2774,21 +2698,21 @@ json::object HandleQuickPhrase(const json::object &request)
         const std::optional<int64_t> total =
             PageTotal(db.get(), from_where, {exact ? code : code + "%"}, request, error, total_ok);
         if (!total_ok)
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+            return Result(false, "查询失败：" + error);
         Stmt stmt = Prepare(
             db.get(),
             "SELECT key,value,weight " + from_where + " ORDER BY weight DESC,key,value" + Paging::Sql(request), error);
         if (!stmt || !BindText(stmt.get(), 1, exact ? code : code + "%"))
-            return Result(false, std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_cd87622d)) + error);
+            return Result(false, "查询失败：" + error);
         return Paging::Read(stmt.get(), request, false, total);
     }
 
     if (action == "create" || action == "update")
         phrase = Validation::NormalizeQuickPhraseText(phrase);
     if (!valid_code(code) || IsBlankQuickPhrase(phrase))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_0e9b3b11));
+        return Result(false, "编码只能包含英文字母，短语不能为空");
     if ((action == "create" || action == "update") && !Validation::QuickPhraseFitsNamedPipe(phrase))
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::settings_dict_s_60ad488f));
+        return Result(false, "快捷短语不能超过 199 个 wchar 字符");
     const std::string old_code = StringValue(request, "oldCode");
     const std::string old_phrase = StringValue(request, "oldWord");
     std::string sql;
@@ -2799,7 +2723,7 @@ json::object HandleQuickPhrase(const json::object &request)
     else if (action == "delete")
         sql = "DELETE FROM quick_parases WHERE key=?1 AND value=?2";
     else
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_fedca630));
+        return Result(false, "未知操作");
 
     Stmt stmt = Prepare(db.get(), sql, error);
     bool ok = stmt != nullptr;
@@ -2814,7 +2738,7 @@ json::object HandleQuickPhrase(const json::object &request)
     }
     ok = ok && sqlite3_step(stmt.get()) == SQLITE_DONE && sqlite3_changes(db.get()) > 0;
     if (!ok && sqlite3_extended_errcode(db.get()) == SQLITE_CONSTRAINT_UNIQUE)
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2f6226da));
+        return Result(false, "相同编码和内容的快捷短语已存在");
     if (ok)
     {
         const bool user_inserted =
@@ -2840,14 +2764,9 @@ json::object HandleQuickPhrase(const json::object &request)
                                                           weight);
         }
     }
-    const char *label = action == "create"   ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2cd9e6ce)
-                        : action == "update" ? msime::i18n::tr(msime::i18n::StringId::backend_dict_s_c9c77517)
-                                             : msime::i18n::tr(msime::i18n::StringId::common_delete);
-    return Result(ok, ok ? std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_a428a35c)) + label +
-                               std::string(msime::i18n::tr(msime::i18n::StringId::settings_app_s_51991a5d))
-                         : std::string(label) +
-                               std::string(msime::i18n::tr(msime::i18n::StringId::settings_voice_s_8703d7ba)) +
-                               sqlite3_errmsg(db.get()));
+    const char *label = action == "create" ? "新增" : action == "update" ? "修改" : "删除";
+    return Result(ok, ok ? std::string("快捷短语") + label + "成功"
+                         : std::string(label) + "失败：" + sqlite3_errmsg(db.get()));
 }
 } // namespace
 
@@ -2859,7 +2778,7 @@ json::object DeleteMany(const json::object &request)
 {
     const auto *entries = request.if_contains("entries");
     if (entries == nullptr || !entries->is_array() || entries->as_array().empty())
-        return BatchResult(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_142f17e3), 0);
+        return BatchResult(false, "没有选中要删除的条目", 0);
 
     const json::string dictionary = StringValue(request, "dictionary");
     size_t deleted = 0;
@@ -2873,7 +2792,7 @@ json::object DeleteMany(const json::object &request)
             {
                 ++failed;
                 if (first_error.empty())
-                    first_error = msime::i18n::tr(msime::i18n::StringId::backend_dict_s_a68782c7);
+                    first_error = "条目格式错误";
                 continue;
             }
             const auto &entry = item.as_object();
@@ -2907,30 +2826,21 @@ json::object DeleteMany(const json::object &request)
             catch (const std::exception &error)
             {
                 if (first_error.empty())
-                    first_error =
-                        std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_2b5829a3)) + error.what();
+                    first_error = std::string("删除失败：") + error.what();
             }
             ++failed;
         }
     }
 
-    const std::string what = dictionary == "quick" ? msime::i18n::tr(msime::i18n::StringId::settings_dict_s_a428a35c)
-                                                   : msime::i18n::tr(msime::i18n::StringId::settings_dict_s_2357050e);
+    const std::string what = dictionary == "quick" ? "快捷短语" : "词条";
     if (failed == 0)
-        return BatchResult(true,
-                           std::string(msime::i18n::tr(msime::i18n::StringId::settings_stats_s_782de216)) +
-                               std::to_string(deleted) +
-                               std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_eb8c2d5a)) + what,
-                           0);
+        return BatchResult(true, "已删除 " + std::to_string(deleted) + " 条" + what, 0);
     if (deleted == 0)
         return BatchResult(false, first_error, failed);
     // 删掉一部分也算成功，列表要刷新；没删掉的原因一并在提示里说出来。
     return BatchResult(true,
-                       std::string(msime::i18n::tr(msime::i18n::StringId::settings_stats_s_782de216)) +
-                           std::to_string(deleted) +
-                           std::string(msime::i18n::tr(msime::i18n::StringId::settings_dict_s_eb8c2d5a)) + what + "，" +
-                           std::to_string(failed) +
-                           std::string(msime::i18n::tr(msime::i18n::StringId::backend_dict_s_74398e5a)) + first_error,
+                       "已删除 " + std::to_string(deleted) + " 条" + what + "，" + std::to_string(failed) +
+                           " 条未删除：" + first_error,
                        failed);
 }
 } // namespace
@@ -2953,7 +2863,7 @@ json::object HandleRequest(const json::object &request)
             return UpdateSeedEntry(request);
         if (action == "delete" || action == "deleteMany")
             return DeleteSeedEntries(request);
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_1110a892));
+        return Result(false, "未知种子词库操作");
     }
     if (action == "deleteMany")
         return DeleteMany(request);
@@ -2961,8 +2871,7 @@ json::object HandleRequest(const json::object &request)
         return QueryUserEntries(dictionary, request);
     // 其他输入法的词库都是拼音词库，只导入全拼用户词库。
     if (action == "importForeign")
-        return dictionary == "quanpin" ? ImportForeign(request)
-                                       : Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_59cd69a4));
+        return dictionary == "quanpin" ? ImportForeign(request) : Result(false, "其他词库只能导入到拼音词库");
     if (dictionary == "latin")
         return HandleLatin(request);
     if (action == "export")
@@ -2974,7 +2883,7 @@ json::object HandleRequest(const json::object &request)
         if (wubi != nullptr)
             return ImportHansWubi(request, *wubi);
         if (dictionary == "english" || dictionary == "quick")
-            return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_42a74ba3));
+            return Result(false, "该词库不支持纯汉字导入");
         return ImportHans(request);
     }
     if (dictionary == "english")
@@ -2984,7 +2893,7 @@ json::object HandleRequest(const json::object &request)
     if (dictionary == "quick")
         return HandleQuickPhrase(request);
     if (dictionary != "quanpin")
-        return Result(false, msime::i18n::tr(msime::i18n::StringId::backend_dict_s_d5103a58));
+        return Result(false, "未知词库");
     if (action == "query")
         return QueryChinese(dictionary, StringValue(request, "code"), request);
     if (action == "import")

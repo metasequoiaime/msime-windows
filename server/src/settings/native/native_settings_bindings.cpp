@@ -1,4 +1,3 @@
-#include "msime_i18n/i18n.h"
 #include "settings/native/native_settings_pages.h"
 
 #include "utils/common_utils.h"
@@ -223,50 +222,30 @@ std::string Narrow(const std::wstring &text)
 
 const std::vector<PageInfo> &Pages()
 {
-    static std::vector<PageInfo> pages = {
-        {"input", L"", L"sidebar/input.svg", &BuildInputPage},
-        {"appearance", L"", L"sidebar/appearance.svg", &BuildAppearancePage},
-        {"helpcode", L"", L"sidebar/helpcode.svg", &BuildHelpcodePage},
-        {"ai-settings", L"", L"sidebar/ai.svg", &BuildAiPage},
-        {"translation-settings", L"", L"sidebar/translation.svg", &BuildTranslationPage},
-        {"shortcut", L"", L"sidebar/shortcut.svg", &BuildShortcutPage},
-        {"dict", L"", L"sidebar/dictionary.svg", &BuildDictionaryPage},
-        {"skin", L"", L"sidebar/skin.svg", &BuildSkinPage},
-        {"voice", L"", L"sidebar/voice_input.svg", &BuildVoicePage},
-        {"screenkb-settings", L"", L"sidebar/screen_keyboard.svg", &BuildScreenKeyboardPage},
-        {"handwriting-settings", L"", L"sidebar/handwriting.svg", &BuildHandwritingPage},
-        {"tools-settings", L"", L"sidebar/utilities.svg", &BuildToolsPage},
-        {"floating-toolbar", L"", L"sidebar/floating_toolbar.svg", &BuildFloatingToolbarPage},
-        {"stats", L"", L"sidebar/stats.svg", &BuildStatsPage},
-        {"sync-settings", L"", L"sidebar/sync.svg", &BuildSyncPage},
-        {"advanced-settings", L"", L"sidebar/advanced.svg", &BuildAdvancedPage},
-        {"help-settings", L"", L"sidebar/help.svg", &BuildHelpPage},
-        {"about-settings", L"", L"sidebar/about.svg", &BuildAboutPage},
-        {"feedback-settings", L"", L"sidebar/feedback.svg", &BuildFeedbackPage},
+    static const std::vector<PageInfo> pages = {
+        // 输入在外观之前、也是默认打开的页面：冷启动不用排版候选窗预览、解码皮肤图片。
+        {"input", L"输入", L"sidebar/input.svg", &BuildInputPage},
+        {"appearance", L"外观", L"sidebar/appearance.svg", &BuildAppearancePage},
+        {"helpcode", L"辅助码", L"sidebar/helpcode.svg", &BuildHelpcodePage},
+        // id 沿用 ai-settings：页面原名「AI 与云联想」，整句与云候选分区从「输入」页搬来后改了名。
+        {"ai-settings", L"整句与云候选", L"sidebar/ai.svg", &BuildAiPage},
+        // id 沿用 translation-settings：英文候选模式的音标、释义与补空格并进来之后改了名。
+        {"translation-settings", L"翻译与英文候选", L"sidebar/translation.svg", &BuildTranslationPage},
+        {"shortcut", L"快捷键", L"sidebar/shortcut.svg", &BuildShortcutPage},
+        {"dict", L"词库", L"sidebar/dictionary.svg", &BuildDictionaryPage},
+        {"skin", L"皮肤", L"sidebar/skin.svg", &BuildSkinPage},
+        {"voice", L"语音输入", L"sidebar/voice_input.svg", &BuildVoicePage},
+        {"screenkb-settings", L"屏幕键盘", L"sidebar/screen_keyboard.svg", &BuildScreenKeyboardPage},
+        {"handwriting-settings", L"手写识别板", L"sidebar/handwriting.svg", &BuildHandwritingPage},
+        {"tools-settings", L"实用功能", L"sidebar/utilities.svg", &BuildToolsPage},
+        {"floating-toolbar", L"悬浮工具栏", L"sidebar/floating_toolbar.svg", &BuildFloatingToolbarPage},
+        {"stats", L"统计", L"sidebar/stats.svg", &BuildStatsPage},
+        {"sync-settings", L"数据同步", L"sidebar/sync.svg", &BuildSyncPage},
+        {"advanced-settings", L"高级", L"sidebar/advanced.svg", &BuildAdvancedPage},
+        {"help-settings", L"帮助", L"sidebar/help.svg", &BuildHelpPage},
+        {"about-settings", L"关于", L"sidebar/about.svg", &BuildAboutPage},
+        {"feedback-settings", L"反馈", L"sidebar/feedback.svg", &BuildFeedbackPage},
     };
-    static constexpr msime::i18n::StringId kTitleIds[] = {
-        msime::i18n::StringId::settings_nav_input,
-        msime::i18n::StringId::settings_nav_appearance,
-        msime::i18n::StringId::settings_nav_helpcode,
-        msime::i18n::StringId::settings_nav_ai,
-        msime::i18n::StringId::settings_nav_translation,
-        msime::i18n::StringId::settings_nav_shortcut,
-        msime::i18n::StringId::settings_nav_dict,
-        msime::i18n::StringId::settings_nav_skin,
-        msime::i18n::StringId::settings_nav_voice,
-        msime::i18n::StringId::settings_nav_screenkb,
-        msime::i18n::StringId::settings_nav_handwriting,
-        msime::i18n::StringId::settings_nav_tools,
-        msime::i18n::StringId::settings_nav_floating_toolbar,
-        msime::i18n::StringId::settings_nav_stats,
-        msime::i18n::StringId::settings_nav_sync,
-        msime::i18n::StringId::settings_nav_advanced,
-        msime::i18n::StringId::settings_nav_help,
-        msime::i18n::StringId::settings_nav_about,
-        msime::i18n::StringId::settings_nav_feedback,
-    };
-    for (size_t i = 0; i < pages.size(); ++i)
-        pages[i].title = msime::i18n::trw(kTitleIds[i]);
     return pages;
 }
 } // namespace native_settings

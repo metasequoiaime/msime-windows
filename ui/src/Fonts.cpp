@@ -118,100 +118,19 @@ bool FontHasCodepoint(IDWriteFont *font, wchar_t codepoint)
     BOOL exists = FALSE;
     return SUCCEEDED(font->HasCharacter(codepoint, &exists)) && exists;
 }
-
-std::mutex &UiLocaleMutex()
-{
-    static std::mutex mutex;
-    return mutex;
-}
-
-std::wstring &UiLocaleStorage()
-{
-    static std::wstring locale;
-    return locale;
-}
-
-bool IsTraditionalLocaleTag(std::wstring_view locale)
-{
-    if (locale.size() < 5)
-    {
-        return false;
-    }
-    auto lower = [](wchar_t c) -> wchar_t {
-        return (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c - L'A' + L'a') : c;
-    };
-    std::wstring norm;
-    norm.reserve(locale.size());
-    for (wchar_t c : locale)
-    {
-        norm.push_back(c == L'_' ? L'-' : lower(c));
-    }
-    return norm.rfind(L"zh-tw", 0) == 0 || norm.rfind(L"zh-hk", 0) == 0 || norm.rfind(L"zh-mo", 0) == 0 ||
-           norm.rfind(L"zh-hant", 0) == 0;
-}
 } // namespace
-
-void SetUiLocale(std::wstring_view locale)
-{
-    std::lock_guard<std::mutex> lock(UiLocaleMutex());
-    UiLocaleStorage().assign(locale);
-}
-
-const wchar_t *UiLocale()
-{
-    std::lock_guard<std::mutex> lock(UiLocaleMutex());
-    const std::wstring &locale = UiLocaleStorage();
-    if (locale.empty())
-    {
-        return L"";
-    }
-    if (IsTraditionalLocaleTag(locale))
-    {
-        return L"zh-TW";
-    }
-    if (locale.size() >= 2 && (locale[0] == L'e' || locale[0] == L'E') && (locale[1] == L'n' || locale[1] == L'N'))
-    {
-        return L"en-US";
-    }
-    if (locale.size() >= 2 && (locale[0] == L'z' || locale[0] == L'Z') && (locale[1] == L'h' || locale[1] == L'H'))
-    {
-        return L"zh-CN";
-    }
-    return L"";
-}
-
-bool IsTraditionalChineseUiLocale()
-{
-    std::lock_guard<std::mutex> lock(UiLocaleMutex());
-    return IsTraditionalLocaleTag(UiLocaleStorage());
-}
 
 const wchar_t *UiFontFallbackFamily()
 {
-    if (IsTraditionalChineseUiLocale())
-    {
-        IDWriteFactory *factory = SharedFactory();
-        static const wchar_t *tcFallback = FontFamilyExists(factory, L"Microsoft JhengHei UI")
-                                               ? L"Microsoft JhengHei UI"
-                                           : FontFamilyExists(factory, L"Microsoft JhengHei") ? L"Microsoft JhengHei"
-                                                                                              : L"Microsoft YaHei";
-        return tcFallback;
-    }
     return L"Microsoft YaHei";
 }
 
 const wchar_t *UiFontFamily()
 {
     IDWriteFactory *factory = SharedFactory();
-    if (IsTraditionalChineseUiLocale())
-    {
-        static const wchar_t *tcFamily =
-            FontFamilyExists(factory, L"Noto Sans TC") ? L"Noto Sans TC" : UiFontFallbackFamily();
-        return tcFamily;
-    }
-    static const wchar_t *scFamily =
+    static const wchar_t *family =
         FontFamilyExists(factory, L"Noto Sans SC") ? L"Noto Sans SC" : UiFontFallbackFamily();
-    return scFamily;
+    return family;
 }
 
 IconGlyph ResolveIconGlyph(wchar_t fluentCodepoint, wchar_t mdl2Codepoint)
@@ -261,11 +180,9 @@ void ApplyUiFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format)
         return;
     }
 
-    const bool traditional = IsTraditionalChineseUiLocale();
     static ComPtr<IDWriteFontFallback> cachedFallback;
     static IDWriteFactory *cachedFactory = nullptr;
-    static bool cachedTraditional = false;
-    if (!cachedFallback || cachedFactory != factory || cachedTraditional != traditional)
+    if (!cachedFallback || cachedFactory != factory)
     {
         ComPtr<IDWriteFontFallbackBuilder> builder;
         if (FAILED(factory2->CreateFontFallbackBuilder(builder.GetAddressOf())))
@@ -281,13 +198,9 @@ void ApplyUiFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format)
             {0x4E00, 0x9FFF},   {0xF900, 0xFAFF},   {0xFF00, 0xFFEF},   {0x20000, 0x2A6DF}, {0x2A700, 0x2B73F},
             {0x2B740, 0x2B81F}, {0x2B820, 0x2CEAF}, {0x2CEB0, 0x2EBEF}, {0x30000, 0x3134F},
         };
-        WCHAR const *scFamilies[] = {L"Noto Sans SC", L"Microsoft YaHei"};
-        WCHAR const *tcFamilies[] = {L"Noto Sans TC", L"Microsoft JhengHei UI", L"Microsoft JhengHei",
-                                     L"Microsoft YaHei"};
-        WCHAR const **cjkFamilies = traditional ? tcFamilies : scFamilies;
-        const UINT32 cjkFamilyCount = traditional ? 4u : 2u;
-        if (FAILED(builder->AddMapping(kCjk, static_cast<UINT32>(sizeof(kCjk) / sizeof(kCjk[0])), cjkFamilies,
-                                       cjkFamilyCount, nullptr, nullptr, nullptr, 1.0f)))
+        WCHAR const *cjkFamilies[] = {L"Noto Sans SC", UiFontFallbackFamily()};
+        if (FAILED(builder->AddMapping(kCjk, static_cast<UINT32>(sizeof(kCjk) / sizeof(kCjk[0])), cjkFamilies, 2,
+                                       nullptr, nullptr, nullptr, 1.0f)))
         {
             return;
         }
@@ -318,7 +231,6 @@ void ApplyUiFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format)
         }
         cachedFallback = customFallback;
         cachedFactory = factory;
-        cachedTraditional = traditional;
     }
 
     ComPtr<IDWriteTextFormat1> format1;

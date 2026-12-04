@@ -1,5 +1,4 @@
 #include "settings/native/native_page_skin_common.h"
-#include "msime_i18n/i18n.h"
 
 #include "msimeui/DeviceResources.h"
 
@@ -37,8 +36,7 @@ std::shared_ptr<Label> PreviewLabel(float marginBottom)
 {
     TextStyle style;
     style.size = kFontCaption;
-    auto label =
-        std::make_shared<Label>(msime::i18n::trw(msime::i18n::StringId::common_preview), style, TextRole::Muted);
+    auto label = std::make_shared<Label>(L"预览", style, TextRole::Muted);
     label->SetMargin({0.0f, 0.0f, 0.0f, marginBottom});
     return label;
 }
@@ -58,10 +56,10 @@ class RequiredOption : public msimeui::Visual
   public:
     RequiredOption()
     {
-        text_.Set(msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_234582b1), BodyStyle());
+        text_.Set(L"中英文切换", BodyStyle());
         TextStyle note;
         note.size = kFontCaption;
-        note_.Set(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_ba522e99), note);
+        note_.Set(L"始终显示", note);
     }
 
     SizeF Measure(const SizeF &availableSize) override
@@ -129,34 +127,31 @@ VisualPtr AppearanceRow(std::wstring title, std::wstring description, VisualPtr 
 VisualPtr BuildFloatingToolbarPage(PageContext &context)
 {
     SettingsModel *model = &context.model;
-    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_floating_toolbar));
+    PageBuilder page(L"悬浮工具栏");
 
     // ---- Toolbar card -------------------------------------------------------------
     auto toolbarCard = std::make_shared<FlushCard>();
-    toolbarCard->Add(SettingBand(std::make_shared<SettingRow>(
-        MakeTitleBlock(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_eaa1d9d5),
-                       msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_23986777)),
-        BindToggle(context, "general.floating_toolbar"))));
+    toolbarCard->Add(SettingBand(
+        std::make_shared<SettingRow>(MakeTitleBlock(L"在桌面显示悬浮工具栏", L"快速访问输入法状态与常用功能"),
+                                     BindToggle(context, "general.floating_toolbar"))));
 
-    auto autoHide = SettingBand(
-        std::make_shared<SettingRow>(OptionTitle(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_7ca880fa),
-                                                 msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_7b7cb643)),
-                                     BindToggle(context, "general.floating_toolbar_auto_hide")));
+    auto autoHide = SettingBand(std::make_shared<SettingRow>(
+        OptionTitle(L"自动隐藏工具栏",
+                    L"工具栏显示一段时间无交互后淡出隐藏；鼠标悬停不隐藏，切换中英等状态变化时重新显示"),
+        BindToggle(context, "general.floating_toolbar_auto_hide")));
     autoHide->SetTopRule(DividerColor);
     toolbarCard->Add(autoHide);
 
     // `.ftb-auto-hide-delay-row`: indented 48px, `is-disabled` while auto hide is off.
     auto delay = std::make_shared<Band>(
-        std::make_shared<SettingRow>(OptionTitle(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_c922cc67),
-                                                 msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_e27e80de)),
+        std::make_shared<SettingRow>(OptionTitle(L"自动隐藏延时", L"工具栏显示多久后开始淡出（秒）"),
                                      BindStepper(context, "general.floating_toolbar_auto_hide_delay", 1, 60)),
         Thickness{48.0f, 20.0f, 24.0f, 20.0f});
     toolbarCard->Add(delay);
 
-    auto shadowRow = SettingBand(
-        std::make_shared<SettingRow>(OptionTitle(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_39f0881c),
-                                                 msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_b7ecc239)),
-                                     BindToggle(context, "general.floating_toolbar_shadow")));
+    auto shadowRow =
+        SettingBand(std::make_shared<SettingRow>(OptionTitle(L"工具栏阴影", L"在工具栏周围显示与候选窗一致的柔和阴影"),
+                                                 BindToggle(context, "general.floating_toolbar_shadow")));
     shadowRow->SetTopRule(DividerColor);
     toolbarCard->Add(shadowRow);
 
@@ -178,33 +173,29 @@ VisualPtr BuildFloatingToolbarPage(PageContext &context)
     // ---- Caret state indicator card -------------------------------------------------
     auto caretCard = std::make_shared<FlushCard>();
     auto heading = SettingBand(std::make_shared<SettingRow>(
-        MakeTitleBlock(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_71e17a41),
-                       msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_7d21def6)),
-        nullptr));
+        MakeTitleBlock(L"光标状态提示", L"在文字光标附近短暂显示输入法状态，可与悬浮工具栏同时开启"), nullptr));
     heading->SetBottomRule(DividerColor);
     caretCard->Add(heading);
     caretCard->Add(SettingBand(
-        std::make_shared<SettingRow>(OptionTitle(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_ae312062),
-                                                 msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_a901b3c1)),
+        std::make_shared<SettingRow>(OptionTitle(L"切换输入法状态时提示", L"切换输入模式、全半角或中英文标点时显示"),
                                      BindToggle(context, "general.caret_state_indicator"))));
-    caretCard->Add(SettingBand(
-        std::make_shared<SettingRow>(OptionTitle(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_51ce0256),
-                                                 msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_7081170b)),
-                                     BindToggle(context, "general.caret_state_indicator_on_focus"))));
+    caretCard->Add(SettingBand(std::make_shared<SettingRow>(
+        OptionTitle(L"切换输入框时提示",
+                    L"焦点移到另一个输入框时（包括同一窗口内和其他窗口中的），也提示当前中英文状态"),
+        BindToggle(context, "general.caret_state_indicator_on_focus"))));
 
     Dropdown::Options compact;
     compact.compact = true;
-    caretCard->Add(SettingBand(std::make_shared<SettingRow>(
-        OptionTitle(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_3c380400),
-                    msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_b858c13b)),
-        BindDropdown(context, "general.caret_state_indicator_position",
-                     Options({{"top-left", msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_da94df86)},
-                              {"top", msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_03ecb9e0)},
-                              {"top-right", msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_be72e830)},
-                              {"bottom-left", msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_94896278)},
-                              {"bottom", msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_8f0daaeb)},
-                              {"bottom-right", msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_cb380c98)}}),
-                     compact))));
+    caretCard->Add(
+        SettingBand(std::make_shared<SettingRow>(OptionTitle(L"提示位置", L"选择光标状态提示显示在光标的哪个方向"),
+                                                 BindDropdown(context, "general.caret_state_indicator_position",
+                                                              Options({{"top-left", L"左上方"},
+                                                                       {"top", L"正上方"},
+                                                                       {"top-right", L"右上方"},
+                                                                       {"bottom-left", L"左下方"},
+                                                                       {"bottom", L"正下方"},
+                                                                       {"bottom-right", L"右下方"}}),
+                                                              compact))));
 
     auto caret = std::make_shared<skinpreview::CaretStatePreview>();
     auto caretColumn = std::make_shared<Column>(0.0f);
@@ -219,13 +210,11 @@ VisualPtr BuildFloatingToolbarPage(PageContext &context)
     // ---- Scale and icon size ------------------------------------------------------
     std::vector<VisualPtr> appearanceRows;
     appearanceRows.push_back(
-        AppearanceRow(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_f728366f),
-                      msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_7f1b51f7),
+        AppearanceRow(L"工具栏缩放", L"相对系统 DPI 的额外缩放，不改变系统显示缩放",
                       BindDropdown(context, "general.floating_toolbar_scale",
                                    Options({{"0.75", L"75%"}, {"1", L"100%"}, {"1.25", L"125%"}, {"1.5", L"150%"}}),
                                    compact, ValueKind::Number)));
-    appearanceRows.push_back(AppearanceRow(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_4fe0b68d),
-                                           msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_4f9b3bd3),
+    appearanceRows.push_back(AppearanceRow(L"图标尺寸", L"图标基准大小（像素），再乘以上方缩放",
                                            BindDropdown(context, "general.floating_toolbar_font_size",
                                                         Options({{"16", L"16"},
                                                                  {"18", L"18"},
@@ -239,16 +228,10 @@ VisualPtr BuildFloatingToolbarPage(PageContext &context)
 
     // ---- Components ---------------------------------------------------------------
     auto components = std::make_shared<Column>(0.0f);
-    components->Add(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_025773ce),
-                            msime::i18n::trw(msime::i18n::StringId::settings_toolbar_s_49bc553b), nullptr));
+    components->Add(MakeRow(L"工具栏组件", L"勾选要显示在悬浮工具栏中的功能", nullptr));
     auto list = std::make_shared<Column>(0.0f);
     list->Add(std::make_shared<RequiredOption>());
-    const wchar_t *labels[6] = {msime::i18n::trw(msime::i18n::StringId::tsf_langbar_fullwidth_tooltip),
-                                msime::i18n::trw(msime::i18n::StringId::tsf_langbar_punctuation_desc),
-                                msime::i18n::trw(msime::i18n::StringId::shortcut_reserved_charset),
-                                msime::i18n::trw(msime::i18n::StringId::emoji_window_title),
-                                msime::i18n::trw(msime::i18n::StringId::settings_nav_screenkb),
-                                msime::i18n::trw(msime::i18n::StringId::settings_window_title)};
+    const wchar_t *labels[6] = {L"全角 / 半角", L"中英文标点", L"简繁切换", L"表情与符号", L"屏幕键盘", L"设置"};
     for (int i = 0; i < 6; ++i)
     {
         list->Add(std::make_shared<Divider>(Divider::Kind::Option));

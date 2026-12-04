@@ -33,9 +33,6 @@
 #include "settings/update_check.h"
 #include "statistics/stats_pipe.h"
 #include "voice-input/voice_input_service.h"
-#include "msime_i18n/i18n.h"
-#include "msimeui/Controls.h"
-#include "msimeui/Fonts.h"
 
 namespace
 {
@@ -143,8 +140,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
 
     // Initialize config
     InitImeConfig();
-    msimeui::SetUiLocale(msime::i18n::ActiveDirectWriteLocale());
-    msimeui::ComboBox::SetDefaultPlaceholderText(msime::i18n::trw(msime::i18n::StringId::ui_combobox_placeholder));
     // 上一次退出时未能落位的模型更新在这里生效：必须早于任何会话创建（此时还没有 .gram 映射）。
     collocation::ApplyPendingUpdates();
     VoiceInput::Initialize();

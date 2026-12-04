@@ -33,13 +33,10 @@
 // 目标被输入法进程映射、无法原子替换时，校验过的新文件落成 <id>.gram.new（身份落 .remote.new），
 // 由下一次 Server 启动或设置进程启动的 ApplyPendingUpdates() 完成落位。
 
-#include "msime_i18n/i18n.h"
-
 #include <Windows.h>
 
 #include <filesystem>
 #include <map>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -56,13 +53,13 @@ inline constexpr char kRecommendedModelId[] = "wanxiang-lts-zh-hans";
 struct CatalogEntry
 {
     const char *id;
-    msime::i18n::StringId display_name_id;
-    msime::i18n::StringId badge_id;
+    const char *display_name;
+    const char *badge;
     const wchar_t *host;
     const wchar_t *path;
-    msime::i18n::StringId size_hint_id;
+    const char *size_hint;
     const char *license;
-    std::optional<msime::i18n::StringId> license_note_id; // 无补充说明时为 std::nullopt
+    const char *license_note; // 可为空串：无补充说明
     // 是否参与「打开设置时探测远端更新」。只有上游会原地重传、且地址稳定的条目才置 true；
     // 八股文固定 tag、白霜 raw master 保持默认 false，后续启用只改这一行。
     bool track_updates = false;
@@ -71,23 +68,6 @@ struct CatalogEntry
     // 由 .remote 的 source 字段区分，跨源只比长度。为空表示该条目没有镜像。
     const wchar_t *mirror_host = nullptr;
     const wchar_t *mirror_path = nullptr;
-
-    const char *display_name() const noexcept
-    {
-        return msime::i18n::tr(display_name_id);
-    }
-    const char *badge() const noexcept
-    {
-        return msime::i18n::tr(badge_id);
-    }
-    const char *size_hint() const noexcept
-    {
-        return msime::i18n::tr(size_hint_id);
-    }
-    const char *license_note() const noexcept
-    {
-        return license_note_id ? msime::i18n::tr(*license_note_id) : "";
-    }
 };
 
 // 编译期内置目录，首条目是推荐包。

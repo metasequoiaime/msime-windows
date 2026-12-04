@@ -1,6 +1,5 @@
 #include <exception>
 #include <fmt/core.h>
-#include "msime_i18n/i18n.h"
 #include "tests/includes/test_framework.h"
 
 int RunModelPathBenchmark(int argc, char **argv);
@@ -25,13 +24,9 @@ int main(int argc, char **argv)
     {
         return RunModelPathBenchmark(argc - 1, argv + 1);
     }
-    // Pin "auto" system-locale resolution to ZhCn in unit tests so assertions on
-    // localized backend strings stay deterministic on en-US CI runners and zh-TW hosts.
-    msime::i18n::SetSystemLocaleOverrideForTests(msime::i18n::Locale::ZhCn);
     int failures = 0;
     for (const auto &test_case : test::registry())
     {
-        msime::i18n::SetActiveLocale(msime::i18n::Locale::ZhCn);
         try
         {
             test_case.fn();

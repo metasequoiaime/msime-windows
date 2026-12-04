@@ -1,5 +1,4 @@
 #include "settings/remote_store_internal.h"
-#include "msime_i18n/i18n.h"
 
 #include <Windows.h>
 #include <bcrypt.h>
@@ -138,17 +137,17 @@ SignedRequest BuildSignedRequest(const S3Options &options, const std::string &me
     std::string path;
     if (!SplitUrl(options.endpoint, scheme, host, port, path))
     {
-        result.message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_7eb7bc24);
+        result.message = "S3 服务地址无效";
         return result;
     }
     if (options.bucket.empty())
     {
-        result.message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_bbc726f0);
+        result.message = "未填写存储桶名称";
         return result;
     }
     if (options.access_key.empty() || options.secret_key.empty())
     {
-        result.message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_624784ad);
+        result.message = "未填写 Access Key 与 Secret Key";
         return result;
     }
 
@@ -165,7 +164,7 @@ SignedRequest BuildSignedRequest(const S3Options &options, const std::string &me
         S3Sign(options, method, canonical_uri, canonical_query, signed_headers, payload_hash, now);
     if (signature.signature.empty())
     {
-        result.message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_ce7f58ad);
+        result.message = "无法计算请求签名";
         return result;
     }
 
@@ -252,11 +251,10 @@ std::string DescribeS3Failure(const HttpResponse &response)
 {
     if (response.status >= 300 && response.status < 400)
     {
-        std::string message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_remote_s_0a10be82)) +
-                              std::to_string(response.status) + "）";
+        std::string message = "存储桶不在所填的区域，或服务地址不对（HTTP " + std::to_string(response.status) + "）";
         const std::string region = HeaderValue(response.headers, "x-amz-bucket-region");
         if (!region.empty())
-            message += std::string(msime::i18n::tr(msime::i18n::StringId::backend_remote_s_2cd53d58)) + region;
+            message += "，服务端提示区域应为 " + region;
         return message;
     }
     return DescribeHttpFailure(response);
@@ -330,7 +328,7 @@ class S3Store final : public RemoteStore
         const std::string digest = Sha256FileHex(file);
         if (digest.empty())
         {
-            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_remote_s_073bd65c)) + file.u8string();
+            message = "无法读取待上传文件：" + file.u8string();
             return false;
         }
         const std::string object_key = PrefixedKey(options_, key);
@@ -386,9 +384,7 @@ class S3Store final : public RemoteStore
                 const HttpResponse response = Perform(request, progress);
                 if (IsSuccess(response.status))
                     return AttemptResult::Ok;
-                attempt_message = IsNotFound(response.status)
-                                      ? msime::i18n::tr(msime::i18n::StringId::backend_remote_s_7441c9bf)
-                                      : DescribeS3Failure(response);
+                attempt_message = IsNotFound(response.status) ? "云端没有这个文件" : DescribeS3Failure(response);
                 return IsTransient(response.code) || IsRetryableStatus(response.status) ? AttemptResult::Retry
                                                                                         : AttemptResult::Fatal;
             },
@@ -462,7 +458,7 @@ class S3Store final : public RemoteStore
                 return true;
             continuation = next;
         }
-        message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_967e8650);
+        message = "云端文件过多，已停止列举";
         return false;
     }
 
@@ -572,8 +568,7 @@ class S3Store final : public RemoteStore
             },
             page_message);
         if (!listed)
-            message =
-                page_message.empty() ? msime::i18n::tr(msime::i18n::StringId::backend_remote_s_e802e8f7) : page_message;
+            message = page_message.empty() ? "列举云端文件失败" : page_message;
         return listed;
     }
 

@@ -10,8 +10,6 @@
 // 这里只负责「文件字节 -> 词条 + 全拼」，不碰词库：校验、去重、写库和用户日志都由
 // dictionary_manager.cpp 按拼音批量导入的同一条路走。
 
-#include "msime_i18n/i18n.h"
-
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,19 +32,10 @@ struct Format
     // 协议里用的格式标识，与 imewlconverter 的命令行名称一致（rime、libimetxt、libimebin）。
     const char *id;
     // 下拉框里的名字。
-    msime::i18n::StringId labelId;
+    const wchar_t *label;
     // 打开文件对话框的过滤器。
-    msime::i18n::StringId filterNameId;
+    const wchar_t *filterName;
     const wchar_t *filterPattern;
-
-    const wchar_t *label() const noexcept
-    {
-        return msime::i18n::trw(labelId);
-    }
-    const wchar_t *filterName() const noexcept
-    {
-        return msime::i18n::trw(filterNameId);
-    }
 };
 
 // 下拉框的选项顺序就是这里的顺序。

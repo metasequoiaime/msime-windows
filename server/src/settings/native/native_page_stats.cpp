@@ -1,5 +1,4 @@
 #include "settings/native/native_page_help_widgets.h"
-#include "msime_i18n/i18n.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Scene.h"
@@ -121,31 +120,28 @@ std::wstring FormatNumber(double value)
 std::wstring FormatDuration(double ms)
 {
     if (ms <= 0.0)
-        return msime::i18n::trw(msime::i18n::StringId::settings_stats_s_92e929b6);
+        return L"0 分钟";
     const double minutes = ms / 60000.0;
     if (minutes < 1.0)
-        return msime::i18n::trw(msime::i18n::StringId::settings_stats_s_b4b0886d);
+        return L"不足 1 分钟";
     if (minutes < 60.0)
     {
         if (minutes < 10.0)
         {
             wchar_t buffer[32] = {};
-            std::swprintf(buffer, 32, msime::i18n::trw(msime::i18n::StringId::settings_stats_s_1126f275), minutes);
+            std::swprintf(buffer, 32, L"%.1f 分钟", minutes);
             return buffer;
         }
-        return std::to_wstring(static_cast<int64_t>(std::floor(minutes + 0.5))) +
-               std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_5b0acd18));
+        return std::to_wstring(static_cast<int64_t>(std::floor(minutes + 0.5))) + L" 分钟";
     }
     const int64_t hours = static_cast<int64_t>(minutes / 60.0);
     const int64_t rest = static_cast<int64_t>(std::floor(std::fmod(minutes, 60.0) + 0.5));
-    return std::to_wstring(hours) + std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_1a3556b0)) +
-           std::to_wstring(rest) + std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_decb3b32));
+    return std::to_wstring(hours) + L" 小时 " + std::to_wstring(rest) + L" 分";
 }
 
 std::wstring FormatSpeed(double charsPerMinute)
 {
-    return std::to_wstring(static_cast<int64_t>(std::floor(charsPerMinute + 0.5))) +
-           std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_8bbc8cde));
+    return std::to_wstring(static_cast<int64_t>(std::floor(charsPerMinute + 0.5))) + L" 字/分";
 }
 
 std::wstring FormatRatio(const Json *ratio)
@@ -609,8 +605,7 @@ class CalendarView : public msimeui::Visual
                 const Civil c = CivilFromDays(start + static_cast<int64_t>(i) * 7 + d);
                 if (c.day == 1)
                 {
-                    labels[i] = std::to_wstring(c.month) +
-                                std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_d9b59879));
+                    labels[i] = std::to_wstring(c.month) + L"月";
                     break;
                 }
             }
@@ -627,8 +622,7 @@ class CalendarView : public msimeui::Visual
                 }
             }
             if (static_cast<int>(boundary) >= kMinMonthLabelGapWeeks)
-                labels[0] = std::to_wstring(CivilFromDays(start).month) +
-                            std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_d9b59879));
+                labels[0] = std::to_wstring(CivilFromDays(start).month) + L"月";
         }
         TextStyle month = DocStyle(10.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.5f);
         for (size_t i = 0; i < labels.size(); ++i)
@@ -876,11 +870,8 @@ class CalendarView : public msimeui::Visual
             return;
         // stats.ts: `${formatDayKey(dayKey)}：${chars > 0 ? `${formatNumber(chars)} 字` : '无记录'}`
         const int64_t chars = CharsOn(day);
-        const std::wstring text =
-            FormatDayKey(DayKeyOf(day)) + L"：" +
-            (chars > 0 ? FormatNumber(static_cast<double>(chars)) +
-                             std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_9f8ba62c))
-                       : msime::i18n::trw(msime::i18n::StringId::settings_stats_s_afaa05cd));
+        const std::wstring text = FormatDayKey(DayKeyOf(day)) + L"：" +
+                                  (chars > 0 ? FormatNumber(static_cast<double>(chars)) + L" 字" : L"无记录");
         const int64_t start = FirstDay(bounds_.width);
         tip_->Set(text, CellRect(static_cast<size_t>((day - start) / 7), static_cast<int>((day - start) % 7)));
         msimeui::Scene *scene = window_ ? window_->GetScene() : nullptr;
@@ -978,13 +969,13 @@ class Legend : public msimeui::Visual
             DrawTextInRect(dr, value, style, {x, bounds_.y, width + 1.0f, bounds_.height}, p.textSubtle);
             x += width + 4.0f;
         };
-        text(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_fa495b65));
+        text(L"少");
         for (int level = 0; level <= 4; ++level)
         {
             FillRounded(dr, {x, bounds_.y + (bounds_.height - cell) * 0.5f, cell, cell}, 3.0f, LevelColor(level));
             x += cell + 4.0f;
         }
-        text(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_451b1366));
+        text(L"多");
     }
 
   private:
@@ -1188,21 +1179,13 @@ class DetailTable : public msimeui::Visual
     void Render(msimeui::DeviceResources &dr) override
     {
         const Palette &p = CurrentPalette();
-        static constexpr msime::i18n::StringId kHeaderIds[] = {msime::i18n::StringId::settings_stats_s_b6fed9af,
-                                                               msime::i18n::StringId::settings_stats_s_10f48e5a,
-                                                               msime::i18n::StringId::tray_chinese,
-                                                               msime::i18n::StringId::tray_english,
-                                                               msime::i18n::StringId::settings_stats_s_7a4dc825,
-                                                               msime::i18n::StringId::settings_stats_s_fb470f9c,
-                                                               msime::i18n::StringId::settings_stats_s_1a26edf9,
-                                                               msime::i18n::StringId::settings_stats_s_8c0daf7f,
-                                                               msime::i18n::StringId::settings_stats_s_f2fdffbb,
-                                                               msime::i18n::StringId::settings_stats_s_42b15c31};
+        static const wchar_t *kHeaders[] = {L"日期", L"字数", L"中文", L"英文", L"数字",
+                                            L"标点", L"其他", L"活跃", L"速度", L"首词"};
         constexpr size_t kColumns = 10;
         // Column widths: max-content plus a share of the spare width.
         float widths[kColumns] = {};
         for (size_t c = 0; c < kColumns; ++c)
-            widths[c] = MeasureTextWidth(msime::i18n::trw(kHeaderIds[c]), HeaderStyle()) + 16.0f;
+            widths[c] = MeasureTextWidth(kHeaders[c], HeaderStyle()) + 16.0f;
         for (const auto &row : rows_)
         {
             for (size_t c = 0; c < kColumns && c < row.size(); ++c)
@@ -1225,8 +1208,7 @@ class DetailTable : public msimeui::Visual
         const float header = HeaderHeight();
         for (size_t c = 0; c < kColumns; ++c)
         {
-            DrawTextInRect(dr, msime::i18n::trw(kHeaderIds[c]), HeaderStyle(),
-                           {x + 8.0f, y, widths[c], header - border}, p.textSubtle);
+            DrawTextInRect(dr, kHeaders[c], HeaderStyle(), {x + 8.0f, y, widths[c], header - border}, p.textSubtle);
             x += widths[c];
         }
         FillRect(dr, {bounds_.x, y + header - border, bounds_.width, border}, p.tableBorder);
@@ -1389,8 +1371,9 @@ struct StatsState
         const bool hasData = hasOverview && overview.value("hasData", false);
         noDataEmpty->SetVisible(enabled && !hasData);
         disabledEmpty->SetVisible(!enabled);
-        disabledText->SetText(hasData ? msime::i18n::trw(msime::i18n::StringId::settings_stats_s_77648f9b)
-                                      : msime::i18n::trw(msime::i18n::StringId::settings_stats_s_0e547408));
+        disabledText->SetText(
+            hasData ? L"统计当前已关闭，历史数据仍保留在下方；重新开启后继续记录。"
+                    : L"开启后这里会显示输入字数、速度与时段分布。统计只保存在本机，不记录输入内容，也不联网。");
     }
 
     void RenderOverview(const Json &next)
@@ -1413,60 +1396,35 @@ struct StatsState
         const Json *totalRatio = overview.contains("totalFirstWordRatio") ? &overview["totalFirstWordRatio"] : nullptr;
         const int64_t todayTotal = JsonInt(overview, "todayFirstWordTotal");
         const std::wstring todayNote =
-            todayTotal > 0 ? std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_3365afe4)) +
-                                 FormatNumber(static_cast<double>(todayTotal)) +
-                                 std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_22d57da0))
-                           : msime::i18n::trw(msime::i18n::StringId::settings_stats_s_8e5eb2eb);
+            todayTotal > 0 ? L"今日 " + FormatNumber(static_cast<double>(todayTotal)) + L" 次选词" : L"今日无候选上屏";
         const std::wstring ratioNote =
-            totalRatio && totalRatio->is_number()
-                ? todayNote + std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_b81afa17)) +
-                      FormatRatio(totalRatio)
-                : todayNote;
+            totalRatio && totalRatio->is_number() ? todayNote + L" · 累计 " + FormatRatio(totalRatio) : todayNote;
         cards->SetCards({
-            {msime::i18n::trw(msime::i18n::StringId::settings_stats_s_8d03bb3e),
-             FormatNumber(JsonNumber(overview, "todayChars")),
-             msime::i18n::trw(msime::i18n::StringId::settings_stats_s_582c5006),
-             std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_1ccc6462)) +
-                 FormatDuration(JsonNumber(overview, "todayActiveMs"))},
-            {msime::i18n::trw(msime::i18n::StringId::settings_stats_s_0a1840ae),
-             FormatNumber(JsonNumber(overview, "totalChars")),
-             msime::i18n::trw(msime::i18n::StringId::settings_stats_s_582c5006),
-             std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_8ea84b68)) +
-                 std::to_wstring(JsonInt(overview, "days")) +
-                 std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_f8bb0516))},
-            {msime::i18n::trw(msime::i18n::StringId::settings_stats_s_3c50babf),
-             FormatNumber(JsonNumber(overview, "averagePerDay")),
-             msime::i18n::trw(msime::i18n::StringId::settings_stats_s_582c5006),
-             std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_b3cc6ff8)) +
-                 FormatDayKey(JsonInt(overview, "firstDayKey"))},
-            {msime::i18n::trw(msime::i18n::StringId::settings_stats_s_7fd07134),
-             FormatNumber(JsonNumber(overview, "currentStreak")),
-             msime::i18n::trw(msime::i18n::StringId::settings_stats_s_c3304d1e),
-             std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_63adab4f)) +
-                 std::to_wstring(JsonInt(overview, "longestStreak")) +
-                 std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_f8bb0516))},
-            {msime::i18n::trw(msime::i18n::StringId::settings_stats_s_dbb8f872), FormatRatio(todayRatio), L"",
-             ratioNote},
+            {L"今日输入", FormatNumber(JsonNumber(overview, "todayChars")), L"字",
+             L"活跃 " + FormatDuration(JsonNumber(overview, "todayActiveMs"))},
+            {L"累计输入", FormatNumber(JsonNumber(overview, "totalChars")), L"字",
+             L"共记录 " + std::to_wstring(JsonInt(overview, "days")) + L" 天"},
+            {L"日均输入", FormatNumber(JsonNumber(overview, "averagePerDay")), L"字",
+             L"自 " + FormatDayKey(JsonInt(overview, "firstDayKey"))},
+            {L"连续输入", FormatNumber(JsonNumber(overview, "currentStreak")), L"天",
+             L"历史最长 " + std::to_wstring(JsonInt(overview, "longestStreak")) + L" 天"},
+            {L"首词命中率", FormatRatio(todayRatio), L"", ratioNote},
         });
 
         // Speed
         const int64_t fastestDay = JsonInt(overview, "fastestDayKey");
         speed->SetItems({
-            {msime::i18n::trw(msime::i18n::StringId::settings_stats_s_5eb56f4f),
-             FormatSpeed(JsonNumber(overview, "todaySpeed")), FormatDuration(JsonNumber(overview, "todayActiveMs"))},
-            {msime::i18n::trw(msime::i18n::StringId::settings_stats_s_f95a9ad4),
-             FormatSpeed(JsonNumber(overview, "averageSpeed")), FormatDuration(JsonNumber(overview, "totalActiveMs"))},
-            {msime::i18n::trw(msime::i18n::StringId::settings_stats_s_ca5e7fde),
-             FormatSpeed(JsonNumber(overview, "fastestSpeed")),
-             fastestDay ? FormatDayKey(fastestDay)
-                        : msime::i18n::trw(msime::i18n::StringId::settings_stats_s_5dbd0154)},
+            {L"今日速度", FormatSpeed(JsonNumber(overview, "todaySpeed")),
+             FormatDuration(JsonNumber(overview, "todayActiveMs"))},
+            {L"平均速度", FormatSpeed(JsonNumber(overview, "averageSpeed")),
+             FormatDuration(JsonNumber(overview, "totalActiveMs"))},
+            {L"最快速度", FormatSpeed(JsonNumber(overview, "fastestSpeed")),
+             fastestDay ? FormatDayKey(fastestDay) : L"暂无"},
         });
         const int64_t bestKey = JsonInt(overview, "bestDayKey");
-        bestDay->SetText(bestKey
-                             ? std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_a7b1c934)) +
-                                   FormatDayKey(bestKey) + L" · " + FormatNumber(JsonNumber(overview, "bestDayChars")) +
-                                   std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_9f8ba62c))
-                             : msime::i18n::trw(msime::i18n::StringId::settings_stats_s_fd843adb));
+        bestDay->SetText(bestKey ? L"最高日：" + FormatDayKey(bestKey) + L" · " +
+                                       FormatNumber(JsonNumber(overview, "bestDayChars")) + L" 字"
+                                 : L"最高日：暂无记录");
 
         // Calendar
         std::map<int64_t, int64_t> daily;
@@ -1497,10 +1455,7 @@ struct StatsState
         const int64_t values[] = {JsonInt(categoriesJson, "cjk"), JsonInt(categoriesJson, "latin"),
                                   JsonInt(categoriesJson, "digit"), JsonInt(categoriesJson, "punct"),
                                   JsonInt(categoriesJson, "other")};
-        static constexpr msime::i18n::StringId kNameIds[] = {
-            msime::i18n::StringId::tray_chinese, msime::i18n::StringId::tray_english,
-            msime::i18n::StringId::settings_stats_s_7a4dc825, msime::i18n::StringId::settings_stats_s_fb470f9c,
-            msime::i18n::StringId::settings_stats_s_1a26edf9};
+        static const wchar_t *kNames[] = {L"中文", L"英文", L"数字", L"标点", L"其他"};
         int64_t total = 0;
         for (int64_t v : values)
             total += v;
@@ -1510,10 +1465,8 @@ struct StatsState
             const float fraction = total > 0 ? static_cast<float>(values[i]) / static_cast<float>(total) : 0.0f;
             const int64_t percent = total > 0 ? static_cast<int64_t>(std::floor(fraction * 100.0f + 0.5f)) : 0;
             categoryRows.push_back(
-                {msime::i18n::trw(kNameIds[i]), total > 0 ? fraction : 0.0f,
-                 FormatNumber(static_cast<double>(values[i])) +
-                     std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_33d5038a)) +
-                     std::to_wstring(percent) + L"%"});
+                {kNames[i], total > 0 ? fraction : 0.0f,
+                 FormatNumber(static_cast<double>(values[i])) + L" 字 · " + std::to_wstring(percent) + L"%"});
         }
         categories->SetRows(std::move(categoryRows));
 
@@ -1620,31 +1573,23 @@ struct StatsState
         if (!ok)
         {
             if (action == "clearAll")
-                SetClearStatus(message.empty() ? msime::i18n::trw(msime::i18n::StringId::settings_stats_s_6a4d738e)
-                                               : message,
-                               true);
+                SetClearStatus(message.empty() ? L"清空统计数据失败" : message, true);
             else
-                ShowStatus(message.empty() ? msime::i18n::trw(msime::i18n::StringId::settings_stats_s_a81a1515)
-                                           : message,
-                           false);
+                ShowStatus(message.empty() ? L"统计操作失败" : message, false);
             return;
         }
         if (response.contains("overview") && response["overview"].is_object())
             RenderOverview(response["overview"]);
         if (action == "openDirectory")
         {
-            ShowStatus(message.empty() ? msime::i18n::trw(msime::i18n::StringId::settings_app_s_d9b9dc8f) : message,
-                       true);
+            ShowStatus(message.empty() ? L"已打开数据目录" : message, true);
         }
         else if (action == "clearAll")
         {
             const int64_t removed = JsonInt(response, "removedDays");
             SetClearStatus(!message.empty() ? message
-                           : removed > 0
-                               ? std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_782de216)) +
-                                     std::to_wstring(removed) +
-                                     std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_04afa6a1))
-                               : msime::i18n::trw(msime::i18n::StringId::settings_stats_s_f7399814),
+                           : removed > 0    ? L"已删除 " + std::to_wstring(removed) + L" 天的记录"
+                                            : L"没有需要清理的数据",
                            false);
         }
     }
@@ -1700,7 +1645,7 @@ VisualPtr BuildStatsPage(PageContext &context)
     state->host = &context.host;
     StatsState *s = state.get();
 
-    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_stats));
+    PageBuilder page(L"统计");
 
     // 开关
     state->toggle = std::make_shared<ToggleSwitch>(false);
@@ -1709,8 +1654,8 @@ VisualPtr BuildStatsPage(PageContext &context)
         s->model->Update("statistics.enabled", on);
         s->RenderEmptyState();
     });
-    page.AddSection(MakeRow(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_b184fce7),
-                            msime::i18n::trw(msime::i18n::StringId::settings_stats_s_49ed16fc), state->toggle));
+    page.AddSection(
+        MakeRow(L"启用输入统计", L"只在本机记录输入字数与活跃时长，不记录输入内容，不联网；默认关闭", state->toggle));
 
     // 状态提示
     state->status = std::make_shared<StatusBox>();
@@ -1720,8 +1665,7 @@ VisualPtr BuildStatsPage(PageContext &context)
     // 空状态：未启用
     {
         auto column = std::make_shared<Column>(0.0f);
-        auto title = MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_e6a1b1b8), EmptyTitleStyle(),
-                               TextRole::Primary);
+        auto title = MakeLabel(L"统计未启用", EmptyTitleStyle(), TextRole::Primary);
         title->SetMargin({0.0f, 0.0f, 0.0f, 8.0f});
         column->Add(title);
         state->disabledText = MakeLabel(L"", EmptyTextStyle(), TextRole::Muted);
@@ -1729,8 +1673,7 @@ VisualPtr BuildStatsPage(PageContext &context)
         state->disabledText->SetHorizontalAlignment(msimeui::HorizontalAlignment::Center);
         state->disabledText->SetMargin({0.0f, 0.0f, 0.0f, 16.0f});
         column->Add(state->disabledText);
-        auto enable = std::make_shared<CssButton>(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_b184fce7),
-                                                  StatsButtonStyle(CssButton::Look::StatsPrimary));
+        auto enable = std::make_shared<CssButton>(L"启用输入统计", StatsButtonStyle(CssButton::Look::StatsPrimary));
         enable->SetHorizontalAlignment(msimeui::HorizontalAlignment::Center);
         enable->SetOnClick([s]() {
             s->enabled = true;
@@ -1748,12 +1691,11 @@ VisualPtr BuildStatsPage(PageContext &context)
     // 空状态：已启用但还没有数据
     {
         auto column = std::make_shared<Column>(0.0f);
-        auto title = MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_e0338e3a), EmptyTitleStyle(),
-                               TextRole::Primary);
+        auto title = MakeLabel(L"还没有统计数据", EmptyTitleStyle(), TextRole::Primary);
         title->SetMargin({0.0f, 0.0f, 0.0f, 8.0f});
         column->Add(title);
-        auto text = MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_cfb18591), EmptyTextStyle(),
-                              TextRole::Muted);
+        auto text =
+            MakeLabel(L"开启后正常打字即可积累统计，中文和英文模式都会记录。", EmptyTextStyle(), TextRole::Muted);
         text->SetMaxWidth(520.0f);
         text->SetHorizontalAlignment(msimeui::HorizontalAlignment::Center);
         text->SetMargin({0.0f, 0.0f, 0.0f, 16.0f});
@@ -1771,8 +1713,8 @@ VisualPtr BuildStatsPage(PageContext &context)
         column->Add(state->cards);
 
         auto speed = std::make_shared<Column>(0.0f);
-        speed->Add(std::make_shared<TitleNoteRow>(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_68aee6c3),
-                                                  msime::i18n::trw(msime::i18n::StringId::settings_stats_s_e0028362)));
+        speed->Add(std::make_shared<TitleNoteRow>(
+            L"输入速度", L"可读字数（中文+英文）÷ 活跃分钟；数字、标点不计入，相邻上屏间隔不超过 10 秒计为活跃"));
         state->speed = std::make_shared<SpeedGrid>();
         speed->Add(state->speed);
         state->bestDay = MakeLabel(L"", DocStyle(kFontCaption), TextRole::Secondary);
@@ -1781,28 +1723,24 @@ VisualPtr BuildStatsPage(PageContext &context)
         column->Add(MakeCard(speed));
 
         auto calendar = std::make_shared<Column>(0.0f);
-        calendar->Add(
-            std::make_shared<TitleNoteRow>(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_fcb4bc6b),
-                                           msime::i18n::trw(msime::i18n::StringId::settings_stats_s_6892a99b)));
+        calendar->Add(std::make_shared<TitleNoteRow>(L"日历热力图", L"近 12 个月，颜色越深输入越多"));
         state->calendar = std::make_shared<CalendarView>();
         calendar->Add(state->calendar);
         calendar->Add(std::make_shared<Legend>(state->calendar));
         column->Add(MakeCard(calendar));
 
         auto hourly = std::make_shared<Column>(0.0f);
-        hourly->Add(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_e5b7e214)));
+        hourly->Add(MakeTitle(L"今日时段分布"));
         state->hourly = std::make_shared<HourlyChart>();
         hourly->Add(state->hourly);
         auto categories = std::make_shared<Column>(0.0f);
-        categories->Add(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_536d929e)));
+        categories->Add(MakeTitle(L"字符分类"));
         state->categories = std::make_shared<CategoryBars>();
         categories->Add(state->categories);
         column->Add(std::make_shared<SplitRow>(MakeCard(hourly), MakeCard(categories)));
 
         auto details = std::make_shared<Column>(0.0f);
-        details->Add(
-            std::make_shared<TitleNoteRow>(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_8c30f613),
-                                           msime::i18n::trw(msime::i18n::StringId::settings_stats_s_279e4c24)));
+        details->Add(std::make_shared<TitleNoteRow>(L"按日明细", L"最近 30 天"));
         state->details = std::make_shared<DetailTable>();
         details->Add(state->details);
         column->Add(MakeCard(details));
@@ -1814,56 +1752,49 @@ VisualPtr BuildStatsPage(PageContext &context)
     // 数据清理
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(MakeTitleBlock(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_689b890f),
-                                   msime::i18n::trw(msime::i18n::StringId::settings_stats_s_decaa676)));
+        column->Add(MakeTitleBlock(
+            L"数据清理", L"自动清理按保留策略删除超期记录，在 Server "
+                         L"跨天后首次写入统计时执行；「清空统计数据」会删除全部记录（包括今天），删除后无法恢复"));
         auto retentionRow = ClearRow();
-        retentionRow->Add(MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_c010eecd),
-                                    DocStyle(kFontDefault), TextRole::Primary));
+        retentionRow->Add(MakeLabel(L"自动清理", DocStyle(kFontDefault), TextRole::Primary));
         // A native <select> (forms.css): as wide as its widest option plus padding 10px, the
         // border and the drop-down arrow, whichever option is selected.
         Dropdown::Options select;
-        select.fixedWidth =
-            MeasureTextWidth(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_d0304f1f), ControlStyle()) +
-            20.0f + CssBorder() * 2.0f + 20.0f;
+        select.fixedWidth = MeasureTextWidth(L"保留最近 180 天", ControlStyle()) + 20.0f + CssBorder() * 2.0f + 20.0f;
         select.matchToggleWidth = true;
-        state->retention = std::make_shared<Dropdown>(
-            Options({{"forever", msime::i18n::trw(msime::i18n::StringId::settings_stats_s_04f3ec53)},
-                     {"30d", msime::i18n::trw(msime::i18n::StringId::settings_stats_s_79e392ff)},
-                     {"90d", msime::i18n::trw(msime::i18n::StringId::settings_stats_s_31f2b197)},
-                     {"180d", msime::i18n::trw(msime::i18n::StringId::settings_stats_s_d0304f1f)},
-                     {"365d", msime::i18n::trw(msime::i18n::StringId::settings_stats_s_a82b4f1a)}}),
-            select);
+        state->retention = std::make_shared<Dropdown>(Options({{"forever", L"永久保留"},
+                                                               {"30d", L"保留最近 30 天"},
+                                                               {"90d", L"保留最近 90 天"},
+                                                               {"180d", L"保留最近 180 天"},
+                                                               {"365d", L"保留最近 365 天"}}),
+                                                      select);
         state->retention->SetOnChanged([s](size_t, const DropdownOption &option) {
             s->model->Update("statistics.retention", option.value);
             if (option.value == "forever")
-                s->SetClearStatus(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_3ceb8767), false);
+                s->SetClearStatus(L"已保存：永久保留，不会自动删除任何记录。", false);
             else
-                s->SetClearStatus(std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_7e4cd431)) +
-                                      option.label +
-                                      std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_7f15d937)),
+                s->SetClearStatus(L"已保存自动清理策略：" + option.label + L"；Server 跨天后首次写入统计时执行清理。",
                                   false);
         });
         retentionRow->Add(state->retention);
-        retentionRow->Add(Note(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_5d777471)));
+        retentionRow->Add(Note(L"选中即保存"));
         column->Add(retentionRow);
 
         auto clearRow = ClearRow();
-        auto clear = std::make_shared<CssButton>(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_d3070366),
-                                                 StatsButtonStyle(CssButton::Look::StatsDanger));
+        auto clear = std::make_shared<CssButton>(L"清空统计数据", StatsButtonStyle(CssButton::Look::StatsDanger));
         clear->SetOnClick([s]() {
             s->host->Confirm(
-                msime::i18n::trw(msime::i18n::StringId::settings_stats_s_cab28859),
+                L"确定要清空全部统计数据吗？今天与历史的记录都会被删除，删除后无法恢复。",
                 [s](bool confirmed) {
                     if (!confirmed)
                         return;
-                    s->SetClearStatus(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_d635a7cc), false);
+                    s->SetClearStatus(L"正在清空统计数据…", false);
                     s->Post("clearAll");
                 },
-                msime::i18n::trw(msime::i18n::StringId::settings_stats_s_d3070366),
-                msime::i18n::trw(msime::i18n::StringId::settings_shortcut_s_84fcd70d));
+                L"清空统计数据", L"清空");
         });
         clearRow->Add(clear);
-        clearRow->Add(Note(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_a6113d2a)));
+        clearRow->Add(Note(L"删除全部记录且无法恢复"));
         column->Add(clearRow);
 
         // .stats-clear-status: margin-top 10px, min-height 18px.
@@ -1877,11 +1808,12 @@ VisualPtr BuildStatsPage(PageContext &context)
     // 数据位置与隐私
     {
         auto column = std::make_shared<Column>(0.0f);
-        column->Add(MakeTitle(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_5267ef40)));
-        column->Add(MakeDescription(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_cbedbdce)));
+        column->Add(MakeTitle(L"数据位置与隐私"));
+        column->Add(
+            MakeDescription(L"统计数据保存在本机数据目录的 stats.db（SQLite）中，只包含每天每类字符的数量与活跃时长， "
+                            L"没有任何文本内容；不联网、不上传。关闭开关后停止记录，历史数据继续保留。"));
         auto row = ClearRow();
-        auto open = std::make_shared<CssButton>(msime::i18n::trw(msime::i18n::StringId::settings_stats_s_46996a8e),
-                                                StatsButtonStyle(CssButton::Look::Secondary));
+        auto open = std::make_shared<CssButton>(L"打开数据目录", StatsButtonStyle(CssButton::Look::Secondary));
         open->SetOnClick([s]() { s->Post("openDirectory"); });
         row->Add(open);
         column->Add(row);

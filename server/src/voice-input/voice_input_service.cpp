@@ -1,5 +1,4 @@
 #include <msime/voice/audio_capture.h>
-#include "msime_i18n/i18n.h"
 #include <msime/voice/provider_protocol.h>
 #include <msime/voice/stt_service.h>
 #include <limits>
@@ -677,8 +676,7 @@ std::string JsonErrorMessage(const std::string &body)
         {
             std::string message = json["message"].get<std::string>();
             if (json.contains("code") && !json["code"].is_null())
-                message =
-                    msime::i18n::format(msime::i18n::StringId::voice_error_with_code, {message, json["code"].dump()});
+                message += "（code " + json["code"].dump() + "）";
             if (json.contains("data") && json["data"].is_string() && !json["data"].get<std::string>().empty())
                 message += " " + json["data"].get<std::string>();
             return message;
@@ -700,16 +698,15 @@ RecognitionResult Recognize(const std::vector<float> &samples, const VoiceInputC
         // 本地识别不会因为「没说话」报错（那只是空文本），出错都是运行库或模型载不进来，属于配置问题，
         // 静默吞掉用户就只看到每次都没字，所以照配置类错误的做法提示。
         if (!local.error.empty())
-            ShowVoiceNotice(
-                msime::i18n::formatw(msime::i18n::StringId::voice_error_sentence, {string_to_wstring(local.error)}));
+            ShowVoiceNotice(string_to_wstring(local.error) + L"。");
         return {std::move(local.text), std::move(local.error)};
     }
     const std::string asr_token = VoiceInput::ResolveAsrToken(config);
     if (asr_token.empty() || config.asr_endpoint.empty())
-        return {{}, msime::i18n::tr(msime::i18n::StringId::voice_s_42fafb44)};
+        return {{}, "ASR Token 或接口地址为空。"};
     const std::string model_name = VoiceInput::ResolveAsrModel(config);
     if (model_name.empty())
-        return {{}, msime::i18n::tr(msime::i18n::StringId::voice_s_e4437cd6)};
+        return {{}, "ASR 模型名为空。"};
     const bool siliconflow = IsSiliconFlowAsr(config);
     metasequoia::voice::MultipartRequest payload;
     try
@@ -718,7 +715,7 @@ RecognitionResult Recognize(const std::vector<float> &samples, const VoiceInputC
     }
     catch (const metasequoia::voice::VoiceError &)
     {
-        return {{}, msime::i18n::tr(msime::i18n::StringId::voice_s_031c1592)};
+        return {{}, "录音数据无效或超过 20 MiB 上传限制。"};
     }
     const int attempts = siliconflow ? 2 : 1;
     std::string response;
@@ -735,7 +732,7 @@ RecognitionResult Recognize(const std::vector<float> &samples, const VoiceInputC
         curl_error[0] = 0;
         CURL *curl = curl_easy_init();
         if (!curl)
-            return {{}, msime::i18n::tr(msime::i18n::StringId::voice_s_b8a71f39)};
+            return {{}, "无法初始化网络请求。"};
         curl_slist *headers = nullptr;
         headers = curl_slist_append(headers, ("Authorization: Bearer " + asr_token).c_str());
         // Some gateways 500 on libcurl's default Expect: 100-continue.
@@ -767,7 +764,7 @@ RecognitionResult Recognize(const std::vector<float> &samples, const VoiceInputC
     if (result != CURLE_OK)
     {
         const char *detail = curl_error[0] ? curl_error : curl_easy_strerror(result);
-        return {{}, msime::i18n::format(msime::i18n::StringId::voice_request_failed, {detail})};
+        return {{}, std::string("语音识别请求失败：") + detail};
     }
     if (http_status < 200 || http_status >= 300)
     {
@@ -776,11 +773,11 @@ RecognitionResult Recognize(const std::vector<float> &samples, const VoiceInputC
             detail = "HTTP " + std::to_string(http_status);
         if (http_status >= 500 && siliconflow)
         {
-            detail = msime::i18n::format(msime::i18n::StringId::voice_siliconflow_server_error, {detail, model_name});
+            detail += "。这是硅基流动服务端内部错误，模型名 " + model_name + " 本身是官方支持的。";
             if (!trace_id.empty())
-                detail = msime::i18n::format(msime::i18n::StringId::voice_trace_id_suffix, {detail, trace_id});
+                detail += " 追踪 ID：" + trace_id + "。";
         }
-        return {{}, msime::i18n::format(msime::i18n::StringId::voice_recognition_failed, {detail})};
+        return {{}, "语音识别失败：" + detail};
     }
     try
     {
@@ -788,7 +785,7 @@ RecognitionResult Recognize(const std::vector<float> &samples, const VoiceInputC
     }
     catch (...)
     {
-        return {{}, msime::i18n::tr(msime::i18n::StringId::voice_s_4dee7083)};
+        return {{}, "语音识别返回了无法解析的结果。"};
     }
 }
 
@@ -1561,15 +1558,14 @@ bool StartRecording()
         // 本地识别不要 Token，但模型与运行库要先下载；缺了就在开麦之前告诉用户，而不是录完才静默失败。
         if (const std::string error = local_asr::ReadinessError(config.local_asr_model); !error.empty())
         {
-            ShowVoiceNotice(
-                msime::i18n::formatw(msime::i18n::StringId::voice_error_sentence, {string_to_wstring(error)}),
-                VoiceNoticeKind::SettingsNeeded);
+            ShowVoiceNotice(string_to_wstring(error) + L"。", VoiceNoticeKind::SettingsNeeded);
             return false;
         }
     }
     else if (asr_token.empty())
     {
-        ShowVoiceNotice(msime::i18n::trw(msime::i18n::StringId::voice_s_84368507), VoiceNoticeKind::SettingsNeeded);
+        ShowVoiceNotice(L"请先在设置的“语音输入”分区填写当前 ASR 提供商的 API Token。",
+                        VoiceNoticeKind::SettingsNeeded);
         return false;
     }
     {
@@ -1646,8 +1642,8 @@ bool StartRecording()
         if (!g_stream_asr->Start())
         {
             AbortPendingStart("asr start failed");
-            ShowVoiceNotice(use_doubao ? msime::i18n::trw(msime::i18n::StringId::voice_s_9ddbd3b0)
-                                       : msime::i18n::trw(msime::i18n::StringId::voice_s_9866341b));
+            ShowVoiceNotice(use_doubao ? L"无法启动豆包流式语音识别。请检查 config.toml。"
+                                       : L"无法启动本地流式语音识别，请在设置的“语音输入”里检查本地模型。");
             return false;
         }
     }
@@ -1659,7 +1655,7 @@ bool StartRecording()
     if (!g_capture.start(AudioCallback))
     {
         AbortPendingStart("capture start failed");
-        ShowVoiceNotice(msime::i18n::trw(msime::i18n::StringId::voice_s_0c2c3f68));
+        ShowVoiceNotice(L"无法启动麦克风。");
         return false;
     }
     bool aborted_after_capture = false;
@@ -1723,7 +1719,7 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
     if (g_capture.callback_failed())
     {
         DiscardRecording(config);
-        ShowVoiceNotice(msime::i18n::trw(msime::i18n::StringId::voice_s_c023d4e4));
+        ShowVoiceNotice(L"录音中断，请重试。");
         return;
     }
     RestoreSystemAudioIfMuted();
@@ -1736,7 +1732,7 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
         g_overlay.set_compact_status(batch_recognition ? WaveOverlay::CompactStatus::Recognizing
                                                        : WaveOverlay::CompactStatus::None);
         g_overlay.set_show_transcript(true);
-        g_overlay.set_transcript(batch_recognition ? L"" : msime::i18n::trw(msime::i18n::StringId::voice_s_849a4651));
+        g_overlay.set_transcript(batch_recognition ? L"" : L"正在识别…");
         g_overlay.set_actions_visible(batch_recognition);
         g_overlay.show();
     }
@@ -1781,8 +1777,7 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
                 recognition.error = client->LastError();
                 // 同整句的本地识别：出错只会是运行库或模型载不进来，静默吞掉用户就只看到每次都没字。
                 if (!recognition.error.empty() && VoiceInput::IsLocalAsrProvider(config.asr_provider))
-                    ShowVoiceNotice(msime::i18n::formatw(msime::i18n::StringId::voice_error_sentence,
-                                                         {string_to_wstring(recognition.error)}));
+                    ShowVoiceNotice(string_to_wstring(recognition.error) + L"。");
             }
             else
                 recognition = Recognize(samples, config);

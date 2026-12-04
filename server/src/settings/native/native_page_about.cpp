@@ -1,5 +1,4 @@
 #include "settings/native/native_page_help_widgets.h"
-#include "msime_i18n/i18n.h"
 
 #include "msime_version.h"
 #include "settings/native/native_settings_update_download.h"
@@ -330,7 +329,7 @@ struct AboutState
 inline void FinishUpdateDownload(const std::shared_ptr<AboutState> &state, const bool ok, const std::wstring &message)
 {
     state->check->SetDisabled(false);
-    state->check->SetText(msime::i18n::trw(msime::i18n::StringId::settings_about_s_a6df3858));
+    state->check->SetText(L"检查更新");
     if (state->install)
         state->install->SetDisabled(false);
     state->status->SetText(message);
@@ -377,7 +376,7 @@ std::string VerifyAndLaunchInstaller(const std::filesystem::path &path, const st
 {
     HANDLE file = INVALID_HANDLE_VALUE;
     if (!update_download::OpenVerifiedInstaller(path, expected_digest, file))
-        return msime::i18n::tr(msime::i18n::StringId::settings_about_s_7f092ed5);
+        return "err\n安装包在打开前核对失败，请重试";
     const update_download::SignatureCheck signature =
         require_signature ? update_download::VerifyAuthenticode(path) : update_download::SignatureCheck::Valid;
     if (signature == update_download::SignatureCheck::Invalid)
@@ -385,13 +384,13 @@ std::string VerifyAndLaunchInstaller(const std::filesystem::path &path, const st
         CloseHandle(file);
         std::error_code ec;
         std::filesystem::remove(path, ec);
-        return msime::i18n::tr(msime::i18n::StringId::settings_about_s_918027ca);
+        return "err\n安装包签名校验失败，请从发布页手动下载";
     }
     if (signature == update_download::SignatureCheck::Unverifiable)
     {
         // 本机暂时建不起信任链，不是文件的问题；文件留着，下次点「检查更新」直接复用。
         CloseHandle(file);
-        return msime::i18n::tr(msime::i18n::StringId::settings_about_s_7dc8ed46);
+        return "err\n暂时无法验证安装包签名（可能是网络或系统证书问题），请稍后重试";
     }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     SHELLEXECUTEINFOW info{};
@@ -411,11 +410,11 @@ std::string VerifyAndLaunchInstaller(const std::filesystem::path &path, const st
         CloseHandle(file);
         // 用户在 UAC 里点了「否」：是用户的选择，不当成错误。
         if (launch_error == ERROR_CANCELLED)
-            return msime::i18n::tr(msime::i18n::StringId::settings_about_s_0b589e4e);
-        return msime::i18n::tr(msime::i18n::StringId::settings_about_s_fdafba89);
+            return "cancel\n已取消安装，需要时可再次点击「检查更新」";
+        return "err\n安装包已下载，但无法自动打开，请重试";
     }
     update_download::HoldInstallerUntilExit(file, info.hProcess);
-    return msime::i18n::tr(msime::i18n::StringId::settings_about_s_92917499);
+    return "ok\n安装包已下载并通过校验，已打开安装程序";
 }
 
 void ShowUpdateDialog(PageContext &context, const Version &latest, const std::string &releaseUrl,
@@ -424,11 +423,8 @@ void ShowUpdateDialog(PageContext &context, const Version &latest, const std::st
     SettingsModel *model = &context.model;
     HostServices *host = &context.host;
     auto column = std::make_shared<Column>(0.0f);
-    column->Add(MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_about_s_01047404),
-                          DocStyle(16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextRole::Primary));
-    auto message = MakeLabel(std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_bf080a3f)) +
-                                 Widen(latest.display) +
-                                 std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_bbacb665)),
+    column->Add(MakeLabel(L"发现新版本", DocStyle(16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextRole::Primary));
+    auto message = MakeLabel(L"水杉 IME v" + Widen(latest.display) + L" 已发布，是否前往下载？",
                              DocStyle(13.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.65f, true), TextRole::Muted);
     message->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
     column->Add(message);
@@ -441,19 +437,19 @@ void ShowUpdateDialog(PageContext &context, const Version &latest, const std::st
     const bool nameValid = std::regex_match(name, installerName);
     if (manifest.contains("signed") && manifest["signed"].is_boolean() && !manifest["signed"].get<bool>())
     {
-        auto warning = MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_about_s_2978e336),
+        auto warning = MakeLabel(L"该版本未经代码签名，SmartScreen 会拦截，且 uiAccess "
+                                 L"失效（候选窗无法浮在以管理员身份运行的程序之上）。请务必核对下面的校验值。",
                                  DocStyle(13.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.65f, true), TextRole::Danger);
         warning->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
         column->Add(warning);
     }
     if (std::regex_match(digest, sha256))
     {
-        auto label = MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_about_s_60636986),
-                               DocStyle(13.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.65f, true), TextRole::Muted);
+        auto label = MakeLabel(L"下载后请核对 SHA256：", DocStyle(13.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.65f, true),
+                               TextRole::Muted);
         label->SetMargin({0.0f, 10.0f, 0.0f, 6.0f});
         column->Add(label);
-        const std::wstring file =
-            nameValid ? Widen(name) : msime::i18n::trw(msime::i18n::StringId::settings_about_s_d004bc53);
+        const std::wstring file = nameValid ? Widen(name) : L"MetasequoiaIME_Setup_v<版本>.exe";
         TextStyle code = MonoStyle(11.0f);
         code.lineHeight = 1.5f;
         code.wrap = true;
@@ -466,22 +462,19 @@ void ShowUpdateDialog(PageContext &context, const Version &latest, const std::st
     auto actions = std::make_shared<Row>(9.0f);
     actions->SetJustify(Row::Justify::End);
     actions->SetMargin({0.0f, 18.0f, 0.0f, 0.0f});
-    auto later = std::make_shared<CssButton>(msime::i18n::trw(msime::i18n::StringId::settings_about_s_479fcc1c),
-                                             DialogButtonStyle(false));
+    auto later = std::make_shared<CssButton>(L"稍后", DialogButtonStyle(false));
     later->SetOnClick([host]() { host->CloseModal(); });
     actions->Add(later);
     if (!mirrorUrl.empty())
     {
-        auto mirror = std::make_shared<CssButton>(msime::i18n::trw(msime::i18n::StringId::settings_about_s_82345fd1),
-                                                  DialogButtonStyle(false));
+        auto mirror = std::make_shared<CssButton>(L"国内镜像下载", DialogButtonStyle(false));
         mirror->SetOnClick([host, model, mirrorUrl]() {
             host->CloseModal();
             model->Post("openExternalUrl", Json(mirrorUrl));
         });
         actions->Add(mirror);
     }
-    auto download = std::make_shared<CssButton>(msime::i18n::trw(msime::i18n::StringId::settings_about_s_5916c66d),
-                                                DialogButtonStyle(true));
+    auto download = std::make_shared<CssButton>(L"前往下载", DialogButtonStyle(true));
     download->SetOnClick([host, model, releaseUrl]() {
         host->CloseModal();
         model->Post("openExternalUrl", Json(releaseUrl));
@@ -502,11 +495,11 @@ void CheckForUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
     Version current;
     if (!ParseVersion(kShownVersion, current))
     {
-        setStatus(msime::i18n::trw(msime::i18n::StringId::settings_about_s_6ff5ab70), TextRole::Danger);
+        setStatus(L"无法识别当前版本", TextRole::Danger);
         return;
     }
     state->check->SetDisabled(true);
-    state->check->SetText(msime::i18n::trw(msime::i18n::StringId::settings_advanced_s_481ee2d4));
+    state->check->SetText(L"正在检查…");
     setStatus(L"", TextRole::Muted);
     PageContext *ctx = &context;
     const auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
@@ -515,7 +508,7 @@ void CheckForUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
         context.host.Hwnd(), [url]() { return HttpGet(url); },
         [ctx, state, current, setStatus](const std::string &body) {
             state->check->SetDisabled(false);
-            state->check->SetText(msime::i18n::trw(msime::i18n::StringId::settings_about_s_a6df3858));
+            state->check->SetText(L"检查更新");
             const nlohmann::json manifest = nlohmann::json::parse(body, nullptr, false);
             const std::string releases = kReleasesPageUrl;
             Version latest;
@@ -530,12 +523,12 @@ void CheckForUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
             }
             if (!valid)
             {
-                setStatus(msime::i18n::trw(msime::i18n::StringId::settings_about_s_1ee4aee5), TextRole::Danger);
+                setStatus(L"检查失败，请稍后重试", TextRole::Danger);
                 return;
             }
             if (CompareVersions(latest, current) <= 0)
             {
-                setStatus(msime::i18n::trw(msime::i18n::StringId::settings_about_s_e0f88c29), TextRole::Accent);
+                setStatus(L"已是最新版本", TextRole::Accent);
                 return;
             }
             // mirrorDownloadUrl
@@ -547,9 +540,7 @@ void CheckForUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
             if (std::regex_match(releaseUrl, match, tag) && std::regex_match(name, installer))
                 mirror = std::string(kDownloadMirrorPrefix) + "https://github.com/metasequoiaime/" + match[1].str() +
                          "/releases/download/" + match[2].str() + "/" + name;
-            setStatus(std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_6b8f7d6d)) +
-                          Widen(latest.display),
-                      TextRole::Accent);
+            setStatus(L"发现新版本 v" + Widen(latest.display), TextRole::Accent);
             ShowUpdateDialog(*ctx, latest, releaseUrl, mirror, manifest);
         });
 }
@@ -560,7 +551,7 @@ void DownloadUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
     Version current;
     if (!ParseVersion(kShownVersion, current))
     {
-        state->status->SetText(msime::i18n::trw(msime::i18n::StringId::settings_about_s_6ff5ab70));
+        state->status->SetText(L"无法识别当前版本");
         state->status->SetRole(TextRole::Danger);
         state->statusBox->SetVisible(true);
         return;
@@ -574,10 +565,10 @@ void DownloadUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
         return;
     }
     state->check->SetDisabled(true);
-    state->check->SetText(msime::i18n::trw(msime::i18n::StringId::settings_advanced_s_481ee2d4));
+    state->check->SetText(L"正在检查…");
     if (state->install)
         state->install->SetDisabled(true);
-    state->status->SetText(msime::i18n::trw(msime::i18n::StringId::settings_about_s_ec437645));
+    state->status->SetText(L"正在检查更新");
     state->status->SetRole(TextRole::Muted);
     state->statusBox->SetVisible(true);
 
@@ -602,12 +593,12 @@ void DownloadUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
             }
             if (!valid)
             {
-                FinishUpdateDownload(state, false, msime::i18n::trw(msime::i18n::StringId::settings_about_s_05c77d3e));
+                FinishUpdateDownload(state, false, L"检查更新失败，请稍后重试");
                 return;
             }
             if (CompareVersions(latest, current) <= 0)
             {
-                FinishUpdateDownload(state, true, msime::i18n::trw(msime::i18n::StringId::settings_about_s_e0f88c29));
+                FinishUpdateDownload(state, true, L"已是最新版本");
                 return;
             }
 
@@ -618,11 +609,8 @@ void DownloadUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
             {
                 // 清单没给可用的包装与摘要，退回到原来那条路：让用户自己去下载页。
                 state->check->SetDisabled(false);
-                state->check->SetText(msime::i18n::trw(msime::i18n::StringId::settings_about_s_a6df3858));
-                state->status->SetText(
-                    std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_6b8f7d6d)) +
-                    Widen(latest.display) +
-                    std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_980e3d66)));
+                state->check->SetText(L"检查更新");
+                state->status->SetText(L"发现新版本 v" + Widen(latest.display) + L"，请在弹窗里选择下载方式");
                 state->status->SetRole(TextRole::Accent);
                 state->statusBox->SetVisible(true);
                 ShowUpdateDialog(*ctx, latest, releaseUrl, std::string(), manifest);
@@ -638,10 +626,9 @@ void DownloadUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
             {
                 if (BackgroundIsDownloading(update_channel::ReadProgress(), normalized.text))
                 {
-                    FinishUpdateDownload(
-                        state, true,
-                        std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_6b8f7d6d)) +
-                            Widen(latest.display) + msime::i18n::trw(msime::i18n::StringId::settings_about_s_6d6dfccf));
+                    FinishUpdateDownload(state, true,
+                                         L"发现新版本 v" + Widen(latest.display) +
+                                             L"，后台正在下载，完成后可点击下方「立即安装」");
                     state->status->SetRole(TextRole::Muted);
                     return;
                 }
@@ -651,14 +638,9 @@ void DownloadUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
             }
             std::error_code exists_error;
             const bool reuse = !prepared.empty() && std::filesystem::is_regular_file(prepared, exists_error);
-            state->check->SetText(reuse ? msime::i18n::trw(msime::i18n::StringId::settings_about_s_c7f0151d)
-                                        : msime::i18n::trw(msime::i18n::StringId::settings_about_s_7dada587));
-            state->status->SetText(
-                reuse ? L"v" + Widen(latest.display) +
-                            std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_99b6be60))
-                      : std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_56132ef9)) +
-                            Widen(latest.display) +
-                            std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_de17047d)));
+            state->check->SetText(reuse ? L"正在核对…" : L"正在下载…");
+            state->status->SetText(reuse ? L"v" + Widen(latest.display) + L" 已在后台下载好，正在核对安装包"
+                                         : L"正在下载 v" + Widen(latest.display) + L"，稍等几分钟");
             state->status->SetRole(TextRole::Muted);
 
             update_download::Request request;
@@ -679,9 +661,7 @@ void DownloadUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
                     const update_download::Result result = update_download::Download(request);
                     if (result.outcome != update_download::Outcome::Ok)
                         return std::string("err\n") +
-                               (result.message.empty()
-                                    ? std::string(msime::i18n::tr(msime::i18n::StringId::settings_about_s_e0dab22b))
-                                    : result.message);
+                               (result.message.empty() ? std::string("下载失败") : result.message);
                     update_download::PruneOldInstallers(request.directory, request.installer_name);
                     return VerifyAndLaunchInstaller(result.path, request.installer_sha256, signed_installer);
                 },
@@ -698,10 +678,7 @@ void DownloadUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
                         locked->status->SetRole(TextRole::Muted);
                         return;
                     }
-                    FinishUpdateDownload(locked, status == "ok",
-                                         Widen(note.empty() ? std::string(msime::i18n::tr(
-                                                                  msime::i18n::StringId::settings_about_s_e0dab22b))
-                                                            : note));
+                    FinishUpdateDownload(locked, status == "ok", Widen(note.empty() ? std::string("下载失败") : note));
                 });
         });
 }
@@ -709,7 +686,7 @@ void DownloadUpdate(PageContext &context, const std::shared_ptr<AboutState> &sta
 
 VisualPtr BuildAboutPage(PageContext &context)
 {
-    PageBuilder page(msime::i18n::trw(msime::i18n::StringId::settings_nav_about));
+    PageBuilder page(L"关于");
     page.SetTitleRole(TextRole::Secondary);
     SettingsModel *model = &context.model;
     const auto openUrl = [model](const std::string &url) { model->Post("openExternalUrl", Json(url)); };
@@ -717,8 +694,7 @@ VisualPtr BuildAboutPage(PageContext &context)
     // .about-hero: mark, then eyebrow / title / text, gap 20px. The eyebrow is uppercased.
     auto heroRow = std::make_shared<Row>(20.0f);
     heroRow->Add(std::make_shared<AboutMark>());
-    heroRow->Add(MakeDocumentHero(L"METASEQUOIA IME", msime::i18n::trw(msime::i18n::StringId::settings_window_brand),
-                                  msime::i18n::trw(msime::i18n::StringId::settings_about_s_98eb7473)),
+    heroRow->Add(MakeDocumentHero(L"METASEQUOIA IME", L"水杉 IME", L"为现代 Windows 桌面体验打造的开放中文输入法。"),
                  1.0f);
     page.AddRaw(std::make_shared<PaddedSection>(heroRow, Thickness{28.0f, 26.0f, 28.0f, 26.0f}));
 
@@ -727,8 +703,7 @@ VisualPtr BuildAboutPage(PageContext &context)
     auto links = std::make_shared<Column>(0.0f);
     {
         auto left = std::make_shared<Column>(0.0f);
-        left->Add(MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_about_s_46e66f63),
-                            DocStyle(13.0f, DWRITE_FONT_WEIGHT_MEDIUM), TextRole::Primary));
+        left->Add(MakeLabel(L"当前版本", DocStyle(13.0f, DWRITE_FONT_WEIGHT_MEDIUM), TextRole::Primary));
         auto version = MakeLabel(Widen(kShownVersion), DocStyle(12.0f), TextRole::Muted);
         version->SetMargin({0.0f, 5.0f, 0.0f, 0.0f});
         left->Add(version);
@@ -747,8 +722,7 @@ VisualPtr BuildAboutPage(PageContext &context)
         style.transitionMs = 150.0;
         style.pressShift = true;
         style.disabledOpacity = 0.65f;
-        state->check =
-            std::make_shared<CssButton>(msime::i18n::trw(msime::i18n::StringId::settings_about_s_a6df3858), style);
+        state->check = std::make_shared<CssButton>(L"检查更新", style);
         PageContext *ctx = &context;
         std::weak_ptr<AboutState> weak = state;
         state->check->SetOnClick([ctx, weak]() {
@@ -762,10 +736,9 @@ VisualPtr BuildAboutPage(PageContext &context)
     if (update_download::IsReleaseVersion(MSIME_PRODUCT_VERSION))
     {
         auto left = std::make_shared<Column>(0.0f);
-        left->Add(MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_about_s_f8ebd98f),
-                            DocStyle(13.0f, DWRITE_FONT_WEIGHT_MEDIUM), TextRole::Primary));
-        auto detail = MakeLabel(msime::i18n::trw(msime::i18n::StringId::settings_about_s_f4eef37d), DocStyle(12.0f),
-                                TextRole::Muted);
+        left->Add(MakeLabel(L"自动下载更新", DocStyle(13.0f, DWRITE_FONT_WEIGHT_MEDIUM), TextRole::Primary));
+        auto detail = MakeLabel(L"发现新版本时由输入法后台下载并校验，下载完成后在这里提示安装，不会弹窗打扰",
+                                DocStyle(12.0f), TextRole::Muted);
         detail->SetMargin({0.0f, 5.0f, 0.0f, 0.0f});
         left->Add(detail);
         // 后台进度：Server 每收到一块数据就更新一次 progress.txt，这里定时读。
@@ -787,8 +760,7 @@ VisualPtr BuildAboutPage(PageContext &context)
         installStyle.transitionMs = 150.0;
         installStyle.pressShift = true;
         installStyle.disabledOpacity = 0.65f;
-        state->install = std::make_shared<CssButton>(msime::i18n::trw(msime::i18n::StringId::settings_about_s_9615563c),
-                                                     installStyle);
+        state->install = std::make_shared<CssButton>(L"立即安装", installStyle);
         {
             PageContext *ctx = &context;
             std::weak_ptr<AboutState> weakState = state;
@@ -828,8 +800,7 @@ VisualPtr BuildAboutPage(PageContext &context)
             switch (progress.state)
             {
             case update_channel::DownloadProgress::State::Downloading: {
-                text = std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_56132ef9)) +
-                       Widen(progress.version);
+                text = L"正在下载 v" + Widen(progress.version);
                 if (progress.total > 0)
                 {
                     const auto percent = static_cast<unsigned>(progress.received * 100 / progress.total);
@@ -842,14 +813,11 @@ VisualPtr BuildAboutPage(PageContext &context)
                 break;
             }
             case update_channel::DownloadProgress::State::Ready:
-                text = std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_da0cfdea)) +
-                       Widen(progress.version) +
-                       std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_5978056e));
+                text = L"新版本 v" + Widen(progress.version) + L" 已下载并通过校验，点击「立即安装」开始更新";
                 role = TextRole::Accent;
                 break;
             case update_channel::DownloadProgress::State::Failed:
-                text = std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_about_s_886e4feb)) +
-                       Widen(progress.reason);
+                text = L"上次自动下载失败：" + Widen(progress.reason);
                 role = TextRole::Danger;
                 break;
             case update_channel::DownloadProgress::State::Idle:
@@ -879,9 +847,9 @@ VisualPtr BuildAboutPage(PageContext &context)
     };
     const Link documents[] = {
         // The space before the detail <span> belongs to the title text.
-        {msime::i18n::trw(msime::i18n::StringId::settings_about_s_0f1d2ca4), L"msime.app", kWebsiteUrl},
-        {msime::i18n::trw(msime::i18n::StringId::settings_about_s_eed794d9), nullptr, kLicenseUrl},
-        {msime::i18n::trw(msime::i18n::StringId::settings_about_s_8c276c1f), nullptr, kPrivacyUrl},
+        {L"官网 ", L"msime.app", kWebsiteUrl},
+        {L"开源许可协议", nullptr, kLicenseUrl},
+        {L"隐私政策", nullptr, kPrivacyUrl},
     };
     for (size_t i = 0; i < std::size(documents); ++i)
     {

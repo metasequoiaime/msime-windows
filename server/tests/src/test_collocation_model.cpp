@@ -155,11 +155,11 @@ TEST_CASE(collocation_catalog_lists_four_builtin_models)
     {
         REQUIRE(entry.host != nullptr && *entry.host != L'\0');
         REQUIRE(entry.path != nullptr && entry.path[0] == L'/');
-        REQUIRE(entry.size_hint() != nullptr && *entry.size_hint() != '\0');
+        REQUIRE(entry.size_hint != nullptr && *entry.size_hint != '\0');
         REQUIRE(entry.license != nullptr && *entry.license != '\0');
-        REQUIRE(entry.badge() != nullptr && *entry.badge() != '\0');
+        REQUIRE(entry.badge != nullptr && *entry.badge != '\0');
     }
-    REQUIRE(std::string(catalog[3].license_note()).find("构建链未声明许可") != std::string::npos);
+    REQUIRE(std::string(catalog[3].license_note).find("构建链未声明许可") != std::string::npos);
 }
 
 TEST_CASE(collocation_badge_is_per_model_and_falls_back_to_octagram_name)

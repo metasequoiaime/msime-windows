@@ -1,5 +1,4 @@
 #include "settings/native/native_page_dictionary_panel.h"
-#include "msime_i18n/i18n.h"
 
 #include "ipc/candidate_display_text.h"
 #include "settings/foreign_dictionary.h"
@@ -96,8 +95,7 @@ void DrawCell(msimeui::DeviceResources &dr, const std::wstring &text, const Text
     ComPtr<IDWriteTextFormat> format;
     const std::wstring &family = style.family.empty() ? UiFontFamily() : style.family;
     if (FAILED(factory->CreateTextFormat(family.c_str(), nullptr, style.weight, DWRITE_FONT_STYLE_NORMAL,
-                                         DWRITE_FONT_STRETCH_NORMAL, style.size, msime::i18n::ActiveDirectWriteLocale(),
-                                         format.GetAddressOf())))
+                                         DWRITE_FONT_STRETCH_NORMAL, style.size, L"zh-cn", format.GetAddressOf())))
         return;
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     format->SetTextAlignment(center ? DWRITE_TEXT_ALIGNMENT_CENTER : DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -209,17 +207,17 @@ std::optional<int64_t> ParseWeight(const std::wstring &text)
 std::wstring DictionaryLabel(const std::string &dictionary)
 {
     if (dictionary == "quanpin")
-        return msime::i18n::trw(msime::i18n::StringId::settings_dict_s_3a4e8335);
+        return L"全拼词库";
     if (dictionary == "wubi")
-        return msime::i18n::trw(msime::i18n::StringId::settings_dict_s_031ab35d);
+        return L"86 五笔词库";
     if (dictionary == "wubi98")
-        return msime::i18n::trw(msime::i18n::StringId::settings_dict_s_8fd48d83);
+        return L"98 五笔词库";
     if (dictionary == "wubixsj")
-        return msime::i18n::trw(msime::i18n::StringId::settings_dict_s_edc1e7a4);
+        return L"新世纪五笔词库";
     if (dictionary == "english")
-        return msime::i18n::trw(msime::i18n::StringId::settings_dict_s_4f550070);
+        return L"英文词库";
     if (dictionary == "latin")
-        return msime::i18n::trw(msime::i18n::StringId::settings_dict_s_46cad4fd);
+        return L"字母词";
     return {};
 }
 } // namespace
@@ -634,8 +632,8 @@ void DictTableHeader::Render(msimeui::DeviceResources &dr)
     const RectF row = {bounds_.x, bounds_.y + border, width, bounds_.height - border * 2.0f};
     if (selectable_)
         DrawCheckbox(dr, CheckRect(), allSelected_, hovered_);
-    DrawCell(dr, msime::i18n::trw(msime::i18n::StringId::dict_table_col_no), HeaderStyle(),
-             {row.x + edges[1] + 10.0f, row.y, edges[2] - edges[1] - 20.0f, row.height}, p.textMuted, true);
+    DrawCell(dr, L"No.", HeaderStyle(), {row.x + edges[1] + 10.0f, row.y, edges[2] - edges[1] - 20.0f, row.height},
+             p.textMuted, true);
     for (size_t i = 0; i < 4; ++i)
     {
         // th:last-child { padding-left: 26px }
@@ -806,10 +804,8 @@ RectF DictTableBody::ActionRect(size_t row, bool remove) const
 {
     const auto edges = columns_.Edges(bounds_.width);
     const float lineHeight = LineHeight(ActionStyle());
-    const float editWidth =
-        MeasureTextWidth(msime::i18n::trw(msime::i18n::StringId::common_edit), ActionStyle()) + 16.0f;
-    const float removeWidth =
-        MeasureTextWidth(msime::i18n::trw(msime::i18n::StringId::common_delete), ActionStyle()) + 16.0f;
+    const float editWidth = MeasureTextWidth(L"编辑", ActionStyle()) + 16.0f;
+    const float removeWidth = MeasureTextWidth(L"删除", ActionStyle()) + 16.0f;
     const float height = lineHeight + 8.0f;
     const float top = bounds_.y + RowHeight() * static_cast<float>(row);
     const float y = top + (RowHeight() - CssBorder() - height) * 0.5f;
@@ -870,10 +866,7 @@ void DictTableBody::Render(msimeui::DeviceResources &dr)
             D2D1_COLOR_F color = p.textMuted;
             if (hot)
                 color = remove ? p.dangerHover : p.text;
-            DrawCell(dr,
-                     remove ? msime::i18n::trw(msime::i18n::StringId::common_delete)
-                            : msime::i18n::trw(msime::i18n::StringId::common_edit),
-                     ActionStyle(), action, color, true);
+            DrawCell(dr, remove ? L"删除" : L"编辑", ActionStyle(), action, color, true);
         }
         FillRect(dr, {row.x, row.y + rowHeight - border, row.width, border}, p.tableBorder);
     }
@@ -1082,11 +1075,9 @@ std::optional<std::wstring> PickAndReadTextFile(HWND owner, bool allowYaml, bool
     ComPtr<IFileOpenDialog> dialog;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
         return std::nullopt;
-    const COMDLG_FILTERSPEC withYaml[] = {
-        {msime::i18n::trw(msime::i18n::StringId::settings_dict_s_7cf395c3), L"*.txt;*.yaml;*.yml"},
-        {msime::i18n::trw(msime::i18n::StringId::common_all_files), L"*.*"}};
-    const COMDLG_FILTERSPEC textOnly[] = {{msime::i18n::trw(msime::i18n::StringId::settings_dict_s_a472d26f), L"*.txt"},
-                                          {msime::i18n::trw(msime::i18n::StringId::common_all_files), L"*.*"}};
+    const COMDLG_FILTERSPEC withYaml[] = {{L"词库文件 (*.txt;*.yaml;*.yml)", L"*.txt;*.yaml;*.yml"},
+                                          {L"所有文件", L"*.*"}};
+    const COMDLG_FILTERSPEC textOnly[] = {{L"文本文件 (*.txt)", L"*.txt"}, {L"所有文件", L"*.*"}};
     if (allowYaml)
         dialog->SetFileTypes(ARRAYSIZE(withYaml), withYaml);
     else
@@ -1125,8 +1116,7 @@ bool SaveTextFile(HWND owner, const std::wstring &filename, const std::string &c
     ComPtr<IFileSaveDialog> dialog;
     if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
         return false;
-    const COMDLG_FILTERSPEC filters[] = {{msime::i18n::trw(msime::i18n::StringId::settings_dict_s_a472d26f), L"*.txt"},
-                                         {msime::i18n::trw(msime::i18n::StringId::common_all_files), L"*.*"}};
+    const COMDLG_FILTERSPEC filters[] = {{L"文本文件 (*.txt)", L"*.txt"}, {L"所有文件", L"*.*"}};
     dialog->SetFileTypes(ARRAYSIZE(filters), filters);
     dialog->SetDefaultExtension(L"txt");
     dialog->SetFileName(filename.c_str());
@@ -1163,14 +1153,9 @@ size_t LastPageOffset(size_t total, size_t pageSize)
 
 std::wstring PageStatus(size_t offset, size_t count, size_t total)
 {
-    return count ? std::wstring(msime::i18n::trw(msime::i18n::StringId::candidate_s_f495347d)) +
-                       std::to_wstring(offset + 1) + L"–" + std::to_wstring(offset + count) +
-                       std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_b2b61f4a)) +
-                       std::to_wstring(total) +
-                       std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_eb8c2d5a))
-                 : std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_b1e1339d)) +
-                       std::to_wstring(total) +
-                       std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_eb8c2d5a));
+    return count ? L"第 " + std::to_wstring(offset + 1) + L"–" + std::to_wstring(offset + count) + L" 条，共计 " +
+                       std::to_wstring(total) + L" 条"
+                 : L"没有结果，共计 " + std::to_wstring(total) + L" 条";
 }
 
 DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
@@ -1184,8 +1169,7 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     DictColumns columns;
     if (kind_ == Kind::Quick)
         columns.percents = {0.20f, 0.34f, 0.15f};
-    search_ = std::make_shared<DictInput>(
-        kFontDefault, kind_ == Kind::Quick ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_ca6bd553) : L"");
+    search_ = std::make_shared<DictInput>(kFontDefault, kind_ == Kind::Quick ? L"输入编码" : L"");
     search_->SetOnSubmit([this]() { Query(0, true); });
     // 清空搜索框就回到默认视图。输入过程中不查，否则每敲一个键都要打一次库。
     search_->Box()->SetOnTextChanged([this](const std::wstring &text) {
@@ -1203,9 +1187,7 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
         options.paddingRight = 8.0f;
         options.menuMinWidth = 112.0f;
         match_ = std::make_shared<Dropdown>(
-            std::vector<DropdownOption>{{msime::i18n::trw(msime::i18n::StringId::settings_dict_s_036f0092), "prefix"},
-                                        {msime::i18n::trw(msime::i18n::StringId::settings_dict_s_99c60b77), "exact"}},
-            options);
+            std::vector<DropdownOption>{{L"前缀匹配", "prefix"}, {L"精确匹配", "exact"}}, options);
         match_->SetValue("prefix");
         match_->SetOnChanged([this](size_t, const DropdownOption &) {
             // 换了匹配方式就按框里现在的编码重查；还没显示过的页面等 Attach 再查。
@@ -1221,8 +1203,12 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     hint.size = 13.0f;
     hint.wrap = true;
     hint_ = std::make_shared<Label>(
-        kind_ == Kind::Quick ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_beaf6df6) : L"", hint,
-        TextRole::Muted);
+        kind_ == Kind::Quick ? L"编码只能包含英文字母；触发键 K "
+                               L"不属于编码内容。批量导入格式为：编码<Tab>短语<Tab>权重（兼容无权重的两列文件），"
+                               L"短语里的换行写成 \\n、Tab 写成 \\t。换行能否生效取决于目标输入框，"
+                               L"单行输入框会忽略换行"
+                             : L"",
+        hint, TextRole::Muted);
     // .dict-hint { padding: 0 22px 16px }
     hint_->SetMargin({22.0f, 0.0f, 22.0f, 16.0f});
     header_ = std::make_shared<DictTableHeader>(columns);
@@ -1243,30 +1229,27 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
             return;
         }
         const std::string rowDictionary = dictionary_;
-        context_.host.Confirm(std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_0175407a)) +
-                                  Widen(data.word) +
-                                  std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2dc0f4d2)),
-                              [this, data, rowDictionary](bool confirmed) {
-                                  if (!confirmed)
-                                      return;
-                                  if (rowDictionary == "english")
-                                  {
-                                      Post("delete", {{"dictionary", rowDictionary},
-                                                      {"oldWord", data.word},
-                                                      {"oldDisplay", data.display.empty() ? data.word : data.display},
-                                                      {"word", data.word},
-                                                      {"display", data.display.empty() ? data.word : data.display}});
-                                      return;
-                                  }
-                                  Json payload = {{"dictionary", rowDictionary},
-                                                  {"oldCode", data.code},
-                                                  {"oldWord", data.word},
-                                                  {"code", data.code},
-                                                  {"word", data.word}};
-                                  if (data.hasWeight)
-                                      payload["weight"] = data.weight;
-                                  Post("delete", std::move(payload));
-                              });
+        context_.host.Confirm(L"确定删除“" + Widen(data.word) + L"”吗？", [this, data, rowDictionary](bool confirmed) {
+            if (!confirmed)
+                return;
+            if (rowDictionary == "english")
+            {
+                Post("delete", {{"dictionary", rowDictionary},
+                                {"oldWord", data.word},
+                                {"oldDisplay", data.display.empty() ? data.word : data.display},
+                                {"word", data.word},
+                                {"display", data.display.empty() ? data.word : data.display}});
+                return;
+            }
+            Json payload = {{"dictionary", rowDictionary},
+                            {"oldCode", data.code},
+                            {"oldWord", data.word},
+                            {"code", data.code},
+                            {"word", data.word}};
+            if (data.hasWeight)
+                payload["weight"] = data.weight;
+            Post("delete", std::move(payload));
+        });
     });
     scroll_ = std::make_shared<DictTableScroll>(body_, context_.host);
     scroll_->SetOnScrollbarReserve([this](float reserve) { header_->SetScrollbarReserve(reserve); });
@@ -1274,14 +1257,10 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     TextStyle status;
     status.size = kFontDefault;
     status_ = std::make_shared<Label>(L"", status);
-    first_ = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_ff93ad0e),
-                                      ButtonKind::Neutral);
-    previous_ = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_b41561d8),
-                                         ButtonKind::Neutral);
-    next_ = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_67a246a3),
-                                     ButtonKind::Neutral);
-    last_ = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_ef44f694),
-                                     ButtonKind::Neutral);
+    first_ = std::make_shared<Button>(L"首页", ButtonKind::Neutral);
+    previous_ = std::make_shared<Button>(L"上一页", ButtonKind::Neutral);
+    next_ = std::make_shared<Button>(L"下一页", ButtonKind::Neutral);
+    last_ = std::make_shared<Button>(L"末页", ButtonKind::Neutral);
     first_->SetOnClick([this]() {
         scroll_->ScrollToTop();
         Query(0, false);
@@ -1298,8 +1277,7 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
         scroll_->ScrollToTop();
         Query(LastPageOffset(total_, kPageSize), false);
     });
-    removeSelected_ =
-        std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_42b7a0e0), ButtonKind::Danger);
+    removeSelected_ = std::make_shared<Button>(L"删除选中", ButtonKind::Danger);
     removeSelected_->SetDisabled(true);
     removeSelected_->SetOnClick([this]() { DeleteSelected(); });
 
@@ -1308,7 +1286,7 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
         header_->SetLabels(HeaderLabels());
         body_->SetEmpty(EmptyText());
         if (kind_ == Kind::Seed)
-            hint_->SetText(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_e8443415));
+            hint_->SetText(L"删除的词条不会被重新导入或同步带回；停用的词库可以删除词条，启用后才能修改");
         SyncPager();
     }
     else
@@ -1339,20 +1317,16 @@ void DictionaryPanel::AddTo(Column &column)
         // .dict-toolbar { padding: 20px 22px 10px }
         toolbar->SetPadding({22.0f, 20.0f, 22.0f, 10.0f});
         auto searchRow = std::make_shared<Row>(10.0f);
-        auto searchButton = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_711363c4),
-                                                     ButtonKind::Neutral);
+        auto searchButton = std::make_shared<Button>(L"查询", ButtonKind::Neutral);
         searchButton->SetOnClick([this]() { Query(0, true); });
         searchRow->Add(search_, 1.0f);
         searchRow->Add(searchButton);
         auto actions = std::make_shared<Row>(10.0f);
         actions->SetWrap(true, 10.0f);
-        auto importButton = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_14b1962e),
-                                                     ButtonKind::Neutral);
+        auto importButton = std::make_shared<Button>(L"批量导入", ButtonKind::Neutral);
         importButton->SetOnClick([this]() { Import("import"); });
-        auto addButton = std::make_shared<Button>(
-            kind_ == Kind::Quick ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_dbe05780)
-                                 : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_9b56203f),
-            ButtonKind::Primary);
+        auto addButton =
+            std::make_shared<Button>(kind_ == Kind::Quick ? L"新增短语" : L"新增词条", ButtonKind::Primary);
         addButton->SetOnClick([this]() { OpenDialog(nullptr); });
         actions->Add(importButton);
         actions->Add(removeSelected_);
@@ -1399,29 +1373,14 @@ void DictionaryPanel::EnsureLoaded()
 std::array<std::wstring, 4> DictionaryPanel::HeaderLabels() const
 {
     if (kind_ == Kind::Quick)
-        return {msime::i18n::trw(msime::i18n::StringId::settings_dict_s_c94faa71),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_a428a35c),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5b7bfdcd),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_f3ea6d34)};
+        return {L"编码", L"快捷短语", L"权重", L"操作"};
     if (kind_ == Kind::Seed)
-        return {msime::i18n::trw(msime::i18n::StringId::settings_dict_s_8cf7de9b),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2357050e),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5b7bfdcd),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_f3ea6d34)};
+        return {L"读音", L"词条", L"权重", L"操作"};
     if (dictionary_ == "english")
-        return {msime::i18n::trw(msime::i18n::StringId::settings_dict_s_d14d00db),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_102d692a),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5b7bfdcd),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_f3ea6d34)};
+        return {L"单词", L"显示内容", L"权重", L"操作"};
     if (dictionary_ == "latin")
-        return {msime::i18n::trw(msime::i18n::StringId::settings_dict_s_8cf7de9b),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2357050e),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5b7bfdcd),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_f3ea6d34)};
-    return {msime::i18n::trw(msime::i18n::StringId::settings_dict_s_c94faa71),
-            msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2357050e),
-            msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5b7bfdcd),
-            msime::i18n::trw(msime::i18n::StringId::settings_dict_s_f3ea6d34)};
+        return {L"读音", L"词条", L"权重", L"操作"};
+    return {L"编码", L"词条", L"权重", L"操作"};
 }
 
 void DictionaryPanel::SetDictionary(const std::string &dictionary)
@@ -1439,16 +1398,22 @@ void DictionaryPanel::SetDictionary(const std::string &dictionary)
     const bool quanpin = dictionary_ == "quanpin";
     const bool latin = dictionary_ == "latin";
     search_->SetText(L"");
-    search_->SetPlaceholder(english   ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_dd7a8d91)
-                            : quanpin ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_d9bd9578)
-                            : latin   ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_f281d89a)
-                                      : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_7eb3f382));
-    hint_->SetText(english   ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_99f9d52a)
-                   : quanpin ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_b45343cc)
-                   : latin   ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_b8e75836)
-                             : std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_4989b5cf)) +
-                                 DictionaryLabel(dictionary_) +
-                                 std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_0d423e95)));
+    search_->SetPlaceholder(english   ? L"输入英文前缀，例如 meta"
+                            : quanpin ? L"输入完整全拼，例如 nihao"
+                            : latin   ? L"输入要敲的字母前缀，例如 txu"
+                                      : L"输入五笔编码前缀");
+    hint_->SetText(
+        english ? L"按英文前缀查询；批量导入格式为：单词<Tab>显示内容<Tab>权重（兼容无权重的两列文件）"
+        : quanpin ? L"全拼新增会校验拼音合法性、汉字数量和重复词条；批量导入格式为：词语<Tab>全拼[<Tab>权重]（兼容 "
+                    L"Rime userdb.txt / dict.yaml，全拼可用空格或 ' 分音节；含英文字母的词自动按字母词导入）。"
+                    L"权重列按文件内的高低换算成 10～1000，没写权重的记 10"
+        : latin
+            ? L"字母词由英文字母和汉字组成（T恤、卡拉OK），字母照原样敲、汉字敲全拼；内置字母词只能查询。"
+              L"读音写成 t'xu 或 T xu，留空则自动注音；批量导入格式为：词语[<Tab>读音[<Tab>权重]]，"
+              L"权重按文件内的高低换算成 10～1000，没写的记 10"
+            : L"管理" + DictionaryLabel(dictionary_) +
+                  L"（跟随「输入」页选的五笔码表版本）的编码、词条及权重；批量导入格式为：词语<Tab>五笔编码[<Tab>权重]"
+                  L"（兼容 Rime dict.yaml）");
     header_->SetLabels(HeaderLabels());
     rows_.clear();
     body_->SetEmpty(EmptyText());
@@ -1476,8 +1441,8 @@ void DictionaryPanel::SetSourceId(const std::string &sourceId)
     rows_.clear();
     if (sourceId_.empty())
     {
-        body_->SetEmpty(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_27fb5b7a));
-        status_->SetText(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_dbc96489));
+        body_->SetEmpty(L"还没有导入种子词库");
+        status_->SetText(L"没有结果");
         SyncPager();
     }
     else if (loaded_)
@@ -1502,7 +1467,7 @@ std::string DictionaryPanel::Post(const std::string &action, Json data)
     {
         latestQueryId_ = requestId;
         loading_ = true;
-        status_->SetText(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_15954fd6));
+        status_->SetText(L"查询中…");
         SyncPager();
     }
     data["requestId"] = requestId;
@@ -1570,10 +1535,7 @@ void DictionaryPanel::SyncSelection()
     const size_t count = body_->Selection().size();
     // 上一批还在路上：按钮按住不放，否则会把同一批发第二次。
     removeSelected_->SetDisabled(count == 0 || !deletingRequestId_.empty());
-    removeSelected_->SetText(count == 0
-                                 ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_42b7a0e0)
-                                 : std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_eec1a270)) +
-                                       std::to_wstring(count) + L")");
+    removeSelected_->SetText(count == 0 ? L"删除选中" : L"删除选中 (" + std::to_wstring(count) + L")");
     header_->SetAllSelected(body_->AllSelected());
 }
 
@@ -1601,9 +1563,7 @@ void DictionaryPanel::DeleteSelected()
     const std::string target = dictionary_;
     const std::wstring count = std::to_wstring(entries.size());
     const std::wstring message =
-        std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_835fa578)) + count +
-        (kind_ == Kind::Quick ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_50ee0522)
-                              : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_ffa5e41e));
+        std::wstring(L"确定删除选中的 ") + count + (kind_ == Kind::Quick ? L" 条快捷短语吗？" : L" 条词条吗？");
     context_.host.Confirm(message, [this, entries, target](bool confirmed) {
         if (!confirmed || !deletingRequestId_.empty())
             return;
@@ -1622,12 +1582,12 @@ void DictionaryPanel::Import(const std::string &action)
         return;
     if (failed)
     {
-        context_.host.ShowToast(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_901273eb), false);
+        context_.host.ShowToast(L"读取文件失败", false);
         return;
     }
     if (Trim(*content).empty())
     {
-        context_.host.ShowToast(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_fc15ad62), false);
+        context_.host.ShowToast(L"文件内容为空", false);
         return;
     }
     Post(action, {{"dictionary", target}, {"content", Narrow(*content)}});
@@ -1642,7 +1602,7 @@ void DictionaryPanel::ImportForeign(const std::string &format, const std::string
     {
         if (item.second.action == "importForeign")
         {
-            context_.host.ShowToast(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_dc406143), true);
+            context_.host.ShowToast(L"正在导入词库，请稍候", true);
             return;
         }
     }
@@ -1650,10 +1610,8 @@ void DictionaryPanel::ImportForeign(const std::string &format, const std::string
     ComPtr<IFileOpenDialog> dialog;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
         return;
-    const std::wstring title =
-        std::wstring(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_70b20820)) + info->label();
-    const COMDLG_FILTERSPEC filters[] = {{info->filterName(), info->filterPattern},
-                                         {msime::i18n::trw(msime::i18n::StringId::common_all_files), L"*.*"}};
+    const std::wstring title = std::wstring(L"选择") + info->label;
+    const COMDLG_FILTERSPEC filters[] = {{info->filterName, info->filterPattern}, {L"所有文件", L"*.*"}};
     dialog->SetTitle(title.c_str());
     dialog->SetFileTypes(ARRAYSIZE(filters), filters);
     DWORD options = 0;
@@ -1669,7 +1627,7 @@ void DictionaryPanel::ImportForeign(const std::string &format, const std::string
     CoTaskMemFree(path);
 
     // 大词库要读、解析、逐条校验写库，几十万条得十几秒，先告诉用户在做了。
-    context_.host.ShowToast(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_dc406143), true);
+    context_.host.ShowToast(L"正在导入词库，请稍候", true);
     Json data = {{"dictionary", "quanpin"}, {"format", format}, {"path", Narrow(selected)}};
     if (!name.empty())
         data["name"] = name;
@@ -1690,29 +1648,24 @@ void DictionaryPanel::OpenDialog(const Entry *row)
     const bool quick = kind_ == Kind::Quick;
     std::wstring title;
     if (quick)
-        title = row ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_e24aa00e)
-                    : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5d6e1f26);
+        title = row ? L"编辑快捷短语" : L"新增快捷短语";
     else
-        title = row ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_0d55bad7)
-                    : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_9b56203f);
+        title = row ? L"编辑词条" : L"新增词条";
     // Labels inherit the dialog's 14px, and so do the inputs (font: inherit).
     dialogCode_ = std::make_shared<DictInput>(kFontBody, L"");
     dialogWord_ = std::make_shared<DictInput>(kFontBody, L"");
     dialogWeight_ = std::make_shared<DictInput>(kFontBody, L"");
     if (quick)
         dialogWord_->SetMultiline(true);
-    std::wstring codeLabel = msime::i18n::trw(msime::i18n::StringId::settings_dict_s_c94faa71);
-    std::wstring wordLabel = quick ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_00c62297)
-                                   : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2357050e);
+    std::wstring codeLabel = L"编码";
+    std::wstring wordLabel = quick ? L"快捷短语（Enter 换行，Ctrl+Enter 保存）" : L"词条";
     if (!quick)
     {
-        codeLabel = english ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_d14d00db)
-                    : dictionary_ == "quanpin" || kind_ == Kind::Seed
-                        ? msime::i18n::trw(msime::i18n::StringId::tray_scheme_quanpin)
-                    : dictionary_ == "latin" ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_b4dfc0ef)
-                                             : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_36eb2700);
-        wordLabel = english ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_102d692a)
-                            : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2357050e);
+        codeLabel = english                                           ? L"单词"
+                    : dictionary_ == "quanpin" || kind_ == Kind::Seed ? L"全拼"
+                    : dictionary_ == "latin"                          ? L"读音（留空自动注音）"
+                                                                      : L"五笔编码";
+        wordLabel = english ? L"显示内容" : L"词条";
     }
     if (row)
     {
@@ -1732,12 +1685,12 @@ void DictionaryPanel::OpenDialog(const Entry *row)
     column->Add(MakeDialogTitle(title));
     column->Add(MakeDialogField(codeLabel, dialogCode_));
     column->Add(MakeDialogField(wordLabel, dialogWord_));
-    column->Add(MakeDialogField(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5b7bfdcd), dialogWeight_));
+    column->Add(MakeDialogField(L"权重", dialogWeight_));
     auto actions = std::make_shared<Row>(10.0f);
     actions->SetJustify(Row::Justify::End);
     actions->SetMargin({0.0f, 24.0f, 0.0f, 0.0f});
-    auto cancel = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::common_cancel), ButtonKind::Neutral);
-    auto save = std::make_shared<Button>(msime::i18n::trw(msime::i18n::StringId::common_save), ButtonKind::Primary);
+    auto cancel = std::make_shared<Button>(L"取消", ButtonKind::Neutral);
+    auto save = std::make_shared<Button>(L"保存", ButtonKind::Primary);
     cancel->SetOnClick([this]() {
         dialogOpen_ = false;
         context_.host.CloseModal();
@@ -1760,7 +1713,7 @@ void DictionaryPanel::SaveDialog()
     const auto weight = ParseWeight(dialogWeight_->GetText());
     if (kind_ == Kind::Quick && word.size() > 199)
     {
-        context_.host.ShowToast(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_60ad488f), false);
+        context_.host.ShowToast(L"快捷短语不能超过 199 个 wchar 字符", false);
         return;
     }
     // Number('abc') is NaN, which the page posts and the host contract rejects.
@@ -1797,13 +1750,10 @@ void DictionaryPanel::SaveDialog()
 std::wstring DictionaryPanel::EmptyText() const
 {
     if (kind_ == Kind::Seed)
-        return sourceId_.empty() ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_27fb5b7a)
-                                 : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_a0862914);
+        return sourceId_.empty() ? L"还没有导入种子词库" : L"这个词库没有词条";
     if (!lastQuery_.empty())
-        return kind_ == Kind::Quick ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_eacd30f4)
-                                    : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_ad3b5612);
-    return kind_ == Kind::Quick ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_60a81272)
-                                : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_65bd903a);
+        return kind_ == Kind::Quick ? L"没有找到快捷短语" : L"没有找到词条";
+    return kind_ == Kind::Quick ? L"还没有快捷短语，可用「新增短语」添加" : L"还没有添加过词条，可用「新增词条」添加";
 }
 
 void DictionaryPanel::RenderRows()
@@ -1880,7 +1830,7 @@ void DictionaryPanel::OnResponse(const Json &message)
         {
             total_ = 0;
             hasMore_ = false;
-            status_->SetText(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_6fbfd825));
+            status_->SetText(L"查询失败，请重试");
         }
         SyncPager();
     }
@@ -1900,8 +1850,7 @@ void DictionaryPanel::OnResponse(const Json &message)
     {
         std::wstring text = message.contains("message") && message["message"].is_string()
                                 ? Widen(message["message"].get<std::string>())
-                                : (ok ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_3c5be5f2)
-                                      : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_09e424b5));
+                                : (ok ? L"操作成功" : L"操作失败");
         if (kind_ == Kind::Dictionary && context.action != "query" && context.dictionary != dictionary_)
         {
             const std::wstring label = DictionaryLabel(context.dictionary);

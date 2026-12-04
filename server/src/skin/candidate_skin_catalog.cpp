@@ -1,5 +1,4 @@
 #include "skin/candidate_skin_catalog.h"
-#include "msime_i18n/i18n.h"
 
 #include <toml++/toml.h>
 
@@ -261,7 +260,7 @@ bool ReadLayoutOverrides(const toml::table &parent, const std::string &where, st
         const auto *table = node->as_table();
         if (!table)
         {
-            SetError(error, name + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_a18e1197)));
+            SetError(error, name + " 必须是表");
             return false;
         }
         if (!read(*table, std::string_view(key) == "horizontal", name))
@@ -532,21 +531,18 @@ bool ReadBorderImage(const toml::table &table, const BorderImage *base, BorderIm
     }
     if (table.contains("source") && (!ReadResource(table, "source", out.source) || !IsAnimatableImagePath(out.source)))
     {
-        SetError(error,
-                 std::string(where) + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_99bdf5da)));
+        SetError(error, std::string(where) + ".source 无效（需为 .png、.apng、.gif 或 .webp）");
         return false;
     }
     if (out.source.empty())
     {
-        SetError(error,
-                 std::string(where) + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_9fba5922)));
+        SetError(error, std::string(where) + " 缺少 source");
         return false;
     }
     if (table.contains("light_source") &&
         (!ReadResource(table, "light_source", out.lightSource) || !IsAnimatableImagePath(out.lightSource)))
     {
-        SetError(error,
-                 std::string(where) + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_e5058c17)));
+        SetError(error, std::string(where) + ".light_source 无效（需为 .png、.apng、.gif 或 .webp）");
         return false;
     }
     if (table.contains("slice_dip"))
@@ -554,15 +550,13 @@ bool ReadBorderImage(const toml::table &table, const BorderImage *base, BorderIm
         out.sliceDip.clear();
         if (!ReadBoxValues(table, "slice_dip", out.sliceDip))
         {
-            SetError(error,
-                     std::string(where) + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_166cc14c)));
+            SetError(error, std::string(where) + ".slice_dip 必须是 1、2 或 4 个 0–500 的数值");
             return false;
         }
     }
     if (out.sliceDip.empty())
     {
-        SetError(error,
-                 std::string(where) + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_8bb74fbf)));
+        SetError(error, std::string(where) + " 缺少 slice_dip");
         return false;
     }
     if (table.contains("stretch_dip"))
@@ -570,8 +564,7 @@ bool ReadBorderImage(const toml::table &table, const BorderImage *base, BorderIm
         out.stretchDip.clear();
         if (!ReadBoxValues(table, "stretch_dip", out.stretchDip))
         {
-            SetError(error,
-                     std::string(where) + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_014a79c7)));
+            SetError(error, std::string(where) + ".stretch_dip 必须是 1、2 或 4 个 0–500 的数值");
             return false;
         }
     }
@@ -580,16 +573,14 @@ bool ReadBorderImage(const toml::table &table, const BorderImage *base, BorderIm
         out.widthDip.clear();
         if (!ReadBoxValues(table, "width_dip", out.widthDip))
         {
-            SetError(error,
-                     std::string(where) + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_25d558c4)));
+            SetError(error, std::string(where) + ".width_dip 必须是 1、2 或 4 个 0–500 的数值");
             return false;
         }
     }
     std::optional<bool> fill;
     if (!ReadOptionalBool(table, "fill", fill))
     {
-        SetError(error,
-                 std::string(where) + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_4ca23c6c)));
+        SetError(error, std::string(where) + ".fill 必须是 true 或 false");
         return false;
     }
     if (fill)
@@ -598,8 +589,7 @@ bool ReadBorderImage(const toml::table &table, const BorderImage *base, BorderIm
     }
     if (!ReadBorderImageRepeat(table, out))
     {
-        SetError(error,
-                 std::string(where) + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_1faff9e0)));
+        SetError(error, std::string(where) + ".repeat 必须是 stretch、repeat、round 或 space，1 个或 2 个值");
         return false;
     }
     return true;
@@ -656,7 +646,7 @@ bool ReadDecorationCandidate(const toml::table &decoration, Package &package, st
     std::optional<bool> enabled;
     if (!ReadOptionalBool(decoration, "candidate_overlay", enabled))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_4ac2062b));
+        SetError(error, "candidate_window.decoration.candidate_overlay 必须是 true 或 false");
         return false;
     }
     if (!enabled.value_or(false))
@@ -671,36 +661,40 @@ bool ReadDecorationCandidate(const toml::table &decoration, Package &package, st
         !ReadOptionalBounded(decoration, "candidate_overlay_min_font_size_dip", 200.0, minFontSize) ||
         (fontSize && *fontSize <= 0.0) || (minFontSize && *minFontSize <= 0.0))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_5c69ef52));
+        SetError(error, "candidate_window.decoration 的 candidate_overlay_font_size_dip 与 "
+                        "candidate_overlay_min_font_size_dip 必须是大于 0、不超过 200 的数值");
         return false;
     }
     if (!ReadOptionalBounded(decoration, "candidate_overlay_max_width_dip", 2000.0, maxWidth))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_ad6f5c64));
+        SetError(error, "candidate_window.decoration.candidate_overlay_max_width_dip 必须是 0–2000 的数值");
         return false;
     }
     if (!ReadCssColor(decoration, "candidate_overlay_color", overlay.color))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_63825274));
+        SetError(error, "candidate_window.decoration.candidate_overlay_color 无效");
         return false;
     }
     if (!ReadEnum(decoration, "candidate_overlay_align_h", {"left", "center", "right"}, overlay.alignH) ||
         !ReadEnum(decoration, "candidate_overlay_align_v", {"top", "center", "bottom"}, overlay.alignV))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_58339f93));
+        SetError(error, "candidate_window.decoration 的 candidate_overlay_align_h 只能是 left、center 或 right，"
+                        "candidate_overlay_align_v 只能是 top、center 或 bottom");
         return false;
     }
     if (!ReadSignedNumber(decoration, "candidate_overlay_offset_x_dip", kDecorationOffsetLimitDip,
                           overlay.offsetXDip) ||
         !ReadSignedNumber(decoration, "candidate_overlay_offset_y_dip", kDecorationOffsetLimitDip, overlay.offsetYDip))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_76ce692e));
+        SetError(error,
+                 "candidate_window.decoration 的 candidate_overlay_offset_x_dip / candidate_overlay_offset_y_dip "
+                 "必须在 -2000–2000 之间");
         return false;
     }
     std::optional<bool> stripBadge;
     if (!ReadOptionalBool(decoration, "candidate_overlay_strip_badge", stripBadge))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_7bc9a4fc));
+        SetError(error, "candidate_window.decoration.candidate_overlay_strip_badge 必须是 true 或 false");
         return false;
     }
     if (const toml::node *indexNode = decoration.get("candidate_overlay_index"))
@@ -708,7 +702,7 @@ bool ReadDecorationCandidate(const toml::table &decoration, Package &package, st
         const auto *index = indexNode->as_integer();
         if (!index || index->get() < 0 || index->get() > 100)
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_900d76f1));
+            SetError(error, "candidate_window.decoration.candidate_overlay_index 必须是 0–100 的整数");
             return false;
         }
         overlay.index = static_cast<int>(index->get());
@@ -734,19 +728,19 @@ bool ReadToolbarButtonLook(const toml::table &table, const std::string &where, T
         !ReadOptionalBounded(table, "height_dip", 500.0, button.heightDip) ||
         (button.widthDip && *button.widthDip <= 0.0) || (button.heightDip && *button.heightDip <= 0.0))
     {
-        SetError(error, where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_6812acde)));
+        SetError(error, where + " 的 width_dip / height_dip 必须是大于 0、不超过 500 的数值");
         return false;
     }
     if (!ReadOptionalBounded(table, "icon_size_dip", 500.0, button.iconSizeDip) ||
         (button.iconSizeDip && *button.iconSizeDip <= 0.0))
     {
-        SetError(error, where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_9f867070)));
+        SetError(error, where + ".icon_size_dip 必须是大于 0、不超过 500 的数值");
         return false;
     }
     if (table.contains("background") &&
         (!ReadString(table, "background", button.background, 256, true) || !IsToolbarImagePath(button.background)))
     {
-        SetError(error, where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_ef307ba6)));
+        SetError(error, where + ".background 无效（需为皮肤目录里的 .png、.apng、.gif 或 .webp）");
         return false;
     }
     return true;
@@ -760,19 +754,19 @@ bool ReadToolbarButton(const toml::node &node, const std::string &key, const std
     const auto *table = node.as_table();
     if (!table)
     {
-        SetError(error, where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_a18e1197)));
+        SetError(error, where + " 必须是表");
         return false;
     }
     ToolbarButton button;
     if (!ReadOptionalBool(*table, "visible", button.visible))
     {
-        SetError(error, where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_13c95210)));
+        SetError(error, where + ".visible 必须是 true 或 false");
         return false;
     }
     if (!ReadOptionalBounded(*table, "x_dip", 2000.0, button.xDip) ||
         !ReadOptionalBounded(*table, "y_dip", 2000.0, button.yDip))
     {
-        SetError(error, where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_24658785)));
+        SetError(error, where + " 的 x_dip / y_dip 必须是 0–2000 的数值");
         return false;
     }
     if (!ReadToolbarButtonLook(*table, where, button, error))
@@ -782,7 +776,7 @@ bool ReadToolbarButton(const toml::node &node, const std::string &key, const std
     if (table->contains("image") &&
         (!ReadString(*table, "image", button.image, 256, true) || !IsToolbarImagePath(button.image)))
     {
-        SetError(error, where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_3a805f4d)));
+        SetError(error, where + ".image 无效（需为皮肤目录里的 .png、.apng、.gif 或 .webp）");
         return false;
     }
     if (const toml::node *imagesNode = table->get("images"))
@@ -790,12 +784,12 @@ bool ReadToolbarButton(const toml::node &node, const std::string &key, const std
         const auto *images = imagesNode->as_table();
         if (!images)
         {
-            SetError(error, where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_eb66bb4c)));
+            SetError(error, where + ".images 必须是表");
             return false;
         }
         if (states.empty())
         {
-            SetError(error, where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_ddf49802)));
+            SetError(error, where + " 没有状态之分，只能写 image，不能写 images");
             return false;
         }
         for (const auto &[stateKey, pathNode] : *images)
@@ -804,15 +798,12 @@ bool ReadToolbarButton(const toml::node &node, const std::string &key, const std
             const auto *path = pathNode.as_string();
             if (!path || !IsToolbarImagePath(path->get()))
             {
-                SetError(error, where + ".images." + state +
-                                    std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_590afdd9)));
+                SetError(error, where + ".images." + state + " 无效（需为皮肤目录里的 .png、.apng、.gif 或 .webp）");
                 return false;
             }
             if (std::find(states.begin(), states.end(), state) == states.end())
             {
-                package.notices.push_back(
-                    where + std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_b25dbd3d)) + state +
-                    std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_f3cdc303)));
+                package.notices.push_back(where + ".images 里的 " + state + " 不是这个按钮的状态，已忽略");
                 continue;
             }
             button.images[state] = path->get();
@@ -828,7 +819,7 @@ bool ReadToolbarButtonFlow(const toml::node &node, Package &package, std::string
     const auto *table = node.as_table();
     if (!table)
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_f895a28e));
+        SetError(error, "toolbar.button_flow 必须是表");
         return false;
     }
     ToolbarButtonFlow flow;
@@ -836,17 +827,17 @@ bool ReadToolbarButtonFlow(const toml::node &node, Package &package, std::string
     if (!ReadSignedNumber(*table, "x_dip", 2000.0, flow.xDip) ||
         !ReadSignedNumber(*table, "y_dip", 2000.0, flow.yDip) || flow.xDip < 0.0 || flow.yDip < 0.0)
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_26c8de80));
+        SetError(error, "toolbar.button_flow 的 x_dip / y_dip 必须是 0–2000 的数值");
         return false;
     }
     if (!ReadEnum(*table, "direction", {"horizontal", "vertical"}, direction))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_42844f18));
+        SetError(error, "toolbar.button_flow.direction 只能是 horizontal 或 vertical");
         return false;
     }
     if (!ReadSignedNumber(*table, "gap_dip", 500.0, flow.gapDip) || flow.gapDip < 0.0)
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_47b609fc));
+        SetError(error, "toolbar.button_flow.gap_dip 必须是 0–500 的数值");
         return false;
     }
     flow.vertical = direction == "vertical";
@@ -859,13 +850,13 @@ bool ReadToolbarImageMode(const toml::table &toolbar, Package &package, std::str
 {
     if (!ReadEnum(toolbar, "mode", {"bar", "image"}, package.toolbarMode))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_be5c10f9));
+        SetError(error, "toolbar.mode 只能是 bar 或 image");
         return false;
     }
     if (toolbar.contains("image") &&
         (!ReadString(toolbar, "image", package.toolbarImage, 256, true) || !IsToolbarImagePath(package.toolbarImage)))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_4fb669ac));
+        SetError(error, "toolbar.image 无效（需为皮肤目录里的 .png、.apng、.gif 或 .webp）");
         return false;
     }
     std::optional<double> width;
@@ -873,7 +864,7 @@ bool ReadToolbarImageMode(const toml::table &toolbar, Package &package, std::str
     if (!ReadOptionalBounded(toolbar, "image_width_dip", 2000.0, width) ||
         !ReadOptionalBounded(toolbar, "image_height_dip", 2000.0, height))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_396a07ef));
+        SetError(error, "toolbar.image_width_dip / image_height_dip 必须是 0–2000 的数值");
         return false;
     }
     package.toolbarImageWidthDip = width.value_or(0.0);
@@ -883,7 +874,7 @@ bool ReadToolbarImageMode(const toml::table &toolbar, Package &package, std::str
         const auto *buttons = buttonsNode->as_table();
         if (!buttons)
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_e0c68956));
+            SetError(error, "toolbar.buttons 必须是表");
             return false;
         }
         for (const auto &[keyNode, value] : *buttons)
@@ -892,9 +883,7 @@ bool ReadToolbarImageMode(const toml::table &toolbar, Package &package, std::str
             const std::vector<std::string> *states = ToolbarButtonStates(key);
             if (!states)
             {
-                package.notices.push_back(std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_e95fa396)) +
-                                          key +
-                                          std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_3a43e58d)));
+                package.notices.push_back("没有 toolbar.buttons." + key + " 这个按钮，已忽略");
                 continue;
             }
             if (!ReadToolbarButton(value, key, *states, package, error))
@@ -908,7 +897,7 @@ bool ReadToolbarImageMode(const toml::table &toolbar, Package &package, std::str
         const auto *defaults = defaultsNode->as_table();
         if (!defaults)
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_e8983af0));
+            SetError(error, "toolbar.button_defaults 必须是表");
             return false;
         }
         if (!ReadToolbarButtonLook(*defaults, "toolbar.button_defaults", package.toolbarButtonDefaults, error))
@@ -928,14 +917,15 @@ bool ReadToolbarImageMode(const toml::table &toolbar, Package &package, std::str
         if (!package.toolbarImage.empty() || !package.toolbarButtons.empty() || package.toolbarButtonFlow ||
             toolbar.contains("button_defaults"))
         {
-            package.notices.push_back(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_c9c27065));
+            package.notices.push_back(
+                "toolbar 的 image、buttons、button_defaults 与 button_flow 只在 mode = \"image\" 时生效，已忽略");
         }
         return true;
     }
     // 渲染端按这两个尺寸开窗口，不去读图片的像素大小。
     if (package.toolbarImage.empty() || package.toolbarImageWidthDip <= 0.0 || package.toolbarImageHeightDip <= 0.0)
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_5669f2cb));
+        SetError(error, "toolbar.mode = \"image\" 需要同时写 image、image_width_dip 与 image_height_dip");
         return false;
     }
     // 没有 button_flow 时，坐标不全的按钮没地方放。
@@ -946,7 +936,7 @@ bool ReadToolbarImageMode(const toml::table &toolbar, Package &package, std::str
             if (button.xDip.has_value() != button.yDip.has_value())
             {
                 package.notices.push_back("toolbar.buttons." + key +
-                                          msime::i18n::tr(msime::i18n::StringId::backend_skin_s_9cbad6f1));
+                                          " 只写了 x_dip、y_dip 其中一个，又没有 button_flow，这个按钮不会显示");
             }
         }
     }
@@ -1039,24 +1029,24 @@ bool ReadLook(const toml::table &root, Package &package, std::string *error)
             const double radius = BoundedNumber(*window, "corner_radius_dip", 32.0);
             if (radius < 0.0)
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_6ed2ddf8));
+                SetError(error, "candidate_window.corner_radius_dip 超出范围");
                 return false;
             }
             package.cornerRadiusDip = radius;
         }
         if (!ReadOptionalBounded(*window, "border_width_dip", 4.0, package.borderWidthDip))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_60d2f98d));
+            SetError(error, "candidate_window.border_width_dip 超出范围");
             return false;
         }
         if (!ReadOptionalBounded(*window, "item_corner_radius_dip", 16.0, package.itemCornerRadiusDip))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_ef22dc8c));
+            SetError(error, "candidate_window.item_corner_radius_dip 超出范围");
             return false;
         }
         if (!ReadEnum(*window, "shadow", {"none", "soft", "strong"}, package.shadow))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_5265c390));
+            SetError(error, "candidate_window.shadow 只能是 none、soft 或 strong");
             return false;
         }
         if (const toml::node *rowsNode = window->get("expand_rows"))
@@ -1064,7 +1054,7 @@ bool ReadLook(const toml::table &root, Package &package, std::string *error)
             const auto *rows = rowsNode->as_integer();
             if (!rows || rows->get() < kMinExpandRows || rows->get() > kMaxExpandRows)
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_fa563413));
+                SetError(error, "candidate_window.expand_rows 必须是 2–8 的整数");
                 return false;
             }
             package.expandRows = static_cast<int>(rows->get());
@@ -1076,7 +1066,7 @@ bool ReadLook(const toml::table &root, Package &package, std::string *error)
             (horizontal && !ReadGeometry(*horizontal->as_table(), package.horizontalGeometry)) ||
             (vertical && !ReadGeometry(*vertical->as_table(), package.verticalGeometry)))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_db2a89a8));
+            SetError(error, "candidate_window 的版式数值无效");
             return false;
         }
     }
@@ -1084,7 +1074,7 @@ bool ReadLook(const toml::table &root, Package &package, std::string *error)
     if (candidate && (!ReadColors((*candidate)["dark"].as_table(), package.dark) ||
                       !ReadColors((*candidate)["light"].as_table(), package.light)))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_a4f730bc));
+        SetError(error, "candidate 配色无效");
         return false;
     }
     if (const toml::node *toolbarNode = root.get("toolbar"))
@@ -1093,7 +1083,7 @@ bool ReadLook(const toml::table &root, Package &package, std::string *error)
         if (!toolbar || !ReadToolbarColors(toolbar->get("dark"), package.toolbarDark) ||
             !ReadToolbarColors(toolbar->get("light"), package.toolbarLight))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_e017d2ad));
+            SetError(error, "toolbar 配色无效");
             return false;
         }
         if (toolbar->contains("corner_radius_dip"))
@@ -1101,14 +1091,14 @@ bool ReadLook(const toml::table &root, Package &package, std::string *error)
             const double radius = BoundedNumber(*toolbar, "corner_radius_dip", 32.0);
             if (radius < 0.0)
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_fa12aa3f));
+                SetError(error, "toolbar.corner_radius_dip 超出范围");
                 return false;
             }
             package.toolbarCornerRadiusDip = radius;
         }
         if (!ReadOptionalBounded(*toolbar, "icon_corner_radius_dip", 16.0, package.toolbarIconCornerRadiusDip))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_9c8fed12));
+            SetError(error, "toolbar.icon_corner_radius_dip 超出范围");
             return false;
         }
     }
@@ -1126,17 +1116,17 @@ bool ReadSwitches(const toml::table &root, DefaultSkin &skin, std::string *error
     const auto *window = windowNode->as_table();
     if (!window || !ReadOptionalBool(*window, "page_arrows", skin.pageArrows))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_099f598a));
+        SetError(error, "candidate_window.page_arrows 必须是 true 或 false");
         return false;
     }
     if (!ReadOptionalBool(*window, "fit_content", skin.fitContent))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_4d5bc441));
+        SetError(error, "candidate_window.fit_content 必须是 true 或 false");
         return false;
     }
     if (!ReadOptionalBool(*window, "expand_panel", skin.expandPanel))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_ce592900));
+        SetError(error, "candidate_window.expand_panel 必须是 true 或 false");
         return false;
     }
     return true;
@@ -1378,7 +1368,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
 {
     if (!IsSafeId(id) || IsBuiltIn(id) || id == kDefaultSkinsFolder)
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_5d9ea8ee));
+        SetError(error, "目录名不是有效的外部皮肤 ID");
         return std::nullopt;
     }
     const std::filesystem::path directory = skinsRoot / std::filesystem::u8path(id);
@@ -1388,14 +1378,14 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
         const std::optional<toml::table> parsed = ParseManifest(manifest);
         if (!parsed)
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_4b49f78d));
+            SetError(error, "缺少或无法解析 skin.toml");
             return std::nullopt;
         }
         const toml::table &root = *parsed;
         const int schemaVersion = static_cast<int>(root["schema_version"].value_or(0));
         if (schemaVersion != 1 && schemaVersion != 2)
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_4a6eb86a));
+            SetError(error, "仅支持 schema_version 1 或 2");
             return std::nullopt;
         }
         Package package;
@@ -1408,13 +1398,13 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             !ReadString(root, "base", package.base, 32, true) ||
             (!IsBuiltIn(package.base) && !FindSharedBase(package.base) && !IsCanvasBase(package.base)))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_a519eb08));
+            SetError(error, "manifest 的基本信息无效");
             return std::nullopt;
         }
         // canvas 没有自己的面板，只有 v2 的九宫格与挂件能让它可见；v1 皮肤用它只会得到一张透明卡片。
         if (IsCanvasBase(package.base) && schemaVersion < 2)
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_d5d8fde3));
+            SetError(error, "base = \"canvas\" 只能用于 schema_version = 2 的皮肤");
             return std::nullopt;
         }
         // 九宫格、挂件和几处内边距只在 canvas 上生效，其他 base 的卡片几何与它们互相打架：这种皮肤仍可使用，按 v1
@@ -1430,13 +1420,13 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
         if (!supports || !ReadEnumArray(*supports, "layouts", {"horizontal", "vertical"}, package.layouts) ||
             !ReadEnumArray(*supports, "themes", {"dark", "light"}, package.themes))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_6f7126a5));
+            SetError(error, "supports.layouts 或 supports.themes 无效");
             return std::nullopt;
         }
         const auto *window = root["candidate_window"].as_table();
         if (!window)
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_c2708607));
+            SetError(error, "缺少 candidate_window");
             return std::nullopt;
         }
         if (schemaVersion >= 2 && !IsCanvasBase(package.base))
@@ -1453,8 +1443,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             }
             if (!ignored.empty())
             {
-                package.notices.push_back(ignored +
-                                          std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_56e5d9ca)));
+                package.notices.push_back(ignored + " 只在 base = \"canvas\" 时生效，已忽略");
             }
         }
         // 与 horizontal / vertical 子表同一个读法（数值或 "Nem"）。数值写法记进老字段；
@@ -1462,7 +1451,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
         std::optional<Length> minWidth;
         if (!ReadLength(*window, "min_width_dip", 1000.0, 10.0, minWidth))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_298a8aad));
+            SetError(error, "candidate_window.min_width_dip 超出范围");
             return std::nullopt;
         }
         if (minWidth && !minWidth->em)
@@ -1477,21 +1466,21 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 !ReadResource(*decoration, "image", package.decorationImage) ||
                 !ReadEnum(*decoration, "align", {"left", "center", "right"}, package.decorationAlign))
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_b7c566c4));
+                SetError(error, "candidate_window.decoration 无效");
                 return std::nullopt;
             }
             // layouts 可选：不写时横竖都画。
             if (decoration->contains("layouts") &&
                 !ReadEnumArray(*decoration, "layouts", {"horizontal", "vertical"}, package.decorationLayouts))
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_8675c16c));
+                SetError(error, "candidate_window.decoration.layouts 只能是 horizontal 或 vertical");
                 return std::nullopt;
             }
             package.decorationTopDip = BoundedNumber(*decoration, "top_inset_dip", 500.0);
             package.decorationWidthDip = BoundedNumber(*decoration, "width_dip", 1000.0);
             if (package.decorationTopDip <= 0.0 || package.decorationWidthDip <= 0.0)
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_3ca242dd));
+                SetError(error, "candidate_window.decoration 尺寸无效");
                 return std::nullopt;
             }
             if (!ReadDecorationCandidate(*decoration, package, error))
@@ -1501,27 +1490,27 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
         }
         if (!ReadEnum(*window, "backdrop", {"none", "acrylic", "mica"}, package.backdrop))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_58741776));
+            SetError(error, "candidate_window.backdrop 只能是 none、acrylic 或 mica");
             return std::nullopt;
         }
         if (!ReadFontFamily(*window, "font_family", package.fontFamily))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_0b2ce4ff));
+            SetError(error, "candidate_window.font_family 无效");
             return std::nullopt;
         }
         if (!ReadOptionalBool(*window, "page_arrows", package.pageArrows))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_099f598a));
+            SetError(error, "candidate_window.page_arrows 必须是 true 或 false");
             return std::nullopt;
         }
         if (!ReadOptionalBool(*window, "fit_content", package.fitContent))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_4d5bc441));
+            SetError(error, "candidate_window.fit_content 必须是 true 或 false");
             return std::nullopt;
         }
         if (!ReadOptionalBool(*window, "expand_panel", package.expandPanel))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_ce592900));
+            SetError(error, "candidate_window.expand_panel 必须是 true 或 false");
             return std::nullopt;
         }
         if (const toml::node *backgroundNode = window->get("background"))
@@ -1531,7 +1520,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 !ReadResource(*background, "image", package.backgroundImage) ||
                 !ReadEnum(*background, "fit", {"cover", "contain", "stretch"}, package.backgroundFit))
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_ee188fbc));
+                SetError(error, "candidate_window.background 无效");
                 return std::nullopt;
             }
             if (background->contains("opacity"))
@@ -1539,7 +1528,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 package.backgroundOpacity = BoundedNumber(*background, "opacity", 1.0);
                 if (package.backgroundOpacity < 0.0)
                 {
-                    SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_3d6c1e79));
+                    SetError(error, "candidate_window.background.opacity 超出范围");
                     return std::nullopt;
                 }
             }
@@ -1552,7 +1541,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 BorderImage bi;
                 if (!borderImageTable)
                 {
-                    SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_2f781a04));
+                    SetError(error, "candidate_window.border_image 必须是表");
                     return std::nullopt;
                 }
                 if (!ReadBorderImage(*borderImageTable, nullptr, bi, error, "candidate_window.border_image"))
@@ -1589,7 +1578,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 const auto *insetsTable = insetsNode->as_table();
                 if (!insetsTable)
                 {
-                    SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_499f5ae1));
+                    SetError(error, "candidate_window.content_insets_dip 必须是表");
                     return std::nullopt;
                 }
                 InsetsDip insets;
@@ -1599,7 +1588,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 insets.left = BoundedNumber(*insetsTable, "left", 500.0);
                 if (insets.top < 0.0 || insets.right < 0.0 || insets.bottom < 0.0 || insets.left < 0.0)
                 {
-                    SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_48a70540));
+                    SetError(error, "candidate_window.content_insets_dip 数值超出范围");
                     return std::nullopt;
                 }
                 package.contentInsetsDip = insets;
@@ -1608,7 +1597,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 std::optional<bool> clamp;
                 if (!ReadOptionalBool(*insetsTable, "clamp_to_border", clamp))
                 {
-                    SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_9a933a71));
+                    SetError(error, "candidate_window.content_insets_dip.clamp_to_border 必须是 true 或 false");
                     return std::nullopt;
                 }
                 if (clamp)
@@ -1623,15 +1612,13 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         InsetsDip override;
                         if (!ReadInsetsOverride(table, insets, 200.0, 500.0, override))
                         {
-                            SetError(error, where + std::string(msime::i18n::tr(
-                                                        msime::i18n::StringId::backend_skin_s_d1cb22f1)));
+                            SetError(error, where + " 数值超出范围");
                             return false;
                         }
                         std::optional<bool> clampOverride;
                         if (!ReadOptionalBool(table, "clamp_to_border", clampOverride))
                         {
-                            SetError(error, where + std::string(msime::i18n::tr(
-                                                        msime::i18n::StringId::backend_skin_s_673d73bd)));
+                            SetError(error, where + ".clamp_to_border 必须是 true 或 false");
                             return false;
                         }
                         (horizontal ? package.contentInsetsDipHorizontal : package.contentInsetsDipVertical) = override;
@@ -1647,7 +1634,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
 
             if (!ReadOptionalBounded(*window, "line_gap_dip", 100.0, package.lineGapDip))
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_d6de49c9));
+                SetError(error, "candidate_window.line_gap_dip 超出范围");
                 return std::nullopt;
             }
 
@@ -1656,7 +1643,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 const auto *outerTable = outerNode->as_table();
                 if (!outerTable)
                 {
-                    SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_7b66e088));
+                    SetError(error, "candidate_window.outer_insets_dip 必须是表");
                     return std::nullopt;
                 }
                 InsetsDip outer;
@@ -1666,7 +1653,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 outer.left = BoundedNumber(*outerTable, "left", 500.0);
                 if (outer.top < 0.0 || outer.right < 0.0 || outer.bottom < 0.0 || outer.left < 0.0)
                 {
-                    SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_c70976f3));
+                    SetError(error, "candidate_window.outer_insets_dip 数值超出范围");
                     return std::nullopt;
                 }
                 package.outerInsetsDip = outer;
@@ -1677,8 +1664,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         InsetsDip override;
                         if (!ReadInsetsOverride(table, outer, 500.0, 500.0, override))
                         {
-                            SetError(error, where + std::string(msime::i18n::tr(
-                                                        msime::i18n::StringId::backend_skin_s_d1cb22f1)));
+                            SetError(error, where + " 数值超出范围");
                             return false;
                         }
                         (horizontal ? package.outerInsetsDipHorizontal : package.outerInsetsDipVertical) = override;
@@ -1695,12 +1681,12 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 const auto *decorationsArr = decorationsNode->as_array();
                 if (!decorationsArr)
                 {
-                    SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_924b0a94));
+                    SetError(error, "candidate_window.decorations 必须是数组");
                     return std::nullopt;
                 }
                 if (decorationsArr->size() > kMaxFreeDecorations)
                 {
-                    SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_8c767a33));
+                    SetError(error, "candidate_window.decorations 最多 32 层");
                     return std::nullopt;
                 }
                 for (const auto &decNode : *decorationsArr)
@@ -1710,7 +1696,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                     if (!decTable || !decTable->contains("image") || !ReadResource(*decTable, "image", dec.image) ||
                         !IsAnimatableImagePath(dec.image))
                     {
-                        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_c0b57632));
+                        SetError(error, "candidate_window.decorations.image 无效（需为 .png、.apng、.gif 或 .webp）");
                         return std::nullopt;
                     }
                     if (decTable->contains("anchor") &&
@@ -1719,21 +1705,22 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                                    "bottom", "center"},
                                   dec.anchor))
                     {
-                        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_ed7c4caa));
+                        SetError(error, "candidate_window.decorations.anchor 无效");
                         return std::nullopt;
                     }
                     // 可选：只在横排或竖排显示，不写则两种排布都显示。
                     if (decTable->contains("layouts") &&
                         !ReadEnumArray(*decTable, "layouts", {"horizontal", "vertical"}, dec.layouts))
                     {
-                        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_03ae3ded));
+                        SetError(error, "candidate_window.decorations.layouts 必须是 horizontal / vertical 的数组");
                         return std::nullopt;
                     }
                     // offset_x_dip、offset_y_dip、z_index 可选；写了就必须是范围内的数（z_index 为整数）。
                     if (!ReadSignedNumber(*decTable, "offset_x_dip", kDecorationOffsetLimitDip, dec.offsetXDip) ||
                         !ReadSignedNumber(*decTable, "offset_y_dip", kDecorationOffsetLimitDip, dec.offsetYDip))
                     {
-                        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_707568eb));
+                        SetError(error, "candidate_window.decorations 的 offset_x_dip / offset_y_dip 必须在 "
+                                        "-2000–2000 之间");
                         return std::nullopt;
                     }
                     if (const toml::node *zNode = decTable->get("z_index"))
@@ -1742,7 +1729,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         if (!zValue || zValue->get() < -kDecorationZIndexLimit ||
                             zValue->get() > kDecorationZIndexLimit)
                         {
-                            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_1935fe7b));
+                            SetError(error, "candidate_window.decorations.z_index 必须是 -1000–1000 的整数");
                             return std::nullopt;
                         }
                         dec.zIndex = static_cast<int>(zValue->get());
@@ -1751,7 +1738,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                     dec.heightDip = BoundedNumber(*decTable, "height_dip", 2000.0);
                     if (dec.widthDip <= 0.0 || dec.heightDip <= 0.0)
                     {
-                        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_1a51a7aa));
+                        SetError(error, "candidate_window.decorations 的 width_dip 与 height_dip 必须大于 0");
                         return std::nullopt;
                     }
                     package.freeDecorations.push_back(dec);
@@ -1775,13 +1762,13 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
         if (!package.decorationImage.empty() &&
             !std::filesystem::is_regular_file(directory / std::filesystem::u8path(package.decorationImage), ec))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_b91362b4));
+            SetError(error, "找不到 candidate_window.decoration.image 文件");
             return std::nullopt;
         }
         if (!package.backgroundImage.empty() &&
             !std::filesystem::is_regular_file(directory / std::filesystem::u8path(package.backgroundImage), ec))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_7e35fd16));
+            SetError(error, "找不到 candidate_window.background.image 文件");
             return std::nullopt;
         }
         // 共用那份和横排 / 竖排覆盖用同一套检查，覆盖表换了图也要确认文件在。
@@ -1802,14 +1789,12 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             };
             if (missing((*image)->source))
             {
-                SetError(error, std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_87b7fe95)) + where +
-                                    std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_7ea6d495)));
+                SetError(error, std::string("找不到 ") + where + ".source 文件");
                 return std::nullopt;
             }
             if (missing((*image)->lightSource))
             {
-                SetError(error, std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_87b7fe95)) + where +
-                                    std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_7217d700)));
+                SetError(error, std::string("找不到 ") + where + ".light_source 文件");
                 return std::nullopt;
             }
         }
@@ -1818,7 +1803,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             if (!dec.image.empty() &&
                 !std::filesystem::is_regular_file(directory / std::filesystem::u8path(dec.image), ec))
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_72267109));
+                SetError(error, "找不到 candidate_window.decorations.image 文件");
                 return std::nullopt;
             }
         }
@@ -1830,36 +1815,31 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             };
             if (!exists(package.toolbarImage))
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_45e6c77a));
+                SetError(error, "找不到 toolbar.image 文件");
                 return std::nullopt;
             }
             if (!package.toolbarButtonDefaults.background.empty() && !exists(package.toolbarButtonDefaults.background))
             {
-                SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_d3840766));
+                SetError(error, "找不到 toolbar.button_defaults.background 文件");
                 return std::nullopt;
             }
             for (const auto &[key, button] : package.toolbarButtons)
             {
                 if (!button.image.empty() && !exists(button.image))
                 {
-                    SetError(error, std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_fcd043d9)) + key +
-                                        std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_54b1b784)));
+                    SetError(error, "找不到 toolbar.buttons." + key + ".image 文件");
                     return std::nullopt;
                 }
                 if (!button.background.empty() && !exists(button.background))
                 {
-                    SetError(error, std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_fcd043d9)) + key +
-                                        std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_db5c1579)));
+                    SetError(error, "找不到 toolbar.buttons." + key + ".background 文件");
                     return std::nullopt;
                 }
                 for (const auto &[state, path] : button.images)
                 {
                     if (!exists(path))
                     {
-                        SetError(error,
-                                 std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_fcd043d9)) + key +
-                                     ".images." + state +
-                                     std::string(msime::i18n::tr(msime::i18n::StringId::backend_skin_s_58d713db)));
+                        SetError(error, "找不到 toolbar.buttons." + key + ".images." + state + " 文件");
                         return std::nullopt;
                     }
                 }
@@ -1873,12 +1853,12 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
     }
     catch (const toml::parse_error &)
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_4b49f78d));
+        SetError(error, "缺少或无法解析 skin.toml");
         return std::nullopt;
     }
     catch (const std::exception &)
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_0570f378));
+        SetError(error, "skin.toml 不是有效的 TOML manifest");
         return std::nullopt;
     }
 }
@@ -1922,8 +1902,7 @@ ScanResult Scan(const std::filesystem::path &skinsRoot)
     }
     if (ec)
     {
-        result.issues.push_back(
-            {"skins", msime::i18n::tr(msime::i18n::StringId::backend_skin_s_d4d11de5), Issue::Kind::ScanFailed});
+        result.issues.push_back({"skins", "无法完整读取皮肤目录", Issue::Kind::ScanFailed});
     }
     std::sort(result.packages.begin(), result.packages.end(),
               [](const Package &a, const Package &b) { return a.name < b.name; });
@@ -1937,7 +1916,7 @@ std::optional<DefaultSkin> LoadDefault(const std::filesystem::path &skinsRoot, c
 {
     if (!IsBuiltIn(id))
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_bf8c7522));
+        SetError(error, "不是内置皮肤 ID");
         return std::nullopt;
     }
     const std::filesystem::path manifest =
@@ -1947,7 +1926,7 @@ std::optional<DefaultSkin> LoadDefault(const std::filesystem::path &skinsRoot, c
         const std::optional<toml::table> parsed = ParseManifest(manifest);
         if (!parsed)
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_4b49f78d));
+            SetError(error, "缺少或无法解析 skin.toml");
             return std::nullopt;
         }
         const toml::table &root = *parsed;
@@ -1956,7 +1935,7 @@ std::optional<DefaultSkin> LoadDefault(const std::filesystem::path &skinsRoot, c
             !ReadString(root, "name", skin.name, 80, false) ||
             !ReadString(root, "description", skin.description, 500, false))
         {
-            SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_a519eb08));
+            SetError(error, "manifest 的基本信息无效");
             return std::nullopt;
         }
         if (!ReadSwitches(root, skin, error))
@@ -1967,7 +1946,7 @@ std::optional<DefaultSkin> LoadDefault(const std::filesystem::path &skinsRoot, c
     }
     catch (const std::exception &)
     {
-        SetError(error, msime::i18n::tr(msime::i18n::StringId::backend_skin_s_0570f378));
+        SetError(error, "skin.toml 不是有效的 TOML manifest");
         return std::nullopt;
     }
 }

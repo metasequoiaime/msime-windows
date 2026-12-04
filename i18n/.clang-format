@@ -1,6 +1,0 @@
----
-BasedOnStyle: Microsoft
-IndentWidth: 4
-
-SortIncludes: false
-ColumnLimit: 120

@@ -190,7 +190,6 @@ class CCompositionProcessorEngine
     void ShowAllLanguageBarIcons();
     void HideAllLanguageBarIcons();
     void RefreshLanguageBarIcons();
-    void RefreshLanguageBarTexts();
 
     inline CCandidateRange *GetCandidateListIndexRange()
     {

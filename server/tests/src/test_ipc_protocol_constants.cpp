@@ -75,7 +75,6 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::CancelComposition, 42u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::InsertVoiceText, 43u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::PagingHelpcodeKeysChanged, 44u);
-    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::UiLanguageChanged, 45u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::ZhuyinSchemeChanged, 46u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::ZhuyinCandidateListOpenChanged, 47u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 47u);
@@ -149,10 +148,8 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
             Global::DataFromServerMsgTypeToTsfWorkerThread::CancelComposition);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::PagingHelpcodeKeysChanged >
             Global::DataFromServerMsgTypeToTsfWorkerThread::InsertVoiceText);
-    REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::UiLanguageChanged >
-            Global::DataFromServerMsgTypeToTsfWorkerThread::PagingHelpcodeKeysChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::ZhuyinSchemeChanged >
-            Global::DataFromServerMsgTypeToTsfWorkerThread::UiLanguageChanged);
+            Global::DataFromServerMsgTypeToTsfWorkerThread::PagingHelpcodeKeysChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::ZhuyinCandidateListOpenChanged >
             Global::DataFromServerMsgTypeToTsfWorkerThread::ZhuyinSchemeChanged);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown,

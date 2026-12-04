@@ -1,4 +1,3 @@
-#include "msime_i18n/i18n.h"
 #include "settings/native/native_settings_controls.h"
 
 #include "utils/common_utils.h"
@@ -33,7 +32,6 @@ constexpr size_t kNone = static_cast<size_t>(-1);
 struct FormatEntry
 {
     std::wstring family;
-    std::wstring locale;
     float size = 0.0f;
     DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
     ComPtr<IDWriteTextFormat> format;
@@ -41,20 +39,18 @@ struct FormatEntry
 
 IDWriteTextFormat *GetFormat(const std::wstring &family, float size, DWRITE_FONT_WEIGHT weight)
 {
-    const std::wstring locale = msime::i18n::ActiveDirectWriteLocale();
     static std::vector<FormatEntry> cache;
     for (const auto &entry : cache)
     {
-        if (entry.size == size && entry.weight == weight && entry.family == family && entry.locale == locale)
+        if (entry.size == size && entry.weight == weight && entry.family == family)
             return entry.format.Get();
     }
     IDWriteFactory *factory = DWriteFactory();
     if (!factory)
         return nullptr;
-    FormatEntry entry{family, locale, size, weight, nullptr};
+    FormatEntry entry{family, size, weight, nullptr};
     if (FAILED(factory->CreateTextFormat(family.c_str(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
-                                         DWRITE_FONT_STRETCH_NORMAL, size, locale.c_str(),
-                                         entry.format.GetAddressOf())))
+                                         DWRITE_FONT_STRETCH_NORMAL, size, L"zh-cn", entry.format.GetAddressOf())))
         return nullptr;
     msimeui::ApplyUiFontFallback(factory, entry.format.Get());
     cache.push_back(entry);

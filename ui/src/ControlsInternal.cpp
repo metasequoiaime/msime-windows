@@ -164,12 +164,10 @@ ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const 
         return layout;
     }
 
-    const std::wstring locale = UiLocale();
     ComPtr<IDWriteTextFormat> format;
     struct TextFormatKey
     {
         std::wstring family;
-        std::wstring locale;
         std::vector<std::wstring> fallbackFamilies;
         float size = 0.0f;
         DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
@@ -181,8 +179,8 @@ ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const 
     static std::vector<TextFormatKey> formatCache;
     for (auto &entry : formatCache)
     {
-        if (entry.family == fontFamily && entry.locale == locale && entry.fallbackFamilies == fallbackFamilies &&
-            entry.size == fontSize && entry.weight == fontWeight && entry.textAlignment == textAlignment &&
+        if (entry.family == fontFamily && entry.fallbackFamilies == fallbackFamilies && entry.size == fontSize &&
+            entry.weight == fontWeight && entry.textAlignment == textAlignment &&
             entry.paragraphAlignment == paragraphAlignment && entry.wordWrapping == wordWrapping && entry.format)
         {
             format = entry.format;
@@ -192,12 +190,10 @@ ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const 
     if (!format)
     {
         if (FAILED(factory->CreateTextFormat(fontFamily.c_str(), nullptr, fontWeight, DWRITE_FONT_STYLE_NORMAL,
-                                             DWRITE_FONT_STRETCH_NORMAL, fontSize, locale.c_str(),
-                                             format.GetAddressOf())))
+                                             DWRITE_FONT_STRETCH_NORMAL, fontSize, L"", format.GetAddressOf())))
         {
             if (FAILED(factory->CreateTextFormat(UiFontFallbackFamily(), nullptr, fontWeight, DWRITE_FONT_STYLE_NORMAL,
-                                                 DWRITE_FONT_STRETCH_NORMAL, fontSize, locale.c_str(),
-                                                 format.GetAddressOf())))
+                                                 DWRITE_FONT_STRETCH_NORMAL, fontSize, L"", format.GetAddressOf())))
             {
                 return layout;
             }
@@ -209,7 +205,6 @@ ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const 
         TextFormatKey entry;
         entry.fallbackFamilies = fallbackFamilies;
         entry.family = fontFamily;
-        entry.locale = locale;
         entry.size = fontSize;
         entry.weight = fontWeight;
         entry.textAlignment = textAlignment;

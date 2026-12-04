@@ -1,5 +1,4 @@
 #include "wave_overlay.h"
-#include "msime_i18n/i18n.h"
 #include "mvi_utils.h"
 #include "config/ime_config.h"
 
@@ -84,11 +83,11 @@ bool WaveOverlay::init(HINSTANCE instance, std::function<void(Action)> action_ha
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown **>(&write_factory_))) ||
         FAILED(write_factory_->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-                                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 15.0f,
-                                                msime::i18n::ActiveDirectWriteLocale(), &text_format_)) ||
+                                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 15.0f, L"zh-cn",
+                                                &text_format_)) ||
         FAILED(write_factory_->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-                                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 14.0f,
-                                                msime::i18n::ActiveDirectWriteLocale(), &processing_text_format_)))
+                                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 14.0f, L"zh-cn",
+                                                &processing_text_format_)))
     {
         shutdown();
         return false;
@@ -722,9 +721,7 @@ void WaveOverlay::draw()
 
     if (has_compact_status)
     {
-        const wchar_t *label = compact_status == CompactStatus::Recognizing
-                                   ? msime::i18n::trw(msime::i18n::StringId::voice_s_04f8cce1)
-                                   : msime::i18n::trw(msime::i18n::StringId::voice_s_dde1db57);
+        const wchar_t *label = compact_status == CompactStatus::Recognizing ? L"识别中..." : L"处理中...";
         render_target_->DrawTextW(label, static_cast<UINT32>(wcslen(label)), processing_text_format_,
                                   D2D1::RectF(content_left, 0.0f, content_right, h), bar_brush_);
     }

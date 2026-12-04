@@ -1,5 +1,4 @@
 #include "settings/remote_store_internal.h"
-#include "msime_i18n/i18n.h"
 
 #include <Windows.h>
 
@@ -434,9 +433,7 @@ class WebDavStore final : public RemoteStore
                 const HttpResponse response = Perform(request, progress);
                 if (IsSuccess(response.status))
                     return AttemptResult::Ok;
-                attempt_message = IsNotFound(response.status)
-                                      ? msime::i18n::tr(msime::i18n::StringId::backend_remote_s_7441c9bf)
-                                      : DescribeHttpFailure(response);
+                attempt_message = IsNotFound(response.status) ? "云端没有这个文件" : DescribeHttpFailure(response);
                 return IsTransient(response.code) || IsRetryableStatus(response.status) ? AttemptResult::Retry
                                                                                         : AttemptResult::Fatal;
             },
@@ -532,13 +529,13 @@ class WebDavStore final : public RemoteStore
         XmlNode root;
         if (!ParseXml(body, root))
         {
-            message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_459b0670);
+            message = "云端返回的目录列表无法解析";
             return false;
         }
         const XmlNode *multistatus = FindDescendant(root, "multistatus");
         if (!multistatus)
         {
-            message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_37d9488d);
+            message = "云端返回的不是 WebDAV 目录列表";
             return false;
         }
         // prefix 目录自己也会出现在响应里，必须按 key 精确跳过它，否则会被当成子项。
@@ -621,7 +618,7 @@ class WebDavStore final : public RemoteStore
             return true; // 文案由 SyncService::Probe 统一兜底，这里不再写一份。
         if (response.status == 401 || response.status == 403)
         {
-            message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_f0fb31e8);
+            message = "用户名或密码不正确，或这个账号没有访问该目录的权限";
             return false;
         }
         // 基址还不存在。坚果云对「路径里有一级不存在」的 PROPFIND 回 409 而不是 404，
@@ -632,23 +629,23 @@ class WebDavStore final : public RemoteStore
             const long parent = ParentStatus();
             if (IsSuccess(parent))
             {
-                message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_4e671a8f);
+                message = "连接正常。备份目录还不存在，首次上传时会自动创建。";
                 return true;
             }
             if (parent == 401 || parent == 403)
             {
                 // 共享盘只授权子目录时很常见，别把权限问题说成路径写错。
-                message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_7ef5ebd0);
+                message = "用户名或密码不正确，或这个账号没有上级目录的访问权限";
                 return false;
             }
             // 0 是请求没走完（连不上、超时），5xx 与 429 是服务端暂时的问题。
             // 这两种都不能断言地址写错了。
             if (parent == 0 || IsRetryableStatus(parent))
             {
-                message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_db075500);
+                message = "暂时连不上服务端，请稍后再试";
                 return false;
             }
-            message = msime::i18n::tr(msime::i18n::StringId::backend_remote_s_fc40c5fd);
+            message = "这个地址不存在，请检查路径。坚果云填 https://dav.jianguoyun.com/dav";
             return false;
         }
         message = DescribeHttpFailure(response);
@@ -729,7 +726,7 @@ class WebDavStore final : public RemoteStore
         }
         if (!first_failure.empty())
         {
-            message = std::string(msime::i18n::tr(msime::i18n::StringId::backend_remote_s_40f44d82)) + first_failure;
+            message = "无法创建备份目录：" + first_failure;
             return false;
         }
         return true;

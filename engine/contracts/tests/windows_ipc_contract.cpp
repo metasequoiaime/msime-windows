@@ -62,7 +62,6 @@ int main()
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
     CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
-    CHECK(FanyImeWorkerReplyType::UiLanguageChanged == 45);
     CHECK(FanyImeWorkerReplyType::ZhuyinSchemeChanged == 46);
     CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
     CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged);
@@ -279,7 +278,6 @@ int main()
     CHECK(FanyImeWorkerReplyType::CancelComposition == 42);
     CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
     CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
-    CHECK(FanyImeWorkerReplyType::UiLanguageChanged == 45);
     CHECK(FanyImeWorkerReplyType::ZhuyinSchemeChanged == 46);
     CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
     CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged);

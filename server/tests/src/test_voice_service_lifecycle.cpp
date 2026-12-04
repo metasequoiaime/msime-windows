@@ -1,6 +1,5 @@
 // The generated control, cancellation, chunk delivery and finalization bodies
 // are production code. Only device/network/target/pipe/UI boundaries are doubles.
-#include "msime_i18n/i18n.h"
 #include "voice-input/voice_commit_policy.h"
 #include "voice-input/voice_control_policy.h"
 #include "voice-input/voice_insert_receipts.h"
