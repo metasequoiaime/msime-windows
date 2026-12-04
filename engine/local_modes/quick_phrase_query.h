@@ -12,14 +12,14 @@ namespace metasequoia::local_modes
 using QuickPhraseQueryResult = LocalQueryResult;
 
 // K 模式：按编码前缀匹配，权重降序。
-QuickPhraseQueryResult query_quick_phrases(const std::string &prefix, int limit = 100);
+QuickPhraseQueryResult query_quick_phrases(const std::string &prefix, int limit = 100, bool allow_long = true);
 QuickPhraseQueryResult query_quick_phrases(const std::string &prefix, const std::filesystem::path &database_path,
-                                           int limit = 100);
+                                           int limit = 100, bool allow_long = true);
 
 // 混进全拼/双拼普通候选的那组：按编码精确匹配，组内按权重降序。
-QuickPhraseQueryResult query_quick_phrases_by_code(const std::string &code, int limit = 20);
+QuickPhraseQueryResult query_quick_phrases_by_code(const std::string &code, int limit = 20, bool allow_long = true);
 QuickPhraseQueryResult query_quick_phrases_by_code(const std::string &code, const std::filesystem::path &database_path,
-                                                   int limit = 20);
+                                                   int limit = 20, bool allow_long = true);
 
 // 快捷短语组的槽位只数这些候选：词库、用户词库和整句。云/AI/英文/表情/颜文字按各自的
 // 异步槽位插队，固定位置的候选按自己的位置放，都不参与计数。同一底词的繁体写法只数

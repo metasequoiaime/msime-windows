@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$ServerRoot,
-    [string]$BuildDir = 'build'
+    [string]$BuildDir = 'build',
+    [switch]$QuickPhraseFixture
 )
 $ErrorActionPreference = 'Stop'
 $automationRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -38,7 +39,7 @@ if ($process.HasExited) {
 }
 try {
     foreach ($probe in $probes) {
-        & $probe
+        if ($QuickPhraseFixture) { & $probe --quick-phrase } else { & $probe }
         if ($LASTEXITCODE -ne 0) { throw "Native pipe probe failed: $probe" }
     }
 } finally {

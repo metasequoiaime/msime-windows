@@ -16,6 +16,7 @@
 #include <shellapi.h>
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "FanyLog.h"
@@ -126,7 +127,8 @@ void CMetasequoiaIME::_DispatchUnsolicitedVoiceText(WPARAM wParam, KEYSTROKE_FUN
     }
 }
 
-bool CMetasequoiaIME::_PostServerTextDelivery(UINT windowMessage, _In_z_ const WCHAR *text, uint64_t requiredFocusToken)
+bool CMetasequoiaIME::_PostServerTextDelivery(UINT windowMessage, _In_z_ const WCHAR *text, uint64_t requiredFocusToken,
+                                              uint64_t requiredEpoch)
 {
     constexpr size_t maxPendingServerCommits = 64;
     if (!_workerCommitReady.load(std::memory_order_acquire) ||
@@ -149,6 +151,7 @@ bool CMetasequoiaIME::_PostServerTextDelivery(UINT windowMessage, _In_z_ const W
         if (!_workerCommitReady.load(std::memory_order_relaxed) ||
             _localSessionResetPending.load(std::memory_order_relaxed) || focusToken == 0 ||
             (requiredFocusToken != 0 && focusToken != requiredFocusToken) ||
+            (requiredEpoch != 0 && compositionEpoch != requiredEpoch) ||
             _expectedWorkerFocusToken.load(std::memory_order_relaxed) != focusToken ||
             _acknowledgedWorkerFocusToken.load(std::memory_order_relaxed) != focusToken ||
             _pendingServerCommitMessages.size() >= maxPendingServerCommits)
@@ -293,6 +296,9 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         }
     };
 
+    QuickPhrasePipe::Receiver phraseReceiver;
+    UINT phraseGeneration = 0;
+    uint64_t phraseEpoch = 0;
     while (!pIME->_shouldStopIpcThread.load())
     {
         HANDLE workerPipe = pIME->_hToTsfWorkerThreadPipe.load(std::memory_order_acquire);
@@ -358,6 +364,26 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 return;
             }
             notifyDisconnected(workerPipe, workerGeneration);
+            continue;
+        }
+        if (buf.msg_type == FanyImeWorkerReplyType::QuickPhraseFrame)
+        {
+            if (workerGeneration != phraseGeneration)
+            {
+                phraseReceiver = {};
+                phraseGeneration = workerGeneration;
+            }
+            QuickPhrasePipe::Frame frame;
+            std::memcpy(&frame, buf.data, sizeof(frame));
+            const auto focus = pIME->_expectedWorkerFocusToken.load(std::memory_order_acquire);
+            const auto epoch = pIME->_workerCommitReady.load() ? pIME->_CaptureCompositionEpoch() : 0;
+            std::wstring completed;
+            const auto result =
+                ReceiveWorkerPhraseFrame(workerPipe, frame, focus, epoch, phraseEpoch, phraseReceiver, completed);
+            if (result == QuickPhrasePipe::Result::Invalid)
+                notifyDisconnected(workerPipe, workerGeneration);
+            else if (result == QuickPhrasePipe::Result::Complete)
+                pIME->_PostServerTextDelivery(WM_CommitCandidate, completed.c_str(), focus, phraseEpoch);
             continue;
         }
         if (buf.msg_type > Global::DataToTsfWorkerThreadMsgType::MaxKnown)

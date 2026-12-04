@@ -80,7 +80,7 @@ void NoteCandidatePageVisibility(bool visible);
 void EnqueueCandidateUiPaging(CandidateUiAction action, int steps);
 // 卷轴展开面板里点选了一个候选：absolute_index 是它在整份候选里的下标，expected_text 是界面上
 // 显示的文字。工作线程先核对两者，顺序变了就按文字重新找，找不到就什么也不做。
-void EnqueueCandidateUiCommitAt(int absolute_index, std::wstring expected_text);
+void EnqueueCandidateUiCommitAt(int absolute_index, uint64_t generation);
 // 卷轴展开面板打开或滚到底部：向会话再要一批候选，并重新发布带后续候选的候选页。
 void EnqueueCandidateUiExpand();
 // DR Dict 查预编辑（Ctrl+Alt+Enter）：键盘钩子在候选窗显示时调用，按当前候选页所属的客户端排进工作线程。

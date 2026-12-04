@@ -1,4 +1,5 @@
 #include <metasequoia/dictionary_state.h>
+#include "../contracts/quick_phrase_text.h"
 #include "user_dictionary_journal.h"
 #include "../core/data_path.h"
 #include "../contracts/assets/assets.h"
@@ -205,10 +206,12 @@ RuntimePaths stage_dictionary_state(const std::filesystem::path &resources, cons
                     [&](const auto &value) {
                         using T = std::decay_t<decltype(value)>;
                         bounded_text(value.key, 512);
-                        bounded_text(value.value, 4096);
                         sqlite3_stmt *stmt;
                         if constexpr (std::is_same_v<T, DictionaryStateEntry>)
                         {
+                            bounded_text(value.value, value.kind == PersonalDictionaryKind::QuickPhrase
+                                                          ? QuickPhraseText::MaxBytes
+                                                          : 4096);
                             bounded_text(value.display, 4096, true);
                             require(value.weight >= 0 && value.weight <= 100000000);
                             stmt = entry.get();
@@ -228,6 +231,7 @@ RuntimePaths stage_dictionary_state(const std::filesystem::path &resources, cons
                         }
                         else
                         {
+                            bounded_text(value.value, 4096);
                             bounded_text(value.context, 512);
                             if constexpr (std::is_same_v<T, DictionaryStatePosition>)
                             {

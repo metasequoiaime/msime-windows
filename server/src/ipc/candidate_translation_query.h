@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/common/helpcode_utils.h"
+#include "engine/contracts/quick_phrase_text.h"
 #include "engine/core/word_item.h"
 #include "english/english_ime.h"
 
@@ -17,11 +18,11 @@ namespace FanyImeIpc
 //   item.output_text, but the dictionary only knows the simplified form.
 // - english.db rows key on item.pinyin, the dictionary's own lowercase key.
 // - Other ASCII words (English mixed into Chinese input) key on their lowercased text.
-// - Emoji, kaomoji, symbols and date/time rows never get a gloss.
+// - Emoji, kaomoji, symbols, date/time rows and long quick phrases never get a gloss.
 inline bool CandidateTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
 {
     const std::string &visible = item.word;
-    if (visible.empty())
+    if (visible.empty() || (item.source == CandidateSource::QuickPhrase && QuickPhraseText::NeedsLongCommit(visible)))
         return false;
     if (item.source == CandidateSource::Emoji || item.source == CandidateSource::Kaomoji ||
         item.source == CandidateSource::Symbol || item.source == CandidateSource::DateTime)

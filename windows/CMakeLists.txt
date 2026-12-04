@@ -143,6 +143,7 @@ add_library(${PROJECT_NAME} SHARED
     "./src/IME/MetasequoiaIMEStructureArray.h"
     # IPC
     "./src/IPC/Ipc.cpp"
+    "./src/IPC/ReversePipe.cpp"
     "./src/IPC/Ipc.h"
     "./src/IPC/VoiceCompositionPipe.h"
     # Key

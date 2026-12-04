@@ -43,8 +43,9 @@ class StubHost : public HostServices
         if (done)
             done(confirm);
     }
-    void ShowModal(VisualPtr, std::function<void()>) override
+    void ShowModal(VisualPtr content, std::function<void()>) override
     {
+        modal = std::move(content);
     }
     void CloseModal() override
     {
@@ -56,6 +57,7 @@ class StubHost : public HostServices
     {
     }
 
+    VisualPtr modal;
     std::vector<std::pair<std::wstring, bool>> toasts;
     std::vector<std::wstring> confirmations;
     // 真实宿主弹框等用户点确认；这里直接给答案。
@@ -212,6 +214,54 @@ TEST_CASE(QuickPhrasePanelLoadsEveryPhraseOnFirstShow)
     REQUIRE_EQ(queries.size(), size_t{1});
     REQUIRE(!queries.at(0).contains("scope"));
     REQUIRE_EQ(queries.at(0).at("code").get<std::string>(), std::string());
+}
+
+TEST_CASE(QuickPhraseDialogCountsUtf8BytesAcrossDpiChanges)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Quick);
+    harness.Build();
+    harness.Show();
+    auto *add = harness.FindButton(L"新增短语");
+    REQUIRE(add != nullptr);
+    harness.Click(add);
+    REQUIRE(harness.Host().modal != nullptr);
+    auto &window = harness.Window();
+    window.SetRoot(harness.Host().modal);
+    window.GiveWindowKeyboardFocus();
+    REQUIRE(harness.HasLabel(L"0 / 65,536 字节（UTF-8）"));
+
+    std::vector<msimeui::TextBox *> fields;
+    for (float y = 0; y < 800; y += 4)
+    {
+        auto *box = dynamic_cast<msimeui::TextBox *>(window.VisualAt(48, y));
+        if (box && (fields.empty() || fields.back() != box))
+            fields.push_back(box);
+    }
+    REQUIRE_EQ(fields.size(), size_t{3});
+    fields[0]->SetText(L"test");
+    const auto body = fields[1]->GetBounds();
+    window.Click(body.x + 12, body.y + 12);
+    size_t bytes = 0;
+    for (float dpi : {96.0f, 120.0f, 144.0f, 192.0f, 96.0f})
+    {
+        window.SetDpi(dpi);
+        window.Type(L'中');
+        window.Key(VK_RETURN);
+        bytes += 4;
+        REQUIRE(harness.HasLabel(std::to_wstring(bytes) + L" / 65,536 字节（UTF-8）"));
+    }
+    auto *save = harness.FindButton(L"保存");
+    REQUIRE(save != nullptr);
+    fields[1]->SetText(std::wstring(65537, L'x'));
+    harness.Click(save);
+    REQUIRE(!harness.Host().toasts.empty());
+    REQUIRE(!harness.Host().toasts.back().second);
+    REQUIRE_EQ(harness.Queries().size(), size_t{1});
+    fields[1]->SetText(std::wstring(65536, L'x'));
+    harness.Click(save);
+    const auto requests = harness.Queries();
+    REQUIRE_EQ(requests.size(), size_t{2});
+    REQUIRE_EQ(requests.back().at("word").get<std::string>(), std::string(65536, 'x'));
 }
 
 // 快捷短语搜索框右端嵌着「前缀匹配 / 精确匹配」下拉，竖线隔开：它在输入框里面、不压住文字区，

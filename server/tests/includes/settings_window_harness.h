@@ -54,6 +54,13 @@ class SettingsWindowHarness
         window_->GetScene()->Layout(viewport_);
     }
 
+    void SetDpi(float dpi)
+    {
+        dpi_ = dpi;
+        window_->SetDpiOverride(dpi);
+        Layout();
+    }
+
     msimeui::Window &Window()
     {
         return *window_;

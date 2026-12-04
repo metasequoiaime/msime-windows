@@ -2,6 +2,7 @@
 #include "../direct_helpcode.h"
 #include "../enumeration_comma.h"
 #include "../ipc_negotiation.h"
+#include "../quick_phrase_pipe.h"
 #include "../mid_sentence_helpcode.h"
 #include "../paging_helpcode.h"
 #include "../trilingual_input.h"
@@ -28,6 +29,45 @@
 
 int main()
 {
+    using namespace QuickPhrasePipe;
+    for (const size_t size : {199u, 200u, 65535u, 65536u})
+    {
+        auto text = std::string(size, 'a');
+        if (size > ChunkBytes + 3)
+            text.replace(ChunkBytes - 1, 4, "\xF0\x9F\x98\x80");
+        Receiver rx;
+        unsigned acknowledgements = 0;
+        for (uint32_t offset = 0; offset < size; offset += ChunkBytes)
+        {
+            const auto frame = Encode(text, offset, 42, 7);
+            const auto result = rx.Append(frame, 7, 10);
+            if (offset + ChunkBytes >= size)
+                CHECK(result == Result::Complete);
+            else if (result == Result::AckWindow)
+            {
+                ++acknowledgements;
+                CHECK(rx.Acknowledge().next == offset + ChunkBytes);
+            }
+            else
+                CHECK(result == Result::More);
+        }
+        CHECK(rx.Bytes() == text);
+        CHECK(acknowledgements == (size - 1) / WindowBytes);
+        CHECK(rx.Append(Encode(text, 0, 42, 7), 7, 10) == Result::Invalid);
+    }
+    const std::string emoji = "\xF0\x9F\x98\x80";
+    CHECK(!QuickPhraseText::NeedsLongCommit(std::string(197, 'a') + emoji));
+    CHECK(QuickPhraseText::NeedsLongCommit(std::string(198, 'a') + emoji));
+    Receiver partial;
+    std::string large(65536, 'x');
+    CHECK(partial.Append(Encode(large, 0, 1, 7), 8, 10) == Result::Invalid);
+    CHECK(partial.Append(Encode(large, 0, 1, 7), 7, 10) == Result::More);
+    CHECK(partial.Append(Encode(large, 2 * ChunkBytes, 1, 7), 7, 10) == Result::Invalid);
+    CHECK(partial.Append(Encode(std::string(65537, 'a'), 0, 2, 7), 7, 10) == Result::Invalid);
+
+    CHECK(partial.Append(Encode(large, ChunkBytes, 1, 7), 7, 10 + TimeoutMs) == Result::Invalid);
+    CHECK(partial.Append(Encode("next", 0, 2, 7), 7, 20 + TimeoutMs) == Result::Complete);
+
     // Wire bytes, not just matching C++ declarations: existing v1 DLLs write
     // these offsets on both x86 and x64. Changes must not move UTF-16 data.
     std::array<unsigned char, 304> bytes{};
@@ -39,6 +79,10 @@ int main()
     CHECK(FanyImePipeEventType::InputStateAction == 17);
     CHECK(FanyImeProtocol::InputStateShortcuts == (1u << 7));
     CHECK(FanyImeProtocol::TemporaryJapaneseLongVowel == (1u << 8));
+    const auto phraseCaps = FanyImeProtocol::Capabilities | FanyImeProtocol::LongQuickPhrase;
+    const auto phraseHello = FanyImeProtocol::Hello(7, 123, phraseCaps);
+    CHECK((FanyImeProtocol::Negotiate(phraseHello).capabilities & FanyImeProtocol::LongQuickPhrase) == 0);
+    CHECK((FanyImeProtocol::Negotiate(phraseHello, phraseCaps).capabilities & FanyImeProtocol::LongQuickPhrase) != 0);
     const auto receiptCaps = FanyImeProtocol::Capabilities | FanyImeProtocol::VoiceInsertReceipt;
     const auto receiptHello = FanyImeProtocol::Hello(7, 123, receiptCaps);
     CHECK((FanyImeProtocol::Negotiate(receiptHello).capabilities & FanyImeProtocol::VoiceInsertReceipt) == 0);
@@ -61,7 +105,7 @@ int main()
     CHECK(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged == 36);
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::PagingHelpcodeKeysChanged);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::QuickPhraseFrame);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -157,7 +201,7 @@ int main()
           0); // old client/new server
     CHECK(FanyImeReplyType::CompositionRestored == 14);
     CHECK(FanyImeReplyType::TrilingualCycle == 15);
-    CHECK(FanyImeReplyType::MaxKnown == FanyImeReplyType::TrilingualCycle);
+    CHECK(FanyImeReplyType::MaxKnown == FanyImeReplyType::QuickPhraseFrame);
     CHECK(FanyImeReplyType::TransportUnavailable > FanyImeReplyType::MaxKnown);
 
     const auto cycleCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::TrilingualCycle;
@@ -274,6 +318,7 @@ int main()
     CHECK(FanyImeWorkerReplyType::DirectHelpcodeEndTriggerChanged == 41);
     CHECK(FanyImeWorkerReplyType::CancelComposition == 42);
     CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
+    CHECK(FanyImeWorkerReplyType::QuickPhraseFrame == 45);
     // PagingHelpcodeKeysChanged 的载荷：五组翻页键各一位，一个字符 '0'..'O'。
     CHECK(FanyImePagingHelpcode::PayloadFor<wchar_t>(0) == L'0' &&
           FanyImePagingHelpcode::PayloadFor<wchar_t>(FanyImePagingHelpcode::kAllGroups) == L'O');

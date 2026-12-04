@@ -81,7 +81,7 @@ bool IsQuickPhraseInput(const std::string &raw)
 // 不看辅助码：双拼开着辅助码时，任何「完整音节 + 一个字母」的奇数长编码（dia = di + a）
 // 都会被认成带辅助码，按辅助码拦掉就等于这类编码永远出不来。整串精确等于用户自定义的
 // 编码时，按短语处理。
-void PlaceQuickPhrases(std::vector<WordItem> &items, const std::string &current_input)
+void PlaceQuickPhrases(std::vector<WordItem> &items, const std::string &current_input, uint64_t client_id)
 {
     const SchemeType scheme = g_inputSession->current_scheme_type();
     if (!GetConfiguredMixedCandidatesEnabled() || !GetConfiguredQuickPhraseCandidatesEnabled() ||
@@ -91,7 +91,15 @@ void PlaceQuickPhrases(std::vector<WordItem> &items, const std::string &current_
             return ch >= 'a' && ch <= 'z';
         }))
         return;
-    auto phrases = metasequoia::local_modes::query_quick_phrases_by_code(current_input).candidates;
+    const bool allow_long = ClientNegotiatedLongQuickPhrase(client_id);
+    auto phrases = metasequoia::local_modes::query_quick_phrases_by_code(current_input, 20, allow_long).candidates;
+    if (!allow_long)
+        items.erase(std::remove_if(items.begin(), items.end(),
+                                   [](const WordItem &item) {
+                                       return item.source == CandidateSource::QuickPhrase &&
+                                              QuickPhraseText::NeedsLongCommit(item.word);
+                                   }),
+                    items.end());
     if (phrases.empty())
         return;
     std::size_t slot = 0;
@@ -200,7 +208,7 @@ void EnsureCandidatePageReady()
     BuildCurrentCandidatePage();
 }
 
-std::wstring BuildUiLessCandidatePageW()
+std::wstring BuildUiLessCandidatePageW(size_t budget)
 {
     EnsureCandidatePageReady();
     auto &ui = Global::candidate_ui;
@@ -209,13 +217,30 @@ std::wstring BuildUiLessCandidatePageW()
         BuildCurrentCandidatePage();
     }
     std::wstring page;
-    for (size_t i = 0; i < ui.page_words.size(); ++i)
+    const size_t count = ui.page_words.size();
+    std::vector<std::wstring> previews;
+    size_t needed = count ? count - 1 : 0;
+    for (const auto &word : ui.page_words)
     {
-        if (i != 0)
-        {
+        auto preview = FanyImeIpc::QuickPhraseDisplayText(word);
+        // A literal delimiter would become an extra host-drawn candidate or payload field.
+        std::replace(preview.begin(), preview.end(), L',', L'，');
+        std::replace(preview.begin(), preview.end(), L'\t', L' ');
+        needed += preview.size();
+        previews.push_back(std::move(preview));
+    }
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (i)
             page += L',';
+        if (needed <= budget)
+            page += previews[i];
+        else
+        {
+            const size_t separators = count - i - 1;
+            const size_t left = budget > page.size() + separators ? budget - page.size() - separators : 0;
+            page += FanyImeIpc::ClipPreview(previews[i], left / (count - i));
         }
-        page += FanyImeIpc::QuickPhraseDisplayText(ui.page_words[i]);
     }
     return page;
 }
@@ -718,7 +743,7 @@ bool ExpandCandidatesKeepingPagePosition()
         user_dictionary::default_user_db_path(), CurrentRankingContextKey(), expanded, true,
         [](const std::string &key, const std::string &value) { return g_inputSession->find_candidate(key, value); },
         g_inputSession->has_active_helpcode());
-    PlaceQuickPhrases(expanded, g_inputSession->get_pinyin_sequence_with_cases());
+    PlaceQuickPhrases(expanded, g_inputSession->get_pinyin_sequence_with_cases(), SnapshotCandidateUiOwner().client_id);
     expanded = WithTraditionalVariants(std::move(expanded));
     return FanyImeIpc::SetExpandedCandidatesKeepingPagePosition(ui, std::move(expanded),
                                                                 CurrentEnglishPlacement(ui.items));
@@ -756,16 +781,17 @@ PageMoveResult MoveCandidatePage(int offset)
     return PageMoveResult::Unchanged;
 }
 
-int MoveToExpandedCandidate(int absolute_index, const std::wstring &expected_text)
+int MoveToExpandedCandidate(int absolute_index, uint64_t generation)
 {
     auto &ui = Global::candidate_ui;
-    if (ui.page_size <= 0 || expected_text.empty())
+    const auto expected = ExpandedItem(generation, absolute_index);
+    if (ui.page_size <= 0 || !expected)
         return -1;
     const auto matches = [&](size_t index) {
-        return string_to_wstring(FanyImeIpc::QuickPhraseDisplayText(CandidateOutputText(ui.items[index]))) ==
-               expected_text;
+        const auto &item = ui.items[index];
+        return item.source == expected->source && item.pinyin == expected->pinyin && item.word == expected->word &&
+               item.output_text == expected->output_text;
     };
-    // 点下去之后候选可能被异步结果插队；下标对不上时按显示文字重新定位，同字取最靠前的那个。
     size_t index = static_cast<size_t>((std::max)(absolute_index, 0));
     if (index >= ui.items.size() || !matches(index))
     {
@@ -979,7 +1005,9 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
     }
     else if (IsQuickPhraseInput(current_input))
     {
-        items = metasequoia::local_modes::query_quick_phrases(current_input.substr(1)).candidates;
+        items = metasequoia::local_modes::query_quick_phrases(current_input.substr(1), 100,
+                                                              ClientNegotiatedLongQuickPhrase(client_id))
+                    .candidates;
     }
     else if (IsDateTimeInput(current_input))
     {
@@ -1051,7 +1079,7 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
         }
         queryMs = segment.Split();
         ApplyFixedPositionsToQueriedCandidates(items);
-        PlaceQuickPhrases(items, current_input);
+        PlaceQuickPhrases(items, current_input, client_id);
         fixedPosMs = segment.Split();
         // 异步候选还没回来，字母词也要先在默认位置上；混输开关全关时这里就是它的最终位置。
         const size_t page_size = CurrentEnglishPlacement(items).page_size;

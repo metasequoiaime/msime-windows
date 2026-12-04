@@ -1,6 +1,7 @@
 #include <metasequoia/personal_dictionary.h>
 #include "../quanpin/quanpin_utils.h"
 #include <utf8.h>
+#include "../contracts/quick_phrase_text.h"
 #include <algorithm>
 
 namespace metasequoia
@@ -10,10 +11,13 @@ PersonalDictionaryValidation validate_personal_dictionary_entry(PersonalDictiona
     const auto invalid = [](const char *message) { return PersonalDictionaryValidation{std::nullopt, message}; };
     if (entry.weight < 1 || entry.weight > 100000000)
         return invalid("Weight must be between 1 and 100000000");
-    if (entry.key.empty() || entry.key.size() > 512 || entry.value.empty() || entry.value.size() > 4096 ||
+    const bool quick = entry.kind == PersonalDictionaryKind::QuickPhrase;
+    if (quick)
+        entry.value = QuickPhraseText::Normalize(entry.value);
+    const size_t max_bytes = quick ? QuickPhraseText::MaxBytes : 4096;
+    if (entry.key.empty() || entry.key.size() > 512 || entry.value.empty() || entry.value.size() > max_bytes ||
         !utf8::is_valid(entry.value.begin(), entry.value.end()))
         return invalid("A valid, bounded UTF-8 word and input code are required");
-    const bool quick = entry.kind == PersonalDictionaryKind::QuickPhrase;
     for (unsigned char ch : entry.value)
         if ((ch < 32 && !(quick && (ch == '\n' || ch == '\t'))) || ch == 127)
             return invalid("The word contains an unsupported control character");

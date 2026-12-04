@@ -6,6 +6,7 @@
 #include "../../user_dictionary/user_dictionary_journal.h"
 #include "test_directory_cleanup.h"
 #include <sqlite3.h>
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
@@ -74,7 +75,9 @@ void run(bool capacity)
         check(received == 100000, "capacity state truncated");
         return;
     }
+    const auto full_phrase = std::string(65536 - 9, 'a') + " 模板\n ";
     std::vector<DictionaryStateRecord> records{
+        DictionaryStateEntry{PersonalDictionaryKind::QuickPhrase, "full", full_phrase, 81, "", false, true},
         DictionaryStateEntry{PersonalDictionaryKind::Pinyin, "ni'hao", "你好", 0, "", true, true},
         DictionaryStateEntry{PersonalDictionaryKind::Pinyin, "ni'hao", "拟好", 1000, "", false, true, 1, 12345},
         DictionaryStateEntry{PersonalDictionaryKind::Pinyin, "ni'hao", "拟蒿", 150, "", false, true},
@@ -115,6 +118,13 @@ void run(bool capacity)
         return true;
     });
     check(roundtrip.size() == records.size(), "state record lost");
+    check(std::any_of(roundtrip.begin(), roundtrip.end(),
+                      [&](const auto &record) {
+                          const auto *entry = std::get_if<DictionaryStateEntry>(&record);
+                          return entry && entry->kind == PersonalDictionaryKind::QuickPhrase &&
+                                 entry->value == full_phrase && entry->weight == 81;
+                      }),
+          "Full quick phrase lost in journal round trip");
     bool selection = false, ownership = false, deleted_ownership = false, learning_state = false;
     for (const auto &record : roundtrip)
     {
@@ -185,6 +195,8 @@ void run(bool capacity)
     auto duplicate_slot = records;
     duplicate_slot.push_back(DictionaryStatePosition{"ni'hao", "ni'hao", "拟好", 1});
     rejected("slot", duplicate_slot);
+    rejected("oversize-phrase",
+             {DictionaryStateEntry{PersonalDictionaryKind::QuickPhrase, "full", full_phrase + "!", 1}});
     rejected("bad-position", {DictionaryStatePosition{"ni'hao", "ni'hao", "拟好", 6}});
     bool failed = false;
     try

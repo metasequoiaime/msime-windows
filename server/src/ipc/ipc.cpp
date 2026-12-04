@@ -9,8 +9,10 @@
 #include <Sddl.h>
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <condition_variable>
 #include <iterator>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -18,6 +20,7 @@
 #include <vector>
 #include "ipc.h"
 #include "engine/contracts/ipc_negotiation.h"
+#include "engine/contracts/quick_phrase_pipe.h"
 #include "ipc/active_client_state.h"
 #include "ipc/event_listener.h"
 #include "ipc/outbound_session_state.h"
@@ -102,6 +105,17 @@ class PipeEndpoint
         write_error = ERROR_SUCCESS;
         return true;
     }
+
+    // Guarded by g_pipe_clients_mutex; scoped to this reverse endpoint/registration.
+    struct PhraseTransfer
+    {
+        uint64_t id, epoch, request, deadline;
+        std::string text;
+        uint32_t next = 0;
+        bool ordinary_worker_commit = false;
+    };
+    // Allocate the queue only when a long commit first uses this endpoint.
+    std::optional<std::deque<PhraseTransfer>> phrases;
 
     HANDLE ReleaseHandle()
     {
@@ -815,7 +829,8 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
                    FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
                    FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
                    FanyImeProtocol::TemporaryJapaneseLongVowel | FanyImeProtocol::ServerCompositionCancel |
-                   FanyImeProtocol::FocusFieldAttestation | FanyImeProtocol::VoiceInsertReceipt);
+                   FanyImeProtocol::FocusFieldAttestation | FanyImeProtocol::VoiceInsertReceipt |
+                   FanyImeProtocol::LongQuickPhrase);
     std::lock_guard lock(g_pipe_clients_mutex);
     auto it = g_pipe_clients.find(hello.client_id);
     if (it == g_pipe_clients.end() || registration_id == 0 || it->second.main_registration_id != registration_id)
@@ -833,6 +848,14 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
     // endpoint replacement. No activation or candidate result can precede it.
     return session.to_tsf_pipe->Write(&reply, sizeof(reply), written, error) && written == sizeof(reply) &&
            protocol.accepted;
+}
+
+bool ClientNegotiatedLongQuickPhrase(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && it->second.protocol.accepted && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::LongQuickPhrase) != 0;
 }
 
 bool ClientNegotiatedCompositionRestore(uint64_t client_id)
@@ -1575,6 +1598,136 @@ int ReadDataFromNamedPipe(UINT read_flag)
     return 0;
 }
 
+namespace
+{
+// Only the first window is written from the selection handler. Subsequent windows are pulled by
+// acknowledgements on the same registered reverse endpoint, outside the key-processing thread.
+bool WritePhraseWindow(PipeEndpoint &endpoint, uint64_t focus, bool worker)
+{
+    auto &queue = *endpoint.phrases;
+    DWORD written, error;
+    // Short clicks queued behind a long click still use their ordinary one-packet commit.
+    while (!queue.empty() && queue.front().ordinary_worker_commit)
+    {
+        FanyImeNamedpipeDataToTsfWorkerThread packet{};
+        packet.msg_type = FanyImeWorkerReplyType::CommitCandidate;
+        if (!CopyPipeText(packet.data, string_to_wstring(queue.front().text)) ||
+            !endpoint.Write(&packet, sizeof(packet), written, error))
+        {
+            endpoint.phrases.reset();
+            endpoint.Shutdown();
+            return false;
+        }
+        queue.pop_front();
+    }
+    if (queue.empty())
+    {
+        endpoint.phrases.reset();
+        return true;
+    }
+    auto &p = queue.front();
+    const uint32_t end = (std::min)(static_cast<uint32_t>(p.text.size()), p.next + QuickPhrasePipe::WindowBytes);
+    while (p.next < end)
+    {
+        const auto frame = QuickPhrasePipe::Encode(p.text, p.next, p.id, focus);
+        bool sent;
+        if (worker)
+        {
+            FanyImeNamedpipeDataToTsfWorkerThread packet{};
+            packet.msg_type = FanyImeWorkerReplyType::QuickPhraseFrame;
+            std::memcpy(packet.data, &frame, sizeof(frame));
+            sent = endpoint.Write(&packet, sizeof(packet), written, error);
+        }
+        else
+        {
+            FanyImeNamedpipeDataToTsf packet{};
+            packet.msg_type = FanyImeReplyType::QuickPhraseFrame;
+            packet.request_id = p.request;
+            std::memcpy(packet.candidate_string, &frame, sizeof(frame));
+            sent = endpoint.Write(&packet, sizeof(packet), written, error);
+        }
+        if (!sent)
+        {
+            endpoint.phrases.reset();
+            endpoint.Shutdown();
+            return false;
+        }
+        p.next += (std::min)(QuickPhrasePipe::ChunkBytes, end - p.next);
+    }
+    return true;
+}
+} // namespace
+
+bool SendLongQuickPhrase(uint64_t client_id, uint64_t epoch, uint64_t request, bool worker, const std::wstring &text)
+{
+    auto bytes = wstring_to_string(text);
+    if (bytes.empty() || bytes.size() > QuickPhraseText::MaxBytes)
+        return false;
+    std::lock_guard lock(g_pipe_clients_mutex);
+    auto it = g_pipe_clients.find(client_id);
+    if (it == g_pipe_clients.end() || !g_active_client_state.matches(client_id, epoch))
+        return false;
+    auto &s = it->second;
+    if (!s.focus_token || !s.protocol.accepted || s.protocol.legacy ||
+        !(s.protocol.capabilities & FanyImeProtocol::LongQuickPhrase))
+        return false;
+    auto endpoint = worker ? s.to_tsf_worker_thread_pipe : s.to_tsf_pipe;
+    if (!endpoint || !(worker ? s.to_tsf_worker_thread_ready : s.to_tsf_ready))
+        return false;
+    if (endpoint->phrases && endpoint->phrases->front().epoch != epoch)
+        endpoint->phrases.reset();
+    if (!endpoint->phrases)
+        endpoint->phrases.emplace();
+    auto &queue = *endpoint->phrases;
+    if (queue.size() >= 8)
+        return false;
+    queue.push_back({NextPipeRegistrationIdLocked(), epoch, request, GetTickCount64() + QuickPhrasePipe::TimeoutMs,
+                     std::move(bytes)});
+    return queue.size() > 1 || WritePhraseWindow(*endpoint, s.focus_token, worker);
+}
+
+bool AdvanceQuickPhraseWindow(uint64_t client_id, UINT role, uint64_t registration, uint64_t transfer, uint32_t next,
+                              bool &pending)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    if (it == g_pipe_clients.end())
+        return false;
+    const auto &s = it->second;
+    const bool worker = role == FanyImePipeRole::ToTsfWorkerThread;
+    auto endpoint = worker ? s.to_tsf_worker_thread_pipe : s.to_tsf_pipe;
+    if (!endpoint || registration != (worker ? s.to_tsf_worker_thread_registration_id : s.to_tsf_registration_id))
+        return false;
+    pending = false;
+    if (!endpoint->phrases)
+        return true;
+    auto &queue = *endpoint->phrases;
+    auto &p = queue.front();
+    if (!g_active_client_state.matches(client_id, p.epoch))
+    {
+        endpoint->phrases.reset();
+        return true;
+    }
+    if (GetTickCount64() >= p.deadline)
+        return false;
+    pending = true;
+    if (!transfer || p.id != transfer)
+        return true; // idle monitor tick, or an acknowledgement from a retired transfer
+    if (p.next != next)
+        return false;
+    if (p.next == p.text.size())
+    {
+        queue.pop_front();
+        if (queue.empty())
+        {
+            endpoint->phrases.reset();
+            pending = false;
+            return true;
+        }
+    }
+    return WritePhraseWindow(*endpoint, s.focus_token, worker);
+}
+
 bool SendToTsfClientViaNamedpipe(uint64_t client_id, uint64_t activation_epoch, UINT msg_type, uint64_t request_id,
                                  const std::wstring &pipeData)
 {
@@ -1754,6 +1907,18 @@ bool SendWorkerPacket(uint64_t client_id, uint64_t activation_epoch, bool requir
             it->second.to_tsf_worker_thread_registration_id != 0 && it->second.to_tsf_worker_thread_ready)
         {
             endpoint = it->second.to_tsf_worker_thread_pipe;
+            // A short click following a long click must reach the host in the same order.
+            // Both share this FIFO only while the multipart commit is in flight.
+            if (require_active && msg_type == FanyImeWorkerReplyType::CommitCandidate && !pipe_data.empty() &&
+                endpoint->phrases && endpoint->phrases->front().epoch == activation_epoch)
+            {
+                if (endpoint->phrases->size() >= 8)
+                    return false;
+                endpoint->phrases->push_back({NextPipeRegistrationIdLocked(), activation_epoch, 0,
+                                              GetTickCount64() + QuickPhrasePipe::TimeoutMs,
+                                              wstring_to_string(pipe_data), 0, true});
+                return true;
+            }
             write_succeeded = endpoint->Write(&packet, sizeof(packet), bytes_written, write_error);
             if (!write_succeeded)
             {

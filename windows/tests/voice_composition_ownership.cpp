@@ -4,6 +4,7 @@
 #include <functional>
 #include <iostream>
 #include <string>
+#include "../src/Composition/MultilineCommit.h"
 
 struct TestRange
 {
@@ -87,6 +88,7 @@ namespace GlobalIme
 {
 std::wstring word_for_creating_word, pending_create_word_preedit;
 }
+std::wstring g_toggleImeFallbackBuffer;
 namespace MsimeStats
 {
 int ClassifyText(const wchar_t *, size_t)
@@ -99,7 +101,7 @@ void QueueStatisticsEvent(int)
 } // namespace MsimeStats
 HRESULT SafeRangeSetText(TestRange *range, TfEditCookie, DWORD, const wchar_t *text, LONG length)
 {
-    range->text.assign(text, length);
+    range->text.assign(text ? text : L"", length);
     if (range->duringWrite)
         range->duringWrite();
     return S_OK;
@@ -130,6 +132,7 @@ class CMetasequoiaIME
     }
     void _DeleteCandidateList(BOOL, TestContext *)
     {
+        engine.PurgeVirtualKey();
     }
     void _SetCompositionDisplayAttributesForRange(TfEditCookie, TestContext *, TestRange *, int)
     {
@@ -150,10 +153,18 @@ class CMetasequoiaIME
         _pComposition = nullptr;
         return S_OK;
     }
-    HRESULT _HandleCompleteCommitFirst(TfEditCookie, TestContext *)
+    HRESULT _HandleCompleteCommitFirst(TfEditCookie, TestContext *, bool = false);
+    HRESULT _CommitMultilineCandidate(TfEditCookie, TestContext *, const std::wstring &);
+    void _TerminateComposition(TfEditCookie, TestContext *, BOOL, HRESULT *)
     {
         ++commits;
         _pComposition = nullptr;
+    }
+    HRESULT _WriteTextAtSelection(TfEditCookie, TestContext *context, const std::wstring &text)
+    {
+        if (_pComposition)
+            return E_FAIL;
+        context->range.text += text;
         return S_OK;
     }
 };
@@ -167,6 +178,24 @@ int main()
         std::cout << (ok ? "PASS " : "FAIL ") << label << '\n';
         failures += !ok;
     };
+    for (bool composing : {false, true})
+    {
+        CMetasequoiaIME service;
+        TestContext context;
+        if (composing)
+        {
+            service._StartComposition(&context);
+            context.range.text = L"preedit";
+        }
+        g_toggleImeFallbackBuffer = L"old";
+        GlobalIme::word_for_creating_word = L"old";
+        GlobalIme::pending_create_word_preedit = L"old";
+        check(service._CommitMultilineCandidate(0, &context, L"one\ntwo。") == S_OK &&
+                  context.range.text == L"one\r\ntwo。" && service.commits == 1 && service.engine.purges == 1 &&
+                  g_toggleImeFallbackBuffer.empty() && GlobalIme::word_for_creating_word.empty() &&
+                  GlobalIme::pending_create_word_preedit.empty(),
+              "multiline punctuation clears the previous candidate and mode-switch input before the next key");
+    }
     // Cover each ordinary write entry, including candidate/punctuation and explicit commits.
     for (int entry = 0; entry != 4; ++entry)
     {

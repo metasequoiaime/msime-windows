@@ -290,6 +290,19 @@ int run_test()
     prepare_main_database(directory);
     set_data_directory(directory);
 
+    {
+        const std::string full(65536, 'a');
+        Database db(directory / "msime.db");
+        db.execute(("INSERT INTO quick_parases VALUES('template','" + full + "',30),('template','short',10)").c_str());
+        for (const bool allow_long : {false, true})
+        {
+            const auto prefix = metasequoia::local_modes::query_quick_phrases("templ", 1, allow_long);
+            const auto exact = metasequoia::local_modes::query_quick_phrases_by_code("template", 1, allow_long);
+            for (const auto *result : {&prefix, &exact})
+                require(result->candidates.size() == 1 && result->candidates[0].word == (allow_long ? full : "short"),
+                        "Capability filter must run before the query result limit");
+        }
+    }
     test_placement();
     test_learning(directory);
     test_slot_cap();

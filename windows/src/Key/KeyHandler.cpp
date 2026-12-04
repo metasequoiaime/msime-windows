@@ -209,12 +209,12 @@ HRESULT CMetasequoiaIME::_HandleEscapeCancel(TfEditCookie ec, _In_ ITfContext *p
     if (!GlobalIme::word_for_creating_word.empty() && SupportsCompositionRestore() && !Global::IsUiLessMode() &&
         requestId != FANY_IME_NO_REQUEST_ID)
     {
-        struct FanyImeNamedpipeDataToTsf *receivedData =
+        struct TsfClientReply *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
         if (receivedData->msg_type == Global::DataFromServerMsgType::CompositionRestored)
         {
             CreatingWordPayload payload;
-            if (ParseCreatingWordPayload(receivedData->candidate_string, payload))
+            if (ParseCreatingWordPayload(receivedData->text, payload))
             {
                 return _ApplyCreatingWordPayload(ec, pContext, payload);
             }
@@ -644,7 +644,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
     // UILess hosts need a synchronous candidate page before UpdateUIElement.
     if (Global::IsUiLessMode() && requestId != FANY_IME_NO_REQUEST_ID)
     {
-        struct FanyImeNamedpipeDataToTsf *receivedData =
+        struct TsfClientReply *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
         if (receivedData->msg_type == Global::DataFromServerMsgType::TransportUnavailable)
         {
@@ -652,13 +652,13 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
         }
         if (receivedData->msg_type == Global::DataFromServerMsgType::UiLessComposition)
         {
-            uiLessPage = FanyImeUiLessPage::Parse(receivedData->candidate_string);
+            uiLessPage = FanyImeUiLessPage::Parse(receivedData->text);
             uiLessPreedit = uiLessPage.preedit;
             gotUiLessComposition = true;
         }
         else if (receivedData->msg_type == Global::DataFromServerMsgType::Preedit)
         {
-            uiLessPreedit.assign(receivedData->candidate_string, wcslen(receivedData->candidate_string));
+            uiLessPreedit = receivedData->text;
             gotUiLessComposition = true;
         }
     }
@@ -693,7 +693,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
             }
             else if (requestId != FANY_IME_NO_REQUEST_ID)
             {
-                struct FanyImeNamedpipeDataToTsf *receivedData =
+                struct TsfClientReply *receivedData =
                     TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
                 if (receivedData->msg_type == Global::DataFromServerMsgType::TransportUnavailable)
                 {
@@ -701,7 +701,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
                 }
                 if (receivedData->msg_type == Global::DataFromServerMsgType::Preedit)
                 {
-                    readingStr.assign(receivedData->candidate_string, wcslen(receivedData->candidate_string));
+                    readingStr = receivedData->text;
                     gotServerPreedit = true;
                 }
             }
@@ -1150,12 +1150,12 @@ HRESULT CMetasequoiaIME::_HandleCompositionBackspace(TfEditCookie ec, _In_ ITfCo
     if (!GlobalIme::word_for_creating_word.empty() && SupportsCompositionRestore() && !Global::IsUiLessMode() &&
         requestId != FANY_IME_NO_REQUEST_ID)
     {
-        struct FanyImeNamedpipeDataToTsf *receivedData =
+        struct TsfClientReply *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
         if (receivedData->msg_type == Global::DataFromServerMsgType::CompositionRestored)
         {
             CreatingWordPayload payload;
-            if (ParseCreatingWordPayload(receivedData->candidate_string, payload))
+            if (ParseCreatingWordPayload(receivedData->text, payload))
             {
                 workerResult = _ApplyCreatingWordPayload(ec, pContext, payload);
                 if (!_IsComposing())
@@ -1233,12 +1233,12 @@ HRESULT CMetasequoiaIME::_HandleCompositionBackspaceSegment(TfEditCookie ec, _In
 
     if (!Global::IsUiLessMode() && SupportsCompositionRestore() && requestId != FANY_IME_NO_REQUEST_ID)
     {
-        struct FanyImeNamedpipeDataToTsf *receivedData =
+        struct TsfClientReply *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
         if (receivedData->msg_type == Global::DataFromServerMsgType::CompositionRestored)
         {
             CreatingWordPayload payload;
-            if (ParseCreatingWordPayload(receivedData->candidate_string, payload))
+            if (ParseCreatingWordPayload(receivedData->text, payload))
             {
                 const HRESULT workerResult = _ApplyCreatingWordPayload(ec, pContext, payload);
                 if (!_IsComposing())
@@ -1472,12 +1472,12 @@ HRESULT CMetasequoiaIME::_HandleCompositionArrowKeySegment(TfEditCookie ec, _In_
 
     if (!Global::IsUiLessMode() && SupportsCompositionRestore() && requestId != FANY_IME_NO_REQUEST_ID)
     {
-        struct FanyImeNamedpipeDataToTsf *receivedData =
+        struct TsfClientReply *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
         if (receivedData->msg_type == Global::DataFromServerMsgType::CompositionRestored)
         {
             CreatingWordPayload payload;
-            if (ParseCreatingWordPayload(receivedData->candidate_string, payload))
+            if (ParseCreatingWordPayload(receivedData->text, payload))
             {
                 CCompositionProcessorEngine *pCompositionProcessorEngine = _pCompositionProcessorEngine;
                 const LONGLONG length = static_cast<LONGLONG>(pCompositionProcessorEngine->GetVirtualKeyLength());
@@ -1559,7 +1559,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
         //
         if (Global::CommitWithHighlightedCandPunc.count(wch) > 0)
         {
-            struct FanyImeNamedpipeDataToTsf *receivedData = nullptr;
+            struct TsfClientReply *receivedData = nullptr;
             const CommitReplyWaitStatus replyStatus =
                 TryReadCommitReplyFromServerPipe(requestId, _SessionCommitReplyWaitMs(), &receivedData);
             if (replyStatus == CommitReplyWaitStatus::NotReady)
@@ -1586,7 +1586,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
             // as navigation. Never turn such a response into committed text.
             if (receivedData->msg_type == Global::DataFromServerMsgType::CommitExactText)
             {
-                punctuationStr.assign(receivedData->candidate_string);
+                punctuationStr.assign(receivedData->text);
             }
             else if (receivedData->msg_type != Global::DataFromServerMsgType::Normal)
             {
@@ -1597,7 +1597,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
             }
             else
             {
-                std::wstring candidate(receivedData->candidate_string);
+                std::wstring candidate(receivedData->text);
                 if (candidate.empty() && _IsComposing() && pCompositionProcessorEngine &&
                     pCompositionProcessorEngine->GetVirtualKeyLength() > 0)
                 {
@@ -1702,7 +1702,14 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
     CStringRange punctuationString;
     punctuationString.Set(punctuationCommitText.c_str(), punctuationCommitText.length());
 
-    if (hasActiveComposition)
+    const bool multiline = punctuationCommitText.find(L'\n') != std::wstring::npos;
+    if (multiline)
+    {
+        hr = _CommitMultilineCandidate(ec, pContext, punctuationCommitText);
+        if (FAILED(hr))
+            return hr;
+    }
+    else if (hasActiveComposition)
     {
         hr = _InsertTextToComposition(ec, pContext, &punctuationString);
         if (FAILED(hr))
@@ -1723,11 +1730,11 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
         }
     }
 
-    if (hasActiveComposition)
+    if (!multiline && hasActiveComposition)
     {
         _HandleCompleteCommitFirst(ec, pContext);
     }
-    else
+    else if (!multiline)
     {
         _HandleComplete(ec, pContext);
     }

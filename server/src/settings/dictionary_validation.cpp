@@ -1,6 +1,6 @@
 #include "dictionary_validation.h"
 
-#include "ipc/ipc_protocol_limits.h"
+#include "engine/contracts/quick_phrase_text.h"
 #include "utils/common_utils.h"
 #include "engine/quanpin/quanpin_utils.h"
 
@@ -263,34 +263,15 @@ bool ParseCodedImportLine(const std::string &line, std::string &word, std::strin
     }
 }
 
-bool QuickPhraseFitsNamedPipe(const std::string &phrase)
+bool ValidQuickPhraseBody(const std::string &phrase)
 {
-    try
-    {
-        return string_to_wstring(phrase).size() <= FanyImePipeLimits::CandidateTextMaxLength;
-    }
-    catch (...)
-    {
-        return false;
-    }
+    return !phrase.empty() && phrase.size() <= QuickPhraseText::MaxBytes && phrase.find('\0') == std::string::npos &&
+           utf8::is_valid(phrase.begin(), phrase.end());
 }
 
 std::string NormalizeQuickPhraseText(const std::string &text)
 {
-    std::string normalized;
-    normalized.reserve(text.size());
-    for (size_t i = 0; i < text.size(); ++i)
-    {
-        if (text[i] != '\r')
-        {
-            normalized += text[i];
-            continue;
-        }
-        normalized += '\n';
-        if (i + 1 < text.size() && text[i + 1] == '\n')
-            ++i;
-    }
-    return normalized;
+    return QuickPhraseText::Normalize(text);
 }
 
 std::string EscapeQuickPhraseField(const std::string &text)

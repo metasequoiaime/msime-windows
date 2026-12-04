@@ -49,7 +49,7 @@ bool NormalizeFullPinyin(const std::string &input, quanpin::Segments &segments, 
 bool ShouldSkipImportLine(const std::string &line, bool &in_yaml_header);
 bool ParseCodedImportLine(const std::string &line, std::string &word, std::string &code, int &weight,
                           std::string &message, int default_weight = kDefaultPinyinImportWeight);
-bool QuickPhraseFitsNamedPipe(const std::string &phrase);
+bool ValidQuickPhraseBody(const std::string &phrase);
 
 // 快捷短语正文里的换行统一成 \n：编辑框里敲出来的是 \n，粘贴进来的可能是 \r\n 或裸 \r。
 std::string NormalizeQuickPhraseText(const std::string &text);

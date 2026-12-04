@@ -76,6 +76,21 @@ class CandidatePages
         return published_ ? published_->generation : 0;
     }
 
+    std::optional<WordItem> ExpandedItem(uint64_t generation, int index) const
+    {
+        std::lock_guard lock(mutex_);
+        for (const auto &page : published_pages_)
+        {
+            if (page->generation != generation || page->input != input_ || page->layout_epoch != layout_epoch_ ||
+                !page->snapshot || !page->items || index < page->snapshot->expanded_start || index < 0)
+                continue;
+            if (static_cast<size_t>(index - page->snapshot->expanded_start) < page->snapshot->expanded_words.size() &&
+                static_cast<size_t>(index) < page->items->size())
+                return (*page->items)[index];
+        }
+        return std::nullopt;
+    }
+
     // Silent publish: the page is what the next show will paint, but no frame is requested. The key path builds a
     // page this way and the caller decides whether to show it.
     void Publish(CandidatePage page)
