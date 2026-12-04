@@ -153,6 +153,15 @@ std::vector<std::string> ParseTranslations(const std::string &content, size_t ex
         return lines;
     return results;
 }
+
+bool TokenUsable(const std::string &provider, const std::string &token)
+{
+    if (!AiAssistant::ProviderUsesToken(provider))
+        return true;
+    if (AiAssistant::ProviderRequiresToken(provider))
+        return CloudTranslation::IsUsableSecret(token);
+    return token.empty() || CloudTranslation::IsUsableSecret(token);
+}
 } // namespace
 
 namespace AiTranslation
@@ -171,9 +180,7 @@ Config FromConfiguredTranslation(const TranslationConfig &config)
 
 bool IsUsableConfig(const Config &config)
 {
-    return config.provider != "jev" &&
-           (!AiAssistant::ProviderUsesToken(config.provider) || CloudTranslation::IsUsableSecret(config.token)) &&
-           !config.model.empty() &&
+    return config.provider != "jev" && TokenUsable(config.provider, config.token) && !config.model.empty() &&
            (config.endpoint.rfind("https://", 0) == 0 || config.endpoint.rfind("http://", 0) == 0);
 }
 

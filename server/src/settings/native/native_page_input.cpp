@@ -1395,7 +1395,8 @@ struct TranslationServicePanel
         {
             // 选择器模式下这里的 provider 已经解析成「生成式上次用的那家」，所以不再是 jev。
             // AI 联想总开关与这里无关，只要凭据齐就能用。
-            text = L"请先在「整句与云候选」页面填写当前服务商的接口地址、模型和 Token（Ollama 不需要）";
+            text =
+                L"请先在「整句与云候选」页面填写当前服务商的接口地址、模型和 Token（Ollama 不需要，自定义接口可留空）";
             return AiState().usable;
         }
         if (provider == "custom")
