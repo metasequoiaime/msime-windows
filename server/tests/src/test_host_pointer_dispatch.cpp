@@ -103,7 +103,13 @@ class ProbeWindow : public Window
                                           kOffscreenPosition, kOffscreenPosition, widthPx, heightPx, nullptr, nullptr,
                                           GetModuleHandleW(nullptr), nullptr);
         REQUIRE(hwnd != nullptr);
-        REQUIRE(AdoptExistingHwnd(hwnd));
+        const bool adopted = AdoptExistingHwnd(hwnd);
+        if (!adopted)
+        {
+            // 构造失败时析构不会执行，先销毁窗口再报错，免得残留到同进程的后续用例。
+            DestroyWindow(hwnd);
+        }
+        REQUIRE(adopted);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         SetStealFocusOnClick(false);
         SetDpiOverride(dpi);

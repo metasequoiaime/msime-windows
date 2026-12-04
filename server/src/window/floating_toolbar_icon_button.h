@@ -16,8 +16,6 @@
 
 namespace FanyImeUi
 {
-using msimeui::SizeF;
-
 constexpr float kToolbarGlyphFontSizeFactor = 0.82f;
 constexpr float kToolbarUnderlinedTextFontSizeFactor = 0.58f;
 
@@ -84,7 +82,7 @@ class ToolbarIconButton : public msimeui::Visual
         InvalidateVisual();
     }
 
-    SizeF Measure(const SizeF &availableSize) override
+    msimeui::SizeF Measure(const msimeui::SizeF &availableSize) override
     {
         (void)availableSize;
         return {width_, height_};
