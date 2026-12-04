@@ -22,6 +22,7 @@
 #include "window/candidate_skin_scene.h"
 #include "window/candidate_skin_tokens.h"
 #include "window/candidate_wheel_paging.h"
+#include "window/host_pointer_dispatch.h"
 #include "window/ime_windows.h"
 
 #include "msimeui/Controls.h"
@@ -1522,15 +1523,16 @@ bool CandidatePresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
         {
             NoteHoverOverItem(POINT{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
         }
-        impl_->window->DispatchImportedMessage(message, wParam, lParam);
-        Present();
-        return true;
+        [[fallthrough]];
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
     case WM_RBUTTONUP:
     case WM_MOUSELEAVE:
-        impl_->window->DispatchImportedMessage(message, wParam, lParam);
-        Present();
+        if (FanyImeUi::DispatchHostPointerMessage(*impl_->window, message, wParam, lParam) ==
+            FanyImeUi::HostRepaint::Now)
+        {
+            Present();
+        }
         return true;
     case WM_TOGGLE_CANDIDATE_EXPAND:
         ToggleExpanded();

@@ -8,6 +8,7 @@
 #include "utils/window_utils.h"
 #include "voice-input/voice_input_service.h"
 #include "window/small_windows.h"
+#include "window/host_pointer_dispatch.h"
 #include "window/ime_windows.h"
 #include "window/tray_menu_placement.h"
 
@@ -603,8 +604,11 @@ bool TrayMenuPresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
     case WM_MOUSELEAVE:
-        impl_->window->DispatchImportedMessage(message, wParam, lParam);
-        Present();
+        if (FanyImeUi::DispatchHostPointerMessage(*impl_->window, message, wParam, lParam) ==
+            FanyImeUi::HostRepaint::Now)
+        {
+            Present();
+        }
         return true;
     default:
         return false;
