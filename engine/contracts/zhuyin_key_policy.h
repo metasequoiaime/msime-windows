@@ -247,6 +247,10 @@ enum class KeyAction : uint8_t
     NavigateList,
     Backspace,
     Escape,
+    // Composing, and the key has no Zhuyin meaning (←/→/Home/End/Delete, Shift+letter, numpad, ...).
+    // It must not reach the application while a composition is open: TSF claims it and the Server
+    // answers with the unchanged composition.
+    Hold,
 };
 
 struct KeyContext
@@ -282,6 +286,20 @@ inline std::optional<bool> DecodePreeditListOpen(std::wstring &preedit)
         }
     }
     return std::nullopt;
+}
+
+// Caret / editing keys that would act on the document next to an open composition.
+constexpr bool IsCompositionEditingKey(uint32_t vk) noexcept
+{
+    return vk == kVkTab || vk == kVkPrior || vk == kVkNext || (vk >= 0x23u && vk <= 0x28u) || // End Home ← ↑ → ↓
+           vk == 0x2Du || vk == 0x2Eu;                                                        // Insert Delete
+}
+
+// What a composing key without a Zhuyin meaning becomes: printable characters and editing keys are
+// held; everything else (function keys, bare modifiers, ...) still belongs to the application.
+constexpr KeyAction HoldWhileComposing(uint32_t vk, uint32_t wch) noexcept
+{
+    return (wch >= 0x20u && wch != 0x7Fu) || IsCompositionEditingKey(vk) ? KeyAction::Hold : KeyAction::PassThrough;
 }
 
 constexpr KeyAction ClassifyKey(uint32_t vk, uint32_t wch, const KeyContext &ctx) noexcept
@@ -334,7 +352,7 @@ constexpr KeyAction ClassifyKey(uint32_t vk, uint32_t wch, const KeyContext &ctx
             if (!IsNumpadKey(vk) && (IsAsciiLower(wch) || IsListOpenSymbol(wch)))
                 return KeyAction::Input;
         }
-        return KeyAction::PassThrough;
+        return HoldWhileComposing(vk, wch);
     }
 
     // Composing with candidate list closed
@@ -342,7 +360,7 @@ constexpr KeyAction ClassifyKey(uint32_t vk, uint32_t wch, const KeyContext &ctx
         return KeyAction::OpenList;
 
     if (IsNumpadKey(vk))
-        return KeyAction::PassThrough;
+        return HoldWhileComposing(vk, wch);
 
     if (!shift_down)
     {
@@ -354,6 +372,6 @@ constexpr KeyAction ClassifyKey(uint32_t vk, uint32_t wch, const KeyContext &ctx
             return KeyAction::Input;
     }
 
-    return KeyAction::PassThrough;
+    return HoldWhileComposing(vk, wch);
 }
 } // namespace FanyImeZhuyin

@@ -1657,7 +1657,12 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             }
             return;
         }
-        // PassThrough or any unhandled action under Zhuyin must never fall through to Pinyin HandleImeKey.
+        // Hold, PassThrough, and a select/navigate key that arrived after the list already closed: the
+        // composition does not change. TSF only sends keys it claimed, and it may be waiting for this
+        // reply (its view of the list can lag by one key), so always answer with the unchanged state --
+        // that also resyncs TSF if it thought a composition or list was open. Never fall through to
+        // the Pinyin key path.
+        send_zhuyin_composition_restored(was_list_open);
         return;
     }
     // V 模式（V + 数字 / 算式）：候选是现算的，不进词库也不调频，顺序固定。字母选词，a 是第一个；

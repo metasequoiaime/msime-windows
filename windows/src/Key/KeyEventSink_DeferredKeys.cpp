@@ -287,8 +287,12 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
                     shadow.inputLength = shadow.rawInput.size();
                 }
             }
-            else if (wch != L'\0' && shadow.rawInput.size() < MAX_PINYIN_LENGTH)
+            else if (!FanyImeZhuyin::IsNumpadKey(code) &&
+                     (FanyImeZhuyin::IsAsciiLower(wch) || FanyImeZhuyin::IsDachenSymbol(wch)) &&
+                     shadow.rawInput.size() < MAX_PINYIN_LENGTH)
             {
+                // Tone keys extend the spelling. Held keys (Shift+letter, numpad, ...) leave the
+                // composition unchanged, so they never reach this branch's push.
                 shadow.rawInput.push_back(wch);
                 shadow.caret = shadow.rawInput.size();
                 shadow.inputLength = shadow.rawInput.size();
@@ -681,6 +685,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         case FanyImeZhuyin::KeyAction::NavigateList:
         case FanyImeZhuyin::KeyAction::Backspace:
         case FanyImeZhuyin::KeyAction::Escape:
+        case FanyImeZhuyin::KeyAction::Hold:
             return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
         case FanyImeZhuyin::KeyAction::ShiftPunctuation:
             return zhuyinComposing ? setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY)
@@ -1417,6 +1422,7 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
         case FanyImeZhuyin::KeyAction::NavigateList:
         case FanyImeZhuyin::KeyAction::Backspace:
         case FanyImeZhuyin::KeyAction::Escape:
+        case FanyImeZhuyin::KeyAction::Hold:
             key.keyState.Category = CATEGORY_CANDIDATE;
             key.keyState.Function = FUNCTION_SERVER_CANDIDATE_KEY;
             break;
@@ -1426,6 +1432,15 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
             break;
         case FanyImeZhuyin::KeyAction::PassThrough:
         default:
+            // The key was claimed when it was queued (the composition looked alive then), so the
+            // application never saw it. A printable one is typed as literal text -- the `3` after a
+            // Backspace that emptied the composition -- instead of vanishing; other keys are dropped.
+            if (!liveComposing && key.translatedWch >= 0x20 && key.translatedWch != 0x7F)
+            {
+                key.keyState.Category = CATEGORY_COMPOSING;
+                key.keyState.Function = FUNCTION_PUNCTUATION;
+                break;
+            }
             _CompleteDeferredKeyReplay(replayToken);
             return;
         }

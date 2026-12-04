@@ -71,9 +71,9 @@ int main()
 
     // 4. Main keyboard vs numpad distinction: numpad NEVER starts or inputs Dachen syllables.
     CHECK(ClassifyKey(kVkNumpad0 + 1, '1', idle) == KeyAction::PassThrough);
-    CHECK(ClassifyKey(kVkNumpad0 + 5, '5', composing) == KeyAction::PassThrough);
+    CHECK(ClassifyKey(kVkNumpad0 + 5, '5', composing) == KeyAction::Hold);
     CHECK(ClassifyKey(kVkDivide, '/', idle) == KeyAction::PassThrough);
-    CHECK(ClassifyKey(kVkDivide, '/', composing) == KeyAction::PassThrough);
+    CHECK(ClassifyKey(kVkDivide, '/', composing) == KeyAction::Hold);
 
     // 5. CapsLock passes ALL idle Dachen keys (both letters and IDLE_SYMBOLS 125890,./;-).
     const KeyContext caps_idle{true, false, false, true, 0};
@@ -99,11 +99,21 @@ int main()
     CHECK(LookupShiftPunctuationWide(L'{') == L'\u300E'); // 『
     CHECK(LookupShiftPunctuationWide(L'}') == L'\u300F'); // 』
 
-    // 7. Shift+letters and Ctrl/Alt shortcuts pass through (and composing Shift+letter stays PassThrough).
+    // 7. Idle Shift+letters and Ctrl/Alt shortcuts pass through. While composing, Shift+letter and other
+    //    keys without a Zhuyin meaning are held so they never reach the document beside the composition.
     CHECK(ClassifyKey('U', 'U', shift_idle) == KeyAction::PassThrough);
-    CHECK(ClassifyKey('U', 'U', shift_composing) == KeyAction::PassThrough);
+    CHECK(ClassifyKey('U', 'U', shift_composing) == KeyAction::Hold);
     const KeyContext ctrl_composing{true, true, false, false, kModControl};
     CHECK(ClassifyKey('C', 'c', ctrl_composing) == KeyAction::PassThrough);
+    for (const uint32_t vk : {0x25u, 0x27u, 0x24u, 0x23u, 0x2Eu, 0x2Du, kVkUp, kVkPrior, kVkNext, kVkTab})
+    {
+        CHECK(ClassifyKey(vk, 0, composing) == KeyAction::Hold);
+        CHECK(ClassifyKey(vk, 0, idle) == KeyAction::PassThrough);
+    }
+    CHECK(ClassifyKey(0x25u, 0, list_open) == KeyAction::Hold);                    // Left
+    CHECK(ClassifyKey(0x2Eu, 0, list_open) == KeyAction::Hold);                    // Delete
+    CHECK(ClassifyKey('S', 'S', {true, true, false, true, 0}) == KeyAction::Hold); // CapsLock letter mid-composition
+    CHECK(ClassifyKey(0x74u, 0, composing) == KeyAction::PassThrough); // F5 still belongs to the application
 
     // 8. List-open navigation keys (Up/Down/PageUp/PageDown/Tab/Shift+Tab) classify as NavigateList.
     CHECK(ClassifyKey(kVkUp, 0, list_open) == KeyAction::NavigateList);

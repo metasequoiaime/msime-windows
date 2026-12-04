@@ -1572,17 +1572,17 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             const bool zhuyinActive = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
                                       !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
             const wchar_t zhuyinShiftPunct = zhuyinActive ? FanyImeZhuyin::LookupShiftPunctuationWide(wch) : L'\0';
-            if (zhuyinShiftPunct != L'\0')
+            const bool zhuyinComposing = _IsComposing() || _candidateMode != CANDIDATE_NONE;
+            if (zhuyinShiftPunct != L'\0' && zhuyinComposing)
             {
-                if (_IsComposing() || _candidateMode != CANDIDATE_NONE)
-                {
-                    // Server commits converted Traditional Chinese + Taiwan full-width mark.
-                    punctuationCommitText.clear();
-                }
-                else
-                {
-                    punctuationCommitText.assign(1, zhuyinShiftPunct);
-                }
+                // Server commits converted Traditional Chinese + Taiwan full-width mark.
+                punctuationCommitText.clear();
+            }
+            else if (zhuyinActive && !zhuyinComposing && wch != 0)
+            {
+                // Idle Zhuyin only claims a punctuation key for the Taiwan Shift marks, or when a queued
+                // key turned out to land after the composition ended: that one is typed as itself.
+                punctuationCommitText.assign(1, zhuyinShiftPunct != L'\0' ? zhuyinShiftPunct : wch);
             }
             else if (shouldFinalizeHighlightedCandidateWithPunctuation)
             {

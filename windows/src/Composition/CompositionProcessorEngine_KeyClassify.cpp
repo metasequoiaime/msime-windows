@@ -246,9 +246,12 @@ bool TryClassifyZhuyinKey(UINT uCode, WCHAR wch, bool composing, _Out_opt_ _KEYS
     case FanyImeZhuyin::KeyAction::NavigateList:
     case FanyImeZhuyin::KeyAction::Backspace:
     case FanyImeZhuyin::KeyAction::Escape:
+    case FanyImeZhuyin::KeyAction::Hold:
         // All Server-authoritative Zhuyin keys travel through FUNCTION_SERVER_CANDIDATE_KEY so TSF
         // never ends the composition prematurely and consumes CompositionRestored / CommitExactText
-        // (with synchronous candidate-list open/closed state) directly from the Server.
+        // (with synchronous candidate-list open/closed state) directly from the Server. Hold keys
+        // (←, Delete, Shift+letter, ... while composing) go the same way and come back unchanged,
+        // so they never reach the document beside an open composition.
         return setState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
     case FanyImeZhuyin::KeyAction::ShiftPunctuation:
         return composing ? setState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY)
