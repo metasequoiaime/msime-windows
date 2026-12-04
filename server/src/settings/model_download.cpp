@@ -26,6 +26,10 @@ namespace model_download
 namespace
 {
 
+// NOTICE.md 是落在模型目录里的来源与许可记录，不是界面文字：固定用简体中文写，
+// 不随界面语言变化。
+constexpr msime::i18n::Locale kNoticeLocale = msime::i18n::Locale::ZhCn;
+
 std::string Sha256Hex(const std::filesystem::path &file)
 {
     std::ifstream input(file, std::ios::binary);
@@ -133,11 +137,14 @@ void ModelDownloader::InstallPart(bool imported)
     if (notice)
     {
         notice << "# " << spec_.title << "\n\n"
-               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896) << SourceUrl()
-               << (imported ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_71374d01) : "") << "\n"
-               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_d2429560) << spec_.license << "\n"
-               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_00d3c497) << spec_.file << "（" << spec_.size
-               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_9d9ca08e) << spec_.sha256 << "）\n";
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896, kNoticeLocale) << SourceUrl()
+               << (imported ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_71374d01, kNoticeLocale) : "")
+               << "\n"
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_d2429560, kNoticeLocale) << spec_.license
+               << "\n"
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_00d3c497, kNoticeLocale) << spec_.file << "（"
+               << spec_.size << msime::i18n::tr(msime::i18n::StringId::backend_model_s_9d9ca08e, kNoticeLocale)
+               << spec_.sha256 << "）\n";
         if (spec_.notice[0] != '\0')
             notice << "\n" << spec_.notice << "\n";
     }

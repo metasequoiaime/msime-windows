@@ -29,6 +29,10 @@ namespace fs = std::filesystem;
 using local_asr::ModelEntry;
 using local_asr::RemoteFile;
 
+// NOTICE.md 是落在安装目录里的来源与许可记录，不是界面文字：固定用简体中文写，
+// 与目录里写死的模型标题、说明一致，也不随界面语言变化。
+constexpr msime::i18n::Locale kNoticeLocale = msime::i18n::Locale::ZhCn;
+
 enum class Component
 {
     Runtime,
@@ -311,8 +315,8 @@ bool InstallRuntime(HANDLE archive, std::string &error)
     }
     {
         std::ofstream notice(staging / "NOTICE.md", std::ios::binary | std::ios::trunc);
-        notice << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_124afc25)
-               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896)
+        notice << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_124afc25, kNoticeLocale)
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896, kNoticeLocale)
                << local_asr::SourceUrl(local_asr::RuntimeArchive()) << "\n"
                << "- sherpa-onnx：Apache-2.0（https://github.com/k2-fsa/sherpa-onnx）\n"
                << "- ONNX Runtime：MIT（https://github.com/microsoft/onnxruntime）\n";
@@ -353,10 +357,10 @@ bool InstallVad(HANDLE file, std::string &error)
     }
     {
         std::ofstream notice(staging / "NOTICE.md", std::ios::binary | std::ios::trunc);
-        notice << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_70ec2f30)
-               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896)
+        notice << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_70ec2f30, kNoticeLocale)
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896, kNoticeLocale)
                << local_asr::SourceUrl(local_asr::VadModel()) << "\n"
-               << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_4a42aad7);
+               << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_4a42aad7, kNoticeLocale);
     }
     WriteMarker(staging, local_asr::VadModel().sha256);
     return Promote(staging, target, error);
@@ -384,13 +388,16 @@ bool InstallModel(const ModelEntry &model, HANDLE archive, bool imported, std::s
     }
     {
         std::ofstream notice(staging / "NOTICE.md", std::ios::binary | std::ios::trunc);
-        notice << "# " << model.title << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_216019cc)
-               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896)
+        notice << "# " << model.title << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_216019cc, kNoticeLocale)
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_cb8f1896, kNoticeLocale)
                << local_asr::SourceUrl(model.archive)
-               << (imported ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_71374d01) : "") << "\n"
-               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_d2429560) << model.license << "\n"
-               << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_ba3fb54f) << model.archive.name << "（"
-               << model.archive.size << msime::i18n::tr(msime::i18n::StringId::backend_model_s_9d9ca08e)
+               << (imported ? msime::i18n::tr(msime::i18n::StringId::backend_model_s_71374d01, kNoticeLocale) : "")
+               << "\n"
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_d2429560, kNoticeLocale) << model.license
+               << "\n"
+               << msime::i18n::tr(msime::i18n::StringId::backend_asr_s_ba3fb54f, kNoticeLocale) << model.archive.name
+               << "（" << model.archive.size
+               << msime::i18n::tr(msime::i18n::StringId::backend_model_s_9d9ca08e, kNoticeLocale)
                << model.archive.sha256 << "）\n\n"
                << model.notice << "\n";
     }

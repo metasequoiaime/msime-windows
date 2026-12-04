@@ -238,8 +238,8 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         settings.checkSelected = true;
         formats_ = std::make_shared<Dropdown>(std::move(options), settings);
         formats_->SetSelectedIndex(0);
-        name_ = std::make_shared<DictInput>(kFontBody,
-                                            msime::i18n::trw(msime::i18n::StringId::settings_dict_s_fac15ae5));
+        name_ =
+            std::make_shared<DictInput>(kFontBody, msime::i18n::trw(msime::i18n::StringId::settings_dict_s_fac15ae5));
         name_->SetHeight(kSeedControlHeight);
         const auto importFile = [this]() {
             if (entries_)
