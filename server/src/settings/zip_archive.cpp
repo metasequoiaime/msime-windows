@@ -1,8 +1,9 @@
 #include "settings/zip_archive.h"
 
+#include "archive_path.h"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <limits>
 #include <sstream>
 
@@ -64,22 +65,6 @@ std::string PathToUtf8(const std::filesystem::path &path)
     return text;
 }
 
-// Windows still resolves reserved device names in the middle of a path, so a
-// segment such as "CON" or "NUL.txt" under the staging directory would open a
-// device instead of a file. Both the writer and the reader use this predicate,
-// which keeps a crafted archive from reaching extraction at all.
-bool IsReservedDeviceName(std::string_view segment)
-{
-    const std::size_t dot = segment.find('.');
-    std::string base(segment.substr(0, dot));
-    for (char &ch : base)
-        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    if (base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" || base == "CONIN$" || base == "CONOUT$")
-        return true;
-    return base.size() == 4 && (base.compare(0, 3, "COM") == 0 || base.compare(0, 3, "LPT") == 0) && base[3] >= '1' &&
-           base[3] <= '9';
-}
-
 bool HasZip64Extra(const std::uint8_t *extra, std::size_t length)
 {
     std::size_t offset = 0;
@@ -95,38 +80,10 @@ bool HasZip64Extra(const std::uint8_t *extra, std::size_t length)
 }
 } // namespace
 
+// ZIP 与 tar.bz2 共用同一条路径规则，实现见 archive_path.cpp。
 bool IsSafeArchivePath(std::string_view path)
 {
-    if (path.empty() || path.size() > 1024)
-        return false;
-    if (path.front() == '/')
-        return false;
-    if (path.size() >= 2 && std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':')
-        return false;
-    for (const char ch : path)
-    {
-        const unsigned char byte = static_cast<unsigned char>(ch);
-        if (byte == '\\' || byte == ':' || byte < 0x20 || byte == 0x7F)
-            return false;
-    }
-
-    std::size_t start = 0;
-    while (start <= path.size())
-    {
-        const std::size_t end = path.find('/', start);
-        const std::string_view segment =
-            end == std::string_view::npos ? path.substr(start) : path.substr(start, end - start);
-        if (segment.empty() || segment == "." || segment == "..")
-            return false;
-        if (segment.back() == '.' || segment.back() == ' ')
-            return false;
-        if (IsReservedDeviceName(segment))
-            return false;
-        if (end == std::string_view::npos)
-            break;
-        start = end + 1;
-    }
-    return true;
+    return archive_path::IsSafeArchivePath(path);
 }
 
 Writer::Writer(std::filesystem::path archive_path) : archive_path_(std::move(archive_path))

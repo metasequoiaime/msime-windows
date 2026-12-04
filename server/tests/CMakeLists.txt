@@ -55,14 +55,24 @@ target_compile_features(test_local_asr PRIVATE cxx_std_17)
 target_compile_definitions(test_local_asr PRIVATE NOMINMAX UNICODE _UNICODE)
 add_test(NAME local_asr COMMAND test_local_asr)
 
-# 本地语音模型安装器：网络会话换成总是失败的桩，覆盖导入识别、错误态与删除；解压用系统 tar.exe。
-add_executable(test_local_asr_download src/test_local_asr_download.cpp ../src/settings/local_asr_download.cpp)
+# 本地语音模型安装器：网络会话换成总是失败的桩，覆盖导入识别、错误态与删除；解压走进程内 bz2。
+add_executable(test_local_asr_download src/test_local_asr_download.cpp ../src/settings/local_asr_download.cpp
+    ../src/settings/bz2_tar.cpp ../src/settings/archive_path.cpp)
 target_include_directories(test_local_asr_download PRIVATE ../src "${MSIME_REPO_ROOT}")
 target_compile_features(test_local_asr_download PRIVATE cxx_std_17)
 target_compile_definitions(test_local_asr_download PRIVATE NOMINMAX UNICODE _UNICODE)
-target_link_libraries(test_local_asr_download PRIVATE CURL::libcurl ole32)
+target_link_libraries(test_local_asr_download PRIVATE CURL::libcurl BZip2::BZip2 ole32)
 add_test(NAME local_asr_download COMMAND test_local_asr_download)
 set_tests_properties(local_asr_download PROPERTIES TIMEOUT 60)
+
+# 模型包解压器：现场造 tar.bz2 固件，覆盖成员筛选、路径安全、预算、长名与链接物化。
+add_executable(test_bz2_tar src/test_bz2_tar.cpp ../src/settings/bz2_tar.cpp ../src/settings/archive_path.cpp)
+target_include_directories(test_bz2_tar PRIVATE ../src)
+target_compile_features(test_bz2_tar PRIVATE cxx_std_17)
+target_compile_definitions(test_bz2_tar PRIVATE NOMINMAX UNICODE _UNICODE)
+target_link_libraries(test_bz2_tar PRIVATE BZip2::BZip2)
+add_test(NAME bz2_tar COMMAND test_bz2_tar)
+set_tests_properties(bz2_tar PROPERTIES TIMEOUT 120)
 
 # 输入法图标：ICO 校验、Register.cpp 认的文件名和导入图片的 WIC 转换；提权写系统目录的那半不在这里跑。
 add_executable(test_profile_icon src/test_profile_icon.cpp ../src/settings/profile_icon.cpp)
@@ -296,6 +306,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_user_data_backup.cpp"
     "${CMAKE_SOURCE_DIR}/src/settings/user_data_backup.cpp"
     "${CMAKE_SOURCE_DIR}/src/settings/zip_archive.cpp"
+    "${CMAKE_SOURCE_DIR}/src/settings/archive_path.cpp"
     # 传输层：SigV4 用 AWS 官方测试向量离线验证，URL 与响应头解析用纯函数覆盖。
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_remote_store.cpp"
     "${CMAKE_SOURCE_DIR}/src/settings/remote_store_common.cpp"
@@ -409,6 +420,8 @@ target_link_libraries(MetasequoiaImeSettingsUiTests PRIVATE
     cpp-pinyin::cpp-pinyin
     CURL::libcurl
     ZLIB::ZLIB
+    # 设置程序自己的源文件被整体编进这个目标，所以 local_asr_download.cpp 带的 bz2 解码也要一起链。
+    BZip2::BZip2
     ${MSIME_ZSTD_TARGET}
     bcrypt
     wintrust
