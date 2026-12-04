@@ -248,11 +248,14 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
                 {
                     shadow.zhuyinListOpen = false;
                 }
-                else if (!shadow.rawInput.empty())
+                else
                 {
-                    shadow.rawInput.pop_back();
-                    shadow.caret = min(shadow.caret, shadow.rawInput.size());
-                    shadow.inputLength = shadow.rawInput.size();
+                    // The Server deletes its own unit -- a whole syllable or a
+                    // segment -- so the buffer length after this key is
+                    // Server-owned, exactly like a segment edit. Do not guess
+                    // one character: drop the projection and let the next key
+                    // classify against the real state once the restore lands.
+                    shadow.projectionValid = false;
                 }
             }
             else if (shadow.zhuyinListOpen)
