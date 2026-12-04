@@ -344,10 +344,11 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch);
 bool EnsureCandidatePageForComposition(uint64_t client_id, uint64_t activation_epoch);
 // 当前候选列表记下的字形与配置不同（组字途中切换了简繁）时，记下当前字形。这张列表组页时按字形展开过写法的，
 // 在它上面按当前字形换写法：候选的先后顺序不变；写法全归列表里别的底词的候选（「余」「馀」同在列表时的「馀」）
-// 切到繁体时不出现，切回简体也找不回来，要到下一次组页；高亮移到原来那个底词的写法组组首，新列表里没有它时
-// 移到第一页第一项。没展开过写法的列表（V 模式、日期时间等）连同页码与高亮原样不动。然后刷新本页、
-// 显示并推给 UI-less 宿主，返回 true；列表为空、在译文页或日期页上、列表不随字形变（见
-// FanyImeIpc::CandidateListFollowsCharacterSet）、属主已失效时什么都不做，返回 false。
+// 切到繁体时挂在前面的组首上，切回简体时放回组首后面；高亮落在切换前那种写法上，切到简体时带出那种写法，
+// 切回繁体时找回它，组里没有它时落在组首，新列表里没有那个底词、高亮越界或每页项数不大于 0 时移到第一页第一项。
+// 没展开过写法的列表（V 模式、日期时间等）连同页码与高亮原样不动。然后刷新本页、显示并推给 UI-less 宿主，
+// 返回 true；列表为空、在译文页或日期页上、列表不随字形变（见 FanyImeIpc::CandidateListFollowsCharacterSet）、
+// 属主已失效时什么都不做，返回 false。
 // 只在任务线程上调用。
 bool RespellCandidatesForCharacterSetChange();
 void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id);

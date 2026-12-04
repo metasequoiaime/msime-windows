@@ -181,8 +181,8 @@ TEST_CASE(variant_expansion_keeps_other_sources_exactly_as_they_were)
 }
 
 // 两个不同底词撞同一种写法、两者的写法都不等于自己的底词时，留前面那项。后面那个底词的这种写法删掉，
-// 写法删光了的候选整项不出现；整句只出第一写法，同样参与比较。
-TEST_CASE(variant_expansion_drops_a_later_item_whose_display_text_is_already_listed)
+// 写法删光了的候选不占列表的一项，挂到它前面最近的组首上；整句只出第一写法，同样参与比较。
+TEST_CASE(variant_expansion_hangs_a_later_item_whose_display_text_is_already_listed)
 {
     const auto expanded = Expand({WordItem("jia", "甲", 9), WordItem("yi", "乙", 8), WordItem("li", "理", 7),
                                   WordItem("jia", "戊", 6, CandidateSource::Generated)});
@@ -193,7 +193,7 @@ TEST_CASE(variant_expansion_drops_a_later_item_whose_display_text_is_already_lis
                         [](const WordItem &item) { return item.source == CandidateSource::Database; }));
 }
 
-// 繁体字词条「鍾」排在最前面：有两个简体单字底词共用「鍾」时它归首选底词「钟」，繁体字词条整项不出现；
+// 繁体字词条「鍾」排在最前面：有两个简体单字底词共用「鍾」时它归首选底词「钟」，繁体字词条整项挂在「钟」的组首上；
 // 只有一个简体底词时照繁体字词条的规则，留给先列出的那项。
 TEST_CASE(variant_expansion_lets_the_preferred_word_take_a_shared_spelling_ahead_of_a_traditional_entry)
 {
@@ -910,9 +910,10 @@ TEST_CASE(respell_moves_the_highlight_across_pages_with_its_word_and_restores_th
     RequireHighlight(back.highlight, 3, 3);
 }
 
-// 「余」「馀」同在列表时，繁体下「餘」归「余」，「馀」整项不出现。列表 余 他 馀、高亮在「馀」上（每页 1 项时第 2 页）
-// 切到繁体，新列表 余 余 他 里没有「馀」，高亮回到第 0 页第 0 项，不留在下标 2 的「他」上。
-TEST_CASE(respell_returns_to_the_first_item_when_the_highlighted_word_is_no_longer_listed)
+// 「余」「馀」同在列表时，繁体下「餘」归「余」，「馀」不占顶层的一项，挂在它前面最近的组首「他」上。列表 余 他 馀、
+// 高亮在「馀」上（每页 1 项时第 2 页）切到繁体，新列表 余 余 他 里顶层没有「馀」，高亮回到第 0 页第 0 项，不留在下标 2
+// 的「他」上。
+TEST_CASE(respell_returns_to_the_first_item_when_the_highlighted_word_is_only_hung)
 {
     const auto respelled =
         RespellToTraditional({WordItem("yu", "余", 9), WordItem("ta", "他", 8), WordItem("yu", "馀", 7)}, 2, 1);
@@ -931,4 +932,119 @@ TEST_CASE(respell_puts_an_unplaceable_highlight_on_the_first_item)
     const auto no_page_size = RespellToTraditional(simplified, 1, 0);
     REQUIRE_EQ(OutputTexts(no_page_size.items), (Spellings{"他", "臺", "台", "檯", "颱"}));
     RequireHighlight(no_page_size.highlight, 0, 0);
+}
+
+namespace
+{
+using FanyImeIpc::CarriedHighlightSpelling;
+
+void RequireSameItems(const std::vector<WordItem> &actual, const std::vector<WordItem> &expected)
+{
+    REQUIRE_EQ(actual.size(), expected.size());
+    for (size_t index = 0; index < actual.size(); ++index)
+    {
+        REQUIRE_EQ(actual[index].pinyin, expected[index].pinyin);
+        REQUIRE_EQ(actual[index].canonical_pinyin, expected[index].canonical_pinyin);
+        REQUIRE_EQ(actual[index].word, expected[index].word);
+        REQUIRE_EQ(actual[index].weight, expected[index].weight);
+        REQUIRE(actual[index].source == expected[index].source);
+        REQUIRE(actual[index].scheme == expected[index].scheme);
+        REQUIRE_EQ(actual[index].fixed_position, expected[index].fixed_position);
+        REQUIRE_EQ(actual[index].fuzzy, expected[index].fuzzy);
+        REQUIRE_EQ(actual[index].corrected_from, expected[index].corrected_from);
+        REQUIRE_EQ(actual[index].sentence_association, expected[index].sentence_association);
+        REQUIRE_EQ(actual[index].jianpin_expansion, expected[index].jianpin_expansion);
+        REQUIRE_EQ(actual[index].latin_word, expected[index].latin_word);
+        REQUIRE_EQ(actual[index].prefix_completion, expected[index].prefix_completion);
+        REQUIRE_EQ(actual[index].english_phrase, expected[index].english_phrase);
+        REQUIRE_EQ(actual[index].reading, expected[index].reading);
+        REQUIRE_EQ(actual[index].output_text, expected[index].output_text);
+        REQUIRE_EQ(actual[index].variant_rank, expected[index].variant_rank);
+        RequireSameItems(actual[index].attached_items, expected[index].attached_items);
+    }
+}
+
+WordItem Saturated(const std::string &word, CandidateSource source)
+{
+    WordItem item("tai", word, 4321, source, "tai");
+    item.scheme = SchemeType::Shuangpin;
+    item.fixed_position = 3;
+    item.fuzzy = true;
+    item.corrected_from = "tia";
+    item.jianpin_expansion = true;
+    item.sentence_association = true;
+    item.latin_word = true;
+    item.prefix_completion = true;
+    item.english_phrase = true;
+    item.reading = "tai2";
+    return item;
+}
+} // namespace
+
+TEST_CASE(variant_expansion_hangs_a_displaced_item_with_every_business_field_and_collapse_restores_it)
+{
+    const WordItem displaced = Saturated("戊", CandidateSource::Generated);
+    const std::vector<WordItem> original = {WordItem("jia", "甲", 9), WordItem("yi", "乙", 8), WordItem("li", "理", 7),
+                                            displaced};
+    const auto expanded = Expand(original);
+    REQUIRE_EQ(Words(expanded), (Spellings{"甲", "乙", "理"}));
+    RequireSameItems(expanded[2].attached_items, std::vector<WordItem>{displaced});
+    RequireSameItems(FanyImeIpc::CollapseTraditionalVariants(expanded), original);
+}
+
+// H1～H3：切到简体时带出要找的写法，切回繁体时高亮落在组里那种写法上。
+TEST_CASE(respell_round_trip_puts_the_highlight_back_on_the_spelling_it_left_in_the_group)
+{
+    const auto traditional = Expand({WordItem("ni", "你", 9), WordItem("tai", "台", 8), WordItem("ta", "他", 7)});
+    const auto simplified = FanyImeIpc::RespellCandidateList(traditional, 3, 2, NoSpellings);
+    REQUIRE_EQ(Words(simplified.items), (Spellings{"你", "台", "他"}));
+    RequireHighlight(simplified.highlight, 0, 1);
+    REQUIRE(simplified.carried.has_value());
+    REQUIRE_EQ(simplified.carried->spelling, std::string("檯"));
+    REQUIRE_EQ(simplified.carried->index, size_t{1});
+    REQUIRE_EQ(simplified.carried->word, std::string("台"));
+
+    const auto back = FanyImeIpc::RespellCandidateList(simplified.items, 1, 2, Expand, simplified.carried);
+    REQUIRE_EQ(OutputTexts(back.items), (Spellings{"你", "臺", "台", "檯", "颱", "他"}));
+    RequireHighlight(back.highlight, 1, 1);
+    REQUIRE(!back.carried.has_value());
+}
+
+// C2 与 C5：「馀」被「余」的写法「餘」全抢走，整项挂到它前面最近的组首「他」上；切回简体时放回「他」后面，
+// 列表与原简体列表逐项相同，高亮仍在「他」上。
+TEST_CASE(respell_hangs_a_displaced_word_on_the_head_before_it_and_puts_it_back_when_switching_back)
+{
+    const std::vector<WordItem> simplified = {WordItem("yu", "余", 9), WordItem("ta", "他", 8),
+                                              WordItem("yu", "馀", 7)};
+    const auto traditional = RespellToTraditional(simplified, 1, 4);
+    REQUIRE_EQ(Words(traditional.items), (Spellings{"余", "余", "他"}));
+    REQUIRE_EQ(OutputTexts(traditional.items), (Spellings{"餘", "余", "他"}));
+    RequireSameItems(traditional.items[2].attached_items, {simplified[2]});
+    RequireHighlight(traditional.highlight, 0, 2);
+
+    const auto back = RespellToSimplified(traditional.items, 2, 4);
+    RequireSameItems(back.items, simplified);
+    RequireHighlight(back.highlight, 0, 1);
+}
+
+// H4：带过来的下标或底词对不上时当作没有，落在组首。
+TEST_CASE(respell_ignores_a_carried_spelling_whose_index_or_word_does_not_match_the_highlight)
+{
+    const std::vector<WordItem> simplified = {WordItem("ni", "你", 9), WordItem("tai", "台", 8),
+                                              WordItem("ta", "他", 7)};
+    const auto wrong_index =
+        FanyImeIpc::RespellCandidateList(simplified, 1, 2, Expand, CarriedHighlightSpelling{"檯", 2, "台"});
+    RequireHighlight(wrong_index.highlight, 0, 1);
+    const auto wrong_word =
+        FanyImeIpc::RespellCandidateList(simplified, 1, 2, Expand, CarriedHighlightSpelling{"檯", 1, "他"});
+    RequireHighlight(wrong_word.highlight, 0, 1);
+}
+
+TEST_CASE(usable_carried_spelling_is_refused_when_the_carried_index_is_past_the_end_of_the_list)
+{
+    const std::vector<WordItem> items = {WordItem("ni", "你", 9), WordItem("tai", "台", 8)};
+    const std::optional<CarriedHighlightSpelling> at_end = CarriedHighlightSpelling{"檯", items.size(), "台"};
+    REQUIRE(!FanyImeIpc::UsableCarriedSpelling(items, items.size(), at_end).has_value());
+    const std::optional<CarriedHighlightSpelling> far = CarriedHighlightSpelling{"檯", 1000000, "台"};
+    REQUIRE(!FanyImeIpc::UsableCarriedSpelling(items, 1000000, far).has_value());
 }

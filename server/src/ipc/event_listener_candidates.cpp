@@ -688,6 +688,7 @@ namespace
 // 当前候选列表按哪种字形显示：PrepareCandidateList 组页、RespellCandidatesForCharacterSetChange 切换字形时记下。
 // 只在任务线程上读写。
 std::string g_candidate_list_character_set;
+std::optional<FanyImeIpc::CarriedHighlightSpelling> g_carried_highlight_spelling;
 // PrepareCandidateList 组页时这张列表有没有按字形展开写法（简拼与普通拼音的候选有，V 模式、日期时间、
 // Y 模式原文、补的整串候选这些没有）。没有展开的列表切换字形时不换写法。只在任务线程上读写。
 bool g_candidate_list_spelled_by_character_set = false;
@@ -1112,6 +1113,7 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
     const size_t itemCount = items.size();
 
     g_candidate_list_character_set = character_set;
+    g_carried_highlight_spelling.reset();
     g_candidate_list_spelled_by_character_set = spelled_by_character_set;
     ui.set_items(std::move(items));
     // The identity travels with the page. Commit paths compare it with the live
@@ -1256,8 +1258,10 @@ bool EnsureCandidatePageForComposition(uint64_t client_id, uint64_t activation_e
 namespace
 {
 // 只换当前列表的写法，不重新组页：翻页扩展出的候选、已插入的云和 AI 候选、混输结果按原来的先后顺序留着。
-// 写法全归列表里别的底词的候选（「余」「馀」同在列表时的「馀」）切到繁体时不出现，切回简体也找不回来，
-// 要到下一次组页。高亮回到切换前那个底词的写法组组首，新列表里没有它时落在第一页第一项。
+// 写法全归列表里别的底词的候选（「余」「馀」同在列表时的「馀」）切到繁体时挂在前面的组首上（排在最前时挂在
+// 归属底词的组首上），切回简体时收拢后放回组首后面，不丢。高亮落在切换前那种写法上：切到简体时带出那种写法
+// （g_carried_highlight_spelling），切回繁体时找回它；组里没有它、或新列表里没有那个底词时，落在组首或第一页
+// 第一项。
 void RespellCandidateListKeepingHighlight(const std::string &character_set)
 {
     auto &ui = Global::candidate_ui;
@@ -1265,7 +1269,9 @@ void RespellCandidateListKeepingHighlight(const std::string &character_set)
     const bool selection_started = ui.selection_started;
     auto respelled = FanyImeIpc::RespellCandidateList(
         std::move(ui.items), highlighted_index, ui.page_size,
-        [&](std::vector<WordItem> items) { return WithTraditionalVariantsFor(std::move(items), character_set); });
+        [&](std::vector<WordItem> items) { return WithTraditionalVariantsFor(std::move(items), character_set); },
+        g_carried_highlight_spelling);
+    g_carried_highlight_spelling = std::move(respelled.carried);
     ui.set_items(std::move(respelled.items));
     ui.page_index = respelled.highlight.page_index;
     ui.selected_index_in_page = respelled.highlight.index_in_page;
