@@ -105,8 +105,8 @@ void PlaceQuickPhrases(std::vector<WordItem> &items, const std::string &current_
 }
 
 // 日期时间混入普通候选的唤醒词，与 Shift+T 模式同一套（rq / riqi / date、sj / shijian / time、
-// xq / xingqi / week）。整串精确匹配才算：全拼直接认原始输入；双拼的整拼要按方案换算，shijian 在
-// 小鹤里打成 uijm，所以再拿换算出的全拼认一次。
+// xq / xingqi / week / day、rqsj / sjrq / riqishijian / shijianriqi / datetime）。整串精确匹配才算：全拼直接认原始
+// 输入；双拼的整拼要按方案换算，shijian 在小鹤里打成 uijm，所以再拿换算出的全拼认一次。
 std::string DateTimeMixedKeyword(const std::string &current_input, SchemeType scheme)
 {
     if (current_input.empty() || !std::all_of(current_input.begin(), current_input.end(),

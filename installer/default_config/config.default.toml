@@ -678,7 +678,7 @@ quick_phrase_frequency = true # 快捷短语参与调频：常越过它选别的
 # 颜文字（general.kaomoji_mixed_input）、符号（general.symbol_mixed_input）、快捷短语（quick_phrase_candidates）、
 # 日期时间（date_time_candidates）都不再混进候选，各自的开关值保留
 mixed_candidates = true
-date_time_candidates = true # 全拼/双拼下输入 rq / riqi / date、sj / shijian / time、xq / xingqi / week 时，把当前日期、时间、星期混进候选
+date_time_candidates = true # 全拼/双拼下输入 rq / riqi / date、sj / shijian / time、xq / xingqi / week / day 时，把当前日期、时间、星期混进候选；输入 rqsj / sjrq / riqishijian / shijianriqi / datetime 时，混进日期加时间
 date_time_menu = false # 日期时间混入候选时，在第三位放一个「📅日期」入口，选中后候选框换成全部日期格式（与 Shift+T 模式相同）
 radical_mode = true # Shift+U 进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
 date_time_mode = true # Shift+T 进入日期与时间快捷输入模式（全拼/双拼/五笔）

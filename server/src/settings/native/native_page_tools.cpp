@@ -198,8 +198,9 @@ VisualPtr BuildToolsPage(PageContext &context)
                        L"前挪。关闭后快捷短语始终在首位",
                        quickFrequency));
         details.Add(DetailsRow(context, L"日期时间混入候选",
-                               L"输入 rq / riqi / date、sj / shijian / time、xq / xingqi / week "
-                               L"时，当前日期、时间或星期直接出现在首个候选之后，不用按 Shift+T",
+                               L"输入 rq / riqi / date、sj / shijian / time、xq / xingqi / week / day、rqsj / sjrq / "
+                               L"riqishijian / shijianriqi / datetime "
+                               L"时，当前日期、时间、星期或日期加时间直接出现在首个候选之后，不用按 Shift+T",
                                dateTime));
         details.Add(
             DetailsRow(context, L"日期格式入口",
@@ -259,10 +260,13 @@ VisualPtr BuildToolsPage(PageContext &context)
                                    PageCard::Style::Section, Thickness{24.0f, 4.0f, 24.0f, 4.0f}),
         18.0f);
 
-    page.AddSection(MakeRow(L"日期与时间快捷输入(T 模式)",
-                            L"中文模式下按 Shift+T，再输入 rq / riqi / date 可输入当前日期；输入 sj / shijian / time "
-                            L"可输入当前时间；输入 xq / xingqi / week 可输入当前星期。全拼、双拼、五笔都支持。",
-                            BindToggle(context, "utility.date_time_mode")));
+    page.AddSection(
+        MakeRow(L"日期与时间快捷输入(T 模式)",
+                L"中文模式下按 Shift+T，再输入 rq / riqi / date 可输入当前日期；输入 sj / shijian / time "
+                L"可输入当前时间；输入 xq / xingqi / week / day 可输入当前星期；输入 rqsj / sjrq / riqishijian / "
+                L"shijianriqi / datetime "
+                L"可输入当前日期加时间。全拼、双拼、五笔都支持。",
+                BindToggle(context, "utility.date_time_mode")));
     page.AddSection(std::make_shared<TopAlignedRow>(
         QuickTitleBlock(L"U 模式（部件拆字）",
                         L"中文模式下按 Shift+U，输入一个字各组成部分的拼音连写即可候选出该字，候"
