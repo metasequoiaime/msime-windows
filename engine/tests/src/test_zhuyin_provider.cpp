@@ -9,12 +9,14 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -43,7 +45,12 @@ struct TempDir
 
     explicit TempDir(const std::string &name)
     {
-        path = std::filesystem::temp_directory_path() / ("msime_zhuyin_test_" + name);
+        // Unique per run so concurrent ctest invocations (parallel jobs, two build trees) never delete each other's
+        // databases.
+        std::random_device random;
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = std::filesystem::temp_directory_path() /
+               ("msime_zhuyin_test_" + name + "_" + std::to_string(stamp) + "_" + std::to_string(random()));
         std::error_code ec;
         std::filesystem::remove_all(path, ec);
         std::filesystem::create_directories(path, ec);
@@ -277,6 +284,14 @@ void TestViterbiConversionRules()
         REQUIRE(spans[2].text == "嗎");
     }
 
+    // 6b. A stale or malformed pin (past the end, or empty) is ignored instead of emptying the conversion.
+    {
+        const auto past_end = run({"ㄋㄧˇ", "ㄏㄠˇ"}, {Span{1, 3, "ㄏㄠˇ ㄇㄚ˙", "好嗎"}}, sample_entries);
+        REQUIRE(join_spans_text(past_end) == "你好");
+        const auto empty_pin = run({"ㄋㄧˇ", "ㄏㄠˇ"}, {Span{1, 1, "", ""}}, sample_entries);
+        REQUIRE(join_spans_text(empty_pin) == "你好");
+    }
+
     // 7. Exceeding kMaxSyllables uses heap buffer cleanly.
     {
         std::vector<std::string> many(kMaxSyllables + 3, "ㄋㄧˇ");
@@ -366,6 +381,30 @@ void TestProviderAndRegistryIntegration()
     QueryRequest wrong_scheme = taiwan_req;
     wrong_scheme.scheme = SchemeType::Quanpin;
     REQUIRE(provider.query(wrong_scheme).empty());
+
+    // A syllable missing from the dictionary must not leak into a sentence candidate as raw Bopomofo.
+    QueryRequest unknown_req = sentence_req;
+    unknown_req.raw_input = "ㄅㄧㄤ ㄋㄧˇ";
+    unknown_req.normalized_input = unknown_req.raw_input;
+    const auto unknown_items = provider.query(unknown_req);
+    REQUIRE(std::none_of(unknown_items.begin(), unknown_items.end(),
+                         [](const WordItem &item) { return item.word.find("ㄅㄧㄤ") != std::string::npos; }));
+}
+
+void TestMissingDictionaryIsRetriedOnlyAfterReset()
+{
+    TempDir dir("missing_dictionary");
+    const auto db_path = dir.path / kDefaultFilename;
+    ZhuyinCandidateProvider provider(metasequoia::path_to_utf8(db_path));
+    REQUIRE(!provider.ready());
+
+    // The failed open is remembered: a dictionary installed afterwards is picked up after reset_cache(), not on
+    // every keystroke.
+    BuildSampleDb(db_path, "1", {"ㄋㄧˇ"}, {{"ㄋㄧˇ", "你", 1}});
+    REQUIRE(!provider.ready());
+    provider.reset_cache();
+    REQUIRE(provider.ready());
+    REQUIRE(provider.has_syllable("ㄋㄧˇ"));
 }
 
 std::filesystem::path GetRealZhuyinDbPath()
@@ -384,9 +423,8 @@ std::filesystem::path GetRealZhuyinDbPath()
     if (const char *env_db = std::getenv("METASEQUOIA_ZHUYIN_DB_PATH"); env_db && *env_db != '\0')
         return std::filesystem::path(env_db);
 #endif
-    const auto candidate = metasequoia::data_file_path(kDefaultFilename);
-    if (std::filesystem::is_regular_file(candidate))
-        return candidate;
+    // Only an explicitly provided database is checked. Falling back to the data directory could pick up an
+    // installed or stale copy and make the result depend on the machine.
     return {};
 }
 
@@ -445,6 +483,7 @@ int main()
         TestDictionaryOpenValidationAndQueries();
         TestViterbiConversionRules();
         TestProviderAndRegistryIntegration();
+        TestMissingDictionaryIsRetriedOnlyAfterReset();
         TestRealDatabaseIfPresent();
         std::cout << "test_zhuyin_provider passed\n";
         return 0;

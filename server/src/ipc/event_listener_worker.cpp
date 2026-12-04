@@ -847,6 +847,12 @@ void WorkerThread()
             {
                 break;
             }
+            // 注音候选来自只读的 msime-zhuyin.db（provider 是 kNoMutation），没有可写的用户层：置顶会按注音键写进
+            // 拼音主库和日志，删除、固定位置也无处生效。四个操作一律不做。
+            if (item.scheme == SchemeType::Zhuyin)
+            {
+                break;
+            }
             // 长词前缀补全（#1343）的键比首选长：置顶会拿同页别的键的权重当阶梯，固定位置会把它钉在首选的
             // 输入下面，下次首选换了它还占着那一格。删除照常，按它自己的完整读音删。
             if (item.prefix_completion &&

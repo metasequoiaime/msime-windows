@@ -42,7 +42,12 @@ bool ZhuyinCandidateProvider::ensure_dictionary()
 {
     if (dictionary_.is_open())
         return true;
-    return dictionary_.open(db_path_);
+    // 词库不在（例如安装包没带 msime-zhuyin.db）时只试一次，不在每个按键上反复打开 SQLite；
+    // reset_cache() 清掉这个记忆，之后装上的词库仍能被打开。
+    if (open_failed_)
+        return false;
+    open_failed_ = !dictionary_.open(db_path_);
+    return !open_failed_;
 }
 
 bool ZhuyinCandidateProvider::ready()
@@ -115,8 +120,12 @@ std::vector<WordItem> ZhuyinCandidateProvider::query(const QueryRequest &request
         const auto exact = dictionary_.lookup(full_key, kMaxExactLookup);
         const auto spans = metasequoia::zhuyin::convert_syllables(syllables, {}, dictionary_, &best_cache_);
         const std::string sentence = metasequoia::zhuyin::join_spans_text(spans);
+        // A syllable missing from the dictionary comes back as itself (key == text). That is right for the preedit,
+        // but as a candidate it would commit raw Bopomofo, so such a sentence is not offered.
+        const bool has_unconverted_span =
+            std::any_of(spans.begin(), spans.end(), [](const auto &span) { return span.text == span.key; });
 
-        if (!sentence.empty())
+        if (!sentence.empty() && !has_unconverted_span)
         {
             const bool is_exact_top = !exact.empty() && exact.front().text == sentence;
             const std::int64_t sentence_weight = is_exact_top ? exact.front().weight : 0;
@@ -179,6 +188,7 @@ void ZhuyinCandidateProvider::reset_cache()
     best_cache_.clear();
     dynamic_candidates_.clear();
     dictionary_.close();
+    open_failed_ = false;
 }
 
 int ZhuyinCandidateProvider::create_word(SchemeType, std::string, std::string)

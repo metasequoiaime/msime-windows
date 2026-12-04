@@ -45,6 +45,7 @@ class ZhuyinCandidateProvider : public ICandidateProvider
     bool ensure_dictionary();
 
     std::string db_path_;
+    bool open_failed_ = false;
     metasequoia::zhuyin::ZhuyinDictionary dictionary_;
     metasequoia::zhuyin::BestCache best_cache_;
     CircularBuffer<std::string, std::vector<WordItem>> dynamic_candidates_{128};

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -74,11 +75,18 @@ std::vector<Span> convert(std::size_t count, const std::vector<Span> &pins, cons
         fallback);
 }
 
-std::vector<Span> convert_filtered(std::size_t count, const std::vector<Span> &pins, const FilteredBestLookupFn &best,
-                                   const FallbackFn &fallback)
+std::vector<Span> convert_filtered(std::size_t count, const std::vector<Span> &requested_pins,
+                                   const FilteredBestLookupFn &best, const FallbackFn &fallback)
 {
     if (count == 0)
         return {};
+
+    // A pin that no longer fits (e.g. stale after a backspace shortened the syllables) is dropped up front. Left in,
+    // it would still block every span it overlaps and make the positions behind it unreachable.
+    std::vector<Span> pins;
+    pins.reserve(requested_pins.size());
+    std::copy_if(requested_pins.begin(), requested_pins.end(), std::back_inserter(pins),
+                 [count](const Span &pin) { return pin.end <= count && pin.end > pin.start; });
 
     std::array<PathState, kMaxSyllables + 1> stack_paths{};
     std::vector<PathState> heap_paths;
@@ -106,8 +114,7 @@ std::vector<Span> convert_filtered(std::size_t count, const std::vector<Span> &p
             std::find_if(pins.begin(), pins.end(), [start](const Span &pin) { return pin.start == start; });
         if (pin_it != pins.end())
         {
-            if (pin_it->end <= count && pin_it->end > pin_it->start)
-                ConsiderSpan(paths, score, *pin_it, 0);
+            ConsiderSpan(paths, score, *pin_it, 0);
             continue;
         }
 
