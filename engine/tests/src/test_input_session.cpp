@@ -902,6 +902,81 @@ void run_single_letter_candidate_order_tests(const std::filesystem::path &data_d
             "A two-letter query must keep its dictionary head.");
 }
 
+std::vector<std::string> database_word_list(const std::vector<WordItem> &candidates)
+{
+    std::vector<std::string> words;
+    for (const auto &item : candidates)
+    {
+        if (item.source == CandidateSource::Database)
+        {
+            words.push_back(item.word);
+        }
+    }
+    return words;
+}
+
+void run_zero_initial_window_order_tests(const std::filesystem::path &data_directory)
+{
+    const auto directory = data_directory / "zero-initial-window-order";
+    std::filesystem::create_directories(directory);
+    {
+        Database database(directory / "msime.db");
+        std::string sql = "CREATE TABLE tbl_1_b(key TEXT,jp TEXT,value TEXT,weight INTEGER);";
+        for (int index = 0; index < 90; ++index)
+        {
+            sql += "INSERT INTO tbl_1_b VALUES('ba','b','甲'," + std::to_string(1000000 - index) + ");";
+        }
+        for (int index = 0; index < 30; ++index)
+        {
+            sql += "INSERT INTO tbl_1_b VALUES('ba','b','字" + std::to_string(index) + "'," +
+                   std::to_string(500 - index) + ");";
+        }
+        sql += "CREATE TABLE tbl_1_d(key TEXT,jp TEXT,value TEXT,weight INTEGER);";
+        for (int index = 0; index < 88; ++index)
+        {
+            sql += "INSERT INTO tbl_1_d VALUES('da','d','z" + std::to_string(100 + index) + "',1);";
+        }
+        for (int index = 0; index < 30; ++index)
+        {
+            sql += "INSERT INTO tbl_1_d VALUES('da','d','a" + std::to_string(100 + index) + "',1);";
+        }
+        sql += "CREATE TABLE tbl_1_o(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+               "INSERT INTO tbl_1_o VALUES('o','o','哦',20000);";
+        for (int index = 0; index < 90; ++index)
+        {
+            sql += "INSERT INTO tbl_1_o VALUES('ou','ou','字" + std::to_string(index) + "'," +
+                   std::to_string(1000000 - index) + ");";
+        }
+        database.execute(sql.c_str());
+    }
+
+    QuanpinDictionary dictionary(metasequoia::path_to_utf8(directory / "msime.db"));
+
+    std::vector<std::string> expected_repeated_head{"甲"};
+    for (int index = 0; index < 23; ++index)
+    {
+        expected_repeated_head.push_back("字" + std::to_string(index));
+    }
+    require(database_word_list(dictionary.query("b")) == expected_repeated_head,
+            "A first query must widen to the full row set when the bounded window holds only repeated characters.");
+
+    std::vector<std::string> expected_lead_outside_window{"哦"};
+    for (int index = 0; index < 23; ++index)
+    {
+        expected_lead_outside_window.push_back("字" + std::to_string(index));
+    }
+    require(database_word_list(dictionary.query("o")) == expected_lead_outside_window,
+            "A zero-initial lead row that falls outside the bounded window must still lead the page.");
+
+    std::vector<std::string> expected_tied_boundary;
+    for (int index = 0; index < 24; ++index)
+    {
+        expected_tied_boundary.push_back("a" + std::to_string(100 + index));
+    }
+    require(database_word_list(dictionary.query("d")) == expected_tied_boundary,
+            "Rows tied at the window boundary must not decide which characters a first query keeps.");
+}
+
 // 光标驱动的前缀解码（PRD R2–R7，Stage 1）：候选与量化边界按「光标之前的完整音节
 // 单元前缀」重算。自建隔离词库，不与主 fixture 互相污染；Server（Stage 2）将以
 // set_caret + recompute_candidates 的同一方式消费这些入口。
@@ -3410,6 +3485,7 @@ int run_test()
     run_autocorrect_mixed_jianpin_tests(data_directory);
     run_literal_mixed_pinyin_tests(data_directory);
     run_single_letter_candidate_order_tests(data_directory);
+    run_zero_initial_window_order_tests(data_directory);
     run_autocorrect_context_ranking_tests(data_directory);
     run_autocorrect_context_layering_tests(data_directory);
     run_autocorrect_context_user_choice_tests(data_directory);

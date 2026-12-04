@@ -56,6 +56,17 @@ class TestDatabase
         return value;
     }
 
+    std::string scalar_text(const char *sql)
+    {
+        sqlite3_stmt *stmt = nullptr;
+        REQUIRE_EQ(sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr), SQLITE_OK);
+        REQUIRE_EQ(sqlite3_step(stmt), SQLITE_ROW);
+        const auto *text = sqlite3_column_text(stmt, 0);
+        std::string value = text != nullptr ? reinterpret_cast<const char *>(text) : std::string();
+        sqlite3_finalize(stmt);
+        return value;
+    }
+
   private:
     sqlite3 *db_ = nullptr;
 };
@@ -1497,6 +1508,274 @@ TEST_CASE(UserDictionaryWubiPromoteUpdatesWubiTable)
         REQUIRE_EQ(user_db.scalar_int("SELECT COUNT(*) FROM user_dictionary_operations WHERE dictionary='pinyin'"), 0);
     }
     std::filesystem::remove_all(directory);
+}
+
+namespace
+{
+void AdjustPinyinRankingBesideWubiRows(const std::filesystem::path &directory, bool wubi_scheme)
+{
+    const std::string user_path = test::Utf8(directory / "msime_user.db");
+    const std::string main_path = test::Utf8(directory / "msime.db");
+    {
+        TestDatabase db(directory / "msime.db");
+        db.exec("CREATE TABLE tbl_1_a(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                "INSERT INTO tbl_1_a "
+                "VALUES('a','a','啊',150000000),('a','a','阿',800000),('a','a','工',20),('a','a','戈',10);");
+    }
+    WordItem gong{"a", "工", 20, CandidateSource::Database, "a"};
+    WordItem ge{"a", "戈", 10, CandidateSource::Database, "a"};
+    if (wubi_scheme)
+    {
+        gong.scheme = SchemeType::Wubi;
+        ge.scheme = SchemeType::Wubi;
+    }
+    std::vector<WordItem> candidates = {
+        {"a", "啊", 150000000, CandidateSource::Database, "a"},
+        {"a", "阿", 800000, CandidateSource::Database, "a"},
+        gong,
+        ge,
+    };
+    bool ranking_changed = false;
+    REQUIRE(user_dictionary::adjust_candidate_ranking(main_path, user_path, "a", candidates, "a", "阿", "promote", 1, 1,
+                                                      false, &ranking_changed,
+                                                      user_dictionary::DictionaryKind::Pinyin));
+    REQUIRE(ranking_changed);
+}
+
+template <typename Record>
+user_dictionary::ReplayResult ReplayPinyinRowOverTables(const std::filesystem::path &directory, const char *pinyin_rows,
+                                                        const char *wubi_rows, Record record)
+{
+    const auto main_path = directory / "msime.db";
+    const auto english_path = directory / "english.db";
+    const auto user_path = directory / "msime_user.db";
+    {
+        TestDatabase main_db(main_path);
+        main_db.exec("CREATE TABLE tbl_1_a(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                     "CREATE TABLE wubi86(key TEXT,value TEXT,weight INTEGER);");
+        main_db.exec(pinyin_rows);
+        main_db.exec(wubi_rows);
+    }
+    {
+        TestDatabase english_db(english_path);
+        english_db.exec("CREATE TABLE english_words(word TEXT PRIMARY KEY,display TEXT);");
+    }
+    REQUIRE(record(test::Utf8(user_path)));
+    return user_dictionary::replay(test::Utf8(user_path), test::Utf8(main_path), test::Utf8(english_path));
+}
+
+bool RecordPinyinUpsert(const std::string &user_path, const char *value, std::int64_t weight)
+{
+    return user_dictionary::record_upsert(user_path, user_dictionary::DictionaryKind::Pinyin, "a", value, weight);
+}
+
+bool RecordPinyinUpsertInPreSeedJournal(const std::string &user_path, const char *flag_column)
+{
+    TestDatabase journal(user_path);
+    const std::string sql =
+        std::string(
+            "CREATE TABLE user_dictionary_operations(dictionary TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT "
+            "NULL,operation TEXT NOT NULL,weight INTEGER NOT NULL DEFAULT 0,display TEXT NOT NULL DEFAULT '',") +
+        flag_column +
+        " INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL DEFAULT(unixepoch()),PRIMARY "
+        "KEY(dictionary,key,value));"
+        "INSERT INTO user_dictionary_operations(dictionary,key,value,operation,weight) "
+        "VALUES('pinyin','a','工','upsert',900000);";
+    journal.exec(sql.c_str());
+    return true;
+}
+} // namespace
+
+TEST_CASE(UserDictionaryPinyinRankingLeavesWubiRowsSharingAKeyUntouched)
+{
+    const ScopedTempDirectory directory("msime-pinyin-ranking-wubi-rows-");
+    AdjustPinyinRankingBesideWubiRows(directory.path(), true);
+    {
+        TestDatabase db(directory.path() / "msime.db");
+        REQUIRE_EQ(db.scalar_int64("SELECT weight FROM tbl_1_a WHERE value='工'"), 20);
+        REQUIRE_EQ(db.scalar_int64("SELECT weight FROM tbl_1_a WHERE value='戈'"), 10);
+    }
+    {
+        TestDatabase user_db(directory.path() / "msime_user.db");
+        REQUIRE_EQ(
+            user_db.scalar_int(
+                "SELECT COUNT(*) FROM user_dictionary_operations WHERE dictionary='pinyin' AND value IN ('工','戈')"),
+            0);
+    }
+}
+
+TEST_CASE(UserDictionaryReplaySkipsWubiResidueInPinyinJournal)
+{
+    const ScopedTempDirectory directory("msime-wubi-residue-replay-");
+    const auto replay = ReplayPinyinRowOverTables(
+        directory.path(), "", "INSERT INTO wubi86 VALUES('a','工',100);",
+        [](const std::string &user_path) { return RecordPinyinUpsert(user_path, "工", 900000); });
+    REQUIRE(replay.error.empty());
+    REQUIRE_EQ(replay.failed, 0);
+    REQUIRE_EQ(replay.skipped, 1);
+    REQUIRE_EQ(replay.applied, 0);
+    TestDatabase db(directory.path() / "msime.db");
+    REQUIRE_EQ(db.scalar_int("SELECT COUNT(*) FROM tbl_1_a WHERE value='工'"), 0);
+}
+
+TEST_CASE(UserDictionaryReplaySkipsWubiResidueWhenJournalLacksWeightEditedColumn)
+{
+    const ScopedTempDirectory directory("msime-wubi-residue-no-weight-edited-");
+    const auto replay = ReplayPinyinRowOverTables(
+        directory.path(), "", "INSERT INTO wubi86 VALUES('a','工',100);",
+        [](const std::string &user_path) { return RecordPinyinUpsertInPreSeedJournal(user_path, "user_inserted"); });
+    REQUIRE(replay.error.empty());
+    REQUIRE_EQ(replay.failed, 0);
+    REQUIRE_EQ(replay.skipped, 1);
+    TestDatabase db(directory.path() / "msime.db");
+    REQUIRE_EQ(db.scalar_int("SELECT COUNT(*) FROM tbl_1_a WHERE value='工'"), 0);
+}
+
+TEST_CASE(UserDictionaryReplayKeepsUserInsertedPinyinRowOnWubiTable)
+{
+    const ScopedTempDirectory directory("msime-wubi-residue-user-inserted-");
+    const auto replay = ReplayPinyinRowOverTables(
+        directory.path(), "", "INSERT INTO wubi86 VALUES('a','工',100);", [](const std::string &user_path) {
+            return user_dictionary::record_user_insert(user_path, user_dictionary::DictionaryKind::Pinyin, "a", "工",
+                                                       900000);
+        });
+    REQUIRE(replay.error.empty());
+    REQUIRE_EQ(replay.skipped, 0);
+    REQUIRE_EQ(replay.applied, 1);
+    TestDatabase db(directory.path() / "msime.db");
+    REQUIRE_EQ(db.scalar_int64("SELECT weight FROM tbl_1_a WHERE value='工'"), 900000);
+}
+
+namespace
+{
+constexpr const char *kWubiResidueWhere = "dictionary='pinyin' AND key='a' AND value='工'";
+
+std::int64_t JournalScalar(const std::filesystem::path &user_path, const std::string &column, const std::string &where)
+{
+    TestDatabase journal(user_path);
+    return journal.scalar_int64(("SELECT " + column + " FROM user_dictionary_operations WHERE " + where).c_str());
+}
+
+std::string JournalText(const std::filesystem::path &user_path, const std::string &where)
+{
+    TestDatabase journal(user_path);
+    return journal.scalar_text(("SELECT dictionary||'|'||key||'|'||value||'|'||operation||'|'||weight||'|'||display"
+                                "||'|'||user_inserted||'|'||weight_edited||'|'||learning_count||'|'||last_learned_at"
+                                "||'|'||updated_at FROM user_dictionary_operations WHERE " +
+                                where)
+                                   .c_str());
+}
+
+bool RecordWubiResidueRow(const std::string &user_path)
+{
+    return RecordPinyinUpsert(user_path, "工", 900000);
+}
+} // namespace
+
+TEST_CASE(UserDictionaryReplayRemovesWubiResidueWhenTheDictionaryChanged)
+{
+    const ScopedTempDirectory directory("msime-wubi-residue-rebase-");
+    const auto main_path = directory.path() / "msime.db";
+    const auto user_path = directory.path() / "msime_user.db";
+    const auto english_path = directory.path() / "english.db";
+    {
+        TestDatabase main_db(main_path);
+        main_db.exec("CREATE TABLE tbl_1_a(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                     "CREATE TABLE wubi86(key TEXT,value TEXT,weight INTEGER);"
+                     "INSERT INTO tbl_1_a VALUES('a','a','啊',52000000);"
+                     "INSERT INTO wubi86 VALUES('a','工',100);");
+    }
+    {
+        TestDatabase english_db(english_path);
+        english_db.exec("CREATE TABLE english_words(word TEXT PRIMARY KEY,display TEXT);");
+    }
+    REQUIRE(RecordWubiResidueRow(test::Utf8(user_path)));
+    REQUIRE(RecordPinyinUpsert(test::Utf8(user_path), "啊", 6000000));
+    {
+        TestDatabase journal(user_path);
+        journal.exec("INSERT INTO dictionary_state(name,value) VALUES('replayed_dictionary_sha256','old')");
+    }
+    {
+        std::ofstream manifest(directory.path() / "dictionary-manifest.json", std::ios::binary | std::ios::trunc);
+        manifest << "{\"files\":{\"msime.db\":{\"sha256\":\"new\"}}}";
+    }
+    const auto replay = user_dictionary::replay(test::Utf8(user_path), test::Utf8(main_path), test::Utf8(english_path));
+    REQUIRE(replay.error.empty());
+    REQUIRE_EQ(replay.failed, 0);
+    REQUIRE_EQ(replay.skipped, 1);
+    REQUIRE_EQ(replay.applied, 1);
+    REQUIRE_EQ(replay.rebased, 1);
+    REQUIRE_EQ(replay.wubi_residue_removed, 1);
+    REQUIRE_EQ(JournalScalar(user_path, "COUNT(*)", kWubiResidueWhere), 0);
+    REQUIRE_EQ(JournalScalar(user_path, "weight", "dictionary='pinyin' AND key='a' AND value='啊'"), 52000000);
+    {
+        TestDatabase journal(user_path);
+        REQUIRE_EQ(journal.scalar_int("SELECT COUNT(*) FROM dictionary_state WHERE "
+                                      "name='replayed_dictionary_sha256' AND value='new'"),
+                   1);
+    }
+    TestDatabase db(main_path);
+    REQUIRE_EQ(db.scalar_int("SELECT COUNT(*) FROM tbl_1_a WHERE value='工'"), 0);
+}
+
+TEST_CASE(UserDictionaryReplayKeepsWubiResidueWhenJournalRefusesDelete)
+{
+    const ScopedTempDirectory directory("msime-wubi-residue-delete-refused-");
+    const auto replay = ReplayPinyinRowOverTables(
+        directory.path(), "", "INSERT INTO wubi86 VALUES('a','工',100);", [](const std::string &user_path) {
+            if (!RecordWubiResidueRow(user_path))
+                return false;
+            TestDatabase journal(user_path);
+            journal.exec("CREATE TRIGGER refuse_journal_delete BEFORE DELETE ON user_dictionary_operations "
+                         "BEGIN SELECT RAISE(ABORT, 'refused'); END;");
+            return true;
+        });
+    REQUIRE(replay.error.empty());
+    REQUIRE_EQ(replay.failed, 0);
+    REQUIRE_EQ(replay.skipped, 1);
+    REQUIRE_EQ(replay.applied, 0);
+    REQUIRE_EQ(replay.wubi_residue_removed, 0);
+    const auto user_path = directory.path() / "msime_user.db";
+    REQUIRE_EQ(JournalScalar(user_path, "COUNT(*)", kWubiResidueWhere), 1);
+    REQUIRE_EQ(JournalScalar(user_path, "weight", kWubiResidueWhere), 900000);
+    TestDatabase db(directory.path() / "msime.db");
+    REQUIRE_EQ(db.scalar_int("SELECT COUNT(*) FROM tbl_1_a WHERE value='工'"), 0);
+}
+
+TEST_CASE(UserDictionaryReplayRemovesOnlyTheResidueRowSharingItsCharacter)
+{
+    const ScopedTempDirectory directory("msime-wubi-residue-only-judged-row-");
+    constexpr const char *gong_where = "dictionary='pinyin' AND key='gong' AND value='工'";
+    constexpr const char *wubi_where = "dictionary='wubi' AND key='a' AND value='工'";
+    std::string gong_before;
+    std::string wubi_before;
+    const auto replay = ReplayPinyinRowOverTables(
+        directory.path(), "CREATE TABLE tbl_1_g(key TEXT,jp TEXT,value TEXT,weight INTEGER);",
+        "INSERT INTO wubi86 VALUES('a','工',100);", [&](const std::string &user_path) {
+            if (!RecordWubiResidueRow(user_path) ||
+                !user_dictionary::record_upsert(user_path, user_dictionary::DictionaryKind::Pinyin, "gong", "工",
+                                                900000) ||
+                !user_dictionary::record_upsert(user_path, user_dictionary::DictionaryKind::Wubi, "a", "工", 900000))
+                return false;
+            gong_before = JournalText(user_path, gong_where);
+            wubi_before = JournalText(user_path, wubi_where);
+            return true;
+        });
+    REQUIRE(replay.error.empty());
+    REQUIRE_EQ(replay.failed, 0);
+    REQUIRE_EQ(replay.skipped, 1);
+    REQUIRE_EQ(replay.applied, 2);
+    REQUIRE_EQ(replay.wubi_residue_removed, 1);
+    const auto user_path = directory.path() / "msime_user.db";
+    REQUIRE_EQ(JournalScalar(user_path, "COUNT(*)", kWubiResidueWhere), 0);
+    REQUIRE_EQ(JournalText(user_path, gong_where), gong_before);
+    REQUIRE_EQ(JournalText(user_path, wubi_where), wubi_before);
+    {
+        TestDatabase journal(user_path);
+        REQUIRE_EQ(journal.scalar_int("SELECT COUNT(*) FROM user_dictionary_operations"), 2);
+    }
+    TestDatabase db(directory.path() / "msime.db");
+    REQUIRE_EQ(db.scalar_int("SELECT COUNT(*) FROM tbl_1_g WHERE value='工'"), 1);
 }
 
 // 日期时间格式按格式 ID 调频：日期文本每天都变，学到的顺序和固定位置都不能按文字记。

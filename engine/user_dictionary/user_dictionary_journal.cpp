@@ -2231,6 +2231,8 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
     {
         if (item.source != CandidateSource::Database && item.source != CandidateSource::UserDatabase)
             continue;
+        if (kind == DictionaryKind::Pinyin && item.scheme == SchemeType::Wubi)
+            continue;
         database_candidates.push_back(item);
     }
     std::stable_sort(database_candidates.begin(), database_candidates.end(),
@@ -2455,6 +2457,62 @@ std::optional<std::int64_t> shipped_weight(sqlite3 *main_db, const std::string &
         sqlite3_step(stmt.get()) != SQLITE_ROW || sqlite3_column_type(stmt.get(), 0) == SQLITE_NULL)
         return std::nullopt;
     return sqlite3_column_int64(stmt.get(), 0);
+}
+
+bool is_wubi_residue_row(sqlite3 *main_db, const std::vector<std::string> &wubi_tables, const std::string &dictionary,
+                         const std::string &operation, bool user_owned, const std::string &key,
+                         const std::string &value)
+{
+    if (dictionary != "pinyin" || operation != "upsert" || user_owned)
+        return false;
+    if (shipped_weight(main_db, dictionary, key, value))
+        return false;
+    for (const auto &table : wubi_tables)
+    {
+        auto stmt = prepare(main_db, "SELECT 1 FROM \"" + table + "\" WHERE key=?1 AND value=?2 LIMIT 1");
+        if (stmt && bind_text(stmt.get(), 1, key) && bind_text(stmt.get(), 2, value) &&
+            sqlite3_step(stmt.get()) == SQLITE_ROW)
+            return true;
+    }
+    return false;
+}
+
+struct JournalRowKey
+{
+    std::string dictionary;
+    std::string key;
+    std::string value;
+};
+
+bool delete_wubi_residue_rows(sqlite3 *journal, const std::vector<JournalRowKey> &rows, int &removed)
+{
+    auto remove = prepare(journal, "DELETE FROM user_dictionary_operations WHERE dictionary=?1 AND key=?2 AND value=?3"
+                                   " AND operation='upsert' AND user_inserted=0 AND weight_edited=0");
+    if (!remove)
+        return false;
+    for (const auto &row : rows)
+    {
+        sqlite3_reset(remove.get());
+        if (!bind_text(remove.get(), 1, row.dictionary) || !bind_text(remove.get(), 2, row.key) ||
+            !bind_text(remove.get(), 3, row.value) || sqlite3_step(remove.get()) != SQLITE_DONE)
+            return false;
+        removed += sqlite3_changes(journal);
+    }
+    return true;
+}
+
+int remove_wubi_residue_rows(const std::string &user_db_path, const std::vector<JournalRowKey> &rows)
+{
+    if (rows.empty())
+        return 0;
+    auto journal = open_database(user_db_path, SQLITE_OPEN_READWRITE);
+    if (!journal || !execute_sql(journal.get(), "BEGIN IMMEDIATE"))
+        return 0;
+    int removed = 0;
+    if (delete_wubi_residue_rows(journal.get(), rows, removed) && execute_sql(journal.get(), "COMMIT"))
+        return removed;
+    execute_sql(journal.get(), "ROLLBACK");
+    return 0;
 }
 
 struct RebasedOperation
@@ -2808,9 +2866,11 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
     const std::string learned_kana =
         has_user_inserted ? std::string("(") + kLearnedKanaPinyinCondition + ")" : std::string("0");
     // 旧日志没有 weight_edited 列，设置页改过的权重在那时与自动调频分不开，按自动调频对待。
+    const bool has_weight_edited = has_column(journal.get(), "user_dictionary_operations", "weight_edited");
     const std::string user_owned =
-        std::string(has_user_inserted ? "user_inserted" : "0") +
-        (has_column(journal.get(), "user_dictionary_operations", "weight_edited") ? " OR weight_edited" : "");
+        std::string(has_user_inserted ? "user_inserted" : "0") + (has_weight_edited ? " OR weight_edited" : "");
+    const bool residue_removable = has_user_inserted && has_weight_edited;
+    std::vector<JournalRowKey> wubi_residue_rows;
     // 日志记的是调频写下的绝对权重，按的是当时那份出厂词库的量级。出厂词库没变时原样写回，
     // 调频提上去的词和为它让位的邻居都回到原处。词库换过（或日志还没记过回放到哪份词库）时，
     // 旧量级的权重会把新词库的词频压下去：新词库里「了 le」是 5200 万，日志里还是旧词库上
@@ -2889,6 +2949,13 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
             ++result.skipped;
             continue;
         }
+        if (is_wubi_residue_row(main_db.get(), wubi_tables, kind, operation, user_owned_row, key, value))
+        {
+            if (residue_removable)
+                wubi_residue_rows.push_back({kind, key, value});
+            ++result.skipped;
+            continue;
+        }
         const auto dictionary_kind = dictionary_kind_from_name(kind);
         const char *wubi = dictionary_kind ? wubi_table(*dictionary_kind) : nullptr;
         if (wubi != nullptr && *dictionary_kind != DictionaryKind::Wubi &&
@@ -2929,6 +2996,7 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
         ok ? ++result.applied : ++result.failed;
     }
     rows.reset();
+    seed_known.reset();
     if (row_result != SQLITE_DONE)
     {
         result.error = execute_sql(main_db.get(), "ROLLBACK")
@@ -2945,11 +3013,12 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
                                ? "cannot commit replay transaction; changes were rolled back"
                                : "cannot commit or roll back replay transaction";
         }
-        else if (rebase)
+        else
         {
             journal.reset();
-            if (save_rebased_journal(user_db_path, *dictionary_identity, rebased))
+            if (rebase && save_rebased_journal(user_db_path, *dictionary_identity, rebased))
                 result.rebased = static_cast<int>(rebased.size());
+            result.wubi_residue_removed = remove_wubi_residue_rows(user_db_path, wubi_residue_rows);
         }
     }
     else
