@@ -201,7 +201,7 @@ class RichText : public msimeui::Visual
     // A margin-left becomes leading spaces' worth of advance via a narrow no-break space run.
     std::wstring Text(size_t i) const
     {
-        return spans_[i].text;
+        return msimeui::DisplayText(spans_[i].text);
     }
 
     int SpanAt(const POINT &point)

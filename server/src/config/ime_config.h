@@ -818,6 +818,9 @@ bool SetConfiguredSettingsWindowLinger(const std::string &linger);
 // 设置窗口的齿轮启动画面，出厂开启。
 bool GetConfiguredSettingsLaunchAnimation();
 bool SetConfiguredSettingsLaunchAnimation(bool enabled);
+// 设置窗口是否用繁体显示（只影响设置进程，下次打开设置窗口时生效）。
+bool GetConfiguredSettingsTraditional();
+bool SetConfiguredSettingsTraditional(bool enabled);
 // 发现新版本时由后台自动下载安装包并校验 SHA256，出厂关闭。
 bool GetConfiguredAutoDownloadUpdate();
 bool SetConfiguredAutoDownloadUpdate(bool enabled);

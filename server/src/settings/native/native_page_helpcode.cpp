@@ -87,9 +87,10 @@ class RichText : public msimeui::Visual
         std::vector<DWRITE_TEXT_RANGE> codes;
         for (const Run &run : runs_)
         {
+            const std::wstring shown = msimeui::DisplayText(run.text);
             if (run.code)
-                codes.push_back({static_cast<UINT32>(text.size()), static_cast<UINT32>(run.text.size())});
-            text += run.text;
+                codes.push_back({static_cast<UINT32>(text.size()), static_cast<UINT32>(shown.size())});
+            text += shown;
         }
         if (FAILED(factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format_.Get(), width,
                                              100000.0f, layout_.GetAddressOf())))

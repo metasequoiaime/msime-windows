@@ -766,6 +766,11 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/utils/ime_paths.cpp"
     "./src/utils/network_proxy.cpp"
     "./src/utils/network_proxy.h"
+    # 设置窗口的繁体显示：绘制时用 OpenCC 把界面文字转成台湾字形。
+    "./src/conversion/chinese_converter.cpp"
+    "./src/conversion/chinese_converter.h"
+    "./src/settings/native/native_settings_traditional.cpp"
+    "./src/settings/native/native_settings_traditional.h"
     "./src/resource/resource.rc"
 )
 target_include_directories(${SETTINGS_EXECUTABLE_NAME}
@@ -774,6 +779,7 @@ target_include_directories(${SETTINGS_EXECUTABLE_NAME}
 )
 target_link_libraries(${SETTINGS_EXECUTABLE_NAME} PRIVATE
     msimeui
+    OpenCC::OpenCC
     MetasequoiaIme::Engine
     fmt::fmt
     Boost::locale

@@ -1,5 +1,6 @@
 #include "msimeui/Fonts.h"
 
+#include <atomic>
 #include <dwrite_2.h>
 #include <map>
 #include <mutex>
@@ -265,5 +266,21 @@ void ApplyFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format, const
     ComPtr<IDWriteFontFallback> fallback;
     if (SUCCEEDED(builder->CreateFontFallback(&fallback)))
         format1->SetFontFallback(fallback.Get());
+}
+
+namespace
+{
+std::atomic<DisplayTextTransform> g_displayTextTransform{nullptr};
+} // namespace
+
+void SetDisplayTextTransform(DisplayTextTransform transform)
+{
+    g_displayTextTransform.store(transform, std::memory_order_release);
+}
+
+std::wstring DisplayText(const std::wstring &text)
+{
+    const DisplayTextTransform transform = g_displayTextTransform.load(std::memory_order_acquire);
+    return transform && !text.empty() ? transform(text) : text;
 }
 } // namespace msimeui

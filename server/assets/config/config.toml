@@ -261,6 +261,8 @@ theme_mode = "system"
 settings_window_linger = "off"
 # 打开设置窗口时先显示居中的齿轮启动画面，再淡入主界面
 settings_launch_animation = true
+# 设置窗口用繁体（台湾字形）显示，由 OpenCC 在绘制时转换，只影响设置窗口
+settings_traditional = false
 # 发现新版本时由后台自动下载安装包并校验 SHA256。关闭后只在关于页提示新版本。
 # 后台只在输入法进程运行时工作，且只对正式版生效，nightly 与 dev 构建不参与。
 auto_download_update = false

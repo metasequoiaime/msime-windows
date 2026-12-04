@@ -3,6 +3,7 @@
 #include "ipc/candidate_display_text.h"
 #include "settings/foreign_dictionary.h"
 #include "msimeui/DeviceResources.h"
+#include "msimeui/Fonts.h"
 #include "msimeui/Window.h"
 
 #include <shobjidl.h>
@@ -107,7 +108,8 @@ void DrawCell(msimeui::DeviceResources &dr, const std::wstring &text, const Text
         format->SetTrimming(&trimming, ellipsis.Get());
     }
     ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format.Get(), rect.width,
+    const std::wstring shown = msimeui::DisplayText(text);
+    if (FAILED(factory->CreateTextLayout(shown.c_str(), static_cast<UINT32>(shown.size()), format.Get(), rect.width,
                                          rect.height, layout.GetAddressOf())))
         return;
     if (ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(color))
