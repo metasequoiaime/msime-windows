@@ -53,8 +53,11 @@ Once test data is prepared, the convenience scripts work from any directory:
 ```
 
 Omitting `-Configuration` selects Debug in `server/build`; Release uses
-`server/build-release`. Both compile `MetasequoiaImeServerTests` and
-`test_webview_contract` in the parent build tree. Configuration, compilation,
+`server/build-release`. Both compile every registered test target in the parent
+build tree — `MetasequoiaImeServerTests`, `MetasequoiaImeSettingsUiTests`,
+`test_webview_contract`, `test_local_asr_download` and `test_bz2_tar` — because
+CTest rejects an empty registry and a registered test that was never built fails
+with `--no-tests=error`. Configuration, compilation,
 test failures and an empty CTest registry return failure rather than launching a
 stale executable or reporting success.
 
