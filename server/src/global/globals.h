@@ -156,6 +156,23 @@ struct CompositionState
         direct_end_trigger_rewritten.clear();
     }
 
+    // 翻页键触发辅助码（engine/contracts/paging_helpcode.h）。按下开着的翻页键时记下当时的输入串：之后的字母只有
+    // 在输入串还是这一串（没再敲、没选词、没撤回）、且当前不在第一页时才进辅助码。高亮上下移动不清它。
+    std::string paging_helpcode_armed_raw;
+    // 进了辅助码之后：改写前的输入串（万象式直接辅助码下还带着各音节的辅码）、改写后的整串，以及当时停在的那一页
+    // 与高亮。退格删掉这个辅码、输入串仍等于 paging_helpcode_rewritten 时，回到改写前的输入串与那一页。
+    std::string paging_helpcode_original;
+    std::string paging_helpcode_rewritten;
+    RestoredSelectionHighlight paging_helpcode_highlight;
+
+    void clear_paging_helpcode()
+    {
+        paging_helpcode_armed_raw.clear();
+        paging_helpcode_original.clear();
+        paging_helpcode_rewritten.clear();
+        paging_helpcode_highlight = {};
+    }
+
     void clear()
     {
         segmented_pinyin.clear();
@@ -168,6 +185,7 @@ struct CompositionState
         selection_history.clear();
         restored_selection_highlight = {};
         clear_direct_end_trigger();
+        clear_paging_helpcode();
     }
 
     void clear_creating_word()

@@ -106,6 +106,12 @@ class IInputSession
     {
         return std::nullopt;
     }
+    // 翻页键触发辅助码：翻页后敲的字母要接在哪个串后面（以末尾段开头结尾）；不能进辅助码时为空。
+    // 语义见 engine paging_helpcode_prefix。默认不能。
+    virtual std::optional<std::string> paging_helpcode_prefix(const std::string &)
+    {
+        return std::nullopt;
+    }
     // 当前输入带着生效的句中辅助码约束（候选是筛过的）。默认没有。
     virtual bool has_mid_sentence_helpcode() const
     {

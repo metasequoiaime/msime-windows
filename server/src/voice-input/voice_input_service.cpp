@@ -24,7 +24,7 @@
 #include "voice_control_policy.h"
 #include "voice_input_delivery.h"
 #include "voice_insert_receipts.h"
-#include "../../../engine/contracts/voice_insert_receipt.h"
+#include "engine/contracts/voice_insert_receipt.h"
 
 #include "utils/network_proxy.h"
 #include <curl/curl.h>
@@ -70,7 +70,11 @@ std::atomic<std::uint64_t> g_dismissed_overlay_session{0};
 std::vector<std::future<void>> g_network_tasks;
 std::mutex g_send_mutex;
 VoiceInput::VoiceInsertReceipts g_voice_insert_receipts;
-constexpr auto kVoiceInsertReceiptTimeout = std::chrono::milliseconds(800);
+// Per chunk. The host runs the insert as an async edit session, which a busy
+// Word or Chromium host can grant well after a second; every drop the TSF can
+// see reports a rejection at once, so only a host that never grants the
+// session waits this long.
+constexpr auto kVoiceInsertReceiptTimeout = std::chrono::milliseconds(3000);
 std::atomic<bool> g_stream_inline_this_session{false};
 // Inline composition owner route for the current session; guarded by g_send_mutex.
 VoiceInput::Target g_inline_owner;
@@ -1293,9 +1297,12 @@ bool CancelInlinePreeditOnControlThread(std::uint64_t expected_session)
 // Delivers through the captured commit route, never a freshly picked active
 // client: the destination was decided when the target snapshot was taken.
 // Keep legacy hosts on their original pipe-only path. New hosts report the
-// actual edit result for each chunk. Wait outside the send lock so cancellation
-// and the next recording remain usable when a host stops responding.
-bool SendTextViaTsf(const std::wstring &text, const VoiceInput::Target &route, std::unique_lock<std::mutex> &send_lock)
+// actual edit result for each chunk; the next chunk is sent only after the
+// previous one is confirmed, so a rejected chunk never leaves a hole in the
+// middle of the field. Wait outside the send lock so cancellation and the next
+// recording remain usable when a host stops responding.
+bool SendTextViaTsf(const std::wstring &text, const VoiceInput::Target &route, std::unique_lock<std::mutex> &send_lock,
+                    std::uint64_t voice_session)
 {
     if (text.empty() || route.client == 0 || route.epoch == 0)
     {
@@ -1319,25 +1326,27 @@ bool SendTextViaTsf(const std::wstring &text, const VoiceInput::Target &route, s
         chunks.push_back(remaining.substr(0, size));
         remaining.remove_prefix(size);
     }
-    const auto first = confirms ? g_voice_insert_receipts.Begin(route.client, chunks.size()) : 0;
-    for (std::size_t i = 0; i < chunks.size(); ++i)
+    for (const auto chunk : chunks)
     {
+        const auto receipt = confirms ? g_voice_insert_receipts.Begin(route.client, 1) : 0;
         const auto payload =
-            confirms ? FanyImeVoiceInsert::Encode(first + i, route.focus_token, chunks[i]) : std::wstring(chunks[i]);
+            confirms ? FanyImeVoiceInsert::Encode(receipt, route.focus_token, chunk) : std::wstring(chunk);
         if (!OwnerRouteValid(route) ||
             !SendToTsfWorkerThreadClientViaNamedpipe(route.client, route.epoch, opcode, payload))
         {
             if (confirms)
-                g_voice_insert_receipts.Forget(first);
+                g_voice_insert_receipts.Forget(receipt);
             return false;
         }
+        if (!confirms)
+            continue;
+        send_lock.unlock();
+        const bool written = g_voice_insert_receipts.Wait(receipt, kVoiceInsertReceiptTimeout);
+        send_lock.lock();
+        if (!written || g_voice_session != voice_session)
+            return false;
     }
-    if (!confirms)
-        return true;
-    send_lock.unlock();
-    const bool written = g_voice_insert_receipts.Wait(first, kVoiceInsertReceiptTimeout);
-    send_lock.lock();
-    return written;
+    return true;
 }
 
 void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &config, bool stream_inline,
@@ -1411,7 +1420,7 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
         {
             CancelInlinePreeditFor(final_target);
         }
-        if (!SendTextViaTsf(text, final_target, send_lock) && g_voice_session == voice_session)
+        if (!SendTextViaTsf(text, final_target, send_lock, voice_session) && g_voice_session == voice_session)
             show_card(text);
         return;
     case VoiceInput::VoiceCommitAction::CommitSendInput:
@@ -1961,6 +1970,11 @@ void DiscardRecording(const VoiceInputConfig &config)
 void VoiceInput::RecordTsfInsertReceipt(std::uint64_t client, std::uint64_t receipt, bool accepted)
 {
     g_voice_insert_receipts.Record(client, receipt, accepted);
+}
+
+void VoiceInput::AbandonTsfInsertReceipts(std::uint64_t client)
+{
+    g_voice_insert_receipts.Abandon(client);
 }
 
 namespace VoiceInput::Detail

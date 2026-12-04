@@ -1351,8 +1351,12 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
         // 检查是否应该跳过发送此键到服务器，由于长度限制。
         // 当达到限制时，我们只阻止字符输入键（FUNCTION_INPUT）。
         // 这允许功能键如 Backspace、Space、Enter 仍然工作。
-        if (KeystrokeState.Function == FUNCTION_INPUT &&
-            _pCompositionProcessorEngine->GetVirtualKeyLength() >= MAX_PINYIN_LENGTH)
+        // 翻页键触发辅助码交给 Server 的字母同样会让输入串变长，进了辅助码还多一个末尾段开头，要留两个位置。
+        const bool pagingHelpcodeLetter =
+            KeystrokeState.Function == FUNCTION_SERVER_COMPOSITION_REWRITE && code >= 'A' && code <= 'Z';
+        const DWORD_PTR growth = pagingHelpcodeLetter ? 2 : 1;
+        if ((KeystrokeState.Function == FUNCTION_INPUT || pagingHelpcodeLetter) &&
+            _pCompositionProcessorEngine->GetVirtualKeyLength() + growth > MAX_PINYIN_LENGTH)
         {
             // 这个键仍然被吃掉（以防止它到达应用程序），
             // 但我们不把它发送到 server 端，也不进一步处理它。
@@ -1401,14 +1405,26 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
         {
             // Same re-check as the horizontal arrows below: the flag is what makes the Server answer this key with
             // the rewritten composition. Without it -- or without the message window whose async path applies that
-            // answer -- both sides fall back to the plain key.
-            if (UsesDirectHelpcodeEndTrigger() && _msgWndHandle)
+            // answer -- both sides fall back to the plain key. A letter only gets here as the paging helpcode
+            // trigger; Backspace may be routed by either feature and then carries every flag that applies, the
+            // Server sorting out which one rewrites.
+            const bool letter = code >= 'A' && code <= 'Z';
+            bool flagged = false;
+            if (!letter && UsesDirectHelpcodeEndTrigger() && _msgWndHandle)
             {
                 Global::ModifiersDown |= FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite;
+                flagged = true;
             }
-            else
+            if ((letter || code == VK_BACK) && UsesPagingHelpcodeTrigger() && _msgWndHandle)
             {
-                KeystrokeState.Function = code == VK_BACK ? FUNCTION_BACKSPACE : FUNCTION_PUNCTUATION;
+                Global::ModifiersDown |= FanyImePipeFlags::PagingHelpcodeRewrite;
+                flagged = true;
+            }
+            if (!flagged)
+            {
+                KeystrokeState.Function = letter            ? FUNCTION_INPUT
+                                          : code == VK_BACK ? FUNCTION_BACKSPACE
+                                                            : FUNCTION_PUNCTUATION;
             }
         }
         if (KeystrokeState.Function == FUNCTION_MOVE_LEFT_CANDIDATE ||

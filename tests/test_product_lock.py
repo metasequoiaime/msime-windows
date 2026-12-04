@@ -155,6 +155,33 @@ class ProductLockTests(unittest.TestCase):
                     lock.fetch_dictionaries(staging, self.data)
             self.assertEqual(before, {path.name: path.read_bytes() for path in target.iterdir()})
 
+    def test_retry_overwrites_assets_left_by_the_failed_attempt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            staging = Path(temporary)
+            source = staging / "source"
+            source.mkdir()
+            self.fixture_assets(source)
+            attempts = []
+
+            def flaky_download(command, **kwargs):
+                # gh refuses to overwrite an existing file unless --clobber is passed.
+                incoming = Path(command[command.index("--dir") + 1])
+                attempts.append(command)
+                for path in sorted(source.iterdir()):
+                    destination = incoming / path.name
+                    if destination.exists() and "--clobber" not in command:
+                        raise lock.subprocess.CalledProcessError(1, command)
+                    destination.write_bytes(path.read_bytes())
+                    if len(attempts) == 1:
+                        raise lock.subprocess.CalledProcessError(1, command)
+
+            with mock.patch.object(lock.subprocess, "run", side_effect=flaky_download):
+                lock.fetch_dictionaries(staging, self.data)
+            self.assertEqual(2, len(attempts))
+            target = staging / "MetasequoiaImeDict/out"
+            for path in source.iterdir():
+                self.assertEqual(path.read_bytes(), (target / path.name).read_bytes())
+
     def test_the_engine_is_no_longer_an_external_input(self):
         # The engine is a directory of this repository, so the commit under test already pins it and
         # the lock has nothing to say about it. A reappearing entry means either a resurrected

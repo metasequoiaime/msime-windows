@@ -41,16 +41,30 @@ std::vector<WordItem> QuanpinEngine::query(const QueryRequest &request)
     // 前文同理随请求下发；换了前文，按旧前文重排出来的缓存顺序作废。
     dictionary_.set_rescoring_context(request.rescoring_context);
 
+    const bool end_helpcode = request.enable_quanpin_helpcode && !request.end_helpcodes.empty();
     const size_t helpcode_length =
-        request.enable_quanpin_helpcode
+        request.enable_quanpin_helpcode && !end_helpcode
             ? quanpin::detect_active_helpcode_length(request.raw_input, request.raw_input_with_cases)
             : 0;
     // 辅助码筛过、重排过的列表不补：首选是按辅码挑出来的，补出来的长词不一定满足同样的约束（同双拼）。
-    dictionary_.set_prefix_completion(helpcode_length == 0 ? request.prefix_completion
-                                                           : metasequoia::PrefixCompletionOptions{});
+    dictionary_.set_prefix_completion(helpcode_length == 0 && !end_helpcode ? request.prefix_completion
+                                                                            : metasequoia::PrefixCompletionOptions{});
     // 辅助码路径自己切出底串的显式切分交给词典，词典不会再按掩码重切，所以这里要和方案的
     // build_request 走同一个开关，否则关掉纠错后带辅助码的输入仍被别名层改写。
     const bool correction_aliases = quanpin::correction_aliases_enabled(autocorrect_types_from_request(request));
+
+    // 翻页键触发辅助码的末尾段：方案层已经把段从查询串里去掉、辅码单独带着，底串照常查，再按词的首末字
+    // 一码重排、两码筛选，与双拼的末尾辅助码同一套规则。
+    if (end_helpcode)
+    {
+        const auto base_candidates = dictionary_.query(request.raw_input, request.segmentation,
+                                                       autocorrect_types_from_request(request), request.fuzzy_pinyin);
+        return request.end_helpcodes.size() >= 2
+                   ? HelpcodeUtils::filter_candidates_with_double_helpcodes(
+                         base_candidates, request.end_helpcodes.substr(0, 2), helpcodes_.get())
+                   : HelpcodeUtils::reorder_candidates_with_single_helpcode(base_candidates, request.end_helpcodes,
+                                                                            helpcodes_.get());
+    }
 
     if (helpcode_length == 2)
     {
@@ -87,7 +101,8 @@ std::string expandable_initial_code(const QueryRequest &request)
 {
     if (request.scheme != SchemeType::Quanpin ||
         (request.enable_quanpin_helpcode &&
-         quanpin::detect_active_helpcode_length(request.raw_input, request.raw_input_with_cases) > 0))
+         (!request.end_helpcodes.empty() ||
+          quanpin::detect_active_helpcode_length(request.raw_input, request.raw_input_with_cases) > 0)))
     {
         return {};
     }

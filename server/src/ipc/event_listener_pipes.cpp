@@ -662,6 +662,8 @@ void MainPipeClientThread(HANDLE clientPipe, uint64_t handlerId)
     if (unregisterResult.removed)
     {
         ForgetClientStatusSnapshot(clientId);
+        // Receipts travel on this Main pipe; none can arrive after it closed.
+        VoiceInput::AbandonTsfInsertReceipts(clientId);
     }
     uint64_t disconnectEpoch = unregisterResult.deactivation_epoch;
     if (disconnectEpoch == 0 && unregisterResult.removed)
@@ -894,6 +896,9 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
             SendToTsfWorkerThreadClientViaNamedpipe(
                 hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeEndTriggerChanged,
                 FormatDirectHelpcodeEndTriggerWorkerPayload());
+            SendToTsfWorkerThreadClientViaNamedpipe(
+                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::PagingHelpcodeKeysChanged,
+                FormatPagingHelpcodeWorkerPayload());
             SendToTsfWorkerThreadClientViaNamedpipe(hello.client_id,
                                                     Global::DataFromServerMsgTypeToTsfWorkerThread::VModeChanged,
                                                     FormatVModeWorkerPayload());

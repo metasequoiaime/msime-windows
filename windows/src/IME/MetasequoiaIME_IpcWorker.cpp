@@ -176,6 +176,19 @@ bool CMetasequoiaIME::_PostServerTextDelivery(UINT windowMessage, _In_z_ const W
     return true;
 }
 
+void CMetasequoiaIME::_PostVoiceInsertRejection(uint64_t receipt)
+{
+    // Best effort: when even this post fails, the Server's receipt timeout
+    // still keeps the result on the card.
+    const HWND ownerWindow = _msgWndHandle;
+    if (receipt == 0 || !ownerWindow || !IsWindow(ownerWindow))
+    {
+        return;
+    }
+    PostMessage(ownerWindow, WM_RejectVoiceInsert, static_cast<WPARAM>(static_cast<uint32_t>(receipt)),
+                static_cast<LPARAM>(static_cast<uint32_t>(receipt >> 32)));
+}
+
 bool CMetasequoiaIME::_TakeServerCandidateCommit(UINT token, _Out_ WorkerCandidateCommit &request)
 {
     std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
@@ -469,6 +482,10 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         {
             validFrame = FanyImeEndHelpcode::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
         }
+        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged)
+        {
+            validFrame = FanyImePagingHelpcode::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
+        }
         if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EnumerationCommaKeysChanged)
         {
             validFrame = FanyImeEnumerationComma::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
@@ -540,6 +557,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EnumerationCommaKeysChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeEndTriggerChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged ||
@@ -614,7 +632,12 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InsertVoiceText)
         {
             const auto payload = FanyImeVoiceInsert::Decode(buf.data);
-            pIME->_PostServerTextDelivery(WM_InsertVoiceText, buf.data, payload.focus);
+            // A stale focus, a pending reset or a full queue drops the insert
+            // here; say so now instead of letting the Server run out its wait.
+            if (!pIME->_PostServerTextDelivery(WM_InsertVoiceText, buf.data, payload.focus))
+            {
+                pIME->_PostVoiceInsertRejection(payload.receipt);
+            }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
                  buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitVoiceComposition)
@@ -711,6 +734,11 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 FanyImeEndHelpcode::FlagsFromPayload(buf.data[0]) &
                     (FanyImeEndHelpcode::kBacktick | FanyImeEndHelpcode::kSemicolon),
                 std::memory_order_relaxed);
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged)
+        {
+            Global::PagingHelpcodeKeys.store(FanyImePagingHelpcode::GroupsFromPayload(buf.data[0]),
+                                             std::memory_order_relaxed);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeUppercaseChanged)
         {

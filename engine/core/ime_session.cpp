@@ -111,7 +111,9 @@ void ImeSession::set_direct_helpcode_end_trigger_enabled(bool enabled)
 
 bool ImeSession::direct_helpcode_end_block_active(const QueryRequest &request) const
 {
-    return enable_direct_helpcode_ && enable_direct_helpcode_end_trigger_ && request.scheme == SchemeType::Shuangpin &&
+    // 末尾段只会由引导键改写或翻页键触发辅助码写进来（直接辅助码下 kEndMarker 不是编码键），所以只看串里有没有，
+    // 不再看引导键自己的开关：翻页触发辅助码与引导键各自独立，关掉一个不能让另一个写进来的末尾段失效。
+    return enable_direct_helpcode_ && request.scheme == SchemeType::Shuangpin &&
            request.raw_input_with_syllable_helpcodes.find(FanyImeMidSentenceHelpcode::kEndMarker) != std::string::npos;
 }
 
@@ -126,7 +128,16 @@ void ImeSession::resolve_direct_helpcode(QueryRequest &request)
 
 std::optional<std::string> ImeSession::direct_helpcode_end_trigger_prefix(const std::string &typed)
 {
-    if (!enable_direct_helpcode_ || !enable_direct_helpcode_end_trigger_ || scheme_->type() != SchemeType::Shuangpin ||
+    if (!enable_direct_helpcode_end_trigger_)
+    {
+        return std::nullopt;
+    }
+    return direct_helpcode_plain_prefix(typed);
+}
+
+std::optional<std::string> ImeSession::direct_helpcode_plain_prefix(const std::string &typed)
+{
+    if (!enable_direct_helpcode_ || scheme_->type() != SchemeType::Shuangpin ||
         !FanyImeDirectHelpcode::AcceptsEndTriggerAt(typed.data(), typed.size(), typed.size()))
     {
         return std::nullopt;
@@ -459,9 +470,13 @@ void ImeSession::apply_request_options(QueryRequest &request) const
     // 直接辅助码下由引导键进入的末尾段：前面已经整理成纯双拼，末尾段的辅码按引导键式末尾辅助码筛，
     // 与末尾辅助码自己的开关无关。
     const bool direct_end_block = direct_helpcode_end_block_active(request);
-    // 末尾辅助码直接触发时按输入形状认辅码；改成引导键触发后，辅码只来自方案层解析出的末尾段。
+    // 末尾辅助码直接触发时按输入形状认辅码；改成引导键触发后，辅码只来自方案层解析出的末尾段。直接触发时
+    // 末尾段只可能由翻页键触发辅助码写进来（kEndMarker 在直接触发下不是编码键），照样按它筛。
     request.enable_shuangpin_helpcode = enable_shuangpin_helpcode_ && shuangpin_helpcode_direct_;
-    if ((!enable_shuangpin_helpcode_ || shuangpin_helpcode_direct_) && !direct_end_block)
+    const bool end_helpcode_available = request.scheme == SchemeType::Quanpin
+                                            ? enable_quanpin_helpcode_
+                                            : enable_shuangpin_helpcode_ || direct_end_block;
+    if (!end_helpcode_available)
     {
         request.end_helpcodes.clear();
     }

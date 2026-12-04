@@ -312,6 +312,15 @@ void DictInput::SetMultiline(bool multiline)
     InvalidateMeasure();
 }
 
+void DictInput::SetHeight(float height)
+{
+    if (multiline_ || height <= 0.0f)
+        return;
+    height_ = height;
+    box_->SetPreferredHeight(height_);
+    InvalidateMeasure();
+}
+
 void DictInput::ApplyAppearance(bool focused)
 {
     const Palette &p = CurrentPalette();
@@ -1298,8 +1307,6 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     {
         header_->SetLabels(HeaderLabels());
         body_->SetEmpty(EmptyText());
-        body_->SetReadOnly(kind_ == Kind::Seed);
-        header_->SetSelectable(kind_ != Kind::Seed);
         if (kind_ == Kind::Seed)
             hint_->SetText(msime::i18n::trw(msime::i18n::StringId::settings_dict_s_e8443415));
         SyncPager();
@@ -1322,7 +1329,7 @@ void DictionaryPanel::AddTo(Column &column)
         if (const auto panel = weak.lock())
             panel->EnsureLoaded();
     });
-    // 种子词库的词条只读：没有搜索、导入、新增和批量删除，来源的选择与启停在 SeedDictionaryManager 那一行。
+    // 种子词库没有搜索、批量导入和新增：来源的选择、启停和「删除选中」在 SeedDictionaryManager 的工具栏里。
     if (kind_ != Kind::Seed)
     {
         // `.dict-toolbar` 拆成两行：搜索框和「查询」一行，表格级操作一行。原来五个控件挤在一行，
@@ -1353,8 +1360,18 @@ void DictionaryPanel::AddTo(Column &column)
         toolbar->Add(searchRow);
         toolbar->Add(actions);
         column.Add(toolbar);
+        column.Add(hint_);
     }
-    column.Add(hint_);
+    else
+    {
+        // 种子词库：说明在左、「删除选中」在右，同一行贴着表格，勾选和批量删除挨在一起。
+        hint_->SetMargin({});
+        auto hintRow = std::make_shared<Row>(16.0f);
+        hintRow->SetPadding({22.0f, 0.0f, 22.0f, 12.0f});
+        hintRow->Add(hint_, 1.0f);
+        hintRow->Add(removeSelected_);
+        column.Add(hintRow);
+    }
     column.Add(header_);
     column.Add(scroll_);
 
@@ -1389,7 +1406,8 @@ std::array<std::wstring, 4> DictionaryPanel::HeaderLabels() const
     if (kind_ == Kind::Seed)
         return {msime::i18n::trw(msime::i18n::StringId::settings_dict_s_8cf7de9b),
                 msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2357050e),
-                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5b7bfdcd), L""};
+                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_5b7bfdcd),
+                msime::i18n::trw(msime::i18n::StringId::settings_dict_s_f3ea6d34)};
     if (dictionary_ == "english")
         return {msime::i18n::trw(msime::i18n::StringId::settings_dict_s_d14d00db),
                 msime::i18n::trw(msime::i18n::StringId::settings_dict_s_102d692a),
@@ -1490,6 +1508,9 @@ std::string DictionaryPanel::Post(const std::string &action, Json data)
     data["requestId"] = requestId;
     data["action"] = action;
     data["dictionary"] = target;
+    // 种子词条的查询、修改、删除都按来源定位。
+    if (kind_ == Kind::Seed && !data.contains("sourceId"))
+        data["sourceId"] = sourceId_;
     context_.model.Post("dictionaryRequest", std::move(data));
     return requestId;
 }
@@ -1685,10 +1706,11 @@ void DictionaryPanel::OpenDialog(const Entry *row)
                                    : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2357050e);
     if (!quick)
     {
-        codeLabel = english                    ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_d14d00db)
-                    : dictionary_ == "quanpin" ? msime::i18n::trw(msime::i18n::StringId::tray_scheme_quanpin)
-                    : dictionary_ == "latin"   ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_b4dfc0ef)
-                                               : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_36eb2700);
+        codeLabel = english ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_d14d00db)
+                    : dictionary_ == "quanpin" || kind_ == Kind::Seed
+                        ? msime::i18n::trw(msime::i18n::StringId::tray_scheme_quanpin)
+                    : dictionary_ == "latin" ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_b4dfc0ef)
+                                             : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_36eb2700);
         wordLabel = english ? msime::i18n::trw(msime::i18n::StringId::settings_dict_s_102d692a)
                             : msime::i18n::trw(msime::i18n::StringId::settings_dict_s_2357050e);
     }

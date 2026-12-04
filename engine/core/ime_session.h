@@ -59,6 +59,8 @@ class ImeSession
     // 带 0~2 个辅码时，返回去掉辅码后的纯双拼（手动分隔符 ' 原样保留），否则返回空。开关关着、不是双拼、
     // 或 typed 不满足形状规则时同样返回空。只做一次独立查询，不动当前组合。
     std::optional<std::string> direct_helpcode_end_trigger_prefix(const std::string &typed);
+    // 同上，但不看引导键的开关：翻页键触发辅助码也要把直接辅助码的输入整理成纯双拼再接末尾段，与引导键各自独立。
+    std::optional<std::string> direct_helpcode_plain_prefix(const std::string &typed);
     void set_quanpin_helpcode_enabled(bool enabled);
     void set_quanpin_autocorrect_types(unsigned autocorrect_types);
     void set_fuzzy_pinyin_options(metasequoia::FuzzyPinyinOptions options)

@@ -4,7 +4,7 @@
 #include "voice-input/voice_commit_policy.h"
 #include "voice-input/voice_control_policy.h"
 #include "voice-input/voice_insert_receipts.h"
-#include "../../../engine/contracts/voice_insert_receipt.h"
+#include "engine/contracts/voice_insert_receipt.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -151,7 +151,7 @@ bool g_fast_valid = true, g_route_valid = true;
 bool g_host_accepts_delivery = true;
 bool g_negotiates_receipts = true, g_host_rejects_delivery = false;
 std::function<void()> g_before_host_receipt;
-int g_pipe_attempts = 0, g_pipe_fail_at = 0, g_cancels = 0, g_send_input = 0;
+int g_pipe_attempts = 0, g_pipe_fail_at = 0, g_host_reject_at = 0, g_cancels = 0, g_send_input = 0;
 std::atomic<int> g_recognitions{0};
 namespace VoiceInput
 {
@@ -191,12 +191,14 @@ bool SendToTsfWorkerThreadClientViaNamedpipe(std::uint64_t client, std::uint64_t
     {
         const auto payload = FanyImeVoiceInsert::Decode(text);
         CHECK(payload.receipt != 0 && payload.focus == g_target.focus_token);
-        if (g_host_accepts_delivery)
+        const bool rejects = g_host_rejects_delivery || g_pipe_attempts == g_host_reject_at;
+        const bool accepts = g_host_accepts_delivery && !rejects;
+        if (accepts)
             g_inserted += payload.text;
         if (g_before_host_receipt)
             g_before_host_receipt();
-        if (g_host_accepts_delivery || g_host_rejects_delivery)
-            g_voice_insert_receipts.Record(client, payload.receipt, g_host_accepts_delivery);
+        if (accepts || rejects)
+            g_voice_insert_receipts.Record(client, payload.receipt, accepts);
     }
     else if (g_host_accepts_delivery)
         g_inserted += text;
@@ -293,7 +295,7 @@ void Reset()
     g_negotiates_receipts = true;
     g_host_rejects_delivery = false;
     g_before_host_receipt = {};
-    g_pipe_attempts = g_pipe_fail_at = g_cancels = g_send_input = g_recognitions = 0;
+    g_pipe_attempts = g_pipe_fail_at = g_host_reject_at = g_cancels = g_send_input = g_recognitions = 0;
     g_inserted.clear();
 }
 void BindOwner()
@@ -493,6 +495,43 @@ void TestReceiptTimeoutDoesNotShowStaleCard()
     CHECK(g_result_card.shows == 0);
 }
 
+void TestRejectedChunkStopsLaterChunks()
+{
+    Reset();
+    BindOwner();
+    g_host_reject_at = 1;
+    const std::string original(360, 'a');
+    CommitRecognizedText(original, {}, false, g_target, 1);
+    // A later chunk must never land after the first one was refused, or the
+    // field would hold the text with its beginning missing.
+    CHECK(g_pipe_attempts == 1 && g_inserted.empty());
+    CHECK(g_result_card.shows == 1 && g_result_card.text == string_to_wstring(original));
+}
+
+void TestCancelBetweenChunksStopsDelivery()
+{
+    Reset();
+    BindOwner();
+    g_before_host_receipt = [] { ++g_voice_session; };
+    const std::string original(360, 'a');
+    CommitRecognizedText(original, {}, false, g_target, 1);
+    CHECK(g_pipe_attempts == 1 && g_result_card.shows == 0);
+}
+
+void TestAbandonSettlesOnlyThatClient()
+{
+    VoiceInput::VoiceInsertReceipts tracker;
+    const auto mine = tracker.Begin(7, 1);
+    const auto other = tracker.Begin(8, 1);
+    tracker.Abandon(7);
+    // Settled at once: a long timeout must not be run out.
+    const auto started = std::chrono::steady_clock::now();
+    CHECK(!tracker.Wait(mine, std::chrono::seconds(10)));
+    CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(5));
+    tracker.Record(8, other, true);
+    CHECK(tracker.Wait(other, std::chrono::milliseconds(0)));
+}
+
 void TestReceiptTrackingIsClientAndChunkSpecific()
 {
     VoiceInput::VoiceInsertReceipts tracker;
@@ -525,6 +564,9 @@ int main()
         TestAllTsfChunksConfirmedDoesNotShowCard();
         TestReceiptTimeoutDoesNotShowStaleCard();
         TestReceiptTrackingIsClientAndChunkSpecific();
+        TestRejectedChunkStopsLaterChunks();
+        TestCancelBetweenChunksStopsDelivery();
+        TestAbandonSettlesOnlyThatClient();
         std::cout << "PASS voice service cancellation, owner and delivery regressions\n";
         return 0;
     }

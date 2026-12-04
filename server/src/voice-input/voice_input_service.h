@@ -16,4 +16,6 @@ void StopRecording();
 void CancelRecording();
 bool IsRecording();
 void RecordTsfInsertReceipt(std::uint64_t client, std::uint64_t receipt, bool accepted);
+// The client's Main pipe closed: settle its pending inserts as not written.
+void AbandonTsfInsertReceipts(std::uint64_t client);
 } // namespace VoiceInput
