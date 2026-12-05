@@ -118,6 +118,7 @@ struct AiAssistantConfig
                                               {"ollama", ""},
                                               {"custom", ""}};
     int candidate_limit = 3;
+    std::string candidate_position = "page_end";
     // DeepSeek reasoning effort: disabled | low | high | max. Other providers ignore it.
     std::string thinking = "disabled";
     // response_format 策略：auto | force | off，见 ChatCompletions::JsonMode。AI 联想与候选词

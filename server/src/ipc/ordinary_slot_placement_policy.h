@@ -7,6 +7,7 @@
 #include <iterator>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -337,31 +338,45 @@ inline Unit UnitWithInsertion(const std::vector<Unit> &ordinary, const std::vect
     return ordinary[ordinal - inserted.size()];
 }
 
-// inserted 插在 ordinary 的第 position 组之前时首页守不守得住：下标在首页里的对照项（anchors 的前 guarded 个）
-// 都在原下标，inserted 的第一组整组在首页。只摆到判得出为止。
-inline bool KeepsFirstPage(const std::vector<Anchor> &anchors, size_t guarded, const std::vector<Unit> &ordinary,
-                           const std::vector<Unit> &inserted, size_t position, size_t page_end)
+struct InsertionLayout
 {
-    bool kept = true;
-    bool first_inserted_laid = false;
+    size_t start;
+    bool first_page_anchors_kept;
+};
+
+inline InsertionLayout LayOutInsertion(const std::vector<Anchor> &anchors, size_t guarded,
+                                       const std::vector<Unit> &stream, const std::vector<Unit> &inserted,
+                                       size_t position)
+{
+    InsertionLayout layout{0, true};
+    bool inserted_laid = false;
     size_t anchors_laid = 0;
     LayOut(
-        anchors, ordinary.size() + inserted.size(),
-        [&](size_t ordinal) { return UnitWithInsertion(ordinary, inserted, position, ordinal); },
+        anchors, stream.size() + inserted.size(),
+        [&](size_t ordinal) { return UnitWithInsertion(stream, inserted, position, ordinal); },
         [&](const LaidOutUnit &laid) {
             if (laid.anchored)
             {
-                kept = laid.ordinal >= guarded || laid.start == anchors[laid.ordinal].index;
+                layout.first_page_anchors_kept = laid.ordinal >= guarded || laid.start == anchors[laid.ordinal].index;
                 anchors_laid = laid.ordinal + 1;
             }
             else if (laid.ordinal == position)
             {
-                kept = laid.start + laid.unit.size() <= page_end;
-                first_inserted_laid = true;
+                layout.start = laid.start;
+                inserted_laid = true;
             }
-            return kept && !(first_inserted_laid && anchors_laid >= guarded);
+            return layout.first_page_anchors_kept && !(inserted_laid && anchors_laid >= guarded);
         });
-    return kept;
+    return layout;
+}
+
+// inserted 插在 ordinary 的第 position 组之前时首页守不守得住：下标在首页里的对照项（anchors 的前 guarded 个）
+// 都在原下标，inserted 的第一组整组在首页。
+inline bool KeepsFirstPage(const std::vector<Anchor> &anchors, size_t guarded, const std::vector<Unit> &ordinary,
+                           const std::vector<Unit> &inserted, size_t position, size_t page_end)
+{
+    const InsertionLayout layout = LayOutInsertion(anchors, guarded, ordinary, inserted, position);
+    return layout.first_page_anchors_kept && layout.start + inserted.front().size() <= page_end;
 }
 } // namespace detail
 
@@ -503,6 +518,137 @@ inline void PlaceInOrdinarySlots(std::vector<WordItem> &items, std::vector<WordI
         [&](size_t ordinal) { return detail::UnitWithInsertion(ordinary, inserted, position, ordinal); }, tail,
         position + inserted.size(), shift_only_from, items.size());
     detail::Rearrange(items, group, arrangement);
+}
+
+/**
+ * 把 candidate（AI 联想候选）放进首页最后一个普通位置。每次异步候选到达都会把整张列表重新归一化，所以只有
+ * 每次重排都按自己的规则放回同一格的候选才停在原下标：首选、固定英文、首页上的字母词与首个符号、首页上的
+ * 英文与云、日期这类非普通候选、首页末格的 emoji。其余候选（普通候选、快捷短语、第二页之后的一切、不在末格的
+ * emoji 与颜文字）保持先后，AI 插进它们中间，后面的依次顺延；这样拿掉 AI 再归一化还原得出同一张列表。
+ * 快捷短语没有自己的槽位，位置就是它在列表里的先后，所以 AI 不插进相邻的快捷短语之间，也不把快捷短语挤到
+ * 停在原下标的候选另一侧，否则下一次重排时它会换位置。stays_ahead 选出 AI 必须排在后面的候选（云、日期、
+ * 精确英文）；首选总在 AI 前面。AI 也不排到最后一个普通候选之后的 emoji、颜文字后面（钉住 emoji 之前的除外）。
+ * 首页上找不到这样的位置时，AI 排到第二页上第一个合法的位置，首页不变。
+ */
+template <typename StaysAhead>
+void PlaceAtFirstPageEnd(std::vector<WordItem> &items, WordItem candidate, size_t page_size, StaysAhead stays_ahead)
+{
+    const size_t page_end = page_size > 0 ? page_size : (std::numeric_limits<size_t>::max)();
+    size_t tail_begin = 0;
+    for (size_t index = 0; index < items.size(); ++index)
+    {
+        if (IsOrdinaryCandidateSource(items[index].source))
+            tail_begin = index + 1;
+    }
+    const bool pinned_emoji = page_end <= items.size() && items[page_end - 1].source == CandidateSource::Emoji;
+
+    const detail::SpellingGroups groups = detail::GroupSpellings(items);
+    std::vector<detail::Anchor> anchors;
+    std::vector<detail::Unit> stream;
+    std::vector<bool> joins_previous_quick_phrase;
+    std::vector<std::optional<size_t>> quick_phrase_anchors_before;
+    size_t shift_only_from = groups.contiguous_from;
+    size_t start_after_anchors = 0;
+    size_t first_allowed_position = 0;
+    std::vector<std::pair<size_t, size_t>> tail_rows;
+    bool seen_first_choice = false;
+    for (size_t list_group = 0; list_group < groups.count(); ++list_group)
+    {
+        const size_t index = groups.head(list_group);
+        const WordItem &head = items[index];
+        const detail::Unit unit{&groups, list_group, 0};
+        const bool ordinary_source = IsOrdinaryCandidateSource(head.source);
+        const bool first_choice = ordinary_source && !seen_first_choice;
+        seen_first_choice = seen_first_choice || ordinary_source;
+        const bool row = head.source == CandidateSource::Emoji || head.source == CandidateSource::Kaomoji;
+        const bool quick = head.source == CandidateSource::QuickPhrase;
+        const bool held_on_first_page = index < page_end && !row && !quick && (head.latin_word || !ordinary_source);
+        const bool anchored = first_choice || head.fixed_position > 0 || held_on_first_page ||
+                              (head.source == CandidateSource::Emoji && index + 1 == page_end);
+        if (anchored)
+        {
+            anchors.push_back({index, unit});
+            shift_only_from = (std::max)(shift_only_from, groups.last_member(list_group) + 1);
+            if (first_choice || stays_ahead(head))
+                start_after_anchors = (std::max)(start_after_anchors, groups.last_member(list_group) + 1);
+            continue;
+        }
+        if (stays_ahead(head))
+            first_allowed_position = stream.size() + 1;
+        const bool tail_row = row && index >= tail_begin && !(pinned_emoji && index + 1 < page_end);
+        if (tail_row)
+            tail_rows.emplace_back(stream.size(), index);
+        const bool follows_quick_phrase =
+            quick && !stream.empty() &&
+            items[groups.head(stream.back().group)].source == CandidateSource::QuickPhrase &&
+            groups.last_member(stream.back().group) + 1 == index;
+        joins_previous_quick_phrase.push_back(follows_quick_phrase);
+        quick_phrase_anchors_before.push_back(quick ? std::optional<size_t>{anchors.size()} : std::nullopt);
+        stream.push_back(unit);
+    }
+
+    const auto first_page_anchors_end = std::partition_point(
+        anchors.begin(), anchors.end(), [&](const detail::Anchor &anchor) { return anchor.index < page_end; });
+    const auto guarded = static_cast<size_t>(first_page_anchors_end - anchors.begin());
+    std::vector<WordItem> single{std::move(candidate)};
+    const detail::SpellingGroups placed_groups = detail::GroupSpellings(single);
+    const std::vector<detail::Unit> inserted{{&placed_groups, 0, items.size()}};
+
+    const auto splits_quick_phrases = [&](size_t position) {
+        return position < stream.size() && joins_previous_quick_phrase[position];
+    };
+    const auto pushes_a_quick_phrase_past_an_anchor = [&](size_t position) {
+        size_t anchors_laid = 0;
+        bool pushed = false;
+        detail::LayOut(
+            anchors, stream.size() + inserted.size(),
+            [&](size_t ordinal) { return detail::UnitWithInsertion(stream, inserted, position, ordinal); },
+            [&](const detail::LaidOutUnit &laid) {
+                if (laid.anchored)
+                    ++anchors_laid;
+                else if (laid.ordinal != position)
+                {
+                    const size_t streamed = laid.ordinal < position ? laid.ordinal : laid.ordinal - 1;
+                    pushed =
+                        quick_phrase_anchors_before[streamed] && *quick_phrase_anchors_before[streamed] != anchors_laid;
+                }
+                return !pushed;
+            });
+        return pushed;
+    };
+    const auto start_if_allowed = [&](size_t position) -> std::optional<size_t> {
+        if (splits_quick_phrases(position) || pushes_a_quick_phrase_past_an_anchor(position))
+            return std::nullopt;
+        const auto layout = detail::LayOutInsertion(anchors, guarded, stream, inserted, position);
+        if (!layout.first_page_anchors_kept || layout.start < start_after_anchors)
+            return std::nullopt;
+        return layout.start;
+    };
+    const auto first_tail_row_after_protected =
+        std::find_if(tail_rows.begin(), tail_rows.end(), [&](const std::pair<size_t, size_t> &row) {
+            return row.first >= first_allowed_position && row.second >= start_after_anchors;
+        });
+    const size_t latest_position =
+        first_tail_row_after_protected == tail_rows.end() ? stream.size() : first_tail_row_after_protected->first;
+    std::optional<size_t> position;
+    for (size_t slot = latest_position + 1; !position && slot-- > first_allowed_position;)
+    {
+        const auto start = start_if_allowed(slot);
+        if (start && *start + 1 <= page_end)
+            position = slot;
+    }
+    for (size_t slot = first_allowed_position; !position && slot <= stream.size(); ++slot)
+    {
+        const auto start = start_if_allowed(slot);
+        if (start && *start >= page_end)
+            position = slot;
+    }
+    const size_t chosen = position.value_or(stream.size());
+    const auto arrangement = detail::Arrange(
+        anchors, stream.size() + inserted.size(),
+        [&](size_t ordinal) { return detail::UnitWithInsertion(stream, inserted, chosen, ordinal); }, {},
+        chosen + inserted.size(), shift_only_from, items.size());
+    detail::Rearrange(items, single, arrangement);
 }
 
 /**

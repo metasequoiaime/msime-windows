@@ -134,6 +134,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/english/windows_spell_checker.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_english_candidate_text_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_mixed_english_placement.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_candidate_position.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_translation_gloss.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_default_config_credentials.cpp"
     "${CMAKE_SOURCE_DIR}/src/cloud/translation_gloss.cpp"

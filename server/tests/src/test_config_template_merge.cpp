@@ -678,3 +678,30 @@ TEST_CASE(shipped_credentials_survive_template_upgrade)
         REQUIRE_EQ(merged["ai_assistant"]["token_openai"].value_or(std::string()), std::string("real-ai-openai"));
     }
 }
+
+TEST_CASE(shipped_ai_candidate_position_defaults_and_upgrade_preserve_user_choice)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto working_path =
+        std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+        "server/assets/config/config.toml";
+    std::ifstream development(working_path, std::ios::binary);
+    REQUIRE(static_cast<bool>(development));
+    const std::string working((std::istreambuf_iterator<char>(development)), {});
+    REQUIRE_EQ(toml::parse(installed)["ai_assistant"]["candidate_position"].value_or(std::string()),
+               std::string("page_end"));
+    REQUIRE_EQ(toml::parse(working)["ai_assistant"]["candidate_position"].value_or(std::string()),
+               std::string("page_end"));
+
+    const std::string old_template = "[ai_assistant]\nenabled = true\n";
+    const auto upgraded = toml::parse(MergeConfigIntoTemplate(installed, old_template, old_template));
+    REQUIRE_EQ(upgraded["ai_assistant"]["candidate_position"].value_or(std::string()), std::string("page_end"));
+    const std::string configured = old_template + "candidate_position = \"second\"\n";
+    for (const auto &baseline : {std::string(), old_template, installed})
+    {
+        const auto preserved = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
+        REQUIRE_EQ(preserved["ai_assistant"]["candidate_position"].value_or(std::string()), std::string("second"));
+    }
+}
