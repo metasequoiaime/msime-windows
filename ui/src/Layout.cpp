@@ -25,6 +25,18 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
+IDWriteFactory *GetSharedDWriteFactory()
+{
+    static ComPtr<IDWriteFactory> factory;
+    if (!factory)
+    {
+        DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                            reinterpret_cast<IUnknown **>(factory.GetAddressOf()));
+    }
+
+    return factory.Get();
+}
+
 constexpr float kPreeditCaretBarWidth = 1.25f;
 constexpr float kPreeditCaretSideAir = 0.85f;
 constexpr float kPreeditCaretEndAir = 1.5f;
@@ -480,7 +492,7 @@ bool Visual::OnTimer(UINT_PTR timerId)
 
 HCURSOR Visual::GetCursor() const
 {
-    return controls_detail::GetCachedCursor(IDC_ARROW);
+    return LoadCursor(nullptr, IDC_ARROW);
 }
 
 void Visual::LayoutOverlay(const SizeF &viewportSize)
@@ -2850,7 +2862,7 @@ SizeF TextBlock::Measure(const SizeF &availableSize)
 SizeF TextBlock::MeasureText(const SizeF &availableSize)
 {
     const float maxWidth = std::max(availableSize.width, 1.0f);
-    IDWriteFactory *dwriteFactory = controls_detail::GetSharedDWriteFactory();
+    IDWriteFactory *dwriteFactory = GetSharedDWriteFactory();
     if (!dwriteFactory)
     {
         measured_ = {maxWidth, fontSize_ + textLayoutPadding_.top + textLayoutPadding_.bottom};
