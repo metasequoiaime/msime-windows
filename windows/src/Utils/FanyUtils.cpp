@@ -754,10 +754,6 @@ void SendKeys(std::wstring pinyin)
         UINT sent = SendInput(2, in, sizeof(INPUT));
         if (sent != 2)
         {
-            // Failure here is silent in the host (nothing gets injected); record the
-            // error code so a dropped commit is diagnosable. No key text is logged.
-            QueueTsfDiagnosticLog(fmt::format(L"[send-keys] input injection failed sent={} gle={}", sent,
-                                              GetLastError()));
         }
     }
 }
