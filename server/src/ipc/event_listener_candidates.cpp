@@ -838,6 +838,8 @@ std::pair<std::string, std::string> RankingKeysForCandidate(const WordItem &item
             item.pinyin.empty() && g_inputSession ? g_inputSession->get_pinyin_sequence() : item.pinyin;
         return {WubiRankingContextKey(key), item.pinyin};
     }
+    if (item.scheme == SchemeType::JapaneseRomaji)
+        return {"japanese:" + item.canonical_pinyin, item.canonical_pinyin};
     if (item.scheme == SchemeType::Zhuyin)
     {
         const std::string key =

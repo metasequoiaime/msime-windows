@@ -124,6 +124,9 @@ BOOL CMetasequoiaIME::_InitDisplayAttributeGuidAtom()
     }
     // register the display attribute for the converted text.
     hr = pCategoryMgr->RegisterGUID(Global::MetasequoiaIMEGuidDisplayAttributeConverted, &_gaDisplayAttributeConverted);
+    if (SUCCEEDED(hr))
+        hr = pCategoryMgr->RegisterGUID(Global::MetasequoiaIMEGuidDisplayAttributeJapanesePending,
+                                        &_gaDisplayAttributeJapanesePending);
     if (FAILED(hr))
     {
         goto Exit;

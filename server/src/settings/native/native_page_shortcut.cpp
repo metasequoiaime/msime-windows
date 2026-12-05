@@ -1031,6 +1031,13 @@ VisualPtr BuildShortcutPage(PageContext &context)
         page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
     }
 
+    {
+        auto column = std::make_shared<Column>(0.0f);
+        column->Add(Heading(L"中日文切换", L""));
+        column->Add(Options({BindCheck(context, L"Ctrl + Shift + R", "keybindings.toggle_japanese_ctrl_shift_r")}));
+        page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
+    }
+
     // 中英文切换
     {
         auto column = std::make_shared<Column>(0.0f);
@@ -1038,10 +1045,6 @@ VisualPtr BuildShortcutPage(PageContext &context)
         column->Add(Options({BindCheck(context, L"Shift", "keybindings.switch_language_shift"),
                              BindCheck(context, L"Ctrl", "keybindings.switch_language_ctrl"),
                              BindCheck(context, L"Ctrl + Alt + Space", "keybindings.switch_language_ctrl_alt_space")}));
-        auto cycle = Heading(L"", L"开启后，上面勾选的快捷键按 中文 → 日文 → 英文 → 中文 "
-                                  L"依次切换；有输入时先上屏原始字母，中文和日文分别保留各自的输入方案");
-        cycle->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
-        column->Add(cycle);
         column->Add(Options({BindCheck(context, L"允许中日英循环切换", "keybindings.trilingual_cycle")}));
         auto guide = std::make_shared<TopRule>(std::make_shared<SystemGuide>());
         guide->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});

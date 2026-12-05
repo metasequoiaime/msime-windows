@@ -428,7 +428,13 @@ void WorkerThread()
                 HideCandidateWindowAndDropItems();
                 break;
             }
-            PrepareCandidateList(task.client_id, task.activation_epoch);
+            // A delayed show for the same Japanese spelling must preserve a page
+            // already selected by the keyboard. Rebuild for a changed spelling.
+            if (g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji &&
+                Global::candidate_ui.selection_started)
+                EnsureCandidatePageForComposition(task.client_id, task.activation_epoch);
+            else
+                PrepareCandidateList(task.client_id, task.activation_epoch);
             if (IsUiLessMode())
             {
                 // The TSF asked for the page that its first key could not
@@ -838,12 +844,8 @@ void WorkerThread()
             }
             if (item.source == CandidateSource::QuickPhrase || item.source == CandidateSource::Emoji ||
                 item.source == CandidateSource::Kaomoji || item.source == CandidateSource::Symbol ||
-                item.source == CandidateSource::Generated || item.latin_word)
-            {
-                break;
-            }
-            // 日文候选没有拼音词库的行：置顶会按罗马音键写进拼音日志，升级回放时变成中文候选（#869）。
-            if (task.type == TaskType::UiPinCandidate && item.scheme == SchemeType::JapaneseRomaji)
+                (item.source == CandidateSource::Generated && item.scheme != SchemeType::JapaneseRomaji) ||
+                item.latin_word)
             {
                 break;
             }
@@ -884,8 +886,9 @@ void WorkerThread()
                         CommonUtils::get_ime_data_path() + "\\msime.db", user_dictionary::default_user_db_path(),
                         context_key, FanyImeIpc::FirstVariantsOnly(Global::candidate_ui.items), entry_key, item.word,
                         "pin", 1, 1, true, nullptr,
-                        item.scheme == SchemeType::Wubi ? ConfiguredWubiDictionaryKind()
-                                                        : user_dictionary::DictionaryKind::Pinyin);
+                        item.scheme == SchemeType::JapaneseRomaji ? user_dictionary::DictionaryKind::Japanese
+                        : item.scheme == SchemeType::Wubi         ? ConfiguredWubiDictionaryKind()
+                                                                  : user_dictionary::DictionaryKind::Pinyin);
             }
             else if (task.type == TaskType::UiDeleteCandidate)
             {
@@ -893,6 +896,10 @@ void WorkerThread()
                     (void)user_dictionary::delete_english_candidate(CommonUtils::get_ime_data_path() + "\\english.db",
                                                                     user_dictionary::default_user_db_path(), entry_key,
                                                                     item.word);
+                else if (item.scheme == SchemeType::JapaneseRomaji)
+                    (void)user_dictionary::record_delete(user_dictionary::default_user_db_path(),
+                                                         user_dictionary::DictionaryKind::Japanese, entry_key,
+                                                         item.word);
                 else if (utf8::distance(item.word.begin(), item.word.end()) == 1)
                 {
                     break;
@@ -987,12 +994,8 @@ void WorkerThread()
 
         case TaskType::EnsureInputSessionMatchesConfig: {
             const SchemeType wanted = GetConfiguredActiveInputScheme();
-            const bool has_session = g_inputSession != nullptr;
-            const bool configured_scheme_matches = has_session && g_inputSession->current_scheme_type() == wanted;
-            const bool session_is_japanese =
-                has_session && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji;
-            if (FanyImeIpc::InputSessionMatchesConfig(configured_scheme_matches, g_r_mode_triggered,
-                                                      session_is_japanese))
+            const auto persistent = PersistentInputSession();
+            if (persistent && persistent->current_scheme_type() == wanted)
             {
                 break;
             }
@@ -1344,7 +1347,7 @@ void EnqueueAdjustCandidateRankingTask(bool english, bool wubi, const std::strin
                                        const std::string &entry_key, const std::string &word, uint64_t client_id,
                                        uint64_t activation_epoch, const std::string &canonical_pinyin,
                                        bool confirm_temporary_pinyin, bool allow_ranking_fallback,
-                                       const std::vector<WordItem> *ranking_candidates)
+                                       const std::vector<WordItem> *ranking_candidates, bool japanese)
 {
     static FanyImeIpc::SelectionRankingReplayGuard replay_guard;
     const std::string replay_key =
@@ -1357,9 +1360,10 @@ void EnqueueAdjustCandidateRankingTask(bool english, bool wubi, const std::strin
     const auto &frequency = GetConfiguredFrequencyAdjustment();
     // 五笔有自己的调频方式（默认关闭）：盲打靠固定码序，选一次就挪位置会打乱记忆。码表版本在调用线程上取，
     // 写线程里不再读配置。
-    const std::string mode = wubi ? frequency.wubi_mode : frequency.mode;
-    const user_dictionary::DictionaryKind kind =
-        wubi ? ConfiguredWubiDictionaryKind() : user_dictionary::DictionaryKind::Pinyin;
+    const std::string mode = japanese ? frequency.japanese_mode : wubi ? frequency.wubi_mode : frequency.mode;
+    const user_dictionary::DictionaryKind kind = japanese ? user_dictionary::DictionaryKind::Japanese
+                                                 : wubi   ? ConfiguredWubiDictionaryKind()
+                                                          : user_dictionary::DictionaryKind::Pinyin;
     DictionaryWriter().Post([english, kind, context_key,
                              candidates = FanyImeIpc::FirstVariantsOnly(
                                  ranking_candidates ? *ranking_candidates : Global::candidate_ui.items),

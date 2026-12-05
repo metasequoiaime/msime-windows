@@ -119,13 +119,16 @@ enum class ActiveInputMode
 extern std::atomic<bool> g_configured_input_mode_japanese;
 extern std::atomic<ActiveInputMode> g_active_input_mode;
 extern std::atomic<bool> g_trilingual_cycle_enabled;
-extern std::string g_japanese_schema;
+extern std::atomic_bool g_japanese_kana_layout;
+extern std::atomic<bool> g_japanese_edit_by_kana;
+extern std::atomic<japanese::PreeditStyle> g_japanese_inline_style, g_japanese_candidate_style;
 extern std::string g_character_set;
 extern std::string g_default_ime_mode;
 extern std::string g_ime_mode_scope;
 extern bool g_switch_language_shift_enabled;
 extern bool g_switch_language_ctrl_enabled;
 extern bool g_switch_language_ctrl_alt_space_enabled;
+extern std::atomic<bool> g_japanese_shortcut_enabled;
 extern bool g_character_set_shortcut_enabled;
 extern bool g_commit_pinyin_shift_enter_enabled;
 extern InputStateShortcutValues g_input_state_shortcuts;

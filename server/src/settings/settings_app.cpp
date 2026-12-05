@@ -428,7 +428,10 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
          {{"input",
            {{"mode", GetConfiguredInputMode()},
             {"schema", GetConfiguredInputSchemeName()},
+            {"japanese_edit_by_kana", GetConfiguredJapaneseEditByKana()},
             {"japanese_schema", GetConfiguredJapaneseSchema()},
+            {"japanese_inline_style", std::string(japanese::PreeditStyleName(GetConfiguredJapanesePreeditStyle(false)))},
+            {"japanese_candidate_style", std::string(japanese::PreeditStyleName(GetConfiguredJapanesePreeditStyle(true)))},
             {"character_set", GetConfiguredCharacterSet()},
             {"default_ime_mode", GetConfiguredDefaultImeMode()},
             {"ime_mode_scope", GetConfiguredImeModeScope()},
@@ -561,6 +564,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
            {{"switch_language_shift", GetConfiguredSwitchLanguageShiftEnabled()},
             {"switch_language_ctrl", GetConfiguredSwitchLanguageCtrlEnabled()},
             {"switch_language_ctrl_alt_space", GetConfiguredSwitchLanguageCtrlAltSpaceEnabled()},
+            {"toggle_japanese_ctrl_shift_r", GetConfiguredJapaneseShortcutEnabled()},
             {"toggle_character_set_ctrl_shift_f", GetConfiguredCharacterSetShortcutEnabled()},
             {"commit_pinyin_shift_enter", GetConfiguredPinyinCommitShortcutEnabled()},
             {"input_state_shortcuts", BuildInputStateShortcutMetadata()},
@@ -568,6 +572,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
           {"frequency_adjustment",
            {{"mode", frequency.mode},
             {"wubi_mode", frequency.wubi_mode},
+            {"japanese_mode", frequency.japanese_mode},
             {"trigger_count", frequency.trigger_count},
             {"linear_step", frequency.linear_step}}},
           {"utility",
@@ -851,6 +856,11 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredInputMode(json::value_to<std::string>(data.at("value")));
     if (path == "input.schema")
         return SetConfiguredInputScheme(json::value_to<std::string>(data.at("value")));
+    if (path == "input.japanese_inline_style" || path == "input.japanese_candidate_style")
+        return SetConfiguredJapanesePreeditStyle(path == "input.japanese_candidate_style",
+                                                 json::value_to<std::string>(data.at("value")));
+    if (path == "input.japanese_edit_by_kana")
+        return SetConfiguredJapaneseEditByKana(json::value_to<bool>(data.at("value")));
     if (path == "input.japanese_schema")
         return SetConfiguredJapaneseSchema(json::value_to<std::string>(data.at("value")));
     if (path == "input.character_set")
@@ -1139,6 +1149,8 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredSwitchLanguageCtrlEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.switch_language_ctrl_alt_space")
         return SetConfiguredSwitchLanguageCtrlAltSpaceEnabled(json::value_to<bool>(data.at("value")));
+    if (path == "keybindings.toggle_japanese_ctrl_shift_r")
+        return SetConfiguredJapaneseShortcutEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.toggle_character_set_ctrl_shift_f")
         return SetConfiguredCharacterSetShortcutEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.commit_pinyin_shift_enter")

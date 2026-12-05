@@ -84,6 +84,8 @@ int run_test()
     }
     {
         Database main_database(data_directory / "msime.db");
+        main_database.execute("CREATE TABLE tbl_2_z(key TEXT, jp TEXT, value TEXT, weight INTEGER);"
+                              "INSERT INTO tbl_2_z VALUES('zhong''wen','zw','中文',500);");
         Database english_database(data_directory / "english.db");
         english_database.execute("CREATE TABLE english_words(word TEXT COLLATE BINARY NOT NULL,display TEXT NOT NULL,"
                                  "weight INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(word,display)) WITHOUT ROWID;"
@@ -163,6 +165,44 @@ int run_test()
                 english_reopened.candidates()[1].word == "Help" && english_reopened.candidates()[2].word == "Hello",
             "Temporary English frequency learning included the fixed raw candidate in ranking.");
 
+    metasequoia::InputSession reverse(SchemeType::JapaneseRomaji);
+    require(reverse.handle_character('R', true).handled &&
+                reverse.local_input_mode() == metasequoia::LocalInputMode::TemporaryChinese,
+            "Reverse R did not enter Chinese.");
+    type(reverse, "'zhong'wen");
+    require(contains(reverse.candidates(), "中文") && reverse.select_candidate("中文").commit == "中文" &&
+                reverse.current_scheme_type() == SchemeType::JapaneseRomaji && !reverse.has_composition(),
+            "Temporary Quanpin did not commit and restore Japanese.");
+    require(reverse.handle_character('R', true).handled &&
+                reverse.handle_command(metasequoia::Command::Cancel).handled &&
+                reverse.current_scheme_type() == SchemeType::JapaneseRomaji,
+            "Cancelling reverse R did not restore Japanese.");
+
+    metasequoia::InputSession native(SchemeType::JapaneseRomaji);
+    native.set_chinese_punctuation_enabled(false);
+    for (const auto &[key, mark] : std::initializer_list<std::pair<char, const char *>>{{',', "、"},
+                                                                                        {'.', "。"},
+                                                                                        {'!', "！"},
+                                                                                        {'?', "？"},
+                                                                                        {'[', "「"},
+                                                                                        {']', "」"},
+                                                                                        {'{', "『"},
+                                                                                        {'}', "』"},
+                                                                                        {'(', "（"},
+                                                                                        {')', "）"},
+                                                                                        {';', "；"},
+                                                                                        {':', "："},
+                                                                                        {'/', "・"}})
+    {
+        require(native.handle_punctuation(key).commit == mark, "Incorrect standalone Japanese punctuation.");
+        type(native, "ka");
+        const auto first = native.candidates().front().word;
+        require(native.handle_punctuation(key).commit == first + mark && !native.has_composition(),
+                "Punctuation failed to commit the Japanese candidate.");
+    }
+    require(reverse.handle_character('R', true).handled && reverse.handle_punctuation(',').commit == "，" &&
+                reverse.handle_punctuation(',').commit == "、",
+            "Reverse R did not restore Japanese punctuation.");
     metasequoia::InputSession japanese(SchemeType::Quanpin);
     require(japanese.handle_character('R', true).handled &&
                 japanese.local_input_mode() == metasequoia::LocalInputMode::TemporaryJapanese &&
@@ -170,10 +210,13 @@ int run_test()
                 japanese.scheme_type() == SchemeType::Quanpin,
             "Shift+R did not enter a temporary Japanese session with a visible prefix.");
     const auto bare_japanese_punctuation = japanese.handle_punctuation(',');
-    require(bare_japanese_punctuation.handled && bare_japanese_punctuation.commit == "，" &&
+    require(bare_japanese_punctuation.handled && bare_japanese_punctuation.commit == "、" &&
                 japanese.local_input_mode() == metasequoia::LocalInputMode::None &&
                 japanese.scheme() == SchemeType::Quanpin && japanese.scheme_type() == SchemeType::Quanpin,
             "Engine punctuation committed the bare R prefix or failed to restore Quanpin.");
+    require(japanese.handle_character('R', true).handled && japanese.handle_character('\'').handled &&
+                japanese.handle_punctuation(',').commit == "、",
+            "An empty segment leaked into punctuation.");
     require(japanese.handle_character('R', true).handled,
             "Temporary Japanese could not restart after engine punctuation.");
     type(japanese, "ka");

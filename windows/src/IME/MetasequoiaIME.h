@@ -783,7 +783,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
 
     BOOL _IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCodeOut, _Out_writes_(1) WCHAR *pwch,
                      _Out_opt_ _KEYSTROKE_STATE *pKeyState, _In_opt_ const WCHAR *translatedWch = nullptr,
-                     bool freshCompositionState = false);
+                     bool freshCompositionState = false, LPARAM keyData = 0);
 
     bool _IsCompositionActiveForKeyGuard();
     bool _ApplyBackspaceHoldGuard(WPARAM wParam, LPARAM lParam);
@@ -841,6 +841,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // guidatom for the display attibute.
     TfGuidAtom _gaDisplayAttributeInput;
     TfGuidAtom _gaDisplayAttributeConverted;
+    TfGuidAtom _gaDisplayAttributeJapanesePending;
 
     CANDIDATE_MODE _candidateMode;
     CCandidateListUIPresenter *_pCandidateListUIPresenter;

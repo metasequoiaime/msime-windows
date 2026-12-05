@@ -471,6 +471,8 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
             result.ctrl_alt_space = ParseTomlBool(raw, true);
             sawCtrlAltSpace = true;
         }
+        else if (key == "toggle_japanese_ctrl_shift_r")
+            result.japanese_ctrl_shift_r = ParseTomlBool(raw, true);
         else if (key == "toggle_character_set_ctrl_shift_f")
         {
             result.character_set_ctrl_shift_f = ParseTomlBool(raw, true);

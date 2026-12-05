@@ -218,6 +218,8 @@ std::wstring DictionaryLabel(const std::string &dictionary)
         return L"新世纪五笔词库";
     if (dictionary == "english")
         return L"英文词库";
+    if (dictionary == "japanese")
+        return L"日语词库";
     if (dictionary == "latin")
         return L"字母词";
     return {};
@@ -1213,6 +1215,8 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
         hint, TextRole::Muted);
     // .dict-hint { padding: 0 22px 16px }
     hint_->SetMargin({22.0f, 0.0f, 22.0f, 16.0f});
+    if (kind_ == Kind::Dictionary)
+        dictionaryHint_ = std::make_shared<Hideable>(hint_, true);
     header_ = std::make_shared<DictTableHeader>(columns);
     body_ = std::make_shared<DictTableBody>(columns);
     header_->SetOnSelectAll([this]() {
@@ -1336,7 +1340,10 @@ void DictionaryPanel::AddTo(Column &column)
         toolbar->Add(searchRow);
         toolbar->Add(actions);
         column.Add(toolbar);
-        column.Add(hint_);
+        if (dictionaryHint_)
+            column.Add(dictionaryHint_);
+        else
+            column.Add(hint_);
     }
     else
     {
@@ -1380,7 +1387,7 @@ std::array<std::wstring, 4> DictionaryPanel::HeaderLabels() const
         return {L"读音", L"词条", L"权重", L"操作"};
     if (dictionary_ == "english")
         return {L"单词", L"显示内容", L"权重", L"操作"};
-    if (dictionary_ == "latin")
+    if (dictionary_ == "latin" || dictionary_ == "japanese")
         return {L"读音", L"词条", L"权重", L"操作"};
     return {L"编码", L"词条", L"权重", L"操作"};
 }
@@ -1400,15 +1407,19 @@ void DictionaryPanel::SetDictionary(const std::string &dictionary)
     const bool quanpin = dictionary_ == "quanpin";
     const bool latin = dictionary_ == "latin";
     search_->SetText(L"");
-    search_->SetPlaceholder(english   ? L"输入英文前缀，例如 meta"
-                            : quanpin ? L"输入完整全拼，例如 nihao"
-                            : latin   ? L"输入要敲的字母前缀，例如 txu"
-                                      : L"输入五笔编码前缀");
+    search_->SetPlaceholder(english                     ? L"输入英文前缀，例如 meta"
+                            : quanpin                   ? L"输入完整全拼，例如 nihao"
+                            : dictionary_ == "japanese" ? L"搜索读音"
+                            : latin                     ? L"输入要敲的字母前缀，例如 txu"
+                                                        : L"输入五笔编码前缀");
+    if (dictionaryHint_)
+        dictionaryHint_->SetVisible(dictionary_ != "japanese");
     hint_->SetText(
         english ? L"按英文前缀查询；批量导入格式为：单词<Tab>显示内容<Tab>权重（兼容无权重的两列文件）"
         : quanpin ? L"全拼新增会校验拼音合法性、汉字数量和重复词条；批量导入格式为：词语<Tab>全拼[<Tab>权重]（兼容 "
                     L"Rime userdb.txt / dict.yaml，全拼可用空格或 ' 分音节；含英文字母的词自动按字母词导入）。"
                     L"权重列按文件内的高低换算成 10～1000，没写权重的记 10"
+        : dictionary_ == "japanese" ? L""
         : latin
             ? L"字母词由英文字母和汉字组成（T恤、卡拉OK），字母照原样敲、汉字敲全拼；内置字母词只能查询。"
               L"读音写成 t'xu 或 T xu，留空则自动注音；批量导入格式为：词语[<Tab>读音[<Tab>权重]]，"
@@ -1665,6 +1676,7 @@ void DictionaryPanel::OpenDialog(const Entry *row)
     {
         codeLabel = english                                           ? L"单词"
                     : dictionary_ == "quanpin" || kind_ == Kind::Seed ? L"全拼"
+                    : dictionary_ == "japanese"                       ? L"读音（罗马字或假名）"
                     : dictionary_ == "latin"                          ? L"读音（留空自动注音）"
                                                                       : L"五笔编码";
         wordLabel = english ? L"显示内容" : L"词条";
@@ -1677,7 +1689,7 @@ void DictionaryPanel::OpenDialog(const Entry *row)
     }
     else
     {
-        dialogWeight_->SetText(L"10");
+        dialogWeight_->SetText(dictionary_ == "japanese" ? L"10000" : L"10");
     }
     dialogCode_->SetOnSubmit([this]() { SaveDialog(); });
     dialogWord_->SetOnSubmit([this]() { SaveDialog(); });
@@ -1755,7 +1767,7 @@ std::wstring DictionaryPanel::EmptyText() const
         return sourceId_.empty() ? L"还没有导入种子词库" : L"这个词库没有词条";
     if (!lastQuery_.empty())
         return kind_ == Kind::Quick ? L"没有找到快捷短语" : L"没有找到词条";
-    return kind_ == Kind::Quick ? L"还没有快捷短语，可用「新增短语」添加" : L"还没有添加过词条，可用「新增词条」添加";
+    return kind_ == Kind::Quick ? L"暂无快捷短语" : L"暂无词条";
 }
 
 void DictionaryPanel::RenderRows()

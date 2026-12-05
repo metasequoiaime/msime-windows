@@ -1,9 +1,11 @@
 // Exercise the production TSF key result and shared editing rules without a TIP or host doubles.
 #define NOMINMAX
 #include "../src/Key/TemporaryJapaneseKeyPolicy.h"
+#include "../src/Key/JisKanaKey.h"
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 #define CHECK(x)                                                                                                       \
     do                                                                                                                 \
@@ -43,6 +45,53 @@ void Classification()
                 for (UINT modifiers : {2u, 4u, 6u})
                     CHECK(Classify(raw, L'-', full, policy, modifiers).Function == FUNCTION_NONE);
             }
+    for (bool japanese : {false, true})
+    {
+        auto raw = japanese ? std::wstring(L"ka") : std::wstring(L"Rka");
+        for (auto key : {VK_OEM_MINUS, VK_OEM_PLUS})
+        {
+            const auto ch = key == VK_OEM_MINUS ? L'-' : L'=';
+            const bool routed = RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), key, ch, 0);
+            CHECK(routed);
+            CHECK(!RouteCandidateKey(false, japanese, Allowed, raw.data(), raw.size(), key, ch, 0));
+            CHECK(!RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), key, ch, 2));
+            CHECK(CandidateKeyTurnsPage(routed, true, key, ch, 0) == (ch == L'='));
+            CHECK(CandidateKeyTurnsPage(routed, true, key, ch, 1));
+            CHECK(!CandidateKeyTurnsPage(routed, false, key, ch, 1));
+        }
+    }
+    CHECK(!RouteCandidateKey(true, false, Allowed, L"R", 1, VK_OEM_MINUS, '-', 0));
+    for (bool japanese : {false, true})
+    {
+        const std::wstring raw = japanese ? L"itosi" : L"Ritosi";
+        for (const auto &[key, ch, mark] : {std::tuple<UINT, wchar_t, wchar_t>{VK_OEM_COMMA, L',', L'、'},
+                                            {VK_OEM_PERIOD, L'.', L'。'},
+                                            {VK_OEM_2, L'?', L'？'},
+                                            {'1', L'!', L'！'},
+                                            {VK_OEM_4, L'[', L'「'},
+                                            {VK_DECIMAL, L'.', L'.'},
+                                            {VK_OEM_PLUS, L'+', L'+'}})
+        {
+            const UINT modifiers = ch == L'?' || ch == L'!' || ch == L'+' ? 1 : 0;
+            CHECK(RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), key, ch, modifiers));
+            CHECK(CandidateKeyTurnsPage(true, true, key, ch, 1) == (ch == L'+'));
+            CHECK(CandidatePunctuation(key, ch) == mark);
+            CHECK(!RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), key, ch, 2));
+            CHECK(!RouteCandidateKey(true, false, Allowed, L"shi", 3, key, ch, modifiers));
+        }
+        CHECK(!RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), VK_OEM_7, 0x27, 0));
+    }
+    for (wchar_t ch : std::wstring(L",.!?[]{}();:/"))
+    {
+        CHECK(RouteStandaloneMark(true, Allowed, L"", 0, VK_PACKET, ch, 0));
+        CHECK(RouteStandaloneMark(false, Allowed, L"R", 1, VK_PACKET, ch, 1));
+        CHECK(!RouteStandaloneMark(true, Allowed | Reverse, L"R", 1, VK_PACKET, ch, 0));
+        CHECK(!RouteStandaloneMark(false, Allowed, L"", 0, VK_PACKET, ch, 0));
+        CHECK(!RouteStandaloneMark(true, EnglishCandidates, L"", 0, VK_PACKET, ch, 0));
+        CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_PACKET, ch, 2));
+    }
+    CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DECIMAL, L'.', 0));
+    CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DIVIDE, L'/', 0));
     // Fresh compositions intentionally ignore the previous session's R prefix.
     CHECK(Classify(L"", L'-').Function == FUNCTION_NONE);
     CHECK(Classify(L"", L'-', true).Function == FUNCTION_INPUT);
@@ -90,6 +139,33 @@ void Editing()
 
 void PolicyChanges()
 {
+    for (UINT key = VK_F6; key <= VK_F9; ++key)
+    {
+        CHECK(RouteScriptKey(true, true, 0, L"ki", 2, key, 0));
+        CHECK(RouteScriptKey(true, false, Allowed, L"Rki", 3, key, 0));
+        CHECK(!RouteScriptKey(false, true, 0, L"ki", 2, key, 0));
+        CHECK(!RouteScriptKey(true, true, 0, L"", 0, key, 0));
+        CHECK(!RouteScriptKey(true, false, Allowed, L"R", 1, key, 0));
+        CHECK(!RouteScriptKey(true, false, Allowed, L"ki", 2, key, 0));
+        for (UINT modifier : {1u, 2u, 4u})
+            CHECK(!RouteScriptKey(true, true, 0, L"ki", 2, key, modifier));
+    }
+    for (auto style : {japanese::PreeditStyle::Segmented, japanese::PreeditStyle::Raw, japanese::PreeditStyle::Kana})
+        for (Policy layout : {Policy(0), JisKana})
+        {
+            const auto flags = Policy(layout | Allowed | InlineStyleBits(style));
+            CHECK(FromPayload(ToPayload(flags | Reverse)) == flags);
+            CHECK(InlineStyle(FromPayload(ToPayload(flags))) == style);
+        }
+    WCHAR physical = 0;
+    const auto jis = Policy(JisKana | Allowed | Reverse);
+    CHECK(ClassifyJisKana('A', 0x1e0000, 0, false, jis, L"R", 1, physical) && physical == L'ち');
+    CHECK(ClassifyJisKana('Q', 0x100000, 0, true, jis, L"", 0, physical) && physical == L'た');
+    CHECK(ClassifyJisKana('3', 0x040000, 1, true, jis, L"", 0, physical) && physical == L'ぁ');
+    CHECK(!ClassifyJisKana('R', 0x130000, 1, true, jis, L"", 0, physical));
+    CHECK(!ClassifyJisKana('A', 0x1e0000, 2, true, jis, L"", 0, physical));
+    CHECK(!ClassifyJisKana('A', 0x1e0000, 0, true, jis, L"R", 1, physical));
+    CHECK(!ClassifyJisKana(VK_NUMPAD1, 0x4f0000, 0, true, jis, L"", 0, physical));
     Policy policy = Allowed;
     CHECK(Classify(L"Rko", L'-', false, policy).Function == FUNCTION_INPUT);
     policy = ToggleEnglish(policy);
@@ -100,10 +176,10 @@ void PolicyChanges()
     CHECK(policy == Allowed);
     policy = 0; // The IPC owner resets policy before reconnect negotiation.
     CHECK(Classify(L"Rko", L'-', false, policy).Function == FUNCTION_NONE);
-    for (WCHAR ch : {L'0', L'1', L'2', L'3', L'4', L'/', L'\0'})
+    for (WCHAR ch : {L'0', L'1', L'2', L'3', L'4', L'7', L'8', L'A', L'N', L'O', L'/', L'\0'})
     {
         WCHAR frame[]{ch, L'\0'};
-        CHECK(IsValidPolicyFrame(frame, 2) == (ch >= L'0' && ch <= L'3'));
+        CHECK(IsValidPolicyFrame(frame, 2) == ((ch >= L'0' && ch <= L'9') || (ch >= L'A' && ch <= L'N')));
         if (IsValidPolicyFrame(frame, 2))
             CHECK(ToPayload(FromPayload(ch)) == ch);
         frame[1] = L'x';

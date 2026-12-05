@@ -1275,7 +1275,9 @@ InputSession::CloudQueryState InputSession::get_cloud_query_state() const
     {
         state.cache_key = request().raw_input;
         state.committed_pinyin = request().raw_input;
-        state.should_query = !request().raw_input.empty();
+        state.should_query = !request().raw_input.empty() &&
+                             japanese::FirstRomajiSegment(request().raw_input).size() == request().raw_input.size() &&
+                             japanese::ConvertRomaji(request().raw_input).complete;
         state.query_text = state.should_query ? request().raw_input : std::string{};
         return state;
     }

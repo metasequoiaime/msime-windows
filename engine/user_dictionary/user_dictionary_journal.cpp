@@ -371,6 +371,8 @@ bool update_wubi_weight(sqlite3 *main_db, sqlite3_stmt *journal_upsert, Dictiona
 bool update_ranked_weight(sqlite3 *main_db, sqlite3_stmt *journal_upsert, DictionaryKind kind, const std::string &key,
                           const std::string &value, std::int64_t weight)
 {
+    if (kind == DictionaryKind::Japanese)
+        return write_upsert_journal(journal_upsert, kind, key, value, weight);
     if (is_wubi_kind(kind))
         return update_wubi_weight(main_db, journal_upsert, kind, key, value, weight);
     return update_pinyin_weight(main_db, journal_upsert, key, value, weight);
@@ -677,6 +679,7 @@ const char *wubi_table(DictionaryKind kind)
     case DictionaryKind::Pinyin:
     case DictionaryKind::QuickPhrase:
     case DictionaryKind::English:
+    case DictionaryKind::Japanese:
         break;
     }
     return nullptr;
@@ -698,14 +701,17 @@ const char *dictionary_kind_name(DictionaryKind kind)
         return "wubi98";
     case DictionaryKind::WubiXsj:
         return "wubixsj";
+    case DictionaryKind::Japanese:
+        return "japanese";
     }
     return "";
 }
 
 std::optional<DictionaryKind> dictionary_kind_from_name(const std::string &name)
 {
-    for (const auto kind : {DictionaryKind::Pinyin, DictionaryKind::Wubi, DictionaryKind::QuickPhrase,
-                            DictionaryKind::English, DictionaryKind::Wubi98, DictionaryKind::WubiXsj})
+    for (const auto kind :
+         {DictionaryKind::Pinyin, DictionaryKind::Wubi, DictionaryKind::QuickPhrase, DictionaryKind::English,
+          DictionaryKind::Wubi98, DictionaryKind::WubiXsj, DictionaryKind::Japanese})
     {
         if (name == dictionary_kind_name(kind))
             return kind;
@@ -721,6 +727,27 @@ bool record_upsert(const std::string &user_db_path, DictionaryKind kind, const s
         return false;
     auto stmt = prepare_upsert_journal(db.get());
     return stmt && write_upsert_journal(stmt.get(), kind, key, value, weight, display);
+}
+
+std::vector<JapaneseEntry> japanese_entries(const std::string &path, const std::string &reading)
+{
+    std::vector<JapaneseEntry> rows;
+    if (path.empty() || reading.empty())
+        return rows;
+    UserDatabase db(path);
+    if (!db)
+        return rows;
+    auto stmt =
+        prepare(db.get(), "WITH RECURSIVE prefixes(k) AS (VALUES(?1) UNION ALL SELECT substr(k,1,length(k)-1) FROM "
+                          "prefixes WHERE length(k)>1) "
+                          "SELECT key,value,weight,operation='delete' FROM prefixes JOIN user_dictionary_operations "
+                          "ON dictionary='japanese' AND key=k");
+    if (stmt && bind_text(stmt.get(), 1, reading))
+        while (sqlite3_step(stmt.get()) == SQLITE_ROW)
+            rows.push_back({reinterpret_cast<const char *>(sqlite3_column_text(stmt.get(), 0)),
+                            reinterpret_cast<const char *>(sqlite3_column_text(stmt.get(), 1)),
+                            sqlite3_column_int64(stmt.get(), 2), sqlite3_column_int(stmt.get(), 3) != 0});
+    return rows;
 }
 
 bool record_weight_edit(const std::string &user_db_path, DictionaryKind kind, const std::string &key,
@@ -1180,6 +1207,8 @@ bool delete_dictionary_candidate(const std::string &dictionary_db_path, const st
     std::string table;
     switch (kind)
     {
+    case DictionaryKind::Japanese:
+        return record_delete(user_db_path, kind, entry_key, value);
     case DictionaryKind::Pinyin:
         table = pinyin_table(entry_key);
         break;
@@ -2229,7 +2258,12 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
     std::vector<WordItem> database_candidates;
     for (const auto &item : ordered_candidates)
     {
-        if (item.source != CandidateSource::Database && item.source != CandidateSource::UserDatabase)
+        if (kind == DictionaryKind::Japanese)
+        {
+            if (item.scheme != SchemeType::JapaneseRomaji || item.canonical_pinyin != entry_key)
+                continue;
+        }
+        else if (item.source != CandidateSource::Database && item.source != CandidateSource::UserDatabase)
             continue;
         database_candidates.push_back(item);
     }
@@ -2334,8 +2368,9 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
             }
         }
     }
-    auto main_db = open_database(main_db_path, SQLITE_OPEN_READWRITE);
-    if (!main_db || !execute_sql(main_db.get(), "BEGIN IMMEDIATE"))
+    const bool journal_only = kind == DictionaryKind::Japanese;
+    auto main_db = journal_only ? Db{} : open_database(main_db_path, SQLITE_OPEN_READWRITE);
+    if (!journal_only && (!main_db || !execute_sql(main_db.get(), "BEGIN IMMEDIATE")))
     {
         rollback_user();
         return false;
@@ -2389,7 +2424,7 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
         rollback_user();
         return false;
     }
-    if (!execute_sql(main_db.get(), "COMMIT"))
+    if (!journal_only && !execute_sql(main_db.get(), "COMMIT"))
     {
         rollback_main();
         return false;
@@ -2922,6 +2957,8 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
         }
         else if (wubi != nullptr)
             ok = apply_simple(main_db.get(), wubi, "key", "value", key, value, operation, weight);
+        else if (kind == "japanese")
+            ok = true; // Japanese candidates read the journal directly.
         else if (kind == "quick")
             ok = apply_simple(main_db.get(), "quick_parases", "key", "value", key, value, operation, weight);
         else if (kind == "english")

@@ -391,6 +391,10 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             !was_creating_word_before_selection || GlobalIme::composition.creating_word.all_segments_first;
         const bool first_word_hit = is_first_page_first && prior_segments_first;
         const auto &selection_items = page_choice ? *page_choice->page->items : Global::candidate_ui.items;
+        if (japanese_candidate && !is_first_page_first &&
+            GetConfiguredFrequencyAdjustment().japanese_mode != "disabled")
+            EnqueueAdjustCandidateRankingTask(false, false, ranking_context_key, ranking_entry_key, curWordItem.word,
+                                              client_id, activation_epoch, {}, false, true, &selection_items, true);
         LearnQuickPhraseOrder(curWordItem, absolute_index, selection_items, client_id, activation_epoch);
         LearnEnglishSlot(curWordItem, absolute_index, selection_items, client_id, activation_epoch);
         Global::candidate_ui.selected_text = selected_page_word;
@@ -587,6 +591,16 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             GlobalIme::composition.creating_word.all_segments_first = first_word_hit;
             Global::MsgTypeToTsf = Global::DataFromServerMsgType::NeedToCreateWord;
             GlobalIme::composition.segmented_pinyin = selection_transition.current_segmentation_with_cases;
+            if (japanese_candidate || g_r_mode_triggered)
+            {
+                const auto suffix_size = g_inputSession->get_pinyin_sequence_with_cases().size();
+                GlobalIme::composition.caret_position = caret_prefix_selection ? 0 : suffix_size;
+                if (g_r_mode_triggered)
+                {
+                    GlobalIme::composition.segmented_pinyin.insert(0, "R");
+                    ++GlobalIme::composition.caret_position;
+                }
+            }
             SyncShuangpinPreeditForms();
 
             PrepareCandidateList(client_id, activation_epoch);
@@ -621,7 +635,8 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             GlobalIme::composition.creating_word.preedit = creating_word_progress.preedit;
             /* 更新一下中间态的造词时 tsf 端所需的数据 */
             Global::candidate_ui.selected_text = BuildCreateWordPipePayloadWithCaret(
-                ClientNegotiatedCompositionRestore(client_id), g_inputSession->get_pinyin_sequence_with_cases(),
+                ClientNegotiatedCompositionRestore(client_id),
+                (g_r_mode_triggered && isNeedCreateWord ? "R" : "") + g_inputSession->get_pinyin_sequence_with_cases(),
                 GlobalIme::composition.creating_word.prefix_text);
             if (creating_word_progress.completed)
             { /* 最终的造词 */
@@ -717,7 +732,8 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             // 编辑键里「raw 变了且 caret==0 → 光标移到串尾」的判定会误触发：前缀选词后
             // caret 已按造词帧的 caret 字段归 0，DLL 光标停在后缀首，Server 却跳到串尾，
             // 之后的插入与移动两侧分叉。
-            GlobalIme::composition.raw_input_with_cases = g_inputSession->get_pinyin_sequence_with_cases();
+            GlobalIme::composition.raw_input_with_cases =
+                (g_r_mode_triggered ? "R" : "") + g_inputSession->get_pinyin_sequence_with_cases();
             /* TODO: 这里到 main 线程的时候，可能下面的那个清理状态的操作已经执行了，因此，这里可能会导致 string
              * 越界的问题 */
             RequestShowCandidateWindow();

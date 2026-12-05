@@ -1050,10 +1050,11 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         animationClockRunning_ = true;
     }
     std::wstring preedit;
+    japanese::PreeditRange confirmed;
     size_t caretIndex = 0;
     if (GetConfiguredCandidateWindowPreeditStyle() != "empty")
     {
-        preedit = GetPreeditWithCaretMarker();
+        preedit = GetPreeditWithCaretMarker(&confirmed);
         const size_t marker = preedit.find(L'\uE000');
         if (marker != std::wstring::npos)
         {
@@ -1066,6 +1067,7 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         }
     }
     impl_->preedit->SetText(preedit);
+    impl_->preedit->SetUnderlineRange(confirmed.start, confirmed.length);
     if (preedit.empty() && GetConfiguredCandidateWindowPreeditStyle() == "empty")
     {
         impl_->preedit->ClearCaret();

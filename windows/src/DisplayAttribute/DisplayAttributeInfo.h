@@ -65,6 +65,20 @@ class CDisplayAttributeInfoInput : public CDisplayAttributeInfo
 //
 //----------------------------------------------------------------------------
 
+class CDisplayAttributeInfoJapanesePending : public CDisplayAttributeInfo
+{
+  public:
+    CDisplayAttributeInfoJapanesePending()
+    {
+        _pguid = &Global::MetasequoiaIMEGuidDisplayAttributeJapanesePending;
+        _pDisplayAttribute = &_s_DisplayAttribute;
+        _pDescription = L"Japanese unselected text";
+        _pValueName = L"DisplayAttributeJapanesePending";
+    }
+
+    static const TF_DISPLAYATTRIBUTE _s_DisplayAttribute;
+};
+
 class CDisplayAttributeInfoConverted : public CDisplayAttributeInfo
 {
   public:

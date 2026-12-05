@@ -1,4 +1,5 @@
 #include "Private.h"
+#include "../../../engine/contracts/jis_kana.h"
 #include "Globals.h"
 #include "EditSession.h"
 #include "MetasequoiaIME.h"
@@ -15,6 +16,7 @@
 #include "PunctuationCommitText.h"
 #include "FanyDefines.h"
 #include "../../../engine/contracts/preedit_caret_map.h"
+#include "../../../engine/contracts/romaji_preedit.h"
 #include "../../../engine/contracts/zhuyin_key_policy.h"
 
 namespace
@@ -682,6 +684,10 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
         std::wstring readingStr = readingStrings.GetAt(0)->ToWString();
         std::vector<size_t> preeditCaretMap;
         const auto &preeditStyle = GlobalSettings::getTsfPreeditStyle();
+        const auto raw = pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString();
+        const bool fullJapanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+        const bool reverseR = fullJapanese && !FanyImeTemporaryJapanese::IsMode(true, GetTemporaryJapanesePolicy(),
+                                                                                raw.data(), raw.size());
 
         if (preeditStyle == GlobalSettings::TsfPreeditStyle::Empty)
         {
@@ -690,7 +696,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
             readingStr.clear();
             curReadingStr.Set(readingStr.c_str(), readingStr.length());
         }
-        else if (preeditStyle == GlobalSettings::TsfPreeditStyle::Pinyin)
+        else if (preeditStyle == GlobalSettings::TsfPreeditStyle::Pinyin || reverseR)
         {
             bool gotServerPreedit = false;
             if (!GlobalIme::pending_create_word_preedit.empty())
@@ -748,6 +754,23 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
             curReadingStr.Set(readingStr.c_str(), readingStr.length());
         }
 
+        japanese::PreeditRange confirmed;
+        const bool japanesePreedit =
+            preeditStyle != GlobalSettings::TsfPreeditStyle::Empty &&
+            FanyImeTemporaryJapanese::IsMode(fullJapanese, GetTemporaryJapanesePolicy(), raw.data(), raw.size());
+        if (japanesePreedit)
+        {
+            const auto policy = GetTemporaryJapanesePolicy();
+            auto formatted = japanese::FormatJapanesePreedit(
+                std::string(raw.begin(), raw.end()), !fullJapanese, GlobalIme::word_for_creating_word,
+                FanyImeTemporaryJapanese::InlineStyle(policy), (policy & FanyImeTemporaryJapanese::JisKana) != 0,
+                (policy & FanyImeTemporaryJapanese::EditByKana) != 0);
+            confirmed = formatted.confirmed;
+            readingStr = std::move(formatted.text);
+            preeditCaretMap = std::move(formatted.caret);
+            curReadingStr.Set(readingStr.c_str(), readingStr.length());
+        }
+
         const size_t preeditPrefixLength =
             preeditStyle == GlobalSettings::TsfPreeditStyle::Empty ? 0 : GlobalIme::word_for_creating_word.size();
         pCompositionProcessorEngine->SetRenderedPreedit(curReadingStr.ToWString(), preeditPrefixLength,
@@ -766,6 +789,26 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
             ITfRange *caretRange = nullptr;
             if (SUCCEEDED(_pComposition->GetRange(&caretRange)) && caretRange)
             {
+                if (japanesePreedit)
+                {
+                    // Reset the entire range on each update, including after undo and shortening.
+                    _SetCompositionDisplayAttributesForRange(ec, pContext, caretRange,
+                                                             _gaDisplayAttributeJapanesePending);
+                    ITfRange *selectedRange = nullptr;
+                    if (confirmed.length && SUCCEEDED(caretRange->Clone(&selectedRange)))
+                    {
+                        // Trim inward so neither anchor can escape the composition.
+                        LONG moved = 0;
+                        const LONG tail = static_cast<LONG>(readingStr.size() - confirmed.start - confirmed.length);
+                        if (SUCCEEDED(selectedRange->ShiftEnd(ec, -tail, &moved, nullptr)) && moved == -tail &&
+                            SUCCEEDED(
+                                selectedRange->ShiftStart(ec, static_cast<LONG>(confirmed.start), &moved, nullptr)) &&
+                            moved == static_cast<LONG>(confirmed.start))
+                            _SetCompositionDisplayAttributesForRange(ec, pContext, selectedRange,
+                                                                     _gaDisplayAttributeConverted);
+                        selectedRange->Release();
+                    }
+                }
                 caretRange->Collapse(ec, TF_ANCHOR_START);
                 LONG shifted = 0;
                 caretRange->ShiftEnd(ec, static_cast<LONG>(displayCaret), &shifted, nullptr);
@@ -1022,7 +1065,10 @@ HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfCont
     GlobalIme::word_for_creating_word = payload.word;
     g_toggleImeFallbackBuffer = payload.remaining_raw;
     GlobalIme::pending_create_word_preedit.clear();
-    if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
+    const bool reverseR = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+                          !FanyImeTemporaryJapanese::IsMode(true, GetTemporaryJapanesePolicy(),
+                                                            payload.remaining_raw.data(), payload.remaining_raw.size());
+    if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin || reverseR)
     {
         // The payload preedit is authoritative (汉字 + remaining raw). Handing it
         // to the worker also keeps it from reading the pipe again for a reply
@@ -1082,7 +1128,10 @@ HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfCont
         pCompositionProcessorEngine->SetRenderedPreedit(payload.word, payload.word.size());
         CStringRange wordString;
         wordString.Set(payload.word.c_str(), payload.word.length());
-        return _AddComposingAndChar(ec, pContext, &wordString);
+        const HRESULT result = _AddComposingAndChar(ec, pContext, &wordString);
+        if (SUCCEEDED(result) && Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && !reverseR)
+            _SetCompositionDisplayAttributes(ec, pContext, _gaDisplayAttributeConverted);
+        return result;
     }
     return _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, FANY_IME_NO_REQUEST_ID);
 }
@@ -1105,6 +1154,13 @@ HRESULT CMetasequoiaIME::_HandleApplyCompositionRestore(TfEditCookie ec, _In_ IT
     if (!ParseCreatingWordPayload(payload, parsed))
     {
         return S_OK;
+    }
+    if (!_IsComposing() && !parsed.remaining_raw.empty() &&
+        (GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::JisKana))
+    {
+        _StartComposition(pContext);
+        if (!_IsComposing())
+            return E_FAIL;
     }
     return _ApplyCreatingWordPayload(ec, pContext, parsed);
 }

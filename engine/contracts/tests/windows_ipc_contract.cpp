@@ -77,12 +77,21 @@ int main()
         CHECK((FanyImeProtocol::Negotiate(FanyImeProtocol::Hello(7, 126), cancelCapabilities).capabilities &
                FanyImeProtocol::ServerCompositionCancel) == 0);
     }
-    for (wchar_t payload = L'0'; payload <= L'3'; ++payload)
+    for (const wchar_t payload : FanyImeTemporaryJapanese::PayloadAlphabet)
     {
         CHECK(FanyImeTemporaryJapanese::IsValidPayload(payload));
         CHECK(FanyImeTemporaryJapanese::ToPayload(FanyImeTemporaryJapanese::FromPayload(payload)) == payload);
     }
-    CHECK(!FanyImeTemporaryJapanese::IsValidPayload(L'4'));
+    const auto unitCaps = FanyImeProtocol::Capabilities | FanyImeProtocol::JapaneseUnitEditing;
+    const auto unitHello = FanyImeProtocol::Hello(7, 128, unitCaps);
+    CHECK((FanyImeProtocol::Negotiate(unitHello, unitCaps).capabilities & FanyImeProtocol::JapaneseUnitEditing) != 0);
+    CHECK((FanyImeProtocol::Negotiate(unitHello).capabilities & FanyImeProtocol::JapaneseUnitEditing) == 0);
+    const auto layout = FanyImeProtocol::JapaneseKanaLayout;
+    const auto layoutCaps = FanyImeProtocol::Capabilities | layout;
+    const auto layoutHello = FanyImeProtocol::Hello(7, 127, layoutCaps);
+    CHECK((FanyImeProtocol::Negotiate(layoutHello, layoutCaps).capabilities & layout) != 0);
+    CHECK((FanyImeProtocol::Negotiate(layoutHello).capabilities & layout) == 0);
+    CHECK(!FanyImeTemporaryJapanese::IsValidPayload(L'O'));
     CHECK(!FanyImeTemporaryJapanese::IsValidPayload(L'/'));
     CHECK(FanyImePipeEventType::HideCaretState == 16);
     CHECK(FanyImePipeEventType::HideCaretState != FanyImePipeEventType::HideCandidateWnd);

@@ -814,8 +814,12 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
         hello, FanyImeProtocol::Capabilities | FanyImeProtocol::CharacterSetShortcut |
                    FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
                    FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
-                   FanyImeProtocol::TemporaryJapaneseLongVowel | FanyImeProtocol::ServerCompositionCancel |
-                   FanyImeProtocol::FocusFieldAttestation | FanyImeProtocol::VoiceInsertReceipt);
+                   FanyImeProtocol::JapaneseCandidateKeys | FanyImeProtocol::JapaneseScriptKeys |
+                   FanyImeProtocol::JapaneseUnitEditing | FanyImeProtocol::JapaneseKanaLayout |
+                   FanyImeProtocol::JapaneseStandaloneMarks | FanyImeProtocol::JapaneseModeShortcut |
+                   FanyImeProtocol::ReverseTemporaryInput | FanyImeProtocol::TemporaryJapaneseLongVowel |
+                   FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
+                   FanyImeProtocol::VoiceInsertReceipt);
     std::lock_guard lock(g_pipe_clients_mutex);
     auto it = g_pipe_clients.find(hello.client_id);
     if (it == g_pipe_clients.end() || registration_id == 0 || it->second.main_registration_id != registration_id)
@@ -880,6 +884,54 @@ bool ClientNegotiatedTemporaryJapanese(uint64_t client_id)
     const auto it = g_pipe_clients.find(client_id);
     return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
            (it->second.protocol.capabilities & FanyImeProtocol::TemporaryJapaneseLongVowel) != 0;
+}
+
+bool ClientNegotiatedJapaneseCandidateKeys(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::JapaneseCandidateKeys) != 0;
+}
+
+bool ClientNegotiatedJapaneseKanaLayout(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::JapaneseKanaLayout) != 0;
+}
+
+bool ClientNegotiatedJapaneseUnitEditing(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::JapaneseUnitEditing) != 0;
+}
+
+bool ClientNegotiatedJapaneseScriptKeys(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::JapaneseScriptKeys) != 0;
+}
+
+bool ClientNegotiatedJapaneseModeShortcut(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::JapaneseModeShortcut) != 0;
+}
+
+bool ClientNegotiatedReverseTemporaryInput(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::ReverseTemporaryInput) != 0;
 }
 
 bool ClientNegotiatedServerCompositionCancel(uint64_t client_id)
@@ -1732,7 +1784,17 @@ bool SendWorkerPacket(uint64_t client_id, uint64_t activation_epoch, bool requir
         return true;
     FanyImeNamedpipeDataToTsfWorkerThread packet = {};
     packet.msg_type = msg_type;
-    if (!CopyPipeText(packet.data, pipe_data))
+    std::wstring policyPayload;
+    if (msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged && !pipe_data.empty())
+    {
+        auto policy = FanyImeTemporaryJapanese::FromPayload(pipe_data.front());
+        if (!ClientNegotiatedJapaneseKanaLayout(client_id))
+            policy &= FanyImeTemporaryJapanese::Allowed | FanyImeTemporaryJapanese::EnglishCandidates;
+        if (!ClientNegotiatedJapaneseUnitEditing(client_id))
+            policy &= ~FanyImeTemporaryJapanese::EditByKana;
+        policyPayload.assign(1, FanyImeTemporaryJapanese::ToPayload(policy));
+    }
+    if (!CopyPipeText(packet.data, policyPayload.empty() ? pipe_data : policyPayload))
     {
         FANY_IPC_LOGF(L"[msime]: [ipc] to-tsf-worker payload too long: client_id={}, msg_type={}, chars={}", client_id,
                       msg_type, pipe_data.size());

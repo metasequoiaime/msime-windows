@@ -44,6 +44,17 @@ constexpr std::uint32_t ServerCompositionCancel = 1u << 9;
 constexpr std::uint32_t FocusFieldAttestation = 1u << 10;
 // Optional: plain voice insert packets carry IDs acknowledged by the TSF edit session.
 constexpr std::uint32_t VoiceInsertReceipt = 1u << 11;
+constexpr std::uint32_t JapaneseCandidateKeys = 1u << 13;
+constexpr std::uint32_t JapaneseScriptKeys = 1u << 14;
+constexpr std::uint32_t JapaneseModeShortcut = 1u << 15;
+constexpr std::uint32_t ReverseTemporaryInput = 1u << 16;
+constexpr std::uint32_t JapaneseStandaloneMarks = 1u << 17;
+constexpr std::uint32_t JapaneseKanaLayout = 1u << 18;
+constexpr std::uint32_t JapaneseUnitEditing = 1u << 19;
+constexpr bool IsJapaneseModeShortcut(std::uint32_t key, std::uint32_t modifiers)
+{
+    return key == 'R' && (modifiers & 7u) == 3u;
+}
 constexpr std::uint32_t Capabilities = RequestIds | FocusEpochs | FramedVoice;
 constexpr std::uint32_t RequiredCapabilities = RequestIds | FocusEpochs;
 
