@@ -46,8 +46,6 @@ HWND CTextInputCtrl::Create(HWND hwndParent)
 {
     _hwnd =
         CreateWindow(TEXTINPUTCTRL_CLASSNAME, NULL, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwndParent, NULL, g_hInst, this);
-    if (!_hwnd)
-        return NULL;
 
     return _hwnd;
 }
@@ -140,6 +138,39 @@ LRESULT CALLBACK CTextInputCtrl::s_WndProc(HWND hwnd, UINT message, WPARAM wPara
         break;
 
     case WM_IME_COMPOSITION:
+        if (lParam & GCS_RESULTSTR)
+        {
+            HIMC himc = ImmGetContext(hwnd);
+
+            if (himc)
+            {
+                LONG nSize = ImmGetCompositionString(himc, GCS_RESULTSTR, NULL, 0);
+                if (nSize)
+                {
+                    LPWSTR psz = (LPWSTR)LocalAlloc(LPTR, nSize + sizeof(WCHAR));
+                    if (psz)
+                    {
+                        ImmGetCompositionString(himc, GCS_RESULTSTR, psz, nSize);
+                        LocalFree(psz);
+                    }
+                }
+            }
+            ImmReleaseContext(hwnd, himc);
+
+            //
+            // If we don't want to receive WM_IME_CHAR or WM_CHAR with
+            // this result string, we should not call DefWindowProc()
+            // with GCS_RESULTSTR, GCS_RESULTREADSTR, GCS_RESULTCLAUSE and
+            // GCS_RESULTREADCLAUSE flags.
+            //
+            // lParam &= ~(GCS_RESULTCLAUSE |
+            //             GCS_RESULTREADCLAUSE |
+            //             GCS_RESULTREADSTR |
+            //             GCS_RESULTSTR);
+            // if (!lParam)
+            //     break;
+            //
+        }
         return DefWindowProc(hwnd, message, wParam, lParam);
 
     case WM_IME_CHAR:
@@ -287,7 +318,7 @@ void CTextInputCtrl::OnPaint()
     _pRenderTarget->Clear(D2D1::ColorF(D2D1::ColorF::White));
     _editor.Render(_pRenderTarget);
     const HRESULT hr = _pRenderTarget->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
+    if (hr == D2DERR_RECREATE_TARGET)
     {
         DiscardDeviceResources();
     }

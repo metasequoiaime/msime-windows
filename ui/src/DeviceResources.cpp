@@ -592,8 +592,6 @@ bool DeviceResources::BindCompositionSurface()
         dpi, dpi);
     if (FAILED(deviceContext_->CreateBitmapFromDxgiSurface(surface.Get(), &props, dxgiBitmap_.GetAddressOf())))
     {
-        // Restore a valid state: the target was cleared above, so leave it cleared
-        // rather than pointing at a stale bitmap. Callers check the return value.
         return false;
     }
     deviceContext_->SetTarget(dxgiBitmap_.Get());
@@ -1027,14 +1025,14 @@ bool DeviceResources::EnsureForComposition(HWND hwnd)
 
     const UINT newWidth = (std::max)(pixelWidth_, width);
     const UINT newHeight = (std::max)(pixelHeight_, height);
+    pixelWidth_ = newWidth;
+    pixelHeight_ = newHeight;
     deviceContext_->SetTarget(nullptr);
     dxgiBitmap_.Reset();
     if (FAILED(swapChain_->ResizeBuffers(0, newWidth, newHeight, DXGI_FORMAT_B8G8R8A8_UNORM, 0)))
     {
         return false;
     }
-    pixelWidth_ = newWidth;
-    pixelHeight_ = newHeight;
     return BindCompositionSurface();
 }
 
@@ -1062,14 +1060,12 @@ void DeviceResources::Resize(UINT width, UINT height)
         {
             return;
         }
-        const UINT newW = (std::max)(pixelWidth_, neededW);
-        const UINT newH = (std::max)(pixelHeight_, neededH);
+        pixelWidth_ = (std::max)(pixelWidth_, neededW);
+        pixelHeight_ = (std::max)(pixelHeight_, neededH);
         deviceContext_->SetTarget(nullptr);
         dxgiBitmap_.Reset();
-        if (SUCCEEDED(swapChain_->ResizeBuffers(0, newW, newH, DXGI_FORMAT_B8G8R8A8_UNORM, 0)))
+        if (SUCCEEDED(swapChain_->ResizeBuffers(0, pixelWidth_, pixelHeight_, DXGI_FORMAT_B8G8R8A8_UNORM, 0)))
         {
-            pixelWidth_ = newW;
-            pixelHeight_ = newH;
             BindCompositionSurface();
         }
     }

@@ -121,15 +121,11 @@ class CTextStore : public ITextStoreACP, public ITfContextOwnerCompositionSink, 
     void OnMouseEvent(UINT uEdge, UINT uQuadrant, DWORD dwBtnState, BOOL *pbEaten)
     {
         *pbEaten = FALSE;
-        if (!_prgMouseSinks)
+        for (UINT i = 1; i < _nMouseSinks; i++)
         {
-            return;
-        }
-        for (UINT i = 0; i < _nMouseSinks; i++)
-        {
-            if (_prgMouseSinks[i].pMouseSink)
+            if (_prgMouseSinks->pMouseSink)
             {
-                _prgMouseSinks[i].pMouseSink->OnMouseEvent(uEdge, uQuadrant, dwBtnState, pbEaten);
+                _prgMouseSinks->pMouseSink->OnMouseEvent(uEdge, uQuadrant, dwBtnState, pbEaten);
                 if (*pbEaten)
                     break;
             }
