@@ -24,32 +24,6 @@ class CTextStore : public ITextStoreACP, public ITfContextOwnerCompositionSink, 
     }
     ~CTextStore()
     {
-        if (_pSink)
-        {
-            _pSink->Release();
-            _pSink = NULL;
-        }
-        if (_pCurrentCompositionView)
-        {
-            _pCurrentCompositionView->Release();
-            _pCurrentCompositionView = NULL;
-        }
-        if (_prgMouseSinks)
-        {
-            for (UINT i = 0; i < _nMouseSinks; i++)
-            {
-                if (_prgMouseSinks[i].pRange)
-                {
-                    _prgMouseSinks[i].pRange->Release();
-                }
-                if (_prgMouseSinks[i].pMouseSink)
-                {
-                    _prgMouseSinks[i].pMouseSink->Release();
-                }
-            }
-            LocalFree(_prgMouseSinks);
-            _prgMouseSinks = NULL;
-        }
     }
 
     //

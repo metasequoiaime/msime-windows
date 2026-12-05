@@ -1,5 +1,4 @@
 #include "clipboard/clipboard_history.h"
-#include "config/ime_config_internal.h"
 #include "utils/common_utils.h"
 
 #include <Windows.h>
@@ -285,8 +284,12 @@ bool WriteStoreUnlocked(const std::vector<std::wstring> &items)
         return false;
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output)
+        return false;
     const std::string payload = SerializeJsonArray(items);
-    return WriteFileTextAtomically(path, payload);
+    output.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+    return static_cast<bool>(output);
 }
 
 std::wstring NormalizeClipboardText(std::wstring text)
@@ -388,7 +391,11 @@ bool WriteEnabledFlag(bool enabled)
 
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
-    return WriteFileTextAtomically(path, text);
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output)
+        return false;
+    output.write(text.data(), static_cast<std::streamsize>(text.size()));
+    return static_cast<bool>(output);
 }
 
 struct MonitorState
