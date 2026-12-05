@@ -238,7 +238,7 @@ bool ListView::OnMouseUp(const POINT &point, WPARAM keyState)
 
 HCURSOR ListView::GetCursor() const
 {
-    return GetCachedCursor(IDC_HAND);
+    return LoadCursor(nullptr, IDC_HAND);
 }
 
 size_t ListView::HitTestItem(const PointF &point) const

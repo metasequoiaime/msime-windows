@@ -9,8 +9,6 @@
 #include "TextEditor.h"
 #include "TsfTextServices.h"
 
-#include "ControlsInternal.h"
-
 #include <algorithm>
 #include <cmath>
 #include <commdlg.h>
@@ -843,7 +841,7 @@ bool TextBox::OnTimer(UINT_PTR timerId)
 
 HCURSOR TextBox::GetCursor() const
 {
-    return controls_detail::GetCachedCursor(enabled_ ? IDC_IBEAM : IDC_ARROW);
+    return LoadCursor(nullptr, enabled_ ? IDC_IBEAM : IDC_ARROW);
 }
 
 std::wstring TextBox::GetText() const

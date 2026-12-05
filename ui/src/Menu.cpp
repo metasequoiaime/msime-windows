@@ -362,7 +362,7 @@ bool MenuFlyoutItem::KeepsPopupsOpenOnClick() const
 
 HCURSOR MenuFlyoutItem::GetCursor() const
 {
-    return GetCachedCursor(IDC_ARROW);
+    return LoadCursor(nullptr, IDC_ARROW);
 }
 
 void MenuSeparator::SetColor(const D2D1_COLOR_F &color)

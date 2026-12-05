@@ -21,7 +21,6 @@ constexpr float kControlCornerRadius = 12.0f;
 constexpr float kListItemCornerRadius = 14.0f;
 
 IDWriteFactory *GetSharedDWriteFactory();
-HCURSOR GetCachedCursor(LPCTSTR lpCursorName);
 bool PointInRect(const RectF &rect, const PointF &point);
 bool PointInRoundedRect(const RectF &rect, float radius, const PointF &point);
 SizeF MeasureText(IDWriteFactory *factory, const std::wstring &text, float fontSize, bool bold, float maxWidth);

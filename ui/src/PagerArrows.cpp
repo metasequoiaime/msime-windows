@@ -273,6 +273,6 @@ void PagerArrows::OnMouseLeave()
 
 HCURSOR PagerArrows::GetCursor() const
 {
-    return GetCachedCursor(IDC_ARROW);
+    return LoadCursor(nullptr, IDC_ARROW);
 }
 } // namespace msimeui

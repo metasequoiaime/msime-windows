@@ -174,7 +174,7 @@ bool Button::OnMouseUp(const POINT &point, WPARAM keyState)
 
 HCURSOR Button::GetCursor() const
 {
-    return GetCachedCursor(IDC_HAND);
+    return LoadCursor(nullptr, IDC_HAND);
 }
 
 void Button::OnClick()
@@ -329,6 +329,6 @@ bool CheckBox::OnMouseUp(const POINT &point, WPARAM keyState)
 
 HCURSOR CheckBox::GetCursor() const
 {
-    return GetCachedCursor(IDC_HAND);
+    return LoadCursor(nullptr, IDC_HAND);
 }
 } // namespace msimeui

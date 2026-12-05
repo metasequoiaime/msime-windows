@@ -252,7 +252,7 @@ bool TabControl::OnMouseUp(const POINT &point, WPARAM keyState)
 
 HCURSOR TabControl::GetCursor() const
 {
-    return GetCachedCursor(IDC_HAND);
+    return LoadCursor(nullptr, IDC_HAND);
 }
 
 size_t TabControl::HitTestHeader(const PointF &point) const

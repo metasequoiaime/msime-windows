@@ -449,7 +449,7 @@ bool PopupHost::OnMouseUp(const POINT &point, WPARAM keyState)
 
 HCURSOR PopupHost::GetCursor() const
 {
-    return GetCachedCursor(IDC_HAND);
+    return LoadCursor(nullptr, IDC_HAND);
 }
 
 bool PopupHost::KeepsPopupsOpenOnClick() const
@@ -589,7 +589,7 @@ bool ContextMenuHost::OnContextMenu(const POINT &point, WPARAM keyState)
 
 HCURSOR ContextMenuHost::GetCursor() const
 {
-    return trigger_ ? trigger_->GetCursor() : GetCachedCursor(IDC_ARROW);
+    return trigger_ ? trigger_->GetCursor() : LoadCursor(nullptr, IDC_ARROW);
 }
 
 bool ContextMenuHost::KeepsPopupsOpenOnClick() const

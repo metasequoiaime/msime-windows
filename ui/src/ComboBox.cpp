@@ -192,7 +192,7 @@ class ComboBoxPopupContent : public Visual
 
     HCURSOR GetCursor() const override
     {
-    return GetCachedCursor(IDC_HAND);
+        return LoadCursor(nullptr, IDC_HAND);
     }
 
   private:
@@ -416,7 +416,7 @@ bool ComboBox::OnMouseUp(const POINT &point, WPARAM keyState)
 
 HCURSOR ComboBox::GetCursor() const
 {
-        return GetCachedCursor(IDC_HAND);
+    return LoadCursor(nullptr, IDC_HAND);
 }
 
 bool ComboBox::KeepsPopupsOpenOnClick() const

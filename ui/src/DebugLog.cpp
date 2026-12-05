@@ -3,7 +3,6 @@
 #include <Windows.h>
 
 #include <cstdio>
-#include <mutex>
 #include <string>
 
 namespace msimeui
@@ -42,9 +41,6 @@ void DebugLog(const std::string &message)
     {
         return;
     }
-
-    static std::mutex logMutex;
-    std::lock_guard<std::mutex> lock(logMutex);
 
     SYSTEMTIME now = {};
     GetLocalTime(&now);

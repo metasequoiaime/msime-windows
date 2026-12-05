@@ -293,7 +293,7 @@ bool Accordion::OnMouseUp(const POINT &point, WPARAM keyState)
 
 HCURSOR Accordion::GetCursor() const
 {
-    return GetCachedCursor(IDC_HAND);
+    return LoadCursor(nullptr, IDC_HAND);
 }
 
 void Accordion::CollapseOtherSections(size_t keepExpandedIndex)
