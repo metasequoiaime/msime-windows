@@ -1,6 +1,7 @@
 #include "../../core/data_path.h"
 #include "../../japanese/japanese_sentence_decoder.h"
 #include "../../japanese/romaji_converter.h"
+#include "../../contracts/romaji_preedit.h"
 #include "../../providers/japanese_candidate_provider.h"
 #include "../../schemes/japanese_romaji_scheme.h"
 #include <sqlite3.h>
@@ -107,6 +108,10 @@ void run_test(const std::filesystem::path &root)
                           {"kanpai", "かんぱい"},
                           {"nihongo", "にほんご"},
                           {"gakkou", "がっこう"},
+                          {"matcha", "まっちゃ"},
+                          {"kitchin", "きっちん"},
+                          {"xtu", "っ"},
+                          {"ltu", "っ"},
                           {"n-", "んー"},
                           {"ko-hi-", "こーひー"}};
     for (const auto &item : cases)
@@ -115,6 +120,40 @@ void run_test(const std::filesystem::path &root)
         if (converted.hiragana != item.hiragana || !converted.pending.empty() || !converted.complete)
             throw std::runtime_error(std::string("Unexpected romaji conversion for ") + item.romaji);
     }
+
+    const Case displays[] = {{"R", "R"},
+                             {"Ri", "R'i"},
+                             {"Rit", "R'i't"},
+                             {"Rito", "R'i'to"},
+                             {"Ritos", "R'i'to's"},
+                             {"Ritosi", "R'i'to'si"},
+                             {"Rkit", "R'ki't"},
+                             {"Rkitt", "R'ki'tt"},
+                             {"Rkitte", "R'ki'tte"},
+                             {"Rmatcha", "R'ma'tcha"},
+                             {"Rka-", "R'ka-"},
+                             {"Rka-n", "R'ka-n"},
+                             {"Rka-nn", "R'ka-nn"},
+                             {"Rka-'nn", "R'ka-'nn"},
+                             {"Rko-hi-", "R'ko-hi-"},
+                             {"Rkure-kusyo", "R'ku're-ku'syo"},
+                             {"R'i'to's", "R'i'to's"},
+                             {"R'ki'tt", "R'ki'tt"},
+                             {"R'ki'tte", "R'ki'tte"},
+                             {"R'ka'mi", "R'ka'mi"},
+                             {"Rshin'you", "R'shi'n'yo'u"},
+                             {"RKyo", "R'Kyo"},
+                             {"Rky", "R'ky"}};
+    for (const auto &item : displays)
+    {
+        const auto rendered = japanese::FormatRomajiPreedit(item.romaji, true);
+        const std::string raw = item.romaji;
+        require(rendered.text == item.hiragana && rendered.caret.size() == raw.size() + 1,
+                "Unexpected romaji display or caret map.");
+        for (size_t i = 1; i <= raw.size(); ++i)
+            require(rendered.text[rendered.caret[i] - 1] == raw[i - 1], "A raw key lost its display position.");
+    }
+    require(japanese::FormatRomajiPreedit("kitte", false).text == "ki'tte", "Full Japanese gained an R prefix.");
 
     const auto pending = japanese::ConvertRomaji("nnk");
     require(pending.hiragana == "ん" && pending.pending == "k" && !pending.complete,

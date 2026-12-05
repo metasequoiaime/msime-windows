@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <string_view>
 #include <unordered_set>
 #ifdef _WIN32
@@ -320,7 +321,44 @@ std::vector<JapaneseLemma> JapaneseSentenceDecoder::ExactLemmas(const std::strin
             break;
         matches.push_back(static_cast<std::uint32_t>(index));
     }
-    return BestLemmas(matches, limit);
+    struct Alias
+    {
+        std::string_view reading, surface, base;
+    };
+    static constexpr Alias aliases[] = {
+#include "japanese_reading_aliases.inc"
+    };
+    auto lemmas = BestLemmas(matches, limit);
+    auto alias = std::lower_bound(std::begin(aliases), std::end(aliases), reading,
+                                  [](const Alias &a, const std::string &key) { return a.reading < key; });
+    if (alias == std::end(aliases) || alias->reading != reading)
+        return lemmas;
+    for (; alias != std::end(aliases) && alias->reading == reading; ++alias)
+    {
+        if (std::any_of(lemmas.begin(), lemmas.end(),
+                        [&](const auto &lemma) { return lemma.surface == alias->surface; }))
+            continue;
+        for (size_t i = LowerBoundReading(alias->base); i < token_count_; ++i)
+        {
+            const auto token = TokenAt(i);
+            if (Reading(token) != alias->base)
+                break;
+            if (Surface(token) == alias->surface)
+            {
+                auto lemma = MakeLemma(static_cast<std::uint32_t>(i));
+                lemma.reading = reading;
+                // The primary pronunciation remains stronger than an equally
+                // frequent alternate for a different word with the same reading.
+                lemma.word_cost += 900;
+                lemmas.push_back(std::move(lemma));
+            }
+        }
+    }
+    std::stable_sort(lemmas.begin(), lemmas.end(),
+                     [](const auto &a, const auto &b) { return a.word_cost < b.word_cost; });
+    if (lemmas.size() > limit)
+        lemmas.resize(limit);
+    return lemmas;
 }
 
 std::vector<JapaneseLemma> JapaneseSentenceDecoder::PrefixLemmas(const std::string &reading_prefix, size_t limit) const
@@ -346,49 +384,138 @@ std::vector<JapaneseLemma> JapaneseSentenceDecoder::PrefixLemmas(const std::stri
 std::vector<JapaneseLemma> JapaneseSentenceDecoder::LongerPrefixLemmas(const std::string &reading_prefix,
                                                                        size_t limit) const
 {
-    if (!ready_ || reading_prefix.empty() || limit == 0)
-        return {};
-    std::vector<std::uint32_t> matches;
-    for (size_t index = LowerBoundReading(reading_prefix); index < token_count_; ++index)
-    {
-        const auto token_reading = Reading(TokenAt(index));
-        if (token_reading.size() < reading_prefix.size() ||
-            token_reading.compare(0, reading_prefix.size(), reading_prefix) != 0)
-            break;
-        if (token_reading.size() > reading_prefix.size())
-            matches.push_back(static_cast<std::uint32_t>(index));
-    }
-    return BestLemmas(matches, limit);
+    return RankContinuations(reading_prefix, {""}, limit);
 }
 
 std::vector<JapaneseLemma> JapaneseSentenceDecoder::PrefixLemmasContinuing(const std::string &reading_prefix,
                                                                            const std::vector<std::string> &next_kana,
                                                                            size_t limit) const
 {
-    if (!ready_ || reading_prefix.empty() || next_kana.empty() || limit == 0)
+    return RankContinuations(reading_prefix, next_kana, limit);
+}
+
+std::vector<JapaneseLemma> JapaneseSentenceDecoder::RankContinuations(const std::string &reading_prefix,
+                                                                      const std::vector<std::string> &next_kana,
+                                                                      size_t limit) const
+{
+    if (!ready_ || limit == 0)
         return {};
-    std::vector<std::uint32_t> matches;
-    for (size_t index = LowerBoundReading(reading_prefix); index < token_count_; ++index)
+    std::vector<std::pair<std::int64_t, std::uint32_t>> ranked;
+    std::string previous;
+    for (const auto &kana : next_kana)
     {
-        const auto token_reading = Reading(TokenAt(index));
-        if (token_reading.size() <= reading_prefix.size() ||
-            token_reading.compare(0, reading_prefix.size(), reading_prefix) != 0)
-            break;
-        const std::string_view remaining(token_reading.data() + reading_prefix.size(),
-                                         token_reading.size() - reading_prefix.size());
-        bool matched = false;
-        for (const auto &kana : next_kana)
+        // The sorted range for き already contains きゃ/きゅ/きょ.
+        if (!previous.empty() && kana.compare(0, previous.size(), previous) == 0)
+            continue;
+        previous = kana;
+        const std::string prefix = reading_prefix + kana;
+        if (prefix.empty())
+            continue;
+        for (size_t index = LowerBoundReading(prefix); index < token_count_; ++index)
         {
-            if (remaining.size() >= kana.size() && remaining.compare(0, kana.size(), kana) == 0)
-            {
-                matched = true;
+            const auto token = TokenAt(index);
+            const auto reading = Reading(token);
+            if (reading.compare(0, prefix.size(), prefix) != 0)
                 break;
+            if (kana.empty() && reading.size() == prefix.size())
+                continue;
+            // Byte lengths are in UTF-8. Each kana in the reading occupies three bytes.
+            const auto extra_kana = kana.empty() ? 0 : static_cast<int>((reading.size() - prefix.size()) / 3);
+            const auto cost = static_cast<std::int64_t>(token.word_cost) + ConnectionCost(0, token.left_id) +
+                              ConnectionCost(token.right_id, 0) + 160 * extra_kana;
+            ranked.emplace_back(cost, static_cast<std::uint32_t>(index));
+        }
+    }
+    const size_t count = (std::min)(ranked.size(), limit);
+    std::partial_sort(ranked.begin(), ranked.begin() + count, ranked.end());
+    std::vector<JapaneseLemma> lemmas;
+    for (size_t i = 0; i < count; ++i)
+        lemmas.push_back(MakeLemma(ranked[i].second));
+    return lemmas;
+}
+
+namespace
+{
+struct MorphRule
+{
+    unsigned short group;
+    std::string_view remove_reading, add_reading, remove_surface, add_surface;
+    int evidence;
+};
+
+#include "japanese_morphology_model.inc"
+
+const auto &FormIndex()
+{
+    static const auto index = [] {
+        std::unordered_map<std::string_view, std::vector<const MorphRule *>> by_prefix;
+        for (const auto &rule : kMorphRules)
+            for (size_t end = 3; end <= rule.add_reading.size(); end += 3)
+                by_prefix[rule.add_reading.substr(0, end)].push_back(&rule);
+        return by_prefix;
+    }();
+    return index;
+}
+} // namespace
+
+std::vector<SentenceCandidate> JapaneseSentenceDecoder::PredictWordForms(
+    const std::string &reading, const std::vector<std::string> &next_kana) const
+{
+    if (reading.empty() || connection_size_ != std::size(kMorphClass))
+        return {};
+    std::unordered_map<std::string, std::vector<JapaneseLemma>> bases;
+    std::unordered_map<std::string, std::int64_t> scores;
+    const auto &index = FormIndex();
+    const auto match = [&](const std::string &typed, bool complete) {
+        for (size_t cut : Utf8Boundaries(reading))
+        {
+            if (cut == 0 || cut >= typed.size())
+                continue;
+            const auto suffix = std::string_view(typed).substr(cut);
+            const auto found = index.find(suffix);
+            if (found == index.end())
+                continue;
+            const auto root = typed.substr(0, cut);
+            for (const auto *rule : found->second)
+            {
+                const auto extra = (rule->add_reading.size() - suffix.size()) / 3;
+                if ((complete && extra) || extra > 3)
+                    continue;
+                auto [base, inserted] = bases.try_emplace(root + std::string(rule->remove_reading));
+                if (inserted)
+                    base->second = ExactLemmas(base->first, 48);
+                for (const auto &lemma : base->second)
+                {
+                    const auto remove = rule->remove_surface.size();
+                    if (kMorphClass[lemma.right_id] != rule->group || remove > lemma.surface.size() ||
+                        std::string_view(lemma.surface).substr(lemma.surface.size() - remove) != rule->remove_surface)
+                        continue;
+                    const auto word =
+                        lemma.surface.substr(0, lemma.surface.size() - remove) + std::string(rule->add_surface);
+                    const std::int64_t cost = lemma.word_cost + ConnectionCost(0, lemma.left_id) +
+                                              ConnectionCost(lemma.right_id, 0) + 500 * static_cast<int>(extra) -
+                                              rule->evidence;
+                    auto [it, fresh] = scores.try_emplace(word, cost);
+                    if (!fresh && cost < it->second)
+                        it->second = cost;
+                }
             }
         }
-        if (matched)
-            matches.push_back(static_cast<std::uint32_t>(index));
-    }
-    return BestLemmas(matches, limit);
+    };
+    if (next_kana.empty())
+        match(reading, true);
+    else
+        for (const auto &next : next_kana)
+            match(reading + next, false);
+    std::vector<SentenceCandidate> forms;
+    for (const auto &[word, score] : scores)
+        forms.push_back({word, score});
+    const auto count = (std::min)(size_t{4}, forms.size());
+    std::partial_sort(forms.begin(), forms.begin() + count, forms.end(), [](const auto &a, const auto &b) {
+        return a.cost != b.cost ? a.cost < b.cost : a.text < b.text;
+    });
+    forms.resize(count);
+    return forms;
 }
 
 std::vector<SentenceCandidate> JapaneseSentenceDecoder::Decode(const std::string &reading, size_t limit) const

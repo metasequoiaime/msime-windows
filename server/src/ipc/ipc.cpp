@@ -814,8 +814,9 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
         hello, FanyImeProtocol::Capabilities | FanyImeProtocol::CharacterSetShortcut |
                    FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
                    FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
-                   FanyImeProtocol::TemporaryJapaneseLongVowel | FanyImeProtocol::ServerCompositionCancel |
-                   FanyImeProtocol::FocusFieldAttestation | FanyImeProtocol::VoiceInsertReceipt);
+                   FanyImeProtocol::JapaneseCandidateKeys | FanyImeProtocol::TemporaryJapaneseLongVowel |
+                   FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
+                   FanyImeProtocol::VoiceInsertReceipt);
     std::lock_guard lock(g_pipe_clients_mutex);
     auto it = g_pipe_clients.find(hello.client_id);
     if (it == g_pipe_clients.end() || registration_id == 0 || it->second.main_registration_id != registration_id)
@@ -880,6 +881,14 @@ bool ClientNegotiatedTemporaryJapanese(uint64_t client_id)
     const auto it = g_pipe_clients.find(client_id);
     return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
            (it->second.protocol.capabilities & FanyImeProtocol::TemporaryJapaneseLongVowel) != 0;
+}
+
+bool ClientNegotiatedJapaneseCandidateKeys(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::JapaneseCandidateKeys) != 0;
 }
 
 bool ClientNegotiatedServerCompositionCancel(uint64_t client_id)

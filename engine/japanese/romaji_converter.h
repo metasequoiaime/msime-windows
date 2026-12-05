@@ -22,6 +22,8 @@ struct RomajiConversion
     std::optional<size_t> InputLengthForHiragana(size_t length) const;
 };
 
+// First user-delimited word; n' belongs to the nasal spelling.
+std::string_view FirstRomajiSegment(std::string_view raw);
 RomajiConversion ConvertRomaji(std::string_view input);
 std::string HiraganaToKatakana(std::string_view hiragana);
 std::string HiraganaToRomaji(std::string_view kana);

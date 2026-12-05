@@ -613,7 +613,7 @@ BOOL CMetasequoiaIME::_IsKeyEaten(         //
             freshCompositionState
                 ? pCompositionProcessorEngine->IsVirtualKeyNeedForFreshComposition(*pCodeOut, pwch, pKeyState)
                 : pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, isComposing, candidateMode,
-                                                                _isCandidateWithWildcard, pKeyState);
+                                                                _isCandidateWithWildcard, shortcutModifiers, pKeyState);
         if (ret)
         {
             return TRUE;
