@@ -171,7 +171,7 @@
 蔜=ca
 芺=cy
 澳=da
-熬=da
+熬=ha
 滶=da
 奧=db
 奥=dm
@@ -334,7 +334,7 @@
 镖=jp
 幖=jp
 鏢=jp
-麃=ld
+麃=lh
 骠=mp
 標=mp
 檦=mp
@@ -2199,8 +2199,8 @@
 導=cd
 菿=cd
 导=cs
-焘=du
-燾=du
+焘=hu
+燾=hu
 到=dv
 纛=dx
 隝=en
@@ -2246,7 +2246,7 @@
 箌=vd
 舠=vd
 艔=vd
-瓙=wd
+瓙=wh
 衟=xb
 忉=xd
 衜=xi
@@ -2333,7 +2333,7 @@
 澱=dd
 奠=dq
 滇=dv
-点=dv
+点=hv
 奌=dv
 阽=ev
 掂=fd
@@ -3045,8 +3045,8 @@
 酦=yf
 醗=yf
 醱=yf
-炰=db
-缹=df
+炰=hb
+缹=hf
 缻=fw
 否=kb
 鴀=nb
@@ -3999,7 +3999,7 @@
 高=dk
 髙=dk
 膏=dy
-羔=dy
+羔=hy
 郜=eg
 搞=fg
 鼛=gj
@@ -5069,7 +5069,7 @@
 謋=yj
 霍=yv
 靃=yv
-蔒=cd
+蔒=ch
 荤=cj
 葷=cj
 溷=dh
@@ -5079,7 +5079,7 @@
 湷=di
 浑=dj
 渾=dj
-焄=dj
+焄=hj
 混=dk
 掍=fk
 魂=gy
@@ -5640,7 +5640,7 @@
 黑=ad
 潶=dh
 嘿=kh
-黒=ld
+黒=lh
 察=bj
 芆=ci
 荖=cl
@@ -5790,7 +5790,7 @@
 车=aa
 車=aa
 莗=ci
-焎=dv
+焎=hv
 澈=dw
 聅=eu
 揊=ff
@@ -6291,7 +6291,7 @@
 巣=dg
 潮=di
 漅=di
-焣=dq
+焣=hq
 鄛=ei
 摷=fi
 抄=fu
@@ -6309,7 +6309,7 @@
 耖=lu
 鼂=md
 鼌=md
-槱=md
+槱=mh
 樔=mi
 粆=mu
 麨=mu
@@ -6633,8 +6633,8 @@
 覚=dj
 滘=dk
 湫=dq
-燞=dq
-焦=dv
+燞=hq
+焦=hv
 角=dy
 浇=dy
 澆=dy
@@ -6886,7 +6886,7 @@
 汥=dv
 敧=dy
 魝=dy
-焏=dy
+焏=hy
 洎=dz
 泲=dz
 卽=eb
@@ -7149,7 +7149,7 @@
 謇=by
 蹇=bz
 荐=cc
-薦=cd
+薦=ch
 菅=cg
 艱=cg
 虃=cg
@@ -7166,7 +7166,7 @@
 蕑=cx
 剑=da
 洊=dc
-瀳=dd
+瀳=dh
 殱=dg
 瀐=dg
 瀸=dg
@@ -7180,7 +7180,7 @@
 歼=dq
 剪=dq
 湔=dq
-煎=dq
+煎=hq
 劍=dq
 劎=dq
 剣=dr
@@ -7203,8 +7203,8 @@
 旔=fj
 揃=fq
 撿=fq
-韀=gd
-韉=gd
+韀=gh
+韉=gh
 幵=gg
 戔=gg
 戬=gj
@@ -7371,7 +7371,7 @@
 巾=aa
 晉=ao
 兓=aw
-賮=bd
+賮=bh
 赆=bj
 寖=bj
 贐=bj
@@ -7417,7 +7417,7 @@
 勁=lg
 劤=lj
 鹶=lj
-盡=md
+盡=mh
 槿=mj
 矜=mj
 馸=mj
@@ -8073,7 +8073,7 @@
 湝=dj
 滐=dj
 潔=dj
-杰=dm
+杰=hm
 刦=dq
 刧=dq
 卪=ed
@@ -9192,7 +9192,7 @@
 瓥=gi
 廲=gl
 力=gp
-黧=hd
+黧=hh
 秝=hh
 爄=hl
 爏=hl
@@ -10237,10 +10237,10 @@
 茢=cl
 浖=dc
 列=dd
-煭=dd
+煭=hd
 冽=dl
 洌=dl
-烈=dl
+烈=hl
 聗=ej
 捩=fl
 挒=fl
@@ -10677,7 +10677,7 @@
 滵=dm
 濗=dm
 瀰=dm
-爢=dm
+爢=hm
 汨=do
 沕=dw
 擟=fe
@@ -10993,7 +10993,7 @@
 沫=dm
 漠=dm
 瀎=dm
-黙=dq
+黙=hq
 没=du
 殁=du
 歿=du
@@ -11834,7 +11834,7 @@
 苹=cp
 剻=db
 淎=df
-烹=dh
+烹=hh
 澎=dp
 泙=dp
 淜=dp
@@ -11920,7 +11920,7 @@
 苉=cp
 劈=db
 淠=db
-罴=db
+罴=hb
 潎=db
 澼=db
 疈=df
@@ -12538,7 +12538,7 @@
 洓=dc
 契=dd
 棄=dd
-炁=dg
+炁=hg
 夡=dj
 竒=dk
 泣=dl
@@ -13375,8 +13375,8 @@
 蹂=zr
 惹=cx
 若=cy
-热=dv
-熱=dv
+热=hv
+熱=hv
 荏=cr
 芢=cr
 荵=cr
@@ -13468,7 +13468,7 @@
 髥=ba
 髯=br
 苒=cr
-然=dq
+然=hq
 抩=fr
 燃=hr
 蚦=ia
@@ -15018,7 +15018,7 @@
 萐=cj
 蔱=cu
 沙=du
-煞=dw
+煞=hw
 廈=gx
 杀=im
 閷=iu
@@ -15060,7 +15060,7 @@
 瘦=bs
 痩=bs
 寿=cf
-熟=du
+熟=hu
 授=fu
 收=jw
 収=jy
@@ -15644,7 +15644,7 @@
 矟=mx
 妁=nu
 朔=on
-獡=qd
+獡=qh
 硕=uy
 说=yd
 說=yd
@@ -15698,7 +15698,7 @@
 抒=fy
 庻=gc
 戍=gd
-庶=gd
+庶=gh
 虪=hh
 燭=hi
 黍=hu
@@ -15944,7 +15944,7 @@
 戇=xg
 装=yv
 裝=yv
-蔗=cd
+蔗=ch
 著=cv
 歽=dj
 浙=dv
@@ -15997,7 +15997,7 @@
 讁=yu
 袩=yv
 謺=yv
-遮=zd
+遮=zh
 踷=zv
 这=zw
 這=zy
@@ -16103,8 +16103,8 @@
 症=bv
 癥=bv
 鬇=bv
-蒸=cd
-烝=di
+蒸=ch
+烝=hi
 争=dy
 鄭=ed
 郑=eg
@@ -16141,7 +16141,7 @@
 峥=uv
 崢=uv
 爭=va
-篜=vd
+篜=vh
 整=vi
 筝=vv
 箏=vv
@@ -16252,7 +16252,7 @@
 职=ev
 郅=ev
 阯=ev
-摭=fd
+摭=fh
 擲=fe
 旘=fg
 搘=fo
@@ -16262,7 +16262,7 @@
 抧=fv
 挃=fv
 执=fw
-廌=gd
+廌=gh
 庤=gs
 庢=gv
 戠=gy
@@ -16480,7 +16480,7 @@
 趈=zv
 兆=dd
 沼=dv
-照=dv
+照=hv
 找=fg
 招=fv
 旐=fv
@@ -16713,7 +16713,7 @@
 洙=dv
 渚=dv
 潴=dv
-煮=dv
+煮=hv
 瀦=dv
 主=dw
 邾=ev
@@ -17148,7 +17148,7 @@
 茣=cw
 莁=cw
 蕪=cw
-無=da
+無=ha
 汚=dg
 污=dk
 洿=dk
@@ -17475,7 +17475,7 @@
 潇=dx
 涍=dx
 滧=dx
-烋=dx
+烋=hx
 淆=dy
 学=dz
 颵=fx
@@ -17643,7 +17643,7 @@
 窸=bx
 瘜=bx
 習=by
-蕮=cd
+蕮=ch
 葈=cm
 昔=co
 葸=cs
@@ -17654,23 +17654,23 @@
 蒵=cx
 蓆=cx
 漝=db
-凞=dd
-潟=dd
-澙=dd
+凞=dh
+潟=dh
+澙=dh
 鬩=de
 渓=df
-熙=ds
-煕=ds
-熈=ds
+熙=hs
+煕=hs
+熈=hs
 漇=dv
 洗=dx
 溪=dx
 汐=dx
 浠=dx
 淅=dx
-熹=dx
+熹=hx
 潝=dx
-隰=ed
+隰=eh
 聢=ed
 郤=eg
 隵=eg
@@ -17708,8 +17708,8 @@
 螅=ix
 蟋=ix
 蟢=ix
-舄=jd
-舃=jd
+舄=jh
+舃=jh
 觹=jg
 觽=jg
 覤=jh
@@ -17803,7 +17803,7 @@
 屓=ub
 屭=ub
 嶍=ub
-磶=ud
+磶=uh
 巇=ug
 喜=uk
 躾=um
@@ -18081,8 +18081,8 @@
 薰=cx
 薫=cx
 蘍=cx
-熏=da
-勲=dd
+熏=ha
+勲=hd
 潠=dg
 汛=du
 奞=dv
@@ -18094,7 +18094,7 @@
 揗=fd
 挦=fx
 巽=gs
-爋=hd
+爋=hh
 稄=hj
 燅=hl
 燖=hx
@@ -18105,7 +18105,7 @@
 噀=kg
 噚=kx
 嚑=kx
-勳=ld
+勳=lh
 勋=ly
 勛=ly
 驯=mi
@@ -18292,7 +18292,7 @@
 选=zx
 匈=bx
 芎=cg
-熊=dn
+熊=hn
 汹=dx
 洶=dx
 兇=ex
@@ -18359,9 +18359,9 @@
 蕦=cx
 藇=cy
 淢=dh
-喣=dj
+喣=hj
 潊=dp
-煦=dq
+煦=hq
 漵=dw
 洫=dx
 溆=dx
@@ -18523,18 +18523,18 @@
 鰕=yj
 遐=zj
 禼=bd
-冩=bd
-寫=bd
+冩=bh
+寫=bh
 卨=bg
 齂=bl
 写=by
 薤=ca
-藛=cd
+藛=ch
 薢=cj
 韰=cj
 瀣=da
 奊=da
-瀉=dd
+瀉=dh
 澥=dj
 渫=dm
 泄=du
@@ -19342,7 +19342,7 @@
 贗=bn
 贋=bv
 赝=by
-燕=cd
+燕=ch
 弇=ch
 嬊=cn
 蔅=cn
@@ -19523,7 +19523,7 @@
 嵃=uy
 揅=uy
 軅=uy
-焉=vd
+焉=vh
 簷=vv
 筵=vy
 篶=vy
