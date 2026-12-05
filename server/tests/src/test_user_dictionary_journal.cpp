@@ -85,6 +85,13 @@ class ScopedTempDirectory
   private:
     std::filesystem::path path_;
 };
+
+// 忙等按 kJournalBusyTimeoutMs 睡，但量出来的墙钟还要加上每次 Sleep 的时钟粒度和调度延迟：回滚日志模式下
+// 见过名义值三倍多，共享的 CI 机器上名义 200 ms 也会越过 300 ms。所以量出的耗时只做两件事：下界证明锁是
+// 真的、写确实等过了；上界挡住有人把超时改大。它不替客户端回复窗口把关，那是 kJournalBusyTimeoutMs 的
+// static_assert 的事。
+constexpr ULONGLONG kBusyWaitAtLeastMs = user_dictionary::kJournalBusyTimeoutMs * 3 / 4;
+constexpr ULONGLONG kBusyWaitBelowMs = user_dictionary::kJournalBusyTimeoutMs * 10;
 } // namespace
 
 TEST_CASE(DictionaryLockWaitEndsBeforeTheClientGivesUp)
@@ -114,10 +121,12 @@ TEST_CASE(DictionaryLockWaitEndsBeforeTheClientGivesUp)
         const bool wrote = user_dictionary::set_fixed_position(test::Utf8(user_path), "ni", "ni", "乙", 1);
         const ULONGLONG waited = GetTickCount64() - started;
 
-        // The write must lose, and must lose quickly, rather than sit on the lock until the client has already given
-        // up. A write that somehow succeeded would also mean the lock was not real, so neither branch may pass.
+        // The write must lose, and must actually have waited on the lock, rather than barge through. A write that
+        // somehow succeeded would also mean the lock was not real, so neither bound may pass. Fitting inside the
+        // client's reply window is the static_assert's job above, not the wall clock's: see kBusyWaitBelowMs.
         REQUIRE(!wrote);
-        REQUIRE(waited < 300);
+        REQUIRE(waited >= kBusyWaitAtLeastMs);
+        REQUIRE(waited < kBusyWaitBelowMs);
         holder.exec("ROLLBACK");
     }
 
@@ -1790,10 +1799,7 @@ class ScopedDefaultJournalDirectory
 // 日志库不在 WAL 模式、另一条连接占着锁时，查写法记录不等锁，直接查不到；同一条缓存连接上的写入照旧等锁。
 TEST_CASE(TraditionalVariantChoiceLookupDoesNotWaitForALockedJournal)
 {
-    // 回滚日志模式下忙等的实际耗时可达名义值的三倍多，且随机器变化，所以读只和同一连接上的写比较；
-    // 写的下界留出计时粒度，上界挡住恢复成更大的超时。
-    constexpr ULONGLONG kWriteWaitedAtLeastMs = user_dictionary::kJournalBusyTimeoutMs * 3 / 4;
-    constexpr ULONGLONG kWriteWaitedBelowMs = user_dictionary::kJournalBusyTimeoutMs * 10;
+    // 读没有自己的时限可对照，只和同一条连接上的写比。
     const ScopedTempDirectory directory("msime-variant-choice-no-wait-");
     const ScopedDefaultJournalDirectory default_journal(directory.path());
     const std::string user = user_dictionary::default_user_db_path();
@@ -1820,8 +1826,8 @@ TEST_CASE(TraditionalVariantChoiceLookupDoesNotWaitForALockedJournal)
     const bool wrote = user_dictionary::remember_traditional_variant(user, "tai'wan", "台湾", "臺灣");
     const ULONGLONG write_waited = GetTickCount64() - write_started;
     REQUIRE(!wrote);
-    REQUIRE(write_waited >= kWriteWaitedAtLeastMs);
-    REQUIRE(write_waited < kWriteWaitedBelowMs);
+    REQUIRE(write_waited >= kBusyWaitAtLeastMs);
+    REQUIRE(write_waited < kBusyWaitBelowMs);
     REQUIRE(read_waited * 2 < write_waited);
     holder.exec("ROLLBACK");
 

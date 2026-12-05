@@ -134,6 +134,8 @@ find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(CURL CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
+# 本地语音模型包是 *.tar.bz2：自己解 bzip2（系统 tar.exe 要靠外部 bzip2.exe，机器上没有就解不开）。
+find_package(BZip2 REQUIRED)
 # 设置程序导入 fcitx5 / LibIME 的二进制词库（*.dict 第 2 版用 zstd 压缩）。
 find_package(zstd CONFIG REQUIRED)
 set(MSIME_ZSTD_TARGET "$<IF:$<TARGET_EXISTS:zstd::libzstd_shared>,zstd::libzstd_shared,zstd::libzstd_static>")
@@ -615,6 +617,10 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/model_download.h"
     "./src/settings/local_asr_download.cpp"
     "./src/settings/local_asr_download.h"
+    "./src/settings/bz2_tar.cpp"
+    "./src/settings/bz2_tar.h"
+    "./src/settings/archive_path.cpp"
+    "./src/settings/archive_path.h"
     "./src/voice-input/local_asr_catalog.h"
     "./src/settings/zip_archive.cpp"
     "./src/settings/zip_archive.h"
@@ -793,6 +799,7 @@ target_link_libraries(${SETTINGS_EXECUTABLE_NAME} PRIVATE
     cpp-pinyin::cpp-pinyin
     CURL::libcurl
     ZLIB::ZLIB
+    BZip2::BZip2
     ${MSIME_ZSTD_TARGET}
     bcrypt
     wintrust

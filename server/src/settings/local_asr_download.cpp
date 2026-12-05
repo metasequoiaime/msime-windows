@@ -1,5 +1,6 @@
 #include "local_asr_download.h"
 
+#include "bz2_tar.h"
 #include "utils/network_proxy.h"
 #include "voice-input/local_asr_catalog.h"
 
@@ -83,10 +84,9 @@ class Handle
 };
 
 // 以拒绝写入、删除的共享方式打开：校验到解压结束之间，文件换不掉。
-HANDLE OpenLocked(const fs::path &path, bool inheritable = false)
+HANDLE OpenLocked(const fs::path &path)
 {
-    SECURITY_ATTRIBUTES attributes{sizeof(attributes), nullptr, inheritable ? TRUE : FALSE};
-    return CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, &attributes, OPEN_EXISTING,
+    return CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 }
 
@@ -197,81 +197,33 @@ bool Promote(const fs::path &staging, const fs::path &target, std::string &error
     return true;
 }
 
-// 用系统自带的 tar.exe（Windows 10 1803 起随系统提供，bsdtar，支持 bzip2）解出指定成员。压缩包经
-// 标准输入喂给它、工作目录设为目标目录，命令行里只剩 ASCII 的成员名，数据目录含中文也不受控制台代码页影响。
-bool RunTar(HANDLE archive, const fs::path &destination, int strip, const std::vector<std::string> &members,
-            std::string &error)
+constexpr unsigned long long kExtractSlack = 256ULL * 1024 * 1024;
+
+// 解出总量给足余量就行：这一项是「别让构造过的包把盘写满」，不是精确核对。
+unsigned long long ExtractBudget(const RemoteFile &file)
 {
-    wchar_t system_directory[MAX_PATH] = {};
-    const UINT length = GetSystemDirectoryW(system_directory, MAX_PATH);
-    if (length == 0 || length >= MAX_PATH)
-    {
-        error = "找不到系统目录";
-        return false;
-    }
-    const fs::path tar = fs::path(system_directory) / L"tar.exe";
+    return static_cast<unsigned long long>(file.size) * 2 + kExtractSlack;
+}
+
+// 几百 MB 的模型解起来几十秒，进度条得跟着动，否则界面看着像卡死。
+bool Unpack(HANDLE archive, const fs::path &destination, const bz2_tar::Spec &spec, std::string &error)
+{
+    return bz2_tar::Extract(
+        archive, destination, spec, [](int percent) { SetState(State::Extracting, percent); }, error);
+}
+
+// 目录型成员代表整棵子树，空目录说明包里的名字对不上，不能算装好。
+bool HasRegularFile(const fs::path &path)
+{
     std::error_code ec;
-    if (!fs::is_regular_file(tar, ec))
+    if (!fs::is_directory(path, ec))
+        return fs::is_regular_file(path, ec);
+    for (fs::recursive_directory_iterator entry(path, ec), end; !ec && entry != end; entry.increment(ec))
     {
-        error = "系统缺少 tar.exe（需要 Windows 10 1803 或更新版本）";
-        return false;
+        if (entry->is_regular_file(ec))
+            return true;
     }
-    std::wstring command = L"\"" + tar.wstring() + L"\" -x -j -f - --strip-components " + std::to_wstring(strip);
-    for (const std::string &member : members)
-        command += L" \"" + std::wstring(member.begin(), member.end()) + L"\"";
-
-    SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
-    Handle nul(
-        CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr));
-    if (!nul.valid() || !SetHandleInformation(archive, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
-    {
-        error = "无法启动解压";
-        return false;
-    }
-    LARGE_INTEGER zero{};
-    SetFilePointerEx(archive, zero, nullptr, FILE_BEGIN);
-
-    // 只让子进程继承这两个句柄。
-    HANDLE inherited[] = {archive, nul.get()};
-    SIZE_T attribute_size = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_size);
-    std::vector<unsigned char> attribute_buffer(attribute_size);
-    auto *attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_buffer.data());
-    bool ok = InitializeProcThreadAttributeList(attributes, 1, 0, &attribute_size) &&
-              UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited),
-                                        nullptr, nullptr);
-    PROCESS_INFORMATION process{};
-    if (ok)
-    {
-        STARTUPINFOEXW startup{};
-        startup.StartupInfo.cb = sizeof(startup);
-        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-        startup.StartupInfo.hStdInput = archive;
-        startup.StartupInfo.hStdOutput = nul.get();
-        startup.StartupInfo.hStdError = nul.get();
-        startup.lpAttributeList = attributes;
-        ok = CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, TRUE,
-                            CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, destination.c_str(),
-                            &startup.StartupInfo, &process) != FALSE;
-        DeleteProcThreadAttributeList(attributes);
-    }
-    SetHandleInformation(archive, HANDLE_FLAG_INHERIT, 0);
-    if (!ok)
-    {
-        error = "无法启动解压";
-        return false;
-    }
-    CloseHandle(process.hThread);
-    WaitForSingleObject(process.hProcess, INFINITE);
-    DWORD exit_code = 1;
-    GetExitCodeProcess(process.hProcess, &exit_code);
-    CloseHandle(process.hProcess);
-    if (exit_code != 0)
-    {
-        error = "解压失败，压缩包可能不完整";
-        return false;
-    }
-    return true;
+    return false;
 }
 
 bool ResetStaging(const fs::path &staging, std::string &error)
@@ -293,10 +245,15 @@ bool InstallRuntime(HANDLE archive, std::string &error)
     const fs::path staging = StagingFor(target);
     if (!ResetStaging(staging, error))
         return false;
-    std::vector<std::string> members;
+    bz2_tar::Spec spec;
+    spec.root = local_asr::kRuntimeArchiveRoot;
+    // 包里的 lib/ 是发布目录结构，落盘时不该跟着落地。
     for (const local_asr::RuntimeLibrary &library : local_asr::RuntimeLibraries())
-        members.push_back(std::string(local_asr::kRuntimeArchiveLibDirectory) + "/" + library.name);
-    if (!RunTar(archive, staging, 2, members, error))
+        spec.wanted.push_back(std::string("lib/") + library.name);
+    spec.strip = 1;
+    spec.budget = ExtractBudget(local_asr::RuntimeArchive());
+    spec.compressed_size = local_asr::RuntimeArchive().size;
+    if (!Unpack(archive, staging, spec, error))
         return false;
     for (const local_asr::RuntimeLibrary &library : local_asr::RuntimeLibraries())
     {
@@ -364,15 +321,21 @@ bool InstallModel(const ModelEntry &model, HANDLE archive, bool imported, std::s
     const fs::path staging = StagingFor(target);
     if (!ResetStaging(staging, error))
         return false;
-    std::vector<std::string> members;
+    bz2_tar::Spec spec;
+    spec.root = model.root;
+    // 写成文件名只取这一项，写成目录名取整棵子树（fun-asr-nano 的 tokenizer 就是目录）。
     for (const local_asr::ModelFileEntry &file : model.files)
-        members.push_back(std::string(model.root) + "/" + file.path);
-    if (!RunTar(archive, staging, 1, members, error))
+        spec.wanted.push_back(file.path);
+    spec.strip = 0;
+    spec.budget = ExtractBudget(model.archive);
+    spec.compressed_size = model.archive.size;
+    if (!Unpack(archive, staging, spec, error))
         return false;
     for (const local_asr::ModelFileEntry &file : model.files)
     {
-        std::error_code ec;
-        if (!fs::exists(staging / file.path, ec))
+        // 目录型成员（fun-asr-nano 的 tokenizer、Qwen3-0.6B）代表整棵子树：只建了个空目录不算装好，
+        // 那说明包里的名字对不上，应当报缺而不是当成功。
+        if (!HasRegularFile(staging / file.path))
         {
             error = std::string("压缩包里缺少 ") + file.path;
             return false;
