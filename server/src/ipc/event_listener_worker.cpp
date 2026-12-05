@@ -408,8 +408,6 @@ void WorkerThread()
         // should run at Above normal. Only boost Foreground tasks; UserAction /
         // Enrichment / Maintenance keep the process's Normal class.
         ThreadPriority::ScopedBoost foreground_boost(THREAD_PRIORITY_ABOVE_NORMAL, NeedsInputPriorityBoost(task_class));
-        try
-        {
         switch (task.type)
         {
         case TaskType::ShowCandidate: {
@@ -1127,15 +1125,6 @@ void WorkerThread()
             (void)RequeryCandidatesPreservingOnline(owner);
             break;
         }
-        catch (const std::exception &)
-        {
-            DIAG_LOGF(L"WorkerThread exception caught, continuing");
-            continue;
-        }
-        catch (...)
-        {
-            DIAG_LOGF(L"WorkerThread unknown exception caught, continuing");
-            continue;
         }
     }
 
