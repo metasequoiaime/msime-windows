@@ -3,6 +3,7 @@
 #include "tests/includes/settings_window_harness.h"
 #include "tests/includes/test_framework.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -203,4 +204,45 @@ TEST_CASE(SettingsSkinPageSwitchesSkinFromTheCard)
     REQUIRE_EQ(picked, native_settings::skinpreview::BuiltinSkins()[1]);
     REQUIRE(cards[1]->IsActive());
     REQUIRE(!cards[0]->IsActive());
+}
+
+TEST_CASE(FloatingToolbarCheckboxesWriteTheirKeysInScreenOrder)
+{
+    SettingsWindowHarness window(96.0f, {800.0f, 3000.0f});
+    NullHost host(window.Window());
+    std::vector<std::string> sent;
+    SettingsModel model([&sent](const std::string &message) { sent.push_back(message); });
+    PageContext context(model, host);
+    window.SetRoot(native_settings::BuildFloatingToolbarPage(context));
+    sent.clear();
+
+    std::vector<native_settings::CheckOption *> checks;
+    for (float y = 0.0f; y < 3000.0f; y += 4.0f)
+    {
+        auto *check = dynamic_cast<native_settings::CheckOption *>(window.VisualAt(300.0f, y));
+        if (check && std::find(checks.begin(), checks.end(), check) == checks.end())
+            checks.push_back(check);
+    }
+    REQUIRE_EQ(checks.size(), size_t{7});
+
+    for (native_settings::CheckOption *check : checks)
+    {
+        const msimeui::RectF bounds = check->GetBounds();
+        window.Click(bounds.x + bounds.width * 0.5f, bounds.y + bounds.height * 0.5f);
+    }
+
+    std::vector<std::string> paths;
+    for (const std::string &raw : sent)
+    {
+        const native_settings::Json message = native_settings::Json::parse(raw, nullptr, false);
+        if (message.is_object() && message.value("type", std::string()) == "configUpdate")
+            paths.push_back(message["data"].value("path", std::string()));
+    }
+    const std::vector<std::string> expected = {
+        "general.floating_toolbar_fullwidth",       "general.floating_toolbar_punctuation",
+        "general.floating_toolbar_character_set",   "general.floating_toolbar_emoji",
+        "general.floating_toolbar_screen_keyboard", "general.floating_toolbar_handwriting",
+        "general.floating_toolbar_settings",
+    };
+    REQUIRE(paths == expected);
 }
