@@ -193,6 +193,7 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
     }
 
     const bool lowercase_letter = character >= 'a' && character <= 'z';
+    const bool japanese_long_vowel = is_japanese() && character == '-';
     const bool semicolon_final =
         character == ';' && scheme() == SchemeType::Shuangpin && ShuangpinProfileUsesSemicolonFinal(shuangpin_profile_);
     const bool mid_sentence_marker = character == shuangpin::kMidSentenceHelpcodeMarker && has_composition() &&
@@ -209,7 +210,7 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
         ((scheme() == SchemeType::Quanpin && quanpin_helpcode_enabled_) ||
          (scheme() == SchemeType::Shuangpin && (shuangpin_helpcode_enabled_ || direct_helpcode_enabled_)));
     if (!lowercase_letter && !active_helpcode && !mid_sentence_code && !mid_sentence_marker && !end_helpcode_marker &&
-        character != '\'' && !semicolon_final && !direct_slash)
+        character != '\'' && !semicolon_final && !direct_slash && !japanese_long_vowel)
     {
         return {};
     }
@@ -221,6 +222,7 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
     const std::string previous_preedit = preedit();
     const auto unsigned_character = static_cast<unsigned char>(character);
     const ImeKeyCode key_code = character == '\''     ? ImeKey::Apostrophe
+                                : japanese_long_vowel ? ImeKey::Minus
                                 : direct_slash        ? ImeKey::Slash
                                 : mid_sentence_marker ? ImeKey::Backquote
                                 : end_helpcode_marker ? ImeKey::Backquote
@@ -969,12 +971,13 @@ KeyResult InputSession::handle_local_character(char character)
     if (local_input_mode_ == LocalInputMode::TemporaryJapanese)
     {
         const auto unsigned_character = static_cast<unsigned char>(character);
-        if (!std::isalpha(unsigned_character) && character != '\'')
+        if (!std::isalpha(unsigned_character) && character != '\'' && character != '-')
         {
             return {};
         }
-        const ImeKeyCode key_code =
-            character == '\'' ? ImeKey::Apostrophe : static_cast<ImeKeyCode>(std::toupper(unsigned_character));
+        const ImeKeyCode key_code = character == '\''  ? ImeKey::Apostrophe
+                                    : character == '-' ? ImeKey::Minus
+                                                       : static_cast<ImeKeyCode>(std::toupper(unsigned_character));
         engine_.handle_key(key_code, 0, static_cast<ImeCharacter>(unsigned_character));
         local_preedit_ = "R" + engine_.get_preedit();
         local_candidates_ = engine_.get_candidates();

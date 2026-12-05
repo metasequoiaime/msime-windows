@@ -63,6 +63,7 @@ if(DEFINED VCPKG_TARGET_TRIPLET)
     include_directories("${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
 endif()
 
+include_directories("../engine/utfcpp/source")
 include_directories("./src")
 include_directories("./src/Candidate")
 include_directories("./src/Compartment")
@@ -84,6 +85,8 @@ include_directories("./src/UI")
 include_directories("./src/Utils")
 
 add_library(${PROJECT_NAME} SHARED
+    # Use the same pure romaji formatter in the TSF and server.
+    ../engine/japanese/romaji_converter.cpp
     # Candidate
     "./src/Candidate/EnumTfCandidates.cpp"
     "./src/Candidate/EnumTfCandidates.h"

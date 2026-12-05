@@ -4,6 +4,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 #define CHECK(x)                                                                                                       \
     do                                                                                                                 \
@@ -43,6 +44,42 @@ void Classification()
                 for (UINT modifiers : {2u, 4u, 6u})
                     CHECK(Classify(raw, L'-', full, policy, modifiers).Function == FUNCTION_NONE);
             }
+    for (bool japanese : {false, true})
+    {
+        auto raw = japanese ? std::wstring(L"ka") : std::wstring(L"Rka");
+        for (auto key : {VK_OEM_MINUS, VK_OEM_PLUS})
+        {
+            const auto ch = key == VK_OEM_MINUS ? L'-' : L'=';
+            const bool routed = RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), key, ch, 0);
+            CHECK(routed);
+            CHECK(!RouteCandidateKey(false, japanese, Allowed, raw.data(), raw.size(), key, ch, 0));
+            CHECK(!RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), key, ch, 2));
+            CHECK(CandidateKeyTurnsPage(routed, true, key, ch, 0) == (ch == L'='));
+            CHECK(CandidateKeyTurnsPage(routed, true, key, ch, 1));
+            CHECK(!CandidateKeyTurnsPage(routed, false, key, ch, 1));
+        }
+    }
+    CHECK(!RouteCandidateKey(true, false, Allowed, L"R", 1, VK_OEM_MINUS, '-', 0));
+    for (bool japanese : {false, true})
+    {
+        const std::wstring raw = japanese ? L"itosi" : L"Ritosi";
+        for (const auto &[key, ch, mark] : {std::tuple<UINT, wchar_t, wchar_t>{VK_OEM_COMMA, L',', L'、'},
+                                            {VK_OEM_PERIOD, L'.', L'。'},
+                                            {VK_OEM_2, L'?', L'？'},
+                                            {'1', L'!', L'！'},
+                                            {VK_OEM_4, L'[', L'「'},
+                                            {VK_DECIMAL, L'.', L'.'},
+                                            {VK_OEM_PLUS, L'+', L'+'}})
+        {
+            const UINT modifiers = ch == L'?' || ch == L'!' || ch == L'+' ? 1 : 0;
+            CHECK(RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), key, ch, modifiers));
+            CHECK(!CandidateKeyTurnsPage(true, true, key, ch, 1));
+            CHECK(CandidatePunctuation(key, ch) == mark);
+            CHECK(!RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), key, ch, 2));
+            CHECK(!RouteCandidateKey(true, false, Allowed, L"shi", 3, key, ch, modifiers));
+        }
+        CHECK(!RouteCandidateKey(true, japanese, Allowed, raw.data(), raw.size(), VK_OEM_7, 0x27, 0));
+    }
     // Fresh compositions intentionally ignore the previous session's R prefix.
     CHECK(Classify(L"", L'-').Function == FUNCTION_NONE);
     CHECK(Classify(L"", L'-', true).Function == FUNCTION_INPUT);

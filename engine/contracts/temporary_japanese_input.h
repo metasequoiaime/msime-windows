@@ -42,6 +42,66 @@ constexpr std::size_t MinimumCaret(bool japanese, Policy policy, const Char *raw
     return !japanese && IsMode(false, policy, raw, length) ? 1 : 0;
 }
 
+// Return the punctuation to append to a Japanese candidate. An apostrophe
+// separates romaji segments; the main minus key is resolved against the page.
+constexpr wchar_t CandidatePunctuation(std::uint32_t key, std::uint32_t ch)
+{
+    if (key == 0x6e || key == 0x6f) // numpad decimal and divide
+        return key == 0x6e ? L'.' : L'/';
+    switch (ch)
+    {
+    case L',':
+        return L'、';
+    case L'.':
+        return L'。';
+    case L'!':
+        return L'！';
+    case L'?':
+        return L'？';
+    case L'[':
+        return L'「';
+    case L']':
+        return L'」';
+    case L'(':
+        return L'（';
+    case L')':
+        return L'）';
+    case L';':
+        return L'；';
+    case L':':
+        return L'：';
+    case L'、':
+    case L'。':
+    case L'！':
+    case L'？':
+    case L'「':
+    case L'」':
+        return static_cast<wchar_t>(ch);
+    case 0x27:
+        return 0;
+    case L'-':
+        return key == 0xbd ? 0 : L'-';
+    default:
+        return ((ch >= 0x21 && ch <= 0x2f) || (ch >= 0x3a && ch <= 0x40) || (ch >= 0x5b && ch <= 0x60) ||
+                (ch >= 0x7b && ch <= 0x7e))
+                   ? static_cast<wchar_t>(ch)
+                   : 0;
+    }
+}
+
+template <typename Char>
+constexpr bool RouteCandidateKey(bool negotiated, bool japanese, Policy policy, const Char *raw, std::size_t length,
+                                 std::uint32_t key, std::uint32_t character, std::uint32_t modifiers)
+{
+    return negotiated && length > (japanese ? 0u : 1u) && IsMode(japanese, policy, raw, length) &&
+           (modifiers & 6u) == 0 && ((key == 0xBD && character == '-') || CandidatePunctuation(key, character) != 0);
+}
+
+constexpr bool CandidateKeyTurnsPage(bool routed, bool enabled, std::uint32_t key, std::uint32_t character, int page)
+{
+    return routed && enabled && ((key == 0xBB && character == '=') || (key == 0xBD && character == '-' && page > 0));
+}
+
 enum class KeyAction
 {
     None,

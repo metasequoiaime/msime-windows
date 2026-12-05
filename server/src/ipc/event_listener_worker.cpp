@@ -428,7 +428,13 @@ void WorkerThread()
                 HideCandidateWindowAndDropItems();
                 break;
             }
-            PrepareCandidateList(task.client_id, task.activation_epoch);
+            // A delayed show for the same Japanese spelling must preserve a page
+            // already selected by the keyboard. Rebuild for a changed spelling.
+            if (g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji &&
+                Global::candidate_ui.selection_started)
+                EnsureCandidatePageForComposition(task.client_id, task.activation_epoch);
+            else
+                PrepareCandidateList(task.client_id, task.activation_epoch);
             if (IsUiLessMode())
             {
                 // The TSF asked for the page that its first key could not

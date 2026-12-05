@@ -225,6 +225,14 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         clearComposition();
         break;
     case FUNCTION_SERVER_CANDIDATE_KEY:
+        if (SupportsJapaneseCandidateKeys() &&
+            FanyImeTemporaryJapanese::IsMode(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
+                                             shadow.rawInput.data(), shadow.rawInput.size()) &&
+            FanyImeTemporaryJapanese::CandidatePunctuation(code, wch) && !(code == VK_OEM_PLUS && wch == L'='))
+        {
+            clearComposition();
+            break;
+        }
         if (Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) && !shadow.japaneseMode)
         {
             if (code == VK_RETURN || FanyImeZhuyin::LookupShiftPunctuationWide(wch) != L'\0')
@@ -776,12 +784,19 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         }
     }
 
+    if (shadow.imeOpen &&
+        FanyImeTemporaryJapanese::RouteCandidateKey(
+            SupportsJapaneseCandidateKeys(), shadow.japaneseMode, shadow.temporaryJapanesePolicy,
+            shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode, *classifiedWch, capturedModifiers))
+        return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
     const auto japaneseKey = ClassifyJapaneseKey(
         *classifiedCode, *classifiedWch, capturedModifiers, shadow.japaneseMode, shadow.temporaryJapanesePolicy,
         shadow.rawInput.data(), shadow.rawInput.size(), shadow.inputLength > 0);
     const bool japaneseKeyMode = FanyImeTemporaryJapanese::IsMode(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
                                                                   shadow.rawInput.data(), shadow.rawInput.size());
-    if (isInputKey && japaneseKey.Function == FUNCTION_INPUT)
+    if (isInputKey &&
+        (japaneseKey.Function == FUNCTION_INPUT ||
+         (japaneseKeyMode && shadow.inputLength > 0 && *classifiedCode == VK_OEM_7 && *classifiedWch == L'\'')))
         return setKeyState(CATEGORY_COMPOSING, FUNCTION_INPUT);
 
     if (shadow.candidateActive && isInputKey)
@@ -918,8 +933,10 @@ _KEYSTROKE_STATE CMetasequoiaIME::_ResolvePagingHelpcodeKeyState(UINT code, WCHA
         _pagingHelpcodeHint = false;
     }
 
-    if (!_deferredKeyProjectionValid || _deferredProjectedJapaneseMode || _msgWndHandle == nullptr ||
-        !UsesPagingHelpcodeTrigger())
+    if (!_deferredKeyProjectionValid ||
+        FanyImeTemporaryJapanese::IsMode(_deferredProjectedJapaneseMode, _deferredProjectedTemporaryJapanesePolicy,
+                                         _deferredProjectedRawInput.data(), _deferredProjectedRawInput.size()) ||
+        _msgWndHandle == nullptr || !UsesPagingHelpcodeTrigger())
     {
         return resolved;
     }

@@ -33,7 +33,7 @@ namespace japanese
 class JapaneseMatrixSearch
 {
   public:
-    static constexpr size_t kMaxNodeARow = 8;
+    static constexpr size_t kMaxNodeARow = 12;
     static constexpr size_t kMaxLemmaMora = 16;
 
     explicit JapaneseMatrixSearch(const JapaneseSentenceDecoder &decoder);

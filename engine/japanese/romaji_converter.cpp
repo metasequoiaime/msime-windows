@@ -1,4 +1,5 @@
 #include "romaji_converter.h"
+#include "../contracts/romaji_preedit.h"
 
 #include <algorithm>
 #include <cctype>
@@ -38,7 +39,9 @@ const std::unordered_map<std::string, std::string> &RomajiTable()
         {"gwa", "ぐぁ"}, {"xa", "ぁ"},    {"xi", "ぃ"},    {"xu", "ぅ"},    {"xe", "ぇ"},    {"xo", "ぉ"},
         {"la", "ぁ"},    {"li", "ぃ"},    {"lu", "ぅ"},    {"le", "ぇ"},    {"lo", "ぉ"},    {"xya", "ゃ"},
         {"xyu", "ゅ"},   {"xyo", "ょ"},   {"lya", "ゃ"},   {"lyu", "ゅ"},   {"lyo", "ょ"},   {"xtsu", "っ"},
-        {"ltsu", "っ"},  {"xwa", "ゎ"},   {"-", "ー"},
+        {"ltsu", "っ"},  {"xwa", "ゎ"},   {"lwa", "ゎ"},   {"xtu", "っ"},   {"ltu", "っ"},   {"fyu", "ふゅ"},
+        {"tye", "ちぇ"}, {"sye", "しぇ"}, {"jye", "じぇ"}, {"vya", "ゔゃ"}, {"vyu", "ゔゅ"}, {"vyo", "ゔょ"},
+        {"-", "ー"},
     };
     return table;
 }
@@ -51,6 +54,21 @@ bool IsConsonant(char ch)
 
 namespace japanese
 {
+std::string_view FirstRomajiSegment(std::string_view raw)
+{
+    const auto first = raw.find_first_not_of('\'');
+    if (first == raw.npos)
+        return raw.substr(raw.size());
+    size_t nasals = 0;
+    for (size_t i = first; i < raw.size(); ++i)
+    {
+        if (raw[i] == '\'' && nasals % 2 == 0)
+            return raw.substr(first, i - first);
+        nasals = raw[i] == 'n' || raw[i] == 'N' ? nasals + 1 : 0;
+    }
+    return raw.substr(first);
+}
+
 RomajiConversion ConvertRomaji(std::string_view input)
 {
     std::string normalized(input);
@@ -89,6 +107,13 @@ RomajiConversion ConvertRomaji(std::string_view input)
             }
         }
 
+        // Hepburn gemination before chi/cha (matcha, kitchin).
+        if (normalized.compare(index, 3, "tch") == 0)
+        {
+            append("っ", 1);
+            continue;
+        }
+
         if (index + 1 < normalized.size() && normalized[index] == normalized[index + 1] &&
             IsConsonant(normalized[index]) && normalized[index] != 'n')
         {
@@ -117,6 +142,61 @@ RomajiConversion ConvertRomaji(std::string_view input)
     }
     result.complete = !result.hiragana.empty() && result.pending.empty();
     return result;
+}
+
+RomajiPreedit FormatRomajiPreedit(std::string_view raw, bool temporary)
+{
+    RomajiPreedit out;
+    out.caret.reserve(raw.size() + 1);
+    out.caret.push_back(0);
+    size_t offset = 0;
+    const auto copy = [&](size_t count) {
+        while (count--)
+        {
+            out.text += raw[offset++];
+            out.caret.push_back(out.text.size());
+        }
+    };
+    if (temporary && !raw.empty() && raw.front() == 'R')
+        copy(1);
+    while (offset < raw.size())
+    {
+        if (raw[offset] == '\'')
+        {
+            copy(1);
+            continue;
+        }
+        const auto end = raw.find('\'', offset);
+        const auto chunk = raw.substr(offset, end == raw.npos ? raw.npos : end - offset);
+        const auto converted = ConvertRomaji(chunk);
+        const auto syllable = [&](size_t size) {
+            if (!out.text.empty() && out.text.back() != '\'' && out.text.back() != '-')
+                out.text += '\'';
+            copy(size);
+        };
+        size_t printed = 0;
+        size_t kana_start = 0;
+        size_t key_start = 0;
+        for (const auto &segment : converted.segments)
+        {
+            // A one-key っ is the onset of the following syllable: ki'tt -> ki'tte.
+            const bool onset = segment.input_end == key_start + 1 &&
+                               converted.hiragana.compare(kana_start, segment.hiragana_end - kana_start, "っ") == 0;
+            if (!onset)
+            {
+                if (printed > 0 && chunk[printed] == '-')
+                    copy(segment.input_end - printed);
+                else
+                    syllable(segment.input_end - printed);
+                printed = segment.input_end;
+            }
+            key_start = segment.input_end;
+            kana_start = segment.hiragana_end;
+        }
+        if (printed < chunk.size())
+            syllable(chunk.size() - printed);
+    }
+    return out;
 }
 
 std::optional<size_t> RomajiConversion::InputLengthForHiragana(size_t length) const

@@ -519,8 +519,9 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
             FanyImeProtocol::Capabilities | FanyImeProtocol::CharacterSetShortcut |
                 FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
                 FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
-                FanyImeProtocol::TemporaryJapaneseLongVowel | FanyImeProtocol::ServerCompositionCancel |
-                FanyImeProtocol::FocusFieldAttestation | FanyImeProtocol::VoiceInsertReceipt);
+                FanyImeProtocol::JapaneseCandidateKeys | FanyImeProtocol::TemporaryJapaneseLongVowel |
+                FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
+                FanyImeProtocol::VoiceInsertReceipt);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.
@@ -1033,6 +1034,12 @@ bool SupportsCompositionRestore()
 {
     return hPipe && hPipe != INVALID_HANDLE_VALUE &&
            (negotiatedServerCapabilities & FanyImeProtocol::CompositionRestore) != 0;
+}
+
+bool SupportsJapaneseCandidateKeys()
+{
+    return hPipe && hPipe != INVALID_HANDLE_VALUE &&
+           (negotiatedServerCapabilities & FanyImeProtocol::JapaneseCandidateKeys) != 0;
 }
 
 bool UsesHorizontalArrowSelection()

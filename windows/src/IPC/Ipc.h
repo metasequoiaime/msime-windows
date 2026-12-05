@@ -59,6 +59,7 @@ bool MarkNamedpipeSessionDirtyForOwner(_In_ const void *owner);
 bool EnsureNamedpipeFocusSessionActivated();
 bool SupportsCharacterSetShortcut();
 bool SupportsCompositionRestore();
+bool SupportsJapaneseCandidateKeys();
 // 候选态下的普通左右键交给 Server 决定移高亮还是移光标：Server 打开了横排左右键选词、协商过 CompositionRestore
 // （光标移动要靠它的回复落地），且不是 UILess 宿主。
 bool UsesHorizontalArrowSelection();

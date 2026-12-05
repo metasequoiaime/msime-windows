@@ -126,6 +126,8 @@ struct RestoredSelectionHighlight
 
 struct CompositionState
 {
+    bool japanese_romaji = false;
+    bool temporary_japanese = false;
     std::string segmented_pinyin;
     // 双拼会话的原串切分与转换后的全拼切分，给外观里「双拼显示全拼」两个开关用。只在
     // shuangpin_forms_source 仍等于 segmented_pinyin 时有效：特殊模式、英文模式等改写了
@@ -175,6 +177,8 @@ struct CompositionState
 
     void clear()
     {
+        japanese_romaji = false;
+        temporary_japanese = false;
         segmented_pinyin.clear();
         shuangpin_raw_segmentation.clear();
         shuangpin_quanpin_segmentation.clear();

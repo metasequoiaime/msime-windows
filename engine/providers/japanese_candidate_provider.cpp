@@ -1,5 +1,6 @@
 #include "japanese_candidate_provider.h"
 #include "../japanese/japanese_matrix_search.h"
+#include "../japanese/japanese_completion.h"
 #include "../japanese/romaji_converter.h"
 #include "../quanpin/quanpin_query.h"
 #include <algorithm>
@@ -64,6 +65,25 @@ std::string EscapeLikePrefix(const std::string &code)
     escaped.push_back('%');
     return escaped;
 }
+// For a long-vowel reading, a shared katakana prefix followed by competing
+// transcriptions is evidence for trying the corpus loanword model. A stable
+// mixed-script clause retains its conversion.
+bool CompetingLoanwordTails(const std::string &katakana, const std::vector<japanese::SentenceCandidate> &paths)
+{
+    if (paths.size() < 2)
+        return false;
+    const auto &first = paths.front();
+    size_t prefix = 0;
+    while (prefix + 3 <= katakana.size() && first.text.compare(prefix, 3, katakana, prefix, 3) == 0)
+        prefix += 3;
+    if (prefix < 6 || prefix == katakana.size())
+        return false;
+    return std::any_of(paths.begin() + 1, paths.end(), [&](const auto &path) {
+        return path.reading_length == first.reading_length && path.cost <= first.cost + 1800 &&
+               path.text.size() > prefix && path.text.compare(0, prefix, first.text, 0, prefix) == 0 &&
+               path.text.compare(prefix, 3, first.text, prefix, 3) != 0;
+    });
+}
 } // namespace
 
 JapaneseCandidateProvider::JapaneseCandidateProvider(std::string db_path, std::string model_path)
@@ -86,6 +106,24 @@ std::vector<WordItem> JapaneseCandidateProvider::query(const QueryRequest &reque
         return {};
     }
 
+    const auto segment = japanese::FirstRomajiSegment(request.raw_input);
+    if (segment.empty())
+        return {};
+    if (segment.size() == request.raw_input.size())
+        return query_segment(request, false);
+
+    const size_t start = static_cast<size_t>(segment.data() - request.raw_input.data());
+    QueryRequest active = request;
+    active.raw_input = std::string(segment);
+    active.raw_input_with_cases = request.raw_input_with_cases.substr(start, segment.size());
+    auto items = query_segment(active, start + segment.size() < request.raw_input.size());
+    for (auto &item : items)
+        item.pinyin.insert(0, request.raw_input_with_cases, 0, start);
+    return items;
+}
+
+std::vector<WordItem> JapaneseCandidateProvider::query_segment(const QueryRequest &request, bool closed)
+{
     std::vector<WordItem> candidates;
     std::unordered_set<std::string> seen;
 
@@ -109,26 +147,63 @@ std::vector<WordItem> JapaneseCandidateProvider::query(const QueryRequest &reque
                      999999, CandidateSource::Generated);
     }
 
+    std::string completion_base;
+    bool exact_word = false;
+    bool prefer_katakana = conversion.complete && request.raw_input.find('-') != std::string::npos;
     if (!sentence_decoder_)
         sentence_decoder_ = SharedSentenceDecoder(model_path_);
     if (sentence_decoder_ && sentence_decoder_->ready())
     {
-        const auto pending_kana = japanese::KanaForRomajiPrefix(conversion.pending);
-        if (!conversion.hiragana.empty() && !conversion.pending.empty())
+        if (!closed && !conversion.hiragana.empty() && !conversion.pending.empty())
         {
-            for (const auto &kana : pending_kana)
+            const auto next_kana = japanese::KanaForRomajiPrefix(conversion.pending);
+            const auto words = sentence_decoder_->PrefixLemmasContinuing(conversion.hiragana, next_kana, 48);
+            // If the first page only extends beyond the pending mora, offer short
+            // grammatical continuations before those longer dictionary compounds.
+            const auto page_end = words.begin() + (std::min)(words.size(), size_t{5});
+            const bool has_short = std::any_of(words.begin(), page_end, [&](const auto &word) {
+                return std::binary_search(next_kana.begin(), next_kana.end(),
+                                          word.reading.substr(conversion.hiragana.size()));
+            });
+            // Keep well-supported short dictionary words at the front, then
+            // give productive forms a place before speculative longer compounds.
+            if (has_short)
+                for (auto it = words.begin(); it != page_end; ++it)
+                    AppendUnique(candidates, seen, request.raw_input_with_cases, it->surface, 980000 - it->word_cost,
+                                 CandidateSource::Database);
+            const auto forms = sentence_decoder_->PredictWordForms(conversion.hiragana, next_kana);
+            const auto append_form = [&](const auto &form) {
+                AppendUnique(candidates, seen, request.raw_input_with_cases, form.text, 980000 - form.cost,
+                             CandidateSource::Generated);
+            };
+            for (size_t i = 0; i < (std::min)(forms.size(), size_t{2}); ++i)
+                append_form(forms[i]);
+            // Also offer the best complete conversion one mora ahead. Decode
+            // the whole reading, preserving normal word boundaries and POS costs.
+            if (!has_short && !forms.empty() && conversion.hiragana.size() <= 36)
             {
-                // The kana prefix already matches the typed reading. Converting it
-                // back to one romaji spelling would reject nn/n' and other aliases.
-                for (const auto &lemma : sentence_decoder_->PrefixLemmas(conversion.hiragana + kana, 24))
+                std::vector<japanese::SentenceCandidate> literal;
+                for (const auto &next : next_kana)
                 {
-                    AppendUnique(candidates, seen, request.raw_input_with_cases, lemma.surface,
-                                 980000 - lemma.word_cost, CandidateSource::Database);
+                    const auto paths = sentence_decoder_->Decode(conversion.hiragana + next, 2);
+                    literal.insert(literal.end(), paths.begin(), paths.end());
                 }
+                std::stable_sort(literal.begin(), literal.end(),
+                                 [](const auto &a, const auto &b) { return a.cost < b.cost; });
+                for (size_t i = 0; i < (std::min)(literal.size(), size_t{2}); ++i)
+                    append_form(literal[i]);
             }
+            for (size_t i = 2; i < forms.size(); ++i)
+                append_form(forms[i]);
+            for (const auto &lemma : words)
+                AppendUnique(candidates, seen, request.raw_input_with_cases, lemma.surface, 980000 - lemma.word_cost,
+                             CandidateSource::Database);
         }
         japanese::JapaneseMatrixSearch search(*sentence_decoder_);
-        const auto sentences = search.SearchConverted(conversion, 12);
+        // The prefix lookup above already handled the unfinished mora. For the
+        // remaining candidates search only the kana that were actually typed.
+        const auto sentences = conversion.hiragana.empty() ? search.SearchConverted(conversion, 12)
+                                                           : search.SearchReading(conversion.hiragana, {}, 12);
         size_t next_sentence = 0;
         // Once the reading is complete, convert what was typed before predicting
         // longer words: the best whole-reading path and exact lemmas, then
@@ -145,15 +220,50 @@ std::vector<WordItem> JapaneseCandidateProvider::query(const QueryRequest &reque
                     weight_floor = (std::min)(weight_floor, weight);
             };
             if (!sentences.empty())
+            {
+                if (prefer_katakana && !sentences.front().isolated_long_vowel)
+                {
+                    const auto literal = japanese::HiraganaToKatakana(conversion.hiragana);
+                    prefer_katakana = !closed && CompetingLoanwordTails(literal, sentences) &&
+                                      !japanese::CompleteLoanword(literal, true).empty();
+                }
+                completion_base = sentences.front().text;
                 append_exact(sentences[next_sentence++].text, 900000 - sentences.front().cost);
+            }
             for (const auto &lemma : sentence_decoder_->ExactLemmas(conversion.hiragana, 16))
+            {
+                exact_word = true;
+                prefer_katakana = false;
                 append_exact(lemma.surface, 900000 - lemma.word_cost);
+            }
+            // A single terminal n can still introduce a na-row syllable.
+            // Keep the exact nasal conversion above it; nn is unambiguous.
+            if (!closed && conversion.hiragana.size() > 3 && request.raw_input.back() == 'n' &&
+                request.raw_input[request.raw_input.size() - 2] != 'n')
+            {
+                const auto base = conversion.hiragana.substr(0, conversion.hiragana.size() - 3);
+                for (const auto &form : sentence_decoder_->PredictWordForms(base, japanese::KanaForRomajiPrefix("n")))
+                    append_exact(form.text, 900000 - form.cost);
+            }
+            if (!exact_word)
+                for (const auto &form : sentence_decoder_->PredictWordForms(conversion.hiragana, {}))
+                    append_exact(form.text, 900000 - form.cost);
+            // A second, plausible full reading is more useful than a guess
+            // that consumes kana the user has not typed.
+            while (next_sentence < sentences.size() && next_sentence < 4 &&
+                   sentences[next_sentence].reading_length == conversion.hiragana.size() &&
+                   sentences[next_sentence].cost <= sentences.front().cost + 1800)
+            {
+                const auto &alternative = sentences[next_sentence++];
+                append_exact(alternative.text, 900000 - alternative.cost);
+            }
             // Predictions must not outweigh the conversions above them, or a
             // weight-based re-sort would undo this order.
-            for (const auto &lemma : sentence_decoder_->LongerPrefixLemmas(conversion.hiragana, 16))
-                AppendUnique(candidates, seen, request.raw_input_with_cases, lemma.surface,
-                             (std::min)(weight_floor, 980000 - static_cast<std::int64_t>(lemma.word_cost)),
-                             CandidateSource::Database);
+            if (!closed)
+                for (const auto &lemma : sentence_decoder_->LongerPrefixLemmas(conversion.hiragana, 16))
+                    AppendUnique(candidates, seen, request.raw_input_with_cases, lemma.surface,
+                                 (std::min)(weight_floor, 980000 - static_cast<std::int64_t>(lemma.word_cost)),
+                                 CandidateSource::Database);
         }
         for (; next_sentence < sentences.size(); ++next_sentence)
         {
@@ -186,9 +296,17 @@ std::vector<WordItem> JapaneseCandidateProvider::query(const QueryRequest &reque
         {
             const auto *code = reinterpret_cast<const char *>(sqlite3_column_text(query_statement_, 0));
             const auto *value = reinterpret_cast<const char *>(sqlite3_column_text(query_statement_, 1));
-            if (code && value)
+            if (code && value && (!closed || code == request.raw_input || code == "q" + request.raw_input))
             {
-                AppendUnique(candidates, seen, code, value, sqlite3_column_int64(query_statement_, 2));
+                if (code == request.raw_input || code == "q" + request.raw_input)
+                {
+                    exact_word = true;
+                    prefer_katakana = false;
+                    if (completion_base.empty() || completion_base == conversion.hiragana)
+                        completion_base = value;
+                }
+                AppendUnique(candidates, seen, request.raw_input_with_cases, value,
+                             sqlite3_column_int64(query_statement_, 2));
             }
         }
     }
@@ -203,6 +321,55 @@ std::vector<WordItem> JapaneseCandidateProvider::query(const QueryRequest &reque
                      CandidateSource::Generated);
     }
 
+    if (conversion.complete && !kana_first)
+    {
+        const auto katakana = japanese::HiraganaToKatakana(conversion.hiragana);
+        if (prefer_katakana)
+        {
+            // An isolated ー between unrelated dictionary fragments is weak
+            // evidence. A literal loanword reading preserves every typed mora.
+            const auto script = std::find_if(candidates.begin(), candidates.end(),
+                                             [&](const WordItem &item) { return item.word == katakana; });
+            if (script != candidates.end())
+                std::rotate(candidates.begin(), script, std::next(script));
+            completion_base = katakana;
+        }
+        if (!closed && (!exact_word || completion_base == katakana || completion_base == conversion.hiragana))
+        {
+            const auto loanword = japanese::CompleteLoanword(katakana, prefer_katakana);
+            if (!loanword.empty())
+            {
+                const auto existing = std::find_if(candidates.begin(), candidates.end(),
+                                                   [&](const auto &item) { return item.word == loanword; });
+                if (existing != candidates.end())
+                    std::rotate(candidates.begin(), existing, std::next(existing));
+                else
+                {
+                    candidates.insert(candidates.begin(), JapaneseItem(request.raw_input_with_cases, loanword, 1000000,
+                                                                       CandidateSource::Generated));
+                    seen.insert(loanword);
+                }
+            }
+        }
+        // Reserve the first five slots for competing full words. When a
+        // loanword completion wins, keep its literal spelling within reach.
+        const auto keep = prefer_katakana ? size_t{1} : (std::min)(size_t{5}, candidates.size());
+        const auto after_kana =
+            std::stable_partition(candidates.begin() + keep, candidates.end(), [&](const WordItem &item) {
+                return item.word == conversion.hiragana || item.word == katakana;
+            });
+        if (!closed)
+        {
+            auto completion = japanese::CompleteSentence(completion_base);
+            if (completion.empty() && completion_base != conversion.hiragana)
+                completion = japanese::CompleteSentence(conversion.hiragana);
+            if (!completion.empty() && seen.insert(completion).second)
+                candidates.insert(
+                    after_kana, JapaneseItem(request.raw_input_with_cases, completion, 1, CandidateSource::Generated));
+        }
+    }
+    if (closed)
+        return candidates;
     const auto dynamic = dynamic_candidates_.get(request.raw_input);
     if (dynamic.has_value())
     {
@@ -295,9 +462,10 @@ bool JapaneseCandidateProvider::ensure_query_statement()
         close_database();
         return false;
     }
-    constexpr const char *sql = "SELECT code, value, weight FROM japanese_lexicon "
-                                "WHERE code=?1 OR code=?2 OR code LIKE ?3 ESCAPE '#' OR code LIKE ?4 ESCAPE '#' "
-                                "ORDER BY weight DESC, rowid ASC LIMIT 64";
+    constexpr const char *sql =
+        "SELECT code, value, weight FROM japanese_lexicon "
+        "WHERE code=?1 OR code=?2 OR code LIKE ?3 ESCAPE '#' OR code LIKE ?4 ESCAPE '#' "
+        "ORDER BY (code=?1 OR code=?2 OR code=('q' || ?2)) DESC, weight DESC, rowid ASC LIMIT 64";
     if (sqlite3_prepare_v2(db_, sql, -1, &query_statement_, nullptr) != SQLITE_OK)
     {
         close_database();

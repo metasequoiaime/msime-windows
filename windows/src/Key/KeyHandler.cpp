@@ -15,6 +15,7 @@
 #include "PunctuationCommitText.h"
 #include "FanyDefines.h"
 #include "../../../engine/contracts/preedit_caret_map.h"
+#include "../../../engine/contracts/romaji_preedit.h"
 #include "../../../engine/contracts/zhuyin_key_policy.h"
 
 namespace
@@ -745,6 +746,20 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
             { /* 造词过程中 */
                 readingStr = GlobalIme::word_for_creating_word + readingStr;
             }
+            curReadingStr.Set(readingStr.c_str(), readingStr.length());
+        }
+
+        const auto raw = pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString();
+        const bool fullJapanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+        if (preeditStyle != GlobalSettings::TsfPreeditStyle::Empty &&
+            FanyImeTemporaryJapanese::IsMode(fullJapanese, GetTemporaryJapanesePolicy(), raw.data(), raw.size()))
+        {
+            auto formatted = japanese::FormatRomajiPreedit(std::string(raw.begin(), raw.end()), !fullJapanese);
+            readingStr = GlobalIme::word_for_creating_word;
+            for (auto &position : formatted.caret)
+                position += readingStr.size();
+            readingStr.append(formatted.text.begin(), formatted.text.end());
+            preeditCaretMap = std::move(formatted.caret);
             curReadingStr.Set(readingStr.c_str(), readingStr.length());
         }
 

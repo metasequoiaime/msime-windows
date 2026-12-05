@@ -28,6 +28,7 @@ class JapaneseCandidateProvider : public ICandidateProvider
     int cache_dynamic_candidate_for_request(const QueryRequest &, const std::string &, CandidateSource) override;
 
   private:
+    std::vector<WordItem> query_segment(const QueryRequest &request, bool closed);
     bool ensure_query_statement();
     void close_database();
 
