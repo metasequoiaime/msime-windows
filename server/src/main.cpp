@@ -95,8 +95,6 @@ const char *SchemeTypeToString(SchemeType scheme_type)
 int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/, _In_ LPSTR lpCmdLine,
                      _In_ int /*nCmdShow*/)
 {
-    try
-    {
     const bool pipe_probe = IsPipeProbe(lpCmdLine);
     CommonUtils::SingleInstanceGuard single_instance(L"Local\\MetasequoiaImeServer_SingleInstance");
     if (!single_instance.is_valid())
@@ -259,34 +257,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     update_check::StartPolling();
 
     int ret = CreateCandidateWindow(hInstance);
-    if (ret != 0)
-    {
-        spdlog::error("CreateCandidateWindow failed, aborting startup");
-        pipe_running = false;
-        pipe_queueCv.notify_one();
-        if (radical_warmup.joinable())
-            radical_warmup.join();
-        DrDictDock::Stop();
-        EnglishIme::Stop();
-        CloudTranslation::Stop();
-        MixedCandidates::Stop();
-        AiAssistant::Stop();
-        CloudIme::Stop();
-        ClipboardMonitor::Stop();
-        VoiceInput::Shutdown();
-        pipe_worker.join();
-        FanyNamedPipe::ShutdownDictionaryWriter();
-        pipe_listener.join();
-        to_tsf_pipe_listener.join();
-        to_tsf_worker_thread_pipe_listener.join();
-        aux_pipe_listener.join();
-        tsf_diagnostic_pipe_listener.join();
-        stats_pipe_listener.join();
-        MsimeStats::ShutdownStatsPipe();
-        ::CloseIpc();
-        CoUninitialize();
-        return ret;
-    }
     if (radical_warmup.joinable())
         radical_warmup.join();
     ChineseConverter::JoinBackgroundPreload();
@@ -318,15 +288,4 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     ::CloseIpc();
     CoUninitialize();
     return ret;
-    }
-    catch (const std::exception &e)
-    {
-        spdlog::critical("WinMain fatal exception: {}", e.what());
-        return 1;
-    }
-    catch (...)
-    {
-        spdlog::critical("WinMain fatal unknown exception");
-        return 1;
-    }
 }
