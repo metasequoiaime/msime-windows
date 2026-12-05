@@ -18,7 +18,8 @@ struct DecoderService
     std::size_t clients = 0;
     ~DecoderService()
     {
-        ime_pinyin::im_close_decoder();
+        // PinyinDecoder's destructor already calls im_close_decoder when the last client
+        // goes away. Calling it again here would be a double-close.
     }
 };
 

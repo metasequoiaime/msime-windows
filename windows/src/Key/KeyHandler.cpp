@@ -636,10 +636,6 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
     //
     pCompositionProcessorEngine->GetReadingStrings(&readingStrings, &isWildcardIncluded);
 
-    if (readingStrings.Count())
-    {
-    }
-
     std::wstring uiLessPreedit;
     FanyImeUiLessPage::Payload uiLessPage;
     bool gotUiLessComposition = false;
@@ -1785,6 +1781,13 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
 HRESULT CMetasequoiaIME::_HandleCompositionDoubleSingleByte(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch)
 {
     HRESULT hr = S_OK;
+
+    // The table only maps printable ASCII 0x20-0x7E; anything outside that range
+    // has no full-width twin and must not index past the table.
+    if (wch < 0x20 || wch > 0x7E)
+    {
+        return S_FALSE;
+    }
 
     WCHAR fullWidth = Global::FullWidthCharTable[wch - 0x20];
 

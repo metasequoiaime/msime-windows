@@ -63,6 +63,7 @@ HRESULT CCompartment::_GetCompartmentBOOL(_Out_ BOOL &flag)
     if ((hr = _GetCompartment(&pCompartment)) == S_OK)
     {
         VARIANT var;
+        VariantInit(&var);
         if ((hr = pCompartment->GetValue(&var)) == S_OK)
         {
             if (var.vt == VT_I4) // Even VT_EMPTY, GetValue() can succeed
@@ -73,6 +74,9 @@ HRESULT CCompartment::_GetCompartmentBOOL(_Out_ BOOL &flag)
             {
                 hr = S_FALSE;
             }
+            // GetValue may hand back any VT (including a BSTR), so release whatever
+            // it filled before leaving this scope.
+            VariantClear(&var);
         }
         pCompartment->Release();
     }
@@ -81,6 +85,7 @@ HRESULT CCompartment::_GetCompartmentBOOL(_Out_ BOOL &flag)
 }
 
 //+---------------------------------------------------------------------------
+//
 // _SetCompartmentBOOL
 //----------------------------------------------------------------------------
 
@@ -116,6 +121,7 @@ HRESULT CCompartment::_GetCompartmentDWORD(_Out_ DWORD &dw)
     if (SUCCEEDED(hr))
     {
         VARIANT var;
+        VariantInit(&var);
         if ((hr = pCompartment->GetValue(&var)) == S_OK)
         {
             if (var.vt == VT_I4) // Even VT_EMPTY, GetValue() can succeed
@@ -126,6 +132,9 @@ HRESULT CCompartment::_GetCompartmentDWORD(_Out_ DWORD &dw)
             {
                 hr = S_FALSE;
             }
+            // GetValue may hand back any VT (including a BSTR), so release whatever
+            // it filled before leaving this scope.
+            VariantClear(&var);
         }
         pCompartment->Release();
     }

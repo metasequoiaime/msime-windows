@@ -6,6 +6,7 @@
 #include "sentence_association_options.h"
 #include "../providers/provider_registry.h"
 #include "../schemes/input_scheme.h"
+#include "../schemes/quanpin_scheme.h"
 #include "../schemes/wubi_scheme.h"
 #include "../schemes/zhuyin_scheme.h"
 #include "../contracts/mid_sentence_helpcode.h"
@@ -208,4 +209,6 @@ class ImeSession
     // Resolved when the scheme changes rather than on every keystroke.
     WubiScheme *wubi_scheme_ = nullptr;
     ZhuyinScheme *zhuyin_scheme_ = nullptr;
+    // Reused across keystrokes for wubi-pinyin mixed input to avoid per-key construction.
+    QuanpinScheme pinyin_scheme_;
 };

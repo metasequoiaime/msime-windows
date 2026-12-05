@@ -28,6 +28,7 @@
 #include "utils/network_proxy.h"
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
 #include <windows.h>
 
 #include <algorithm>
@@ -734,10 +735,25 @@ RecognitionResult Recognize(const std::vector<float> &samples, const VoiceInputC
         if (!curl)
             return {{}, "无法初始化网络请求。"};
         curl_slist *headers = nullptr;
-        headers = curl_slist_append(headers, ("Authorization: Bearer " + asr_token).c_str());
+        if (curl_slist *h = curl_slist_append(headers, ("Authorization: Bearer " + asr_token).c_str()))
+            headers = h;
+        else
+            spdlog::warn("Failed to append Authorization header, skipping");
         // Some gateways 500 on libcurl's default Expect: 100-continue.
-        headers = curl_slist_append(headers, "Expect:");
-        headers = curl_slist_append(headers, ("Content-Type: " + payload.content_type).c_str());
+        if (headers)
+        {
+            if (curl_slist *h = curl_slist_append(headers, "Expect:"))
+                headers = h;
+            else
+                spdlog::warn("Failed to append Expect header, skipping");
+        }
+        if (headers)
+        {
+            if (curl_slist *h = curl_slist_append(headers, ("Content-Type: " + payload.content_type).c_str()))
+                headers = h;
+            else
+                spdlog::warn("Failed to append Content-Type header, skipping");
+        }
         curl_easy_setopt(curl, CURLOPT_URL, config.asr_endpoint.c_str());
         NetworkProxy::ApplyToCurl(curl);
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);

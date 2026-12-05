@@ -166,9 +166,10 @@ extern const WCHAR LangbarImeModeDescription[];
 extern const WCHAR LangbarDoubleSingleByteDescription[];
 extern const WCHAR LangbarPunctuationDescription[];
 
-inline std::vector<std::wstring> WStringCandidateList;
-inline std::wstring FindKeyCode;
-
-inline POINT PointDTO = {0, 0};
-inline std::wstring CandidateWString = L"";
+// Process-wide mutable scratch state (WStringCandidateList / FindKeyCode / PointDTO /
+// CandidateWString) used to live here as lock-free globals. They had no readers or
+// writers left anywhere in the tree, so they were removed: a data race needs an
+// access, and keeping unused racy state around only invites the next caller to
+// hit it. New shared state must go behind GlobalStateLock (see Globals.cpp) or
+// become per-instance member state.
 } // namespace Global

@@ -267,7 +267,7 @@ BOOL RegisterCategories()
 
 void UnregisterCategories()
 {
-    ITfCategoryMgr *pCategoryMgr = S_OK;
+    ITfCategoryMgr *pCategoryMgr = nullptr;
     HRESULT hr = S_OK;
 
     hr = CoCreateInstance(CLSID_TF_CategoryMgr, NULL, CLSCTX_INPROC_SERVER, IID_ITfCategoryMgr, (void **)&pCategoryMgr);
@@ -359,7 +359,14 @@ BOOL RegisterServer()
                            &regSubkeyHandle, &copiedStringLen) == ERROR_SUCCESS)
         {
             copiedStringLen = GetModuleFileNameW(Global::dllInstanceHandle, achFileName, ARRAYSIZE(achFileName));
-            copiedStringLen = (copiedStringLen >= (MAX_PATH - 1)) ? MAX_PATH : (++copiedStringLen);
+            // A truncated or failed path must never reach the registry: REG_SZ values
+            // have to be null-terminated, and a cut-off path would register the wrong
+            // DLL. Reject instead of writing a bogus (or unterminated) value.
+            if (copiedStringLen == 0 || copiedStringLen >= ARRAYSIZE(achFileName) - 1)
+            {
+                goto Exit;
+            }
+            ++copiedStringLen; // include the terminating null in the byte count
             if (RegSetValueEx(regSubkeyHandle, NULL, 0, REG_SZ, (const BYTE *)achFileName,
                               (copiedStringLen) * sizeof(WCHAR)) != ERROR_SUCCESS)
             {

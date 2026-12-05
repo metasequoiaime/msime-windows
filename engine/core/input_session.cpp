@@ -87,6 +87,10 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
         {
             return {true, std::nullopt, std::nullopt};
         }
+        if (dedicated_english_preedit_.size() >= 256)
+        {
+            return {true, std::nullopt, std::nullopt};
+        }
         dedicated_english_preedit_.push_back(character);
         update_dedicated_english_candidates();
         return {true, std::nullopt, std::nullopt};
@@ -960,6 +964,10 @@ KeyResult InputSession::handle_local_character(char character)
     {
         const bool ascii_letter = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
         if (!ascii_letter)
+        {
+            return {};
+        }
+        if (local_preedit_.size() >= 256)
         {
             return {};
         }

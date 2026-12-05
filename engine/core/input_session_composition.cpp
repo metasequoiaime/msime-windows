@@ -115,7 +115,7 @@ MidSentenceRest RemapMidSentenceRest(const QueryRequest &request, const std::str
         ++clean_begin;
     }
     MidSentenceRest result;
-    if (clean_begin >= clean_end)
+    if (clean_begin >= clean_end || clean_begin >= parsed.source_index.size())
     {
         result.consumed = typed;
         return result;
