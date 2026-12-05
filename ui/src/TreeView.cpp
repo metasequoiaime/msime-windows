@@ -276,7 +276,7 @@ bool TreeView::OnMouseUp(const POINT &point, WPARAM keyState)
 
 HCURSOR TreeView::GetCursor() const
 {
-    return LoadCursor(nullptr, IDC_HAND);
+    return GetCachedCursor(IDC_HAND);
 }
 
 void TreeView::BuildVisibleNodes()

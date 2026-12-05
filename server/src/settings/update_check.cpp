@@ -154,7 +154,7 @@ bool HttpGetText(const std::string &url, std::string &body)
             : nullptr;
     if (request)
     {
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_SECURE;
         WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
     }
     DWORD status = 0;

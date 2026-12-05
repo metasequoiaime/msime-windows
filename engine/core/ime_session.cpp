@@ -600,10 +600,9 @@ void ImeSession::refresh_candidates()
     // 五笔拼音混输：同一串字母同时交给五笔码表和全拼，五笔候选在前、拼音候选按权重追加在后，
     // 两个表都答得出的词只留五笔那份。这是业界惯例的「候选词优先五笔，兼容拼音」，而不是
     // 只在码表失手时才转拼音的兜底。
-    QuanpinScheme pinyin;
-    configure_quanpin_scheme(&pinyin);
-    pinyin.set_raw_input(state_.request.raw_input, state_.request.raw_input_with_cases);
-    QueryRequest pinyin_request = pinyin.build_request();
+    configure_quanpin_scheme(&pinyin_scheme_);
+    pinyin_scheme_.set_raw_input(state_.request.raw_input, state_.request.raw_input_with_cases);
+    QueryRequest pinyin_request = pinyin_scheme_.build_request();
     apply_request_options(pinyin_request);
     // The same physical keys produced these letters, so the strokes carry over rather than
     // reaching the provider empty.

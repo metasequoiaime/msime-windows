@@ -16,6 +16,12 @@ namespace msimeui
 {
 namespace
 {
+HCURSOR GetCachedArrowCursor()
+{
+    static HCURSOR cursor = LoadCursor(nullptr, IDC_ARROW);
+    return cursor;
+}
+
 POINT GetInitialWindowOrigin(int windowWidth, int windowHeight, WindowInitialPlacement placement, int bottomMargin)
 {
     POINT origin = {CW_USEDEFAULT, CW_USEDEFAULT};
@@ -70,11 +76,15 @@ bool Window::Create()
     windowClass.lpfnWndProc = WindowProc;
     windowClass.hInstance = instance_;
     windowClass.hIcon = largeIcon;
-    windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    windowClass.hCursor = GetCachedArrowCursor();
     windowClass.hbrBackground = nullptr;
     windowClass.lpszClassName = className_.c_str();
     windowClass.hIconSm = smallIcon;
-    RegisterClassExW(&windowClass);
+    if (!RegisterClassExW(&windowClass))
+    {
+        MSIMEUI_DEBUG_LOG("Window::Create RegisterClassExW failed");
+        return false;
+    }
 
     const POINT origin = GetInitialWindowOrigin(width_, height_, initialPlacement_, initialBottomMargin_);
     hwnd_ = CreateWindowExW(extendedWindowStyle_, className_.c_str(), title_.c_str(), windowStyle_, origin.x, origin.y,
@@ -207,7 +217,7 @@ void Window::RefreshHover()
         return;
     }
     UpdateHover(point);
-    SetCursor(hoveredVisual_ ? hoveredVisual_->GetCursor() : LoadCursor(nullptr, IDC_ARROW));
+    SetCursor(hoveredVisual_ ? hoveredVisual_->GetCursor() : GetCachedArrowCursor());
 }
 
 void Window::UpdateHover(const POINT &point)
@@ -550,7 +560,7 @@ LRESULT Window::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         // One hit test serves both the hover state and the cursor.
         UpdateHover(point);
         Visual *hoverTarget = hoveredVisual_;
-        SetCursor(hoverTarget ? hoverTarget->GetCursor() : LoadCursor(nullptr, IDC_ARROW));
+        SetCursor(hoverTarget ? hoverTarget->GetCursor() : GetCachedArrowCursor());
 
         if (capturedVisual_)
         {
@@ -574,7 +584,7 @@ LRESULT Window::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
             hoveredVisual_->OnMouseLeave();
             hoveredVisual_ = nullptr;
         }
-        SetCursor(LoadCursor(nullptr, IDC_ARROW));
+        SetCursor(GetCachedArrowCursor());
         return 0;
 
     case WM_MOUSEWHEEL:
@@ -722,6 +732,7 @@ void Window::OnPaint()
         if (hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
         {
             deviceResources_.DiscardTarget();
+            InvalidateRect(hwnd_, nullptr, FALSE);
         }
         else if (FAILED(hr))
         {
@@ -790,13 +801,13 @@ bool Window::UpdateCursorForClientPoint(const POINT &point)
 {
     if (!scene_)
     {
-        SetCursor(LoadCursor(nullptr, IDC_ARROW));
+        SetCursor(GetCachedArrowCursor());
         return false;
     }
 
     const PointF dipPoint = ClientPixelsToDips(point);
     Visual *target = scene_->FindVisualAt(dipPoint);
-    SetCursor(target ? target->GetCursor() : LoadCursor(nullptr, IDC_ARROW));
+    SetCursor(target ? target->GetCursor() : GetCachedArrowCursor());
     return target != nullptr;
 }
 

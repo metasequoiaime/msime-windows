@@ -127,9 +127,14 @@ CStringRange::CStringRange(const CStringRange &sr) : _stringBufLen(0), _pStringB
 {
     if (sr._stringBufLen > 0 && sr._pStringBuf != nullptr)
     {
-        _pStringBuf = new WCHAR[sr._stringBufLen];
-        _stringBufLen = sr._stringBufLen;
-        std::memcpy((void *)_pStringBuf, sr._pStringBuf, sr._stringBufLen * sizeof(WCHAR));
+        // nothrow: this runs inside COM callbacks where a throwing bad_alloc would
+        // escape the callback frame. On failure the range stays empty.
+        _pStringBuf = new (std::nothrow) WCHAR[sr._stringBufLen];
+        if (_pStringBuf != nullptr)
+        {
+            _stringBufLen = sr._stringBufLen;
+            std::memcpy((void *)_pStringBuf, sr._pStringBuf, sr._stringBufLen * sizeof(WCHAR));
+        }
     }
 }
 
@@ -254,24 +259,6 @@ BOOL CCandidateRange::IsRange(UINT vKey)
 int CCandidateRange::GetIndex(UINT vKey)
 {
     return 0; // Always return 0(First candidate item), start from 0
-
-    DWORD value = vKey - L'0';
-
-    for (UINT i = 0; i < _CandidateListIndexRange.Count(); i++)
-    {
-        if (value == *_CandidateListIndexRange.GetAt(i))
-        {
-            return i;
-        }
-        else if ((VK_NUMPAD0 <= vKey) && (vKey <= VK_NUMPAD9))
-        {
-            if ((vKey - VK_NUMPAD0) == *_CandidateListIndexRange.GetAt(i))
-            {
-                return i;
-            }
-        }
-    }
-    return -1;
 }
 
 CPunctuationPair::CPunctuationPair()

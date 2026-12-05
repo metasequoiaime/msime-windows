@@ -666,23 +666,41 @@ BOOL CTextEditor::InitTSF()
 
     if (FAILED(g_pThreadMgr->CreateDocumentMgr(&_pDocumentMgr)))
     {
+        _pTextStore->Release();
+        _pTextStore = NULL;
         return FALSE;
     }
 
     if (FAILED(_pDocumentMgr->CreateContext(g_TfClientId, 0, (ITextStoreACP *)_pTextStore, &_pInputContext,
                                             &_ecTextStore)))
     {
+        _pDocumentMgr->Release();
+        _pDocumentMgr = NULL;
+        _pTextStore->Release();
+        _pTextStore = NULL;
         return FALSE;
     }
 
     if (FAILED(_pDocumentMgr->Push(_pInputContext)))
     {
+        _pInputContext->Release();
+        _pInputContext = NULL;
+        _pDocumentMgr->Release();
+        _pDocumentMgr = NULL;
+        _pTextStore->Release();
+        _pTextStore = NULL;
         return FALSE;
     }
 
     _pTextEditSink = new CTextEditSink(this);
     if (!_pTextEditSink)
     {
+        _pInputContext->Release();
+        _pInputContext = NULL;
+        _pDocumentMgr->Release();
+        _pDocumentMgr = NULL;
+        _pTextStore->Release();
+        _pTextStore = NULL;
         return FALSE;
     }
 

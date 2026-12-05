@@ -146,7 +146,7 @@ std::string ParseCandidate(const std::string &response)
     return cand_list[0].get<std::string>();
 }
 
-// TODO: 可以添加其他的云服务接口，甚至是自己搭建的接口，暂时先只支持 Google 的接口，Google 带善人
+// 云候选接口目前仅支持 Google，后续可扩展其他云服务或自建后端。
 std::string FetchCloudCandidate(const std::string &pinyin, bool japanese, uint64_t generation)
 {
     if (pinyin.empty())

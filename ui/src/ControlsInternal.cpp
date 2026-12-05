@@ -38,6 +38,21 @@ IDWriteFactory *GetSharedDWriteFactory()
     return factory.Get();
 }
 
+HCURSOR GetCachedCursor(LPCTSTR lpCursorName)
+{
+    static HCURSOR cachedArrow = LoadCursor(nullptr, IDC_ARROW);
+    static HCURSOR cachedHand = LoadCursor(nullptr, IDC_HAND);
+    static HCURSOR cachedIBeam = LoadCursor(nullptr, IDC_IBEAM);
+
+    if (lpCursorName == IDC_ARROW)
+        return cachedArrow;
+    if (lpCursorName == IDC_HAND)
+        return cachedHand;
+    if (lpCursorName == IDC_IBEAM)
+        return cachedIBeam;
+    return LoadCursor(nullptr, lpCursorName);
+}
+
 bool PointInRect(const RectF &rect, const PointF &point)
 {
     return point.x >= rect.x && point.x <= (rect.x + rect.width) && point.y >= rect.y &&

@@ -4,6 +4,8 @@
 
 ITfDisplayAttributeMgr *g_pdam = NULL;
 
+static SRWLOCK g_pdamLock = SRWLOCK_INIT;
+
 void PrintColor(const TF_DA_COLOR &color)
 {
     if (color.type == TF_CT_COLORREF)
@@ -52,13 +54,17 @@ CDispAttrProps *GetDispAttrProps()
 
 HRESULT InitDisplayAttrbute()
 {
+    AcquireSRWLockExclusive(&g_pdamLock);
     if (g_pdam)
         g_pdam->Release();
 
     g_pdam = NULL;
 
-    if (FAILED(CoCreateInstance(CLSID_TF_DisplayAttributeMgr, NULL, CLSCTX_INPROC_SERVER, IID_ITfDisplayAttributeMgr,
-                                (void **)&g_pdam)))
+    HRESULT hr = CoCreateInstance(CLSID_TF_DisplayAttributeMgr, NULL, CLSCTX_INPROC_SERVER, IID_ITfDisplayAttributeMgr,
+                                  (void **)&g_pdam);
+    ReleaseSRWLockExclusive(&g_pdamLock);
+
+    if (FAILED(hr))
     {
         return E_FAIL;
     }
@@ -68,11 +74,13 @@ HRESULT InitDisplayAttrbute()
 
 HRESULT UninitDisplayAttrbute()
 {
+    AcquireSRWLockExclusive(&g_pdamLock);
     if (g_pdam)
     {
         g_pdam->Release();
         g_pdam = NULL;
     }
+    ReleaseSRWLockExclusive(&g_pdamLock);
 
     return S_OK;
 }

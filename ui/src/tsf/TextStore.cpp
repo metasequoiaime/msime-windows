@@ -77,6 +77,12 @@ STDAPI CTextStore::AdviseSink(REFIID riid, IUnknown *punk, DWORD dwMask)
         return TS_E_NOOBJECT;
     }
 
+    if (_pSink)
+    {
+        _pSink->Release();
+        _pSink = NULL;
+    }
+
     if (FAILED(punk->QueryInterface(IID_ITextStoreACPSink, (void **)&_pSink)))
     {
         return E_NOINTERFACE;
@@ -687,11 +693,29 @@ STDAPI CTextStore::AdviseMouseSink(ITfRangeACP *range, ITfMouseSink *pSink, DWOR
 
 STDAPI CTextStore::UnadviseMouseSink(DWORD dwCookie)
 {
-    _prgMouseSinks[dwCookie - 1].pRange->Release();
-    _prgMouseSinks[dwCookie - 1].pRange = NULL;
+    if (dwCookie == 0 || dwCookie > _nMouseSinks)
+        return E_INVALIDARG;
 
-    _prgMouseSinks[dwCookie - 1].pMouseSink->Release();
-    _prgMouseSinks[dwCookie - 1].pMouseSink = NULL;
+    MOUSESINK *pSink = &_prgMouseSinks[dwCookie - 1];
+    if (pSink->pRange)
+        pSink->pRange->Release();
+    if (pSink->pMouseSink)
+        pSink->pMouseSink->Release();
+    pSink->pRange = NULL;
+    pSink->pMouseSink = NULL;
+
+    // Shrink array if all slots are now NULL (optional optimization)
+    for (UINT i = 0; i < _nMouseSinks; i++)
+    {
+        if (_prgMouseSinks[i].pRange != NULL || _prgMouseSinks[i].pMouseSink != NULL)
+            break;
+        if (i + 1 == _nMouseSinks)
+        {
+            LocalFree(_prgMouseSinks);
+            _prgMouseSinks = NULL;
+            _nMouseSinks = 0;
+        }
+    }
 
     return S_OK;
 }
@@ -710,6 +734,7 @@ STDAPI CTextStore::UnadviseMouseSink(DWORD dwCookie)
 
 const GUID *c_rgSupportedAttr[5] = {&TSATTRID_Font_Style_Height, &TSATTRID_Font_SizePts, &TSATTRID_Text_ReadOnly,
                                     &TSATTRID_Text_Orientation, &TSATTRID_Text_VerticalWriting};
+static_assert(ARRAYSIZE(c_rgSupportedAttr) <= 8, "Supported attributes exceed _attrval array capacity");
 
 void CTextStore::PrepareAttributes(ULONG cFilterAttrs, const TS_ATTRID *paFilterAttrs)
 {

@@ -24,6 +24,32 @@ class CTextStore : public ITextStoreACP, public ITfContextOwnerCompositionSink, 
     }
     ~CTextStore()
     {
+        if (_pSink)
+        {
+            _pSink->Release();
+            _pSink = NULL;
+        }
+        if (_pCurrentCompositionView)
+        {
+            _pCurrentCompositionView->Release();
+            _pCurrentCompositionView = NULL;
+        }
+        if (_prgMouseSinks)
+        {
+            for (UINT i = 0; i < _nMouseSinks; i++)
+            {
+                if (_prgMouseSinks[i].pRange)
+                {
+                    _prgMouseSinks[i].pRange->Release();
+                }
+                if (_prgMouseSinks[i].pMouseSink)
+                {
+                    _prgMouseSinks[i].pMouseSink->Release();
+                }
+            }
+            LocalFree(_prgMouseSinks);
+            _prgMouseSinks = NULL;
+        }
     }
 
     //
@@ -121,11 +147,15 @@ class CTextStore : public ITextStoreACP, public ITfContextOwnerCompositionSink, 
     void OnMouseEvent(UINT uEdge, UINT uQuadrant, DWORD dwBtnState, BOOL *pbEaten)
     {
         *pbEaten = FALSE;
-        for (UINT i = 1; i < _nMouseSinks; i++)
+        if (!_prgMouseSinks)
         {
-            if (_prgMouseSinks->pMouseSink)
+            return;
+        }
+        for (UINT i = 0; i < _nMouseSinks; i++)
+        {
+            if (_prgMouseSinks[i].pMouseSink)
             {
-                _prgMouseSinks->pMouseSink->OnMouseEvent(uEdge, uQuadrant, dwBtnState, pbEaten);
+                _prgMouseSinks[i].pMouseSink->OnMouseEvent(uEdge, uQuadrant, dwBtnState, pbEaten);
                 if (*pbEaten)
                     break;
             }

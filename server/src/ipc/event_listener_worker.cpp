@@ -293,6 +293,8 @@ void WorkerThread()
     InputCadence cadence;
     while (pipe_running)
     {
+        try
+        {
         Task task;
         // 闸门只服务效果档：效果档没开时连节奏状态都不维护，按键路径退回原来的
         // 无限等待，一次超时唤醒都不多，单开速度档与两档全关的行为逐字节不变。
@@ -1125,6 +1127,16 @@ void WorkerThread()
             (void)RequeryCandidatesPreservingOnline(owner);
             break;
         }
+        }
+        catch (const std::exception &e)
+        {
+            DIAG_LOGF(L"WorkerThread exception caught, continuing");
+            continue;
+        }
+        catch (...)
+        {
+            DIAG_LOGF(L"WorkerThread unknown exception caught, continuing");
+            continue;
         }
     }
 

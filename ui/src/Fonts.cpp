@@ -181,10 +181,10 @@ void ApplyUiFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format)
         return;
     }
 
+    static std::once_flag onceFlag;
     static ComPtr<IDWriteFontFallback> cachedFallback;
     static IDWriteFactory *cachedFactory = nullptr;
-    if (!cachedFallback || cachedFactory != factory)
-    {
+    std::call_once(onceFlag, [&] {
         ComPtr<IDWriteFontFallbackBuilder> builder;
         if (FAILED(factory2->CreateFontFallbackBuilder(builder.GetAddressOf())))
         {
@@ -214,7 +214,7 @@ void ApplyUiFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format)
             };
             WCHAR const *emojiFamilies[] = {L"Segoe UI Emoji"};
             builder->AddMapping(kEmoji, static_cast<UINT32>(sizeof(kEmoji) / sizeof(kEmoji[0])), emojiFamilies, 1,
-                                nullptr, nullptr, nullptr, 1.0f);
+                               nullptr, nullptr, nullptr, 1.0f);
         }
 
         // Everything else keeps the system fallback; without it a symbol the primary
@@ -232,6 +232,10 @@ void ApplyUiFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format)
         }
         cachedFallback = customFallback;
         cachedFactory = factory;
+    });
+    if (!cachedFallback || cachedFactory != factory)
+    {
+        return;
     }
 
     ComPtr<IDWriteTextFormat1> format1;

@@ -178,7 +178,7 @@ bool Slider::OnMouseMove(const POINT &point, WPARAM keyState)
 
 HCURSOR Slider::GetCursor() const
 {
-    return LoadCursor(nullptr, IDC_HAND);
+    return GetCachedCursor(IDC_HAND);
 }
 
 float Slider::NormalizedValue() const

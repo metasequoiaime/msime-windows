@@ -101,7 +101,7 @@ STDAPI CTextEditSink::OnEndEdit(ITfContext *pic, TfEditCookie ecReadOnly, ITfEdi
 
                     GetDisplayAttributeTrackPropertyRange(ecReadOnly, pic, pRangeEntire, &pProp, pDispAttrProps);
 
-                    if (SUCCEEDED(pProp->EnumRanges(ecReadOnly, &pEnumRanges, pRangeEntire)))
+                    if (pProp && SUCCEEDED(pProp->EnumRanges(ecReadOnly, &pEnumRanges, pRangeEntire)))
                     {
                         while (pEnumRanges->Next(1, &pRange, NULL) == S_OK)
                         {
@@ -115,7 +115,7 @@ STDAPI CTextEditSink::OnEndEdit(ITfContext *pic, TfEditCookie ecReadOnly, ITfEdi
                                     LONG nStart;
                                     LONG nEnd;
                                     pRangeACP->GetExtent(&nStart, &nEnd);
-                                    _pEditor->AddCompositionRenderInfo(nStart, nStart + nEnd, &da);
+                                    _pEditor->AddCompositionRenderInfo(nStart, nEnd, &da);
                                     pRangeACP->Release();
                                 }
                             }
