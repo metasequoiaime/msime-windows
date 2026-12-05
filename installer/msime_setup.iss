@@ -246,6 +246,7 @@ var
   CloudCandidatesIndex: Integer;
   UserConfigExistedBeforeInstall: Boolean;
   DataDirAdoptedEmpty: Boolean;
+  UninstallRemovesDataDir: Boolean;
 
 // VC 运行库不随包分发：它是系统级共享组件，安装器不该替用户装。缺了它 Server 直接
 // 起不来，而故障现场在安装结束之后，用户看不到任何解释，所以在安装开始前查一遍，
@@ -1260,6 +1261,95 @@ begin
   RemoveDir(Directory);
 end;
 
+procedure RemoveRuntimeAppDataItems(const Directory: String);
+var
+  Exclusive: Boolean;
+  FindRec: TFindRec;
+  ItemPath: String;
+begin
+  if (Directory = '') or (not DirExists(Directory)) then
+    exit;
+  Exclusive := OwnsDataDirExclusively(Directory);
+  if (not Exclusive) and (not DataDirHasMarker(Directory)) then
+    exit;
+
+  if FindFirst(AddBackslash(Directory) + '*', FindRec) then
+  begin
+    try
+      repeat
+        if IsRuntimeAppDataItem(FindRec.Name) then
+        begin
+          ItemPath := AddBackslash(Directory) + FindRec.Name;
+          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+            DeleteFile(ItemPath)
+          else if Exclusive then
+            TryDeleteTree(ItemPath)
+          else
+            DeleteKnownAppDataDir(ItemPath, FindRec.Name);
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+function UninstallKeepDataRequested: Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  for Index := 1 to ParamCount do
+    if CompareText(ParamStr(Index), '/KEEPDATA') = 0 then
+    begin
+      Result := True;
+      exit;
+    end;
+end;
+
+function UninstallDataDirPrompt(const Directory: String): String;
+begin
+  Result :=
+    '要同时删除输入法的用户数据吗？' + #13#10 + #13#10 +
+    '数据目录：' + #13#10 +
+    '    ' + Directory + #13#10 + #13#10 +
+    '里面有用户词库（自造词、学到的词频和快捷短语）、配置和皮肤，删除后无法恢复。' + #13#10 + #13#10 +
+    '点「否」保留这些数据（推荐），重新安装后接着使用；' + #13#10 +
+    '点「是」把它们一起删除。';
+  if CompareText(Directory, ExpandConstant('{localappdata}\metasequoiaime')) <> 0 then
+    Result := Result + #13#10 + #13#10 +
+      '重新安装时，在「选择数据位置」页选这个目录就能接着用。';
+end;
+
+{ 静默卸载（脚本、批量部署）不弹框，照旧删除；要保留须明确带 /KEEPDATA。}
+function UninstallShouldRemoveDataDir(const Directory: String): Boolean;
+begin
+  if (Directory = '') or (not DirExists(Directory)) or
+     ((not OwnsDataDirExclusively(Directory)) and (not DataDirHasMarker(Directory))) then
+  begin
+    Log('Uninstall leaves data directory alone: ' + Directory + ' is missing or was never ours.');
+    Result := False;
+    exit;
+  end;
+  if UninstallKeepDataRequested then
+  begin
+    Log('Uninstall keeps data directory ' + Directory + ' because /KEEPDATA was given.');
+    Result := False;
+    exit;
+  end;
+  if UninstallSilent then
+  begin
+    Log('Silent uninstall removes data directory ' + Directory + '.');
+    Result := True;
+    exit;
+  end;
+  Result := MsgBox(UninstallDataDirPrompt(Directory), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+  if Result then
+    Log('User chose to remove data directory ' + Directory + '.')
+  else
+    Log('User chose to keep data directory ' + Directory + '.');
+end;
+
 { 旧版 WebView2 的用户数据（浏览器缓存、Cookie 等）。界面改由 Direct2D 绘制后不再有人
   读写它们，覆盖安装和卸载都清掉。正常情况下在 ProgramData 下；那里不可写时旧版 Server
   退到历史默认数据目录下的同名子目录，那个目录整个归我们，按名字删是安全的。}
@@ -1921,6 +2011,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
+    UninstallRemovesDataDir := UninstallShouldRemoveDataDir(ResolvePreviousDataDir);
     ClearOurInputMethodOverride;
     { 设置页「游戏兼容」记下的登记名称。升级时要留着（TSF DLL 注册时读它），卸载时不能留：
       否则日后重装会悄悄沿用别名。}
@@ -1946,11 +2037,16 @@ begin
     TryDeleteTree(ExpandConstant('{commonpf32}\metasequoiaime'));
     TryDeleteTree(ExpandConstant('{commonpf64}\metasequoiaime'));
     { 数据目录可能被用户指到了别的盘，甚至指到一个本来就有文件的文件夹（#537）。}
-    RemoveDataDir(ResolvePreviousDataDir);
+    if UninstallRemovesDataDir then
+      RemoveDataDir(ResolvePreviousDataDir)
+    else
+      RemoveRuntimeAppDataItems(ResolvePreviousDataDir);
     { 旧版 WebView2 的用户数据，见 RemoveLegacyWebView2UserData。}
     RemoveLegacyWebView2UserData;
     { 数据目录在别处时，历史默认位置里可能只剩上面删掉的那两样；还有别的东西就删不掉，原样留着。}
     RemoveDir(ExpandConstant('{localappdata}\metasequoiaime'));
-    TryDeleteTree(ExpandConstant('{commonappdata}\metasequoiaime'));
+    { 保留数据时，数据目录若就放在这里面，不能整个删掉。}
+    if UninstallRemovesDataDir or (not IsPathInside(ResolvePreviousDataDir, ExpandConstant('{commonappdata}\metasequoiaime'))) then
+      TryDeleteTree(ExpandConstant('{commonappdata}\metasequoiaime'));
   end;
 end;
