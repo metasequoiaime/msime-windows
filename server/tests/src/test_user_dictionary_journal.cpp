@@ -1649,6 +1649,9 @@ TEST_CASE(UserDictionaryReplayKeepsUserInsertedPinyinRowOnWubiTable)
 namespace
 {
 constexpr const char *kWubiResidueWhere = "dictionary='pinyin' AND key='a' AND value='工'";
+// 出厂拼音表里「工」的正读：删除五笔残留要以它为证。
+constexpr const char *kGongReadingRows = "CREATE TABLE tbl_1_g(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                                         "INSERT INTO tbl_1_g VALUES('gong','g','工',100);";
 
 std::int64_t JournalScalar(const std::filesystem::path &user_path, const std::string &column, const std::string &where)
 {
@@ -1683,6 +1686,8 @@ TEST_CASE(UserDictionaryReplayRemovesWubiResidueWhenTheDictionaryChanged)
         main_db.exec("CREATE TABLE tbl_1_a(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
                      "CREATE TABLE wubi86(key TEXT,value TEXT,weight INTEGER);"
                      "INSERT INTO tbl_1_a VALUES('a','a','啊',52000000);"
+                     "CREATE TABLE tbl_1_g(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                     "INSERT INTO tbl_1_g VALUES('gong','g','工',100);"
                      "INSERT INTO wubi86 VALUES('a','工',100);");
     }
     {
@@ -1722,7 +1727,8 @@ TEST_CASE(UserDictionaryReplayKeepsWubiResidueWhenJournalRefusesDelete)
 {
     const ScopedTempDirectory directory("msime-wubi-residue-delete-refused-");
     const auto replay = ReplayPinyinRowOverTables(
-        directory.path(), "", "INSERT INTO wubi86 VALUES('a','工',100);", [](const std::string &user_path) {
+        directory.path(), kGongReadingRows, "INSERT INTO wubi86 VALUES('a','工',100);",
+        [](const std::string &user_path) {
             if (!RecordWubiResidueRow(user_path))
                 return false;
             TestDatabase journal(user_path);
@@ -1735,6 +1741,7 @@ TEST_CASE(UserDictionaryReplayKeepsWubiResidueWhenJournalRefusesDelete)
     REQUIRE_EQ(replay.skipped, 1);
     REQUIRE_EQ(replay.applied, 0);
     REQUIRE_EQ(replay.wubi_residue_removed, 0);
+    REQUIRE_EQ(replay.wubi_residue_remove_failed, 1);
     const auto user_path = directory.path() / "msime_user.db";
     REQUIRE_EQ(JournalScalar(user_path, "COUNT(*)", kWubiResidueWhere), 1);
     REQUIRE_EQ(JournalScalar(user_path, "weight", kWubiResidueWhere), 900000);
@@ -1750,8 +1757,8 @@ TEST_CASE(UserDictionaryReplayRemovesOnlyTheResidueRowSharingItsCharacter)
     std::string gong_before;
     std::string wubi_before;
     const auto replay = ReplayPinyinRowOverTables(
-        directory.path(), "CREATE TABLE tbl_1_g(key TEXT,jp TEXT,value TEXT,weight INTEGER);",
-        "INSERT INTO wubi86 VALUES('a','工',100);", [&](const std::string &user_path) {
+        directory.path(), kGongReadingRows, "INSERT INTO wubi86 VALUES('a','工',100);",
+        [&](const std::string &user_path) {
             if (!RecordWubiResidueRow(user_path) ||
                 !user_dictionary::record_upsert(user_path, user_dictionary::DictionaryKind::Pinyin, "gong", "工",
                                                 900000) ||
@@ -1776,6 +1783,24 @@ TEST_CASE(UserDictionaryReplayRemovesOnlyTheResidueRowSharingItsCharacter)
     }
     TestDatabase db(directory.path() / "msime.db");
     REQUIRE_EQ(db.scalar_int("SELECT COUNT(*) FROM tbl_1_g WHERE value='工'"), 1);
+}
+
+// 判为五笔残留、但出厂拼音表里没有这个词的别的读音时只跳过不删：可能是碰巧与五笔同码同字的
+// 自动学到的拼音行，删掉就永久丢失。
+TEST_CASE(UserDictionaryReplayKeepsResidueWithoutAnotherShippedPinyinReading)
+{
+    const ScopedTempDirectory directory("msime-wubi-residue-no-reading-");
+    const auto replay =
+        ReplayPinyinRowOverTables(directory.path(), "", "INSERT INTO wubi86 VALUES('a','工',100);",
+                                  [](const std::string &user_path) { return RecordWubiResidueRow(user_path); });
+    REQUIRE(replay.error.empty());
+    REQUIRE_EQ(replay.failed, 0);
+    REQUIRE_EQ(replay.skipped, 1);
+    REQUIRE_EQ(replay.wubi_residue_removed, 0);
+    REQUIRE_EQ(replay.wubi_residue_remove_failed, 0);
+    const auto user_path = directory.path() / "msime_user.db";
+    REQUIRE_EQ(JournalScalar(user_path, "COUNT(*)", kWubiResidueWhere), 1);
+    REQUIRE_EQ(JournalScalar(user_path, "weight", kWubiResidueWhere), 900000);
 }
 
 // 日期时间格式按格式 ID 调频：日期文本每天都变，学到的顺序和固定位置都不能按文字记。

@@ -43,6 +43,9 @@ int run(int argc, wchar_t **argv)
         std::cout << "Kept the new dictionary weight for " << result.rebased << " learned entries.\n";
     if (result.wubi_residue_removed > 0)
         std::cout << "Removed " << result.wubi_residue_removed << " leftover Wubi entries from the pinyin journal.\n";
+    if (result.wubi_residue_remove_failed > 0)
+        std::cerr << "Could not remove " << result.wubi_residue_remove_failed
+                  << " leftover Wubi entries from the pinyin journal; they will be retried on the next replay.\n";
     return 0;
 }
 } // namespace

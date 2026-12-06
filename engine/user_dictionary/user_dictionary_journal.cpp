@@ -2060,6 +2060,30 @@ std::optional<std::string> traditional_variant_choice(const std::string &user_db
     return std::string(reinterpret_cast<const char *>(spelling));
 }
 
+std::unordered_set<std::string> user_upsert_entries_with_key_prefix(const std::string &user_db_path,
+                                                                    DictionaryKind kind, const std::string &prefix)
+{
+    std::unordered_set<std::string> entries;
+    if (prefix.empty())
+        return entries;
+    UserDatabase db(user_db_path);
+    const NoBusyWaitScope no_busy_wait(db.get());
+    auto stmt = db ? prepare(db.get(), "SELECT key,value FROM user_dictionary_operations "
+                                       "WHERE dictionary=?1 AND key>=?2 AND key<?3 AND operation='upsert'")
+                   : Stmt{};
+    if (!stmt || !bind_text(stmt.get(), 1, kind_name(kind)) || !bind_text(stmt.get(), 2, prefix) ||
+        !bind_text(stmt.get(), 3, prefix + "{"))
+        return entries;
+    while (sqlite3_step(stmt.get()) == SQLITE_ROW)
+    {
+        const auto *key = reinterpret_cast<const char *>(sqlite3_column_text(stmt.get(), 0));
+        const auto *value = reinterpret_cast<const char *>(sqlite3_column_text(stmt.get(), 1));
+        if (key != nullptr && value != nullptr)
+            entries.insert(std::string(key) + '\0' + value);
+    }
+    return entries;
+}
+
 bool clear_fixed_position(const std::string &user_db_path, const std::string &context_key, const std::string &entry_key,
                           const std::string &value)
 {
@@ -2235,6 +2259,13 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
             continue;
         database_candidates.push_back(item);
     }
+    // 单打 a/e/o 时音节本身的字（啊、饿：读音正好是敲的字母）排在权重更高、未调过频的字前面。
+    // 用户选了那个权重最高、却没排第一的字（而 er），下面按权重算出的名次是 0，但它还没到
+    // 用户看得见的首位，仍要写一次权重让它进入日志、排到前面。只认这一种形态：备选切分词
+    // （xie 页上的西鄂）坐在首位时，名次 0 的词照旧不写。
+    const bool lead_reads_context = !database_candidates.empty() && !is_wubi_kind(kind) &&
+                                    candidate_dictionary_key(database_candidates.front(), context_key) == context_key &&
+                                    database_candidates.front().word != value;
     std::stable_sort(database_candidates.begin(), database_candidates.end(),
                      [](const WordItem &lhs, const WordItem &rhs) { return lhs.weight > rhs.weight; });
     std::vector<bool> owns_entry_key;
@@ -2252,7 +2283,9 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
         return false;
     }
     const size_t rank = static_cast<size_t>(selected - database_candidates.begin());
-    if (rank == 0)
+    const bool promote_from_rank_zero =
+        rank == 0 && lead_reads_context && candidate_dictionary_key(*selected, context_key) != context_key;
+    if (rank == 0 && !promote_from_rank_zero)
     {
         auto reset = prepare(
             user_db.get(), "DELETE FROM candidate_selection_state WHERE context_key=?1 AND entry_key=?2 AND value=?3");
@@ -2264,7 +2297,8 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
             rollback_user();
         return committed;
     }
-    const size_t target = ranking_target(rank, mode, linear_step, force_top);
+    // 名次已是 0 但没排在首位：目标仍是 0，下面的 upper/lower 落在它自己的权重和 +1000 之间。
+    const size_t target = rank == 0 ? 0 : ranking_target(rank, mode, linear_step, force_top);
     // The weight arithmetic below is pure computation over the candidate list already in memory, so it runs before the
     // main database's write lock is taken. It used to sit inside the transaction, which held the lock across the whole
     // sort and midpoint search and made every concurrent read wait for work that never touched the disk.
@@ -2477,6 +2511,27 @@ bool is_wubi_residue_row(sqlite3 *main_db, const std::vector<std::string> &wubi_
     return false;
 }
 
+// 删除比跳过要求更硬的证据：这个字（词）在出厂拼音表里有别的读音。五笔残留的 key 是五笔码，
+// 字本身（「工」gong）照样在拼音表里；用户自动学到、只是碰巧与五笔同码同字的拼音行，
+// 拼音表里往往根本没有这个词，删了就永久丢掉。只按同字数的表查，读音键不同于这一行。
+bool has_other_shipped_pinyin_reading(sqlite3 *main_db, const std::string &key, const std::string &value)
+{
+    const size_t syllables = utf8_char_count(value);
+    if (syllables == 0)
+        return false;
+    for (char letter = 'a'; letter <= 'z'; ++letter)
+    {
+        const std::string table = metasequoia::dictionary_format::quanpin_table(syllables, letter);
+        if (!table_exists(main_db, table))
+            continue;
+        auto stmt = prepare(main_db, "SELECT 1 FROM \"" + table + "\" WHERE value=?1 AND key<>?2 LIMIT 1");
+        if (stmt && bind_text(stmt.get(), 1, value) && bind_text(stmt.get(), 2, key) &&
+            sqlite3_step(stmt.get()) == SQLITE_ROW)
+            return true;
+    }
+    return false;
+}
+
 struct JournalRowKey
 {
     std::string dictionary;
@@ -2501,18 +2556,19 @@ bool delete_wubi_residue_rows(sqlite3 *journal, const std::vector<JournalRowKey>
     return true;
 }
 
-int remove_wubi_residue_rows(const std::string &user_db_path, const std::vector<JournalRowKey> &rows)
+// 删掉的行数；日志打不开、等锁超时或删除被拒时为空，由调用方报告，下次回放再删。
+std::optional<int> remove_wubi_residue_rows(const std::string &user_db_path, const std::vector<JournalRowKey> &rows)
 {
     if (rows.empty())
         return 0;
     auto journal = open_database(user_db_path, SQLITE_OPEN_READWRITE);
     if (!journal || !execute_sql(journal.get(), "BEGIN IMMEDIATE"))
-        return 0;
+        return std::nullopt;
     int removed = 0;
     if (delete_wubi_residue_rows(journal.get(), rows, removed) && execute_sql(journal.get(), "COMMIT"))
         return removed;
     execute_sql(journal.get(), "ROLLBACK");
-    return 0;
+    return std::nullopt;
 }
 
 struct RebasedOperation
@@ -2951,7 +3007,8 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
         }
         if (is_wubi_residue_row(main_db.get(), wubi_tables, kind, operation, user_owned_row, key, value))
         {
-            if (residue_removable)
+            // 跳过不丢数据，日志行还在；删除要另有出厂读音为证，见 has_other_shipped_pinyin_reading。
+            if (residue_removable && has_other_shipped_pinyin_reading(main_db.get(), key, value))
                 wubi_residue_rows.push_back({kind, key, value});
             ++result.skipped;
             continue;
@@ -3018,7 +3075,10 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
             journal.reset();
             if (rebase && save_rebased_journal(user_db_path, *dictionary_identity, rebased))
                 result.rebased = static_cast<int>(rebased.size());
-            result.wubi_residue_removed = remove_wubi_residue_rows(user_db_path, wubi_residue_rows);
+            if (const auto removed = remove_wubi_residue_rows(user_db_path, wubi_residue_rows))
+                result.wubi_residue_removed = *removed;
+            else
+                result.wubi_residue_remove_failed = static_cast<int>(wubi_residue_rows.size());
         }
     }
     else
