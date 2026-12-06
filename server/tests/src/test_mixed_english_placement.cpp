@@ -404,9 +404,9 @@ TEST_CASE(LatinWordTakesTheLastOrdinarySlotBeforeEnglishAndEmoji)
     placement.require_exact = true;
     placement.input = "wor";
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, placement);
-    auto expected = Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 3),
-                            {"T恤", "work", "T恤衫", "→"}, ChineseWords(3, 12)});
-    RequirePrefix(items, expected);
+    RequirePrefix(items,
+                  Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 3),
+                          {"T恤", "work", "T恤衫", "→"}, ChineseWords(3, 12)}));
     RequireStableUnderRenormalization(items, placement);
 }
 
@@ -583,9 +583,8 @@ TEST_CASE(LatinWordsMoveAsWholeSpellingGroups)
     items.insert(items.begin() + 2, SpellingOf(tee, "T卹"));
     items.push_back(MixedSource("\xF0\x9F\x98\x80", CandidateSource::Emoji));
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, PageOf(6));
-    auto expected = Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 3),
-                            {"T恤", "T恤"}, ChineseWords(3, 8)});
-    RequireWords(items, expected);
+    RequireWords(items, Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 3),
+                                {"T恤", "T恤"}, ChineseWords(3, 8)}));
     REQUIRE_EQ(items[5].variant_rank, 1);
     RequireStableUnderRenormalization(items, PageOf(6));
 
