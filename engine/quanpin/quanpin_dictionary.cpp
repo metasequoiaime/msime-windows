@@ -3049,10 +3049,13 @@ std::vector<WordItem> QuanpinDictionary::fuzzy_candidates(const std::string &seg
     for (std::size_t count = segments.size(); count > 0 && budget > 1; --count)
     {
         const quanpin::Segments prefix(segments.begin(), segments.begin() + count);
-        const auto paths = quanpin::fuzzy_segmentations(prefix, options, std::min<std::size_t>(64, budget));
+        auto paths = quanpin::fuzzy_segmentations(prefix, options, std::min<std::size_t>(64, budget));
         if (paths.empty())
             continue;
         budget -= paths.size();
+        for (auto &path : paths)
+            for (auto &syllable : path)
+                syllable = quanpin::canonical_umlaut_spelling(std::move(syllable));
         const auto rows = quanpin::query_exact_segmentations_keyed_flat(paths, db_, statement_cache_, 128);
         for (const auto &row : rows)
         {
@@ -3092,7 +3095,19 @@ std::vector<WordItem> QuanpinDictionary::query(const std::string &raw_input, con
             }
             return letters;
         };
-        result = quanpin::merge_fuzzy_candidates(std::move(result), fuzzy_candidates(typed, fuzzy), matched_letters);
+        auto fuzzy_rows = fuzzy_candidates(typed, fuzzy);
+        std::vector<WordItem> whole_rows;
+        const std::size_t typed_letters = remove_delimiters(raw_input).size();
+        const auto resegmented = quanpin::fuzzy_resegment(raw_input, fuzzy);
+        if (!resegmented.empty())
+        {
+            for (auto &row : fuzzy_candidates(quanpin::join_segments(resegmented), fuzzy))
+                (matched_letters(row) == typed_letters ? whole_rows : fuzzy_rows).push_back(std::move(row));
+        }
+        result = quanpin::merge_fuzzy_candidates(std::move(result), std::move(fuzzy_rows), matched_letters);
+        if (!resegmented.empty())
+            result = quanpin::place_whole_fuzzy_candidates(std::move(result), std::move(whole_rows), typed_letters,
+                                                           matched_letters);
     }
     // Labeling runs after every mutation (including the fuzzy merge) so the
     // returned list and the published candidate list always agree.

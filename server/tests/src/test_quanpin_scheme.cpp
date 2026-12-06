@@ -5,7 +5,12 @@
 #include "engine/quanpin/quanpin_dictionary.h"
 #include "engine/quanpin/quanpin_query.h"
 #include "engine/quanpin/quanpin_utils.h"
+#include "engine/providers/pinyin_candidate_provider.h"
+#include "engine/quanpin/fuzzy_pinyin.h"
 #include "engine/schemes/quanpin_scheme.h"
+#include "engine/schemes/shuangpin_scheme.h"
+#include "engine/shuangpin/shuangpin_profile.h"
+#include "window/candidate_view_model.h"
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -1726,6 +1731,98 @@ TEST_CASE(DoubleHelpcodeFilterPreservesCloudAndAiRelativeOrder)
     REQUIRE_EQ(result[0].word, words[0]);
     REQUIRE(result[1].source == CandidateSource::CloudSuggestion);
     REQUIRE(result[2].source == CandidateSource::AiSuggestion);
+}
+
+namespace
+{
+metasequoia::FuzzyPinyinOptions FuzzyRule(metasequoia::FuzzyPinyinRule rule)
+{
+    metasequoia::FuzzyPinyinOptions options;
+    options.rules = static_cast<std::uint32_t>(rule);
+    return options;
+}
+
+void RequireWordAt(const std::vector<WordItem> &candidates, std::size_t index, const std::string &expected)
+{
+    if (index < candidates.size() && candidates[index].word == expected)
+    {
+        return;
+    }
+    std::string detail = "count=" + std::to_string(candidates.size());
+    for (std::size_t i = 0; i < candidates.size() && i < 3; ++i)
+    {
+        detail += " | [" + candidates[i].word + "] pinyin=" + candidates[i].pinyin +
+                  " weight=" + std::to_string(candidates[i].weight) + " fuzzy=" + (candidates[i].fuzzy ? "1" : "0");
+    }
+    const auto found =
+        std::find_if(candidates.begin(), candidates.end(), [&](const WordItem &item) { return item.word == expected; });
+    if (found == candidates.end())
+    {
+        detail += " | expected word absent";
+    }
+    else
+    {
+        detail += " | expected word at " + std::to_string(found - candidates.begin()) + " pinyin=" + found->pinyin +
+                  " weight=" + std::to_string(found->weight) + " fuzzy=" + (found->fuzzy ? "1" : "0") +
+                  " source=" + std::to_string(static_cast<int>(found->source));
+    }
+    throw std::runtime_error("candidate " + std::to_string(index) + " is not [" + expected + "]: " + detail);
+}
+
+void RequireTopWord(const std::vector<WordItem> &candidates, const std::string &expected)
+{
+    RequireWordAt(candidates, 0, expected);
+}
+} // namespace
+
+TEST_CASE(FuzzyZZhuangRanksZhuangFirst)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("zuang", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::Z_ZH));
+    RequireTopWord(candidates, "装");
+}
+
+TEST_CASE(FuzzyZZuaiLeadsWithExactReadingAndKeepsDrag)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("zuai", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::Z_ZH));
+    RequireTopWord(candidates, "阻碍");
+    REQUIRE(FindWord(candidates, "拽") != nullptr);
+}
+
+TEST_CASE(FuzzyFFuanRanksHuanFirstAndKeepsFuAn)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("fuan", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::F_H));
+    RequireTopWord(candidates, "换");
+    REQUIRE(FindWord(candidates, "伏案") != nullptr);
+}
+
+TEST_CASE(FuzzyZeroRulesOmitZhuangForZuang)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("zuang", "", 0u, metasequoia::FuzzyPinyinOptions{});
+    REQUIRE(FindWord(candidates, "装") == nullptr);
+}
+
+TEST_CASE(FuzzyRRueFindsLueThroughTheCanonicalUmlautKey)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("rue", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::R_L));
+    const auto *lue = FindWord(candidates, "略");
+    REQUIRE(lue != nullptr);
+    REQUIRE(lue->fuzzy);
+}
+
+TEST_CASE(FuzzySShhouKeepsShiHouFirstAndNoFuzzyShou)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("shhou", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::S_SH));
+    RequireTopWord(candidates, "时候");
+    if (const auto *shou = FindWord(candidates, "手"); shou != nullptr && shou->fuzzy)
+    {
+        throw std::runtime_error("shhou produced a fuzzy 手 from the re-parsed spelling shou");
+    }
 }
 
 TEST_CASE(QuanpinZeroInitialSingleLetterLeadsWithExactKeyCharacters)
