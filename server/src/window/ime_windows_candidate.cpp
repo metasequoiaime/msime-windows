@@ -275,8 +275,8 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         // window stays up and the user never sees the blink.
         if (g_candidate_hide_pending)
         {
-        KillTimer(hwnd, TIMER_ID_CANDIDATE_HIDE_GRACE);
-        KillTimer(hwnd, TIMER_ID_CANDIDATE_SHOW_RETRY);
+            KillTimer(hwnd, TIMER_ID_CANDIDATE_HIDE_GRACE);
+            KillTimer(hwnd, TIMER_ID_CANDIDATE_SHOW_RETRY);
             g_candidate_hide_pending = false;
             CAND_DIAG_LOGF(L"hide cancelled by show within grace");
         }
