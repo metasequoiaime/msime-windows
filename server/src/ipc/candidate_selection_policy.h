@@ -346,13 +346,6 @@ inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t lo
     if (!cloud_candidate && ai_candidate)
         insert_at(slot++, std::move(*ai_candidate));
 
-    // 首个 emoji 是查询里最匹配的，占首页末位；每页不足两个时没有可让的位置，和其余 emoji 一起排末尾。
-    std::optional<WordItem> first_page_emoji;
-    if (english_placement.page_size >= 2 && !emoji_candidates.empty())
-    {
-        first_page_emoji = std::move(emoji_candidates.front());
-        emoji_candidates.erase(emoji_candidates.begin());
-    }
     // 落在首页的固定英文占首页英文数，也占首页的位置；排在首页 emoji 前面的那些插回时会把 emoji 往后挤。
     const size_t page_size = english_placement.page_size;
     const auto fixed_within = [&](size_t positions) {
