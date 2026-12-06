@@ -686,6 +686,8 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         preedit_->SetMargin(preeditMargin);
     }
     appearance.textColor = palette.candidateText;
+    appearance.pinnedTextColor = tokens.pinnedText.a > 0.001f ? tokens.pinnedText : tokens.accent;
+    appearance.rowPinnedTextSelected = tokens.rowPinnedTextSelected;
     appearance.labelColor = tokens.number;
     appearance.annotationColor = palette.candidateText;
     appearance.translationColor = tokens.translation;

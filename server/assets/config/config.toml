@@ -315,10 +315,6 @@ candidate_skin = "fluent"
 candidate_window_preedit_style = "pinyin"
 # 双拼方案下候选窗预编辑显示转换后的全拼分词（ni'hao），关闭时显示双拼原串
 candidate_window_preedit_shuangpin_quanpin = false
-# 固定排位候选词是否显示徽标
-candidate_fixed_badge = true
-# 固定排位候选词徽标样式，可选："paperclip", "pushpin", "dot"
-candidate_fixed_badge_style = "paperclip"
 # AI 联想候选词的来源徽标样式，可选："robot"（🤖）, "whale"（🐳）
 candidate_ai_badge_style = "robot"
 # TSF 行内预编辑样式，可选："raw", "pinyin", "empty"

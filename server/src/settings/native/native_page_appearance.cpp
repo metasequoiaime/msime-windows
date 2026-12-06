@@ -781,11 +781,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
                false);
         addRow(MakeRow(L"候选窗口跟随光标", L"关闭后保持首次位置，直到候选窗口消失",
                        BindToggle(context, "appearance.candidate_window_follow_cursor")));
-        addRow(MakeRow(L"固定候选徽标", L"为手动固定的候选词显示角标，便于辨认",
-                       BindToggle(context, "appearance.candidate_fixed_badge")));
-        addRow(MakeRow(L"固定候选徽标样式", L"",
-                       BindDropdown(context, "appearance.candidate_fixed_badge_style",
-                                    Options({{"paperclip", L"回形针"}, {"pushpin", L"图钉"}, {"dot", L"圆点"}}))));
         addRow(MakeRow(L"AI 联想候选徽标样式", L"AI 联想候选词末尾的来源角标：机器人 🤖 或小鲸鱼 🐳",
                        BindDropdown(context, "appearance.candidate_ai_badge_style",
                                     Options({{"robot", L"机器人"}, {"whale", L"小鲸鱼"}}))));
