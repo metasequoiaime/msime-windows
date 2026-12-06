@@ -1,5 +1,5 @@
 // 候选窗外观配置：每页候选数、字体与字号、文字颜色、布局与跟随光标、
-// 皮肤、预编辑样式、固定徽标和设置窗口保留时长。
+// 皮肤、预编辑样式和设置窗口保留时长。
 #include "config/ime_config_internal.h"
 #include <algorithm>
 #include <cctype>
@@ -365,40 +365,6 @@ bool SetConfiguredCandidateWindowPreeditShuangpinQuanpin(bool enabled)
         return false;
     }
     g_candidate_window_preedit_shuangpin_quanpin = enabled;
-    return true;
-}
-
-bool GetConfiguredCandidateFixedBadge()
-{
-    return g_candidate_fixed_badge;
-}
-
-bool SetConfiguredCandidateFixedBadge(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_fixed_badge", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_fixed_badge = enabled;
-    return true;
-}
-
-const std::string &GetConfiguredCandidateFixedBadgeStyle()
-{
-    return g_candidate_fixed_badge_style;
-}
-
-bool SetConfiguredCandidateFixedBadgeStyle(const std::string &style)
-{
-    if (!IsValidCandidateFixedBadgeStyle(style))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "candidate_fixed_badge_style", EscapeTomlBasicString(style)))
-    {
-        return false;
-    }
-    g_candidate_fixed_badge_style = style;
     return true;
 }
 

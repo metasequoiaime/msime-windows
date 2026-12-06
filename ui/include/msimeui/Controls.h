@@ -614,6 +614,8 @@ class CandidateList : public Visual
         std::wstring translation;
         // Runs not listed here use the translation color.
         std::vector<TextRun> translationRuns;
+        // Pinned by the user.
+        bool pinned = false;
     };
 
     enum class Orientation
@@ -690,6 +692,10 @@ class CandidateList : public Visual
         D2D1_COLOR_F selectedBarColor = D2D1::ColorF(0x6B69D6);
         D2D1_COLOR_F labelColor = D2D1::ColorF(0xE9E8E8, 0.616f);
         D2D1_COLOR_F textColor = D2D1::ColorF(0xE9E8E8);
+        // Text color of pinned items. Annotation and translation keep their own. Alpha 0 = textColor.
+        D2D1_COLOR_F pinnedTextColor = D2D1::ColorF(0, 0.0f);
+        // Same, for the selected row. Alpha 0 = rowTextSelected, then pinnedTextColor.
+        D2D1_COLOR_F rowPinnedTextSelected = D2D1::ColorF(0, 0.0f);
         D2D1_COLOR_F annotationColor = D2D1::ColorF(0xE9E8E8);
         // Alpha 0 derives the translation color from the annotation color
         // (including the selected-row override) at 62% opacity, like the

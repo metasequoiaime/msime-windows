@@ -810,11 +810,6 @@ bool GetConfiguredCandidateWindowFixedHeight();
 bool SetConfiguredCandidateWindowFixedHeight(bool enabled);
 double GetConfiguredCandidateWindowFixedHeightRatio();
 bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio);
-// 固定排位候选词徽标：总开关 + 样式枚举（"paperclip" | "pushpin" | "dot"）。
-bool GetConfiguredCandidateFixedBadge();
-bool SetConfiguredCandidateFixedBadge(bool enabled);
-const std::string &GetConfiguredCandidateFixedBadgeStyle();
-bool SetConfiguredCandidateFixedBadgeStyle(const std::string &style);
 // AI 联想候选词的来源徽标样式（"robot" | "whale"），出厂 "robot"（🤖）。
 const std::string &GetConfiguredCandidateAiBadgeStyle();
 bool SetConfiguredCandidateAiBadgeStyle(const std::string &style);

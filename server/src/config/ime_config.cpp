@@ -252,8 +252,6 @@ bool g_candidate_window_fixed_height = false;
 double g_candidate_window_fixed_height_ratio = kCandidateWindowFixedHeightRatioDefault;
 std::string g_candidate_skin = "fluent";
 std::string g_candidate_window_preedit_style = "pinyin";
-bool g_candidate_fixed_badge = true;
-std::string g_candidate_fixed_badge_style = "paperclip";
 std::string g_candidate_ai_badge_style = "robot";
 std::string g_settings_window_linger = "off";
 bool g_settings_launch_animation = true;
@@ -345,14 +343,7 @@ bool IsValidCandidateSkinId(const std::string &skin)
     });
 }
 
-// 固定排位徽标样式白名单。存枚举名而非字面 emoji：TOML/日志/diff 里不出现图形字符，
-// 日后新增样式只改这里和展示层的映射。
-bool IsValidCandidateFixedBadgeStyle(const std::string &style)
-{
-    return style == "paperclip" || style == "pushpin" || style == "dot";
-}
-
-// AI 联想徽标样式白名单，理由同上：存 "robot"/"whale" 而不是字面 emoji。
+// AI 联想徽标样式白名单：存 "robot"/"whale" 而不是字面 emoji。
 // 直接查展示层的映射表，避免两份样式列表各自维护。
 bool IsValidCandidateAiBadgeStyle(const std::string &style)
 {
@@ -919,15 +910,8 @@ bool LoadImeConfig()
         }
         g_candidate_window_preedit_shuangpin_quanpin =
             tbl["appearance"]["candidate_window_preedit_shuangpin_quanpin"].value_or(false);
-        g_candidate_fixed_badge = tbl["appearance"]["candidate_fixed_badge"].value_or(true);
         {
-            // 非法样式一律回退到默认徽标，避免手改配置后出现无法删除的畸形标记
-            const std::string badge_style =
-                tbl["appearance"]["candidate_fixed_badge_style"].value_or(std::string("paperclip"));
-            g_candidate_fixed_badge_style = IsValidCandidateFixedBadgeStyle(badge_style) ? badge_style : "paperclip";
-        }
-        {
-            // 同上：非法值回退到出厂 🤖，AI 候选不会因此失去来源标识
+            // 非法值回退到出厂 🤖，AI 候选不会因此失去来源标识
             const std::string ai_badge_style =
                 tbl["appearance"]["candidate_ai_badge_style"].value_or(std::string("robot"));
             g_candidate_ai_badge_style = IsValidCandidateAiBadgeStyle(ai_badge_style) ? ai_badge_style : "robot";

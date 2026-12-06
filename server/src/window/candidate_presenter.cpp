@@ -350,6 +350,7 @@ std::uint64_t CandidatePresenter::FillItemsFromUi()
         item.label =
             page->letter_labels && i < 26 ? std::wstring(1, static_cast<wchar_t>(L'a' + i)) : std::to_wstring(i + 1);
         item.text = words.back().text + words.back().badge;
+        item.pinned = view.fixed_position;
         item.annotation = string_to_wstring(view.annotation);
         // 译文开关关着时工作线程不给候选填译文（见 PrepareCandidateTranslationRequest），这里有就画；
         // 音标（英文候选的不受译文开关管）画在译文前面，用词性那种次要色。
