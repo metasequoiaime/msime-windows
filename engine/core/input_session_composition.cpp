@@ -726,12 +726,11 @@ std::string InputSession::build_pinyin_segmentation_with_cases(bool shuangpin_ra
         if (!candidates().empty())
         {
             const auto &head = candidates().front();
-            const std::string whole_fuzzy_display = BuildQuanpinDisplayFromWholeFuzzyHead(request(), head);
-            if (!whole_fuzzy_display.empty())
+            std::string display = BuildQuanpinDisplayFromWholeFuzzyHead(request(), head);
+            if (display.empty())
             {
-                return whole_fuzzy_display;
+                display = BuildQuanpinDisplayFromLiteralHead(request(), head);
             }
-            std::string display = BuildQuanpinDisplayFromLiteralHead(request(), head);
             if (display.empty())
             {
                 display = BuildQuanpinDisplayFromLeadingCorrection(request(), head);

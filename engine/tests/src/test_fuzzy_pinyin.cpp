@@ -1,9 +1,7 @@
 #include <metasequoia/session.h>
 #include "quanpin/fuzzy_pinyin.h"
-#include "quanpin/latin_words.h"
 #include "quanpin/quanpin_dictionary.h"
 #include "quanpin/quanpin_query.h"
-#include "quanpin/word_lattice.h"
 #include "../../core/input_session.h"
 #include <sqlite3.h>
 #include <chrono>
@@ -11,7 +9,6 @@
 #include <iostream>
 #include <fstream>
 #include <functional>
-#include <set>
 #include <stdexcept>
 
 using namespace metasequoia;
@@ -382,6 +379,48 @@ int main()
                 "an rule changed ian final");
         require(quanpin::fuzzy_segmentations(quanpin::Segments(20, "lan"), {0x7ff}).size() <= 63,
                 "unbounded fuzzy beam");
+        // 没敲完的前缀（sua 之于 suan、zua 之于 zuan）不翻成 shua / zhua；敲不长的 suang 才翻。
+        {
+            const auto s_sh = rules_of({FuzzyPinyinRule::S_SH});
+            const auto z_zh = rules_of({FuzzyPinyinRule::Z_ZH});
+            require(quanpin::fuzzy_syllables("sua", s_sh) == std::vector<std::string>{"sua"},
+                    "incomplete prefix sua expanded to shua");
+            require(quanpin::fuzzy_syllables("zua", z_zh) == std::vector<std::string>{"zua"},
+                    "incomplete prefix zua expanded to zhua");
+            require(quanpin::fuzzy_resegment("zua", z_zh).empty(), "incomplete prefix zua was resegmented");
+            require(quanpin::fuzzy_syllables("suang", s_sh) == std::vector<std::string>{"shuang"},
+                    "fuzzy-only spelling suang no longer expands");
+            require(quanpin::fuzzy_resegment("suangfang", s_sh) == quanpin::Segments{"suang", "fang"},
+                    "suangfang did not resegment at suang");
+            require(quanpin::fuzzy_resegment("suangf", s_sh) == quanpin::Segments{"suang", "f"} ||
+                        quanpin::fuzzy_resegment("suangf", s_sh) == quanpin::Segments{"suang"},
+                    "trailing incomplete part broke the resegmentation");
+        }
+        // 整串模糊行不插到纠错裁决和固定位前面，也不删同词的非模糊行。
+        {
+            const auto letters = [](const WordItem &item) {
+                std::size_t count = 0;
+                for (const char ch : item.pinyin)
+                    count += ch != '\'';
+                return count;
+            };
+            WordItem verdict("zai'zhe'li", "在这里", 10, CandidateSource::Database, "zai'zhe'li");
+            verdict.corrected_from = "ziazheli";
+            WordItem pinned("suang", "爽", 1, CandidateSource::UserDatabase, "suang");
+            pinned.fixed_position = 2;
+            WordItem whole("suang", "双", 1000000, CandidateSource::Database, "shuang");
+            whole.fuzzy = true;
+            WordItem duplicate("su", "双", 5, CandidateSource::UserDatabase, "su");
+            const auto placed = quanpin::place_whole_fuzzy_candidates(std::vector<WordItem>{verdict, pinned},
+                                                                      std::vector<WordItem>{whole}, 5, letters);
+            require(placed.size() == 3 && placed[0].word == "在这里" && placed[1].word == "爽" &&
+                        placed[2].word == "双",
+                    "whole fuzzy row jumped ahead of a correction verdict or a pinned candidate");
+            const auto kept = quanpin::place_whole_fuzzy_candidates(std::vector<WordItem>{duplicate},
+                                                                    std::vector<WordItem>{whole}, 5, letters);
+            require(kept.size() == 1 && kept[0].source == CandidateSource::UserDatabase && !kept[0].fuzzy,
+                    "whole fuzzy row erased a same-word user dictionary row");
+        }
         SessionOptions options;
         options.paths = paths;
         options.helpcode = false;

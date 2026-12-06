@@ -65,9 +65,12 @@ inline std::vector<std::string> fuzzy_syllables(const std::string &syllable, met
                                                 {"in", "ing", R::IN_ING},
                                                 {"ian", "iang", R::IAN_IANG},
                                                 {"uan", "uang", R::UAN_UANG}}};
-    if (!options.rules)
-        return {syllable};
     const auto &legal = intact_pinyin_set();
+    // 不合法、但又是某个合法音节前缀的拼写（sua 之于 suan、zua 之于 zuan）多半还没敲完，
+    // 照旧走补全，不翻成 shua / zhua，否则敲 zuan 的途中会冒出「抓」再消失。模糊专属拼写
+    // 只认 suang、eng 这类不可能再长成合法音节的串。
+    if (!options.rules || (!legal.count(syllable) && prefix_pinyin_set().count(syllable)))
+        return {syllable};
     const auto [initial, final] = split_initial_final(syllable);
     std::vector<std::string> starts{initial}, ends{final}, result;
     for (const auto &pair : initials)
@@ -183,6 +186,7 @@ inline Segments fuzzy_resegment(const std::string &typed, metasequoia::FuzzyPiny
         else
             parts.back() += c;
     }
+    const auto max_length = fuzzy_max_spelling_length();
     Segments result;
     bool has_fuzzy_only = false;
     const auto append = [&](const Segments &cut) {
@@ -204,28 +208,52 @@ inline Segments fuzzy_resegment(const std::string &typed, metasequoia::FuzzyPiny
             append(*cut);
             continue;
         }
-        for (std::size_t length = text.size(); length > 0; --length)
+        // 最后一段可能还没敲完：取能整段切开的最长前缀，只做一次正向可达扫描和一次最少切分，
+        // 不对每个长度各跑一遍 DP（每次按键都会走到这里）。
+        std::vector<bool> reachable(text.size() + 1, false);
+        reachable[0] = true;
+        for (std::size_t end = 1; end <= text.size(); ++end)
+            for (std::size_t start = end > max_length ? end - max_length : 0; start < end && !reachable[end]; ++start)
+                reachable[end] = reachable[start] && table[start][end];
+        std::size_t length = text.size();
+        while (length > 0 && !reachable[length])
+            --length;
+        if (length > 0)
         {
             if (const auto cut = fuzzy_min_cut(text, table, length))
-            {
                 append(*cut);
-                break;
-            }
         }
     }
     return has_fuzzy_only ? result : Segments{};
+}
+
+inline bool is_exact_dictionary_row(const WordItem &item)
+{
+    return !item.fuzzy && (item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase);
+}
+
+// 词格、Google 整句、搭配和神经网络猜出来的整句：权重是路径分，不是词频。
+inline bool is_guessed_sentence(const WordItem &item)
+{
+    return item.sentence_association && !item.fuzzy &&
+           (item.source == CandidateSource::Fallback || item.source == CandidateSource::Generated ||
+            item.source == CandidateSource::Collocation || item.source == CandidateSource::NeuralKeyboard ||
+            item.source == CandidateSource::NeuralDesktop);
 }
 
 template <typename Group>
 std::vector<WordItem> place_whole_fuzzy_candidates(std::vector<WordItem> merged, std::vector<WordItem> whole,
                                                    std::size_t letters, Group group)
 {
-    const auto is_exact_dictionary_row = [](const WordItem &item) {
-        return !item.fuzzy &&
-               (item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase);
-    };
     const auto covers_whole_input = [&](const WordItem &item) {
         return is_exact_dictionary_row(item) && group(item) == letters;
+    };
+    // 模糊行和猜出来的整句可以让位给整串模糊行；其余同词行（别的读音的用户词、前缀精确行、
+    // 云候选、固定位）代表用户或词库的真实选择，删了会丢调频和固定位，同词时改为不放模糊行。
+    const auto yields_to_whole_fuzzy = [](const WordItem &item) { return item.fuzzy || is_guessed_sentence(item); };
+    // 纠错裁决和固定位不让整串模糊行插到前面，和 merge_fuzzy_candidates 一样保持原位。
+    const auto keeps_position = [](const WordItem &item) {
+        return item.fixed_position > 0 || !item.corrected_from.empty();
     };
     std::stable_sort(whole.begin(), whole.end(),
                      [](const WordItem &a, const WordItem &b) { return a.weight > b.weight; });
@@ -235,22 +263,25 @@ std::vector<WordItem> place_whole_fuzzy_candidates(std::vector<WordItem> merged,
     {
         if (!seen.insert(row.word).second)
             continue;
-        const bool exact_present = std::any_of(merged.begin(), merged.end(), [&](const WordItem &item) {
-            return covers_whole_input(item) && item.word == row.word;
+        const bool kept_row_present = std::any_of(merged.begin(), merged.end(), [&](const WordItem &item) {
+            return item.word == row.word && !yields_to_whole_fuzzy(item);
         });
-        if (!exact_present)
+        if (!kept_row_present)
             placed_rows.push_back(std::move(row));
     }
     for (const auto &row : placed_rows)
         merged.erase(
-            std::remove_if(merged.begin(), merged.end(), [&](const WordItem &item) { return item.word == row.word; }),
+            std::remove_if(merged.begin(), merged.end(),
+                           [&](const WordItem &item) { return item.word == row.word && yields_to_whole_fuzzy(item); }),
             merged.end());
     std::size_t next = 0;
     for (auto &row : placed_rows)
     {
         std::size_t position = next;
-        while (position < merged.size() && covers_whole_input(merged[position]) &&
-               static_cast<double>(merged[position].weight) >= static_cast<double>(row.weight) * kFuzzyWeightRatio)
+        while (position < merged.size() &&
+               (keeps_position(merged[position]) ||
+                (covers_whole_input(merged[position]) &&
+                 static_cast<double>(merged[position].weight) >= static_cast<double>(row.weight) * kFuzzyWeightRatio)))
             ++position;
         merged.insert(merged.begin() + static_cast<std::ptrdiff_t>(position), std::move(row));
         next = position + 1;
@@ -285,13 +316,7 @@ std::vector<WordItem> merge_fuzzy_candidates(std::vector<WordItem> exact, std::v
     {
         exact.erase(std::remove_if(exact.begin(), exact.end(),
                                    [&](const WordItem &item) {
-                                       const bool guessed_sentence = item.sentence_association && !item.fuzzy &&
-                                                                     (item.source == CandidateSource::Fallback ||
-                                                                      item.source == CandidateSource::Generated ||
-                                                                      item.source == CandidateSource::Collocation ||
-                                                                      item.source == CandidateSource::NeuralKeyboard ||
-                                                                      item.source == CandidateSource::NeuralDesktop);
-                                       return guessed_sentence && fuzzy_dictionary_words.count(item.word) != 0;
+                                       return is_guessed_sentence(item) && fuzzy_dictionary_words.count(item.word) != 0;
                                    }),
                     exact.end());
     }
@@ -305,10 +330,7 @@ std::vector<WordItem> merge_fuzzy_candidates(std::vector<WordItem> exact, std::v
         const auto ga = group(a), gb = group(b);
         return ga != gb ? ga > gb : a.weight > b.weight;
     });
-    const auto ranked_by_weight = [](const WordItem &item) {
-        return !item.fuzzy &&
-               (item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase);
-    };
+    const auto ranked_by_weight = [](const WordItem &item) { return is_exact_dictionary_row(item); };
     std::vector<WordItem> merged;
     merged.reserve(exact.size() + fuzzy.size());
     std::size_t i = 0, j = 0;

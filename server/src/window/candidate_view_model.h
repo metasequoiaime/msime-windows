@@ -34,11 +34,16 @@ inline const std::string &FuzzyPinyinDisplayReading(const WordItem &item)
 using PinyinSegmenter = std::vector<std::string> (*)(const std::string &);
 using PinyinSpellingCanonicalizer = std::string (*)(std::string);
 
+// 全拼下用候选自己的读音切分（重切出的「双方」按 suang'fang 比，不按方案层的 su'ang'fang）；
+// 整句一类候选的 pinyin 是不带分隔的原串，切不出逐字音节时退回方案层切分。
 inline std::vector<std::string> FuzzyPinyinTypedSegments(const WordItem &item, bool shuangpin,
                                                          const std::vector<std::string> &scheme_segments,
-                                                         PinyinSegmenter split)
+                                                         std::size_t reading_syllables, PinyinSegmenter split)
 {
-    return shuangpin ? scheme_segments : split(item.pinyin);
+    if (shuangpin)
+        return scheme_segments;
+    auto own = split(item.pinyin);
+    return own.size() < reading_syllables ? scheme_segments : own;
 }
 
 // 模糊音候选逐字对比原始读音与实际读音，只在读音变化的字后反显规范音节。原始输入仍由
@@ -93,9 +98,10 @@ inline void ApplyFuzzyPinyinHintsToPage(WordIterator first, WordIterator last, s
         const WordItem &item = *first;
         if (!item.fuzzy)
             continue;
+        const auto actual = split(FuzzyPinyinDisplayReading(item));
         if (ApplyFuzzyPinyinHint(views[i], !hint_shown,
-                                 FuzzyPinyinTypedSegments(item, shuangpin, scheme_segments, split),
-                                 split(FuzzyPinyinDisplayReading(item)), canonical))
+                                 FuzzyPinyinTypedSegments(item, shuangpin, scheme_segments, actual.size(), split),
+                                 actual, canonical))
             hint_shown = true;
     }
 }

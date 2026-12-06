@@ -294,12 +294,24 @@ TEST_CASE(fuzzy_hint_basis_uses_the_row_own_reading_for_a_resegmented_full_pinyi
 {
     WordItem item("suang'fang", "双方", 500634, CandidateSource::Database, "shuang'fang");
     item.fuzzy = true;
-    const auto basis = FuzzyPinyinTypedSegments(item, false, {"su", "ang", "fang"}, SplitAtApostrophes);
+    const auto basis = FuzzyPinyinTypedSegments(item, false, {"su", "ang", "fang"}, 2, SplitAtApostrophes);
     REQUIRE(basis == (std::vector<std::string>{"suang", "fang"}));
     CandidateViewItem view;
     view.text = item.word;
     REQUIRE(ApplyFuzzyPinyinHint(view, true, basis, SplitAtApostrophes(FuzzyPinyinDisplayReading(item)), nullptr));
     REQUIRE_EQ(view.text, std::string("双(shuang)方"));
+}
+
+TEST_CASE(fuzzy_hint_basis_falls_back_to_the_scheme_segmentation_for_an_undelimited_row_reading)
+{
+    // 整句一类候选的 pinyin 是不带分隔的原串，切不出逐字音节时退回方案层切分，提示照旧出现。
+    std::vector<WordItem> items{WordItem("linyibian", "另一边", 100, CandidateSource::Generated, "ling'yi'bian")};
+    items[0].fuzzy = true;
+    std::vector<CandidateViewItem> views(1);
+    views[0].text = items[0].word;
+    ApplyFuzzyPinyinHintsToPage(items.begin(), items.end(), views, SchemeType::Quanpin, "lin'yi'bian",
+                                SplitAtApostrophes, nullptr);
+    REQUIRE_EQ(views[0].text, std::string("另(ling)一边"));
 }
 
 TEST_CASE(fuzzy_pinyin_hint_page_marks_only_the_first_changed_fuzzy_candidate)
