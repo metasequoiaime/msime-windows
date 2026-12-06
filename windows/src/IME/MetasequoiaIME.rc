@@ -5,116 +5,76 @@
 // English (United States) resources
 
 #if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
-LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+LANGUAGE LANG_ENGLISH,
+    SUBLANG_ENGLISH_US
 #pragma code_page(1252)
 
-/////////////////////////////////////////////////////////////////////////////
-//
-// Icon
-//
+        /////////////////////////////////////////////////////////////////////////////
+        //
+        // Icon
+        //
 
-// Icon with lowest ID value placed first to ensure application icon
-// remains consistent on all systems.
-IDIS_METASEQUOIAIME          ICON                    "..\\..\\image\\msime.ico"
-IDI_IME_MODE_ON         ICON                    "..\\..\\image\\cn-light.ico"
-IDI_IME_MODE_OFF        ICON                    "..\\..\\image\\en-light.ico"
-IDI_IME_MODE_ON_DARK    ICON                    "..\\..\\image\\cn-dark.ico"
-IDI_IME_MODE_OFF_DARK   ICON                    "..\\..\\image\\en-dark.ico"
-IDI_IME_MODE_ON_JP      ICON                    "..\\..\\image\\jp-light.ico"
-IDI_IME_MODE_ON_JP_DARK ICON                    "..\\..\\image\\jp-dark.ico"
-IDI_IME_MODE_CAP        ICON                    "..\\..\\image\\cap-light.ico"
-IDI_IME_MODE_CAP_DARK   ICON                    "..\\..\\image\\cap-dark.ico"
-IDI_DOUBLE_SINGLE_BYTE_ON ICON                    "..\\..\\image\\DoubleSingleByteOn.ico"
-IDI_DOUBLE_SINGLE_BYTE_OFF ICON                    "..\\..\\image\\DoubleSingleByteOff.ico"
-IDI_PUNCTUATION_ON      ICON                    "..\\..\\image\\PunctuationOn.ico"
-IDI_PUNCTUATION_OFF     ICON                    "..\\..\\image\\PunctuationOff.ico"
+        // Icon with lowest ID value placed first to ensure application icon
+        // remains consistent on all systems.
+        IDIS_METASEQUOIAIME ICON
+    "..\\..\\image\\msime.ico" IDI_IME_MODE_ON ICON "..\\..\\image\\cn-light.ico" IDI_IME_MODE_OFF ICON
+    "..\\..\\image\\en-light.ico" IDI_IME_MODE_ON_DARK ICON "..\\..\\image\\cn-dark.ico" IDI_IME_MODE_OFF_DARK ICON
+    "..\\..\\image\\en-dark.ico" IDI_IME_MODE_ON_JP ICON "..\\..\\image\\jp-light.ico" IDI_IME_MODE_ON_JP_DARK ICON
+    "..\\..\\image\\jp-dark.ico" IDI_IME_MODE_CAP ICON "..\\..\\image\\cap-light.ico" IDI_IME_MODE_CAP_DARK ICON
+    "..\\..\\image\\cap-dark.ico" IDI_DOUBLE_SINGLE_BYTE_ON ICON
+    "..\\..\\image\\DoubleSingleByteOn.ico" IDI_DOUBLE_SINGLE_BYTE_OFF ICON
+    "..\\..\\image\\DoubleSingleByteOff.ico" IDI_PUNCTUATION_ON ICON
+    "..\\..\\image\\PunctuationOn.ico" IDI_PUNCTUATION_OFF ICON "..\\..\\image\\PunctuationOff.ico"
 
-/////////////////////////////////////////////////////////////////////////////
-//
-// Version
-//
+    /////////////////////////////////////////////////////////////////////////////
+    //
+    // Version
+    //
 
-VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,7,1,0
- PRODUCTVERSION 0,7,1,0
- FILEFLAGSMASK 0x3fL
+    VS_VERSION_INFO VERSIONINFO FILEVERSION 0,
+    7, 1, 0 PRODUCTVERSION 0, 7, 1,
+    0 FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
- FILEFLAGS 0x1L
+    FILEFLAGS 0x1L
 #else
- FILEFLAGS 0x0L
+    FILEFLAGS 0x0L
 #endif
- FILEOS 0x40004L
- FILETYPE 0x2L
- FILESUBTYPE 0x0L
-BEGIN
-    BLOCK "StringFileInfo"
-    BEGIN
-        BLOCK "040904b0"
-        BEGIN
-            VALUE "CompanyName", "MSFT"
-            VALUE "FileDescription", "The Metasequoia code of Windows 11 IME"
-            VALUE "FileVersion", "0.7.1.0"
-            VALUE "InternalName", "MetasequoiaImeTsf.dll"
-            VALUE "LegalCopyright", "Copyright (C)"
-            VALUE "OriginalFilename", "MetasequoiaImeTsf.dll"
-            VALUE "ProductName", "MetasequoiaIME"
-            VALUE "ProductVersion", "0.7.1.0"
-        END
-    END
-    BLOCK "VarFileInfo"
-    BEGIN
-        VALUE "Translation", 0x409, 1200
-    END
-END
-
+    FILEOS 0x40004L FILETYPE 0x2L FILESUBTYPE 0x0L BEGIN BLOCK "StringFileInfo" BEGIN BLOCK "040904b0" BEGIN VALUE
+                                                               "CompanyName",
+    "MSFT" VALUE "FileDescription", "The Boluo code of Windows 11 IME" VALUE "FileVersion",
+    "0.7.1.0" VALUE "InternalName", "MetasequoiaImeTsf.dll" VALUE "LegalCopyright",
+    "Copyright (C)" VALUE "OriginalFilename", "MetasequoiaImeTsf.dll" VALUE "ProductName",
+    "BoluoIME" VALUE "ProductVersion", "0.7.1.0" END END BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409,
+    1200 END END
 
 #ifdef APSTUDIO_INVOKED
+    /////////////////////////////////////////////////////////////////////////////
+    //
+    // TEXTINCLUDE
+    //
+
+    1 TEXTINCLUDE BEGIN "resource.h\0" END
+
+    2 TEXTINCLUDE BEGIN "\0" END
+
+    3 TEXTINCLUDE BEGIN "\r\n"
+                        "\0" END
+
+#endif // APSTUDIO_INVOKED
+
+                            /////////////////////////////////////////////////////////////////////////////
+                            //
+                            // String Table
+                            //
+
+                            STRINGTABLE BEGIN IDIS_METASEQUOIAIME
+                        "Chinese Simplified QuanPin (version 6.0)" IDS_DEFAULT_FONT "Microsoft YaHei UI" END
+
+                            STRINGTABLE BEGIN IDS_IME_MODE "Chinese/English input (Shift)" IDS_DOUBLE_SINGLE_BYTE
+                        "Double/Single byte (Shift+Space)" IDS_PUNCTUATION "Chinese/English punctuation (Ctrl+.)" END
+
+#endif // English (United States) resources
 /////////////////////////////////////////////////////////////////////////////
-//
-// TEXTINCLUDE
-//
-
-1 TEXTINCLUDE 
-BEGIN
-    "resource.h\0"
-END
-
-2 TEXTINCLUDE 
-BEGIN
-    "\0"
-END
-
-3 TEXTINCLUDE 
-BEGIN
-    "\r\n"
-    "\0"
-END
-
-#endif    // APSTUDIO_INVOKED
-
-
-/////////////////////////////////////////////////////////////////////////////
-//
-// String Table
-//
-
-STRINGTABLE
-BEGIN
-    IDIS_METASEQUOIAIME          "Chinese Simplified QuanPin (version 6.0)"
-    IDS_DEFAULT_FONT        "Microsoft YaHei UI"
-END
-
-STRINGTABLE
-BEGIN
-    IDS_IME_MODE            "Chinese/English input (Shift)"
-    IDS_DOUBLE_SINGLE_BYTE  "Double/Single byte (Shift+Space)"
-    IDS_PUNCTUATION         "Chinese/English punctuation (Ctrl+.)"
-END
-
-#endif    // English (United States) resources
-/////////////////////////////////////////////////////////////////////////////
-
-
 
 #ifndef APSTUDIO_INVOKED
 /////////////////////////////////////////////////////////////////////////////
@@ -122,6 +82,5 @@ END
 // Generated from the TEXTINCLUDE 3 resource.
 //
 
-
 /////////////////////////////////////////////////////////////////////////////
-#endif    // not APSTUDIO_INVOKED
+#endif // not APSTUDIO_INVOKED

@@ -138,7 +138,7 @@ class NoticeWindow
         const RECT target = ComputeLayout();
         // 不抢焦点：用户按下语音键时手里是别的程序的输入框，提示框只是浮在上面。
         hwnd_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, kClassName,
-                                L"水杉输入法", WS_POPUP, target.left, target.top, target.right - target.left,
+                                L"菠萝输入法", WS_POPUP, target.left, target.top, target.right - target.left,
                                 target.bottom - target.top, nullptr, nullptr, instance, this);
         if (!hwnd_)
             return false;

@@ -33,7 +33,7 @@ VisualPtr BuildHelpPage(PageContext &context)
             p->SetMargin({0.0f, marginTop, 0.0f, 0.0f});
             doc->Add(p);
         };
-        paragraph({{L"水杉输入法是一款 Windows 平台的中文输入法。目前支持 Windows11/Windows10 平台。", {}}}, 0.0f);
+        paragraph({{L"菠萝输入法是一款 Windows 平台的中文输入法。目前支持 Windows11/Windows10 平台。", {}}}, 0.0f);
         paragraph({{L"完整的使用说明见 ", {}},
                    {L"Wiki", "https://github.com/metasequoiaime/msime-windows/wiki"},
                    {L"，遇到问题可以先查看 ", {}},
@@ -47,7 +47,7 @@ VisualPtr BuildHelpPage(PageContext &context)
             for (const wchar_t *text : texts)
                 paragraph({{text, {}}}, 8.0f);
         };
-        section(L"快速上手", {L"安装输入法后，可以使用 Win + Space 快捷键切换到水杉输入法。默认是全拼输入法。"});
+        section(L"快速上手", {L"安装输入法后，可以使用 Win + Space 快捷键切换到菠萝输入法。默认是全拼输入法。"});
         section(
             L"基本功能",
             {L"支持全拼、双拼和五笔。可以在设置窗口下的输入功能分区进行切换。全拼和双拼均支持辅助码。辅助码方案目前"

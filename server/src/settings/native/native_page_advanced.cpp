@@ -128,7 +128,7 @@ std::filesystem::path PickBackupDestination(HWND owner)
     const COMDLG_FILTERSPEC filters[] = {{L"ZIP 备份 (*.zip)", L"*.zip"}, {L"所有文件", L"*.*"}};
     dialog->SetFileTypes(ARRAYSIZE(filters), filters);
     dialog->SetDefaultExtension(L"zip");
-    dialog->SetFileName(L"水杉IME-用户数据.zip");
+    dialog->SetFileName(L"菠萝IME-用户数据.zip");
     dialog->SetTitle(L"导出用户数据");
     DWORD options = 0;
     if (SUCCEEDED(dialog->GetOptions(&options)))
@@ -202,10 +202,10 @@ struct AdvancedState
 std::wstring DescribeDefaultIme(const Json &response)
 {
     if (response.value("isDefault", false))
-        return L"水杉输入法已是默认输入法";
+        return L"菠萝输入法已是默认输入法";
     if (response.contains("enabled") && response["enabled"].is_boolean() && !response["enabled"].get<bool>())
-        return L"水杉输入法不在当前用户的键盘列表中，设为默认时会自动添加并排到第一位";
-    return L"水杉输入法没有排在中文（简体）键盘列表的第一位";
+        return L"菠萝输入法不在当前用户的键盘列表中，设为默认时会自动添加并排到第一位";
+    return L"菠萝输入法没有排在中文（简体）键盘列表的第一位";
 }
 
 std::wstring DescribeProfileIcon(const Json &response)
@@ -213,7 +213,7 @@ std::wstring DescribeProfileIcon(const Json &response)
     const std::string icon = response.value("icon", std::string());
     const std::wstring iconFile = Widen(response.value("iconFile", std::string()));
     if (iconFile.empty())
-        return L"水杉输入法没有在系统中注册，请重新安装输入法";
+        return L"菠萝输入法没有在系统中注册，请重新安装输入法";
     // A recorded choice whose file is not the registered one: a development registration or a repair install
     // registered the profile without reading the record (Register.cpp falls back when the file is missing).
     if (icon != profile_icon::kDefaultChoice && iconFile.find(L"MetasequoiaImeTip-") == std::wstring::npos)
@@ -265,8 +265,8 @@ VisualPtr BuildAdvancedPage(PageContext &context)
         auto left = std::make_shared<Column>(0.0f);
         left->Add(MakeTitle(L"默认输入法"));
         left->Add(
-            Description(L"设为默认后，水杉输入法会排在系统设置「语言和区域 → "
-                        L"中文（简体）」键盘列表的第一位，切到中文时直接使用水杉输入法。不会改动语言顺序和界面语言"));
+            Description(L"设为默认后，菠萝输入法会排在系统设置「语言和区域 → "
+                        L"中文（简体）」键盘列表的第一位，切到中文时直接使用菠萝输入法。不会改动语言顺序和界面语言"));
         state->defaultStatus = Description(L"正在检查…");
         state->defaultStatus->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         left->Add(state->defaultStatus);
@@ -328,7 +328,7 @@ VisualPtr BuildAdvancedPage(PageContext &context)
     {
         auto column = std::make_shared<Column>(0.0f);
         column->Add(MakeTitle(L"输入法图标", L"Win+Space 切换输入法时显示的图标"));
-        column->Add(Description(L"按 Win+Space 切换输入法、以及系统设置「语言和区域」键盘列表里显示的水杉图标。"
+        column->Add(Description(L"按 Win+Space 切换输入法、以及系统设置「语言和区域」键盘列表里显示的菠萝图标。"
                                 L"更换需要管理员权限"));
         // Windows caches the profile icon in explorer; nothing short of restarting it picks up the new file.
         auto restartHint = Description(L"应用后需要重启 Windows 资源管理器才会显示新图标；也可以注销后重新登录");
@@ -721,7 +721,7 @@ VisualPtr BuildAdvancedPage(PageContext &context)
                 L"排查 Server "
                 L"通信和输入延迟时开启。记录慢请求阶段、候选窗、悬浮工具栏、菜单、焦点会话和通信状态，不记录按键、输入"
                 L"内容或候选文本。日志写到数据目录的 logs 文件夹，文件名带生成时间，例如 "
-                L"水杉IME诊断日志-server-20261029-153012.log。",
+                L"菠萝IME诊断日志-server-20261029-153012.log。",
                 BindToggle(context, "general.diagnostic_log")));
     page.AddSection(MakeRow(L"TSF 端日志",
                             L"排查应用内预编辑和输入延迟时开启。TSF "

@@ -2148,7 +2148,7 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 {
                     ok = default_input_method::SetAsDefault(message);
                     if (ok)
-                        message = "已设为默认输入法，水杉输入法在中文（简体）中排第一位。";
+                        message = "已设为默认输入法，菠萝输入法在中文（简体）中排第一位。";
                 }
                 const default_input_method::Status status = default_input_method::QueryStatus();
                 json::value response = {{"type", "defaultImeResponse"},

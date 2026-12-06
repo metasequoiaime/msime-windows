@@ -335,9 +335,9 @@ struct WubiTable
 };
 
 constexpr WubiTable kWubiTables[] = {
-    {"wubi", "wubi86", user_dictionary::DictionaryKind::Wubi, "86 五笔", "水杉IME-五笔用户词库.txt"},
-    {"wubi98", "wubi98", user_dictionary::DictionaryKind::Wubi98, "98 五笔", "水杉IME-98五笔用户词库.txt"},
-    {"wubixsj", "wubixsj", user_dictionary::DictionaryKind::WubiXsj, "新世纪五笔", "水杉IME-新世纪五笔用户词库.txt"},
+    {"wubi", "wubi86", user_dictionary::DictionaryKind::Wubi, "86 五笔", "菠萝IME-五笔用户词库.txt"},
+    {"wubi98", "wubi98", user_dictionary::DictionaryKind::Wubi98, "98 五笔", "菠萝IME-98五笔用户词库.txt"},
+    {"wubixsj", "wubixsj", user_dictionary::DictionaryKind::WubiXsj, "新世纪五笔", "菠萝IME-新世纪五笔用户词库.txt"},
 };
 
 const WubiTable *FindWubiTable(const std::string &dictionary)
@@ -386,10 +386,10 @@ json::object ExportUserDictionary(const std::string &dictionary)
     if (journal_kind == nullptr)
         return Result(false, "未知词库");
     const auto *wubi = FindWubiTable(dictionary);
-    const std::string filename = dictionary == "quanpin"   ? "水杉IME-拼音用户词库.txt"
+    const std::string filename = dictionary == "quanpin"   ? "菠萝IME-拼音用户词库.txt"
                                  : wubi != nullptr         ? wubi->export_filename
-                                 : dictionary == "english" ? "水杉IME-英文用户词库.txt"
-                                                           : "水杉IME-快捷短语用户词库.txt";
+                                 : dictionary == "english" ? "菠萝IME-英文用户词库.txt"
+                                                           : "菠萝IME-快捷短语用户词库.txt";
 
     const std::string path = user_dictionary::default_user_db_path();
     if (!std::filesystem::exists(path))
@@ -1073,7 +1073,7 @@ json::object ExportLatin()
                 << '\n';
     json::object result = Result(true, "已导出 " + std::to_string(words.size()) + " 条用户字母词");
     result["content"] = content.str();
-    result["filename"] = "水杉IME-字母词用户词库.txt";
+    result["filename"] = "菠萝IME-字母词用户词库.txt";
     result["entryCount"] = words.size();
     return result;
 }

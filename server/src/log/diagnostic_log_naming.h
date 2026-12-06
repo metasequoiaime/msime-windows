@@ -10,7 +10,7 @@
 namespace DiagnosticLogNaming
 {
 // Every diagnostic file starts with this prefix.
-inline constexpr wchar_t kFilePrefix[] = L"水杉IME诊断日志-";
+inline constexpr wchar_t kFilePrefix[] = L"菠萝IME诊断日志-";
 
 // One channel per settings switch, so a user who only needs the TSF trace does
 // not have to hand over the Server trace as well.

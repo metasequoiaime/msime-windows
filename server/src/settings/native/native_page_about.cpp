@@ -424,7 +424,7 @@ void ShowUpdateDialog(PageContext &context, const Version &latest, const std::st
     HostServices *host = &context.host;
     auto column = std::make_shared<Column>(0.0f);
     column->Add(MakeLabel(L"发现新版本", DocStyle(16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextRole::Primary));
-    auto message = MakeLabel(L"水杉 IME v" + Widen(latest.display) + L" 已发布，是否前往下载？",
+    auto message = MakeLabel(L"菠萝 IME v" + Widen(latest.display) + L" 已发布，是否前往下载？",
                              DocStyle(13.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.65f, true), TextRole::Muted);
     message->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
     column->Add(message);
@@ -694,8 +694,7 @@ VisualPtr BuildAboutPage(PageContext &context)
     // .about-hero: mark, then eyebrow / title / text, gap 20px. The eyebrow is uppercased.
     auto heroRow = std::make_shared<Row>(20.0f);
     heroRow->Add(std::make_shared<AboutMark>());
-    heroRow->Add(MakeDocumentHero(L"METASEQUOIA IME", L"水杉 IME", L"为现代 Windows 桌面体验打造的开放中文输入法。"),
-                 1.0f);
+    heroRow->Add(MakeDocumentHero(L"BOLOU IME", L"菠萝 IME", L"为现代 Windows 桌面体验打造的开放中文输入法。"), 1.0f);
     page.AddRaw(std::make_shared<PaddedSection>(heroRow, Thickness{28.0f, 26.0f, 28.0f, 26.0f}));
 
     // .about-links: no vertical padding, rows of 66px.

@@ -34,7 +34,7 @@ constexpr LANGID kTipLangId = 0x0804;
 constexpr wchar_t kTipProfileKey[] = L"SOFTWARE\\Microsoft\\CTF\\TIP\\{E3062E9A-D834-4637-8958-ED8CFA427D01}"
                                      L"\\LanguageProfile\\0x00000804\\{4D59B1B4-D503-44AE-9259-BAD9BB2778AB}";
 // TEXTSERVICE_DESC in windows/src/Register/Register.cpp, used only if the profile has no Description to keep.
-constexpr wchar_t kProductName[] = L"Metasequoia 水杉输入法";
+constexpr wchar_t kProductName[] = L"菠萝输入法";
 // TEXTSERVICE_STABLE_ICON_FILE in windows/src/Register/Register.cpp, installed by msime_setup.iss.
 constexpr wchar_t kInstalledIconFile[] = L"MetasequoiaImeTip.ico";
 constexpr wchar_t kStoredPrefix[] = L"MetasequoiaImeTip-";
@@ -316,7 +316,7 @@ std::string DescribeExitCode(DWORD code)
     case RecordFailed:
         return "无法写入设置，请确认在弹出的授权窗口中选择了「是」。";
     case NotRegistered:
-        return "水杉输入法没有在系统中注册，请重新安装输入法。";
+        return "菠萝输入法没有在系统中注册，请重新安装输入法。";
     case BadIcon:
         return "图标文件无效或过大。";
     case NotInstalled:
@@ -530,8 +530,8 @@ bool RenderFrame(IWICImagingFactory *factory, IWICBitmapSource *source, UINT wid
 const std::vector<Builtin> &Builtins()
 {
     static const std::vector<Builtin> builtins = {
-        {kDefaultChoice, L"水杉（默认）", L"profile-icons/default.ico"},
-        {"logo-v2", L"水杉 v2", L"profile-icons/logo-v2.ico"},
+        {kDefaultChoice, L"菠萝（默认）", L"profile-icons/default.ico"},
+        {"logo-v2", L"菠萝 v2", L"profile-icons/logo-v2.ico"},
     };
     return builtins;
 }

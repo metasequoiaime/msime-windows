@@ -365,7 +365,7 @@ bool StartWatchdog(std::string &message)
         info.nShow = SW_SHOWNORMAL;
         if (!ShellExecuteExW(&info))
         {
-            message = "启动输入法失败" + ErrorSuffix(GetLastError()) + "，请手动启动水杉输入法。";
+            message = "启动输入法失败" + ErrorSuffix(GetLastError()) + "，请手动启动菠萝输入法。";
             return false;
         }
         if (info.hProcess)
@@ -374,7 +374,7 @@ bool StartWatchdog(std::string &message)
     std::string wait_message;
     if (!WaitForServerToStart(server_image, kProcessExitTimeoutMs, wait_message))
     {
-        message = "输入法后台没有启动，请手动启动水杉输入法。";
+        message = "输入法后台没有启动，请手动启动菠萝输入法。";
         return false;
     }
     return true;
@@ -600,7 +600,7 @@ bool ParseManifest(const std::string &text, std::vector<ManifestItem> &items, st
     const boost::json::value *list = object.if_contains("items");
     if (!format || !format->is_string() || std::string(format->as_string()) != kFormat)
     {
-        message = "不是水杉用户数据备份。";
+        message = "不是菠萝用户数据备份。";
         return false;
     }
     if (!version || !version->is_int64() || version->as_int64() != kFormatVersion)
@@ -1749,7 +1749,7 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
             // A stop without a matching start leaves the input method down; that
             // must never be reported as a successful import.
             start_ok = false;
-            start_message = "导入后无法重新启动输入法，请手动启动水杉输入法。";
+            start_message = "导入后无法重新启动输入法，请手动启动菠萝输入法。";
         }
         else
         {
@@ -1766,7 +1766,7 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
     }
 
     if (!start_ok)
-        failures.push_back(start_message.empty() ? "输入法未自动启动，请手动启动水杉输入法。" : start_message);
+        failures.push_back(start_message.empty() ? "输入法未自动启动，请手动启动菠萝输入法。" : start_message);
     message = "导入未完全成功：";
     for (std::size_t index = 0; index < failures.size(); ++index)
     {

@@ -162,16 +162,16 @@ bool SetAsDefault(std::string &error)
     }
     else if (!before.enabled && !install(kProfileId, 0))
     {
-        error = IsTipRegistered() ? "无法把水杉输入法加入键盘列表，请先在系统设置中添加中文（简体）语言。"
-                                  : "水杉输入法没有在系统中注册，请重新安装输入法。";
+        error = IsTipRegistered() ? "无法把菠萝输入法加入键盘列表，请先在系统设置中添加中文（简体）语言。"
+                                  : "菠萝输入法没有在系统中注册，请重新安装输入法。";
     }
     else if (!set_default(kProfileId, 0))
     {
-        error = "系统拒绝了设置默认输入法的请求，请在系统设置中手动把水杉输入法移到第一位。";
+        error = "系统拒绝了设置默认输入法的请求，请在系统设置中手动把菠萝输入法移到第一位。";
     }
     else if (!QueryStatus().is_default)
     {
-        error = "系统没有应用这项设置，请在系统设置中手动把水杉输入法移到第一位。";
+        error = "系统没有应用这项设置，请在系统设置中手动把菠萝输入法移到第一位。";
     }
     else
     {
