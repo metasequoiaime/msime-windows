@@ -161,53 +161,6 @@ TEST_CASE(candidate_frame_signature_keeps_length_prefixed_candidate_identity)
     REQUIRE(CandidateFrameSignature(L"", {ab, c}, 10, 20, page) != CandidateFrameSignature(L"", {a, bc}, 10, 20, page));
 }
 
-TEST_CASE(fixed_position_candidates_get_pin_badge_visible_in_both_backends)
-{
-    CandidateViewItem item;
-    item.text = "你好";
-    item.badge = " cloud";
-    item.fixed_position = true;
-    ApplyFixedPositionBadge(item, true, "paperclip");
-    // 追加而非覆盖：徽标并存时顺序稳定；候选串里固定词条整体落在蓝色 span 内。
-    REQUIRE_EQ(item.badge, std::string(" cloud \xF0\x9F\x93\x8E"));
-    REQUIRE_EQ(CandidateViewHtml(item),
-               std::string("<span style=\"color:#379AD3\">你好 cloud \xF0\x9F\x93\x8E</span>"));
-
-    // 样式枚举逐个映射，存储的是名字而不是字面 emoji
-    CandidateViewItem pinned;
-    pinned.text = "钉";
-    pinned.fixed_position = true;
-    ApplyFixedPositionBadge(pinned, true, "pushpin");
-    REQUIRE_EQ(pinned.badge, std::string(" \xF0\x9F\x93\x8C"));
-    CandidateViewItem dotted;
-    dotted.text = "点";
-    dotted.fixed_position = true;
-    ApplyFixedPositionBadge(dotted, true, "dot");
-    REQUIRE_EQ(dotted.badge, std::string(" \xE2\x97\x8F"));
-
-    // 开关关闭：不加徽标，但整条仍走蓝色 span（固定状态本身还有颜色提示）
-    CandidateViewItem hidden;
-    hidden.text = "你好";
-    hidden.fixed_position = true;
-    ApplyFixedPositionBadge(hidden, false, "paperclip");
-    REQUIRE(hidden.badge.empty());
-    REQUIRE_EQ(CandidateViewHtml(hidden), std::string("<span style=\"color:#379AD3\">你好</span>"));
-
-    // 未列入白名单的样式不加徽标，手改 TOML 写错也不会渲染出畸形标记
-    CandidateViewItem bogus;
-    bogus.text = "你好";
-    bogus.fixed_position = true;
-    ApplyFixedPositionBadge(bogus, true, "smiley");
-    REQUIRE(bogus.badge.empty());
-
-    // 未固定的词条不加徽标。
-    CandidateViewItem plain;
-    plain.text = "世界";
-    ApplyFixedPositionBadge(plain, true, "paperclip");
-    REQUIRE(plain.badge.empty());
-    REQUIRE_EQ(CandidateViewHtml(plain), std::string("世界"));
-}
-
 TEST_CASE(ai_suggestion_badge_switches_between_robot_and_whale)
 {
     // 出厂默认是 🤖：与改动前的硬编码值逐字节一致，升级不改变默认观感。
@@ -236,14 +189,6 @@ TEST_CASE(ai_suggestion_badge_switches_between_robot_and_whale)
     robot.badge = AiSuggestionBadge("robot");
     REQUIRE_EQ(robot.badge, std::string(" \xF0\x9F\xA4\x96"));
     REQUIRE_EQ(CandidateViewHtml(robot), std::string("联想 \xF0\x9F\xA4\x96"));
-
-    // AI 徽标是覆盖而非追加：同一词条既固定又是 AI 候选时，两个徽标并存且各占一段。
-    CandidateViewItem both;
-    both.text = "联想";
-    both.fixed_position = true;
-    both.badge = AiSuggestionBadge("whale");
-    ApplyFixedPositionBadge(both, true, "paperclip");
-    REQUIRE_EQ(both.badge, std::string(" \xF0\x9F\x90\xB3 \xF0\x9F\x93\x8E"));
 }
 
 TEST_CASE(candidate_phonetic_is_drawn_before_the_translation)

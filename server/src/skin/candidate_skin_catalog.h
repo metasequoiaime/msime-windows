@@ -38,6 +38,10 @@ struct CandidateColors
     // 而没写这两项时跟随 selected_translation。
     std::string selectedTranslationPos;
     std::string selectedTranslationSeparator;
+    // 固定候选的字色，只管候选字，辅助码和翻译不变。pinned_text 不写就用 accent；
+    // selected_pinned_text 是选中行的，不写先用选中行字色，再没有就用 pinned_text。
+    std::string pinnedText;
+    std::string selectedPinnedText;
     std::string selectedBar;
     std::string preeditBackground;
     std::string preeditDivider;

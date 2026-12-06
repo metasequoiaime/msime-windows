@@ -702,8 +702,12 @@ void CandidateList::Render(DeviceResources &deviceResources)
         const D2D1_COLOR_F &labelColor = highlighted && appearance_.rowLabelSelected.a > 0.001f
                                              ? appearance_.rowLabelSelected
                                              : appearance_.labelColor;
-        const D2D1_COLOR_F &textColor =
-            highlighted && appearance_.rowTextSelected.a > 0.001f ? appearance_.rowTextSelected : appearance_.textColor;
+        D2D1_COLOR_F textColor =
+            item.pinned && appearance_.pinnedTextColor.a > 0.001f ? appearance_.pinnedTextColor : appearance_.textColor;
+        if (highlighted && item.pinned && appearance_.rowPinnedTextSelected.a > 0.001f)
+            textColor = appearance_.rowPinnedTextSelected;
+        else if (highlighted && appearance_.rowTextSelected.a > 0.001f)
+            textColor = appearance_.rowTextSelected;
         ID2D1SolidColorBrush *labelBrush = deviceResources.GetSolidColorBrush(labelColor);
         ID2D1SolidColorBrush *textBrush = deviceResources.GetSolidColorBrush(textColor);
         // 辅助码与翻译在 CSS 里都是 .text 的子节点（.cand-content / .cand-translation），

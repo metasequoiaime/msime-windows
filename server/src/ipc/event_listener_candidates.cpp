@@ -274,8 +274,6 @@ std::string BuildCurrentCandidatePage()
     wubi_hint_context.translation_page = translation_page;
 
     // 组页时读一次徽标配置，循环内不再逐条查
-    const bool show_fixed_badge = GetConfiguredCandidateFixedBadge();
-    const std::string fixed_badge_style = GetConfiguredCandidateFixedBadgeStyle();
     // AI 联想候选的来源徽标随配置切换（🤖 / 🐳），同样每次组页解析一次。
     const std::string ai_badge = AiSuggestionBadge(GetConfiguredCandidateAiBadgeStyle());
     const bool show_sentence_source_badge = GetConfiguredAssocSentenceSourceBadge();
@@ -388,7 +386,6 @@ std::string BuildCurrentCandidatePage()
                 view.badge = collocation_badge;
         }
         view.fixed_position = item.fixed_position > 0;
-        ApplyFixedPositionBadge(view, show_fixed_badge, fixed_badge_style);
         std::string raw_translation;
         bool dictionary_translation = false;
         EnglishIme::TranslationQuery translation_query;

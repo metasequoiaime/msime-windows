@@ -323,6 +323,8 @@ bool ReadColors(const toml::table *table, CandidateColors &out)
         !ReadCssColor(*table, "selected_translation", out.selectedTranslation) ||
         !ReadCssColor(*table, "selected_translation_pos", out.selectedTranslationPos) ||
         !ReadCssColor(*table, "selected_translation_separator", out.selectedTranslationSeparator) ||
+        !ReadCssColor(*table, "pinned_text", out.pinnedText) ||
+        !ReadCssColor(*table, "selected_pinned_text", out.selectedPinnedText) ||
         !ReadCssColor(*table, "selected_bar", out.selectedBar) ||
         !ReadCssColor(*table, "preedit_background", out.preeditBackground) ||
         !ReadCssColor(*table, "preedit_divider", out.preeditDivider) ||

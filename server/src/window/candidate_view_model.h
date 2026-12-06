@@ -13,7 +13,7 @@ struct CandidateViewItem
 {
     std::string text;
     std::string annotation;
-    // 来源/状态徽标（☁️/🤖、固定排位 📎）。纯展示字段：D2D 候选窗把 text+badge 拼起来画。
+    // 来源/状态徽标（☁️/🤖）。纯展示字段：D2D 候选窗把 text+badge 拼起来画。
     // page_words 与上屏内容不含徽标。
     std::string badge;
     std::string translation;
@@ -96,25 +96,8 @@ inline std::string EscapeCandidateViewHtml(const std::string &text)
     return result;
 }
 
-// 固定排位的词条补固定徽标：D2D 候选窗原本不显示任何固定标记。复用 badge 的既有展示
-// 路径而非新增字段——D2D 拼 text+badge，CandidateViewHtml 生成的候选串同样带上它。
-// show/style 由调用方从配置求值后传入：本头是纯展示层，不读配置。样式默认 📎 而非 📌——
-// 实心红钉在蓝底词条上像贴了张贴纸，回形针同样是「固定」语义但安静得多。
-// 未列出的样式不加徽标，与配置层白名单同宽，手改 TOML 写错也不会渲染出畸形标记。
-inline void ApplyFixedPositionBadge(CandidateViewItem &view, bool show, const std::string &style)
-{
-    if (!view.fixed_position || !show)
-        return;
-    if (style == "pushpin")
-        view.badge += " \xF0\x9F\x93\x8C"; // 📌
-    else if (style == "dot")
-        view.badge += " \xE2\x97\x8F"; // ●
-    else if (style == "paperclip")
-        view.badge += " \xF0\x9F\x93\x8E"; // 📎
-}
-
-// AI 联想候选的来源徽标：与固定排位徽标走同一条展示路径（badge 字段），同样是纯展示字段。
-// 出厂默认 🤖（机器人头），可切到 🐳。设计取舍与固定排位徽标一致：存枚举名而不是字面
+// AI 联想候选的来源徽标（badge 字段），纯展示字段。
+// 出厂默认 🤖（机器人头），可切到 🐳。存枚举名而不是字面
 // emoji，TOML/日志/diff 里不出现图形字符。样式到字形的映射只有这一张表，配置层白名单
 // IsValidCandidateAiBadgeStyle 也查它，新增样式只改这里，两边不会漂移。
 // 未知样式返回 nullptr。
@@ -161,6 +144,7 @@ inline std::string CandidateTranslationHtml(const std::string &translation)
 inline std::string CandidateViewHtml(const CandidateViewItem &item)
 {
     std::string html = EscapeCandidateViewHtml(item.text + item.annotation + item.badge);
+    // 固定状态只有这里带进页签名，删了的话固定之后候选窗可能不重画。
     if (item.fixed_position)
         html = "<span style=\"color:#379AD3\">" + html + "</span>";
     if (!item.phonetic.empty())
