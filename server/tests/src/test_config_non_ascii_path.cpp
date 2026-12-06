@@ -9,11 +9,14 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <thread>
 
 namespace
 {
@@ -454,6 +457,95 @@ TEST_CASE(config_reload_uses_periodic_hash_after_a_missed_notification)
         REQUIRE(ReloadImeConfigIfChanged());
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Zhuyin);
         REQUIRE(!ReloadImeConfigIfChanged());
+    }
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_reload_serializes_concurrent_pollers_during_replacement)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"reload-concurrent-pollers";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    const fs::path replacement = data_dir / L"config.next.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+
+        constexpr int rounds = 12;
+        std::atomic<int> ready{0};
+        std::atomic<int> reloads{0};
+        std::atomic<int> writer_error{0};
+        std::atomic<bool> start{false};
+        std::atomic<bool> stop{false};
+        auto poll = [&] {
+            ready.fetch_add(1);
+            while (!start.load())
+                std::this_thread::yield();
+            while (!stop.load())
+            {
+                if (ReloadImeConfigIfChanged())
+                    reloads.fetch_add(1);
+                else
+                    Sleep(1);
+            }
+        };
+        std::thread first(poll);
+        std::thread second(poll);
+        std::thread writer([&] {
+            while (ready.load() != 2)
+                std::this_thread::yield();
+            start.store(true);
+            for (int round = 0; round < rounds; ++round)
+            {
+                const char *schema = round % 2 == 0 ? "zhuyin" : "quanpin";
+                {
+                    std::ofstream output(replacement, std::ios::binary | std::ios::trunc);
+                    output << "[input]\nschema = \"" << schema << "\"\n";
+                    if (!output)
+                    {
+                        writer_error.store(1);
+                        break;
+                    }
+                }
+                bool replaced = false;
+                for (int attempt = 0; attempt < 1000 && !replaced; ++attempt)
+                {
+                    replaced = MoveFileExW(replacement.c_str(), config_path.c_str(),
+                                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+                    if (!replaced)
+                        Sleep(1);
+                }
+                if (!replaced)
+                {
+                    writer_error.store(2);
+                    break;
+                }
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                while (reloads.load() < round + 1 && std::chrono::steady_clock::now() < deadline)
+                    Sleep(1);
+                if (reloads.load() < round + 1)
+                {
+                    writer_error.store(3);
+                    break;
+                }
+            }
+            Sleep(50);
+            stop.store(true);
+        });
+        writer.join();
+        first.join();
+        second.join();
+        REQUIRE_EQ(writer_error.load(), 0);
+        REQUIRE_EQ(reloads.load(), rounds);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
     }
     fs::remove_all(unique_root, ec);
 }

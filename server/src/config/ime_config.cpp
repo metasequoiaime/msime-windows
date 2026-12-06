@@ -564,6 +564,7 @@ void RememberProviderStoreWriteTime()
     g_provider_store_seen = true;
 }
 
+#ifdef MSIME_CONFIG_TEST_HOOKS
 void SimulateMissedConfigNotificationForTesting()
 {
     std::lock_guard lock(g_config_state_mutex);
@@ -571,6 +572,7 @@ void SimulateMissedConfigNotificationForTesting()
     g_config_last_identity = ReadConfigFileIdentity(g_config_path);
     g_next_config_hash_check = {};
 }
+#endif
 } // namespace ime_config_detail
 
 namespace

@@ -20,8 +20,10 @@
 
 namespace ime_config_detail
 {
+#ifdef MSIME_CONFIG_TEST_HOOKS
 // Simulate a missed directory event without waiting for the periodic hash deadline.
 void SimulateMissedConfigNotificationForTesting();
+#endif
 
 constexpr int kCandidateFontSizeMin = 12;
 constexpr int kCandidateFontSizeMax = 32;
