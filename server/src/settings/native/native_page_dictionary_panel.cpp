@@ -1681,8 +1681,8 @@ void DictionaryPanel::FinishImport()
     else if (batch_->ok_files == 0)
         text = std::to_wstring(files) + L" 个文件导入失败：" + described();
     else if (batch_->failed_files > 0)
-        text = std::to_wstring(files) + L" 个文件中有 " + std::to_wstring(batch_->ok_files) +
-               L" 个导入完成，" + std::to_wstring(batch_->failed_files) + L" 个文件失败：" + described();
+        text = std::to_wstring(files) + L" 个文件中有 " + std::to_wstring(batch_->ok_files) + L" 个导入完成，" +
+               std::to_wstring(batch_->failed_files) + L" 个文件失败：" + described();
     else
     {
         text = std::to_wstring(files) + L" 个文件导入完成，共导入 " + std::to_wstring(batch_->imported) + L" 条";
