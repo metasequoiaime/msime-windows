@@ -1559,6 +1559,9 @@ void DictionaryPanel::Import(const std::string &action)
         context_.host.ShowToast(L"正在导入词库，请稍候", true);
         return;
     }
+    // 先定下这次导入的目标词库：文件对话框是模态的，但配置变更仍可能在它打开期间到达，
+    // 之后写进哪个词库必须按点下去那一刻算。
+    const std::string target = dictionary_;
     // 与改动前的对话框同一组过滤器：整库导入收 yaml，纯汉字导入只收 txt。
     const bool allowYaml = kind_ == Kind::Dictionary && action == "import";
     const wchar_t *filterName = allowYaml ? L"词库文件 (*.txt;*.yaml;*.yml)" : L"文本文件 (*.txt)";
@@ -1568,7 +1571,7 @@ void DictionaryPanel::Import(const std::string &action)
         files.emplace_back(path);
     if (files.empty())
         return;
-    StartImportBatch(action, dictionary_, std::move(files), {}, {});
+    StartImportBatch(action, target, std::move(files), {}, {});
 }
 
 void DictionaryPanel::ImportForeign(const std::string &format, const std::string &name)
@@ -1615,7 +1618,6 @@ void DictionaryPanel::AdvanceImport()
     while (batch_->next < batch_->files.size())
     {
         const std::filesystem::path &path = batch_->files[batch_->next];
-        const std::wstring name = path.filename().wstring();
         if (batch_->action == "importForeign")
         {
             // 外国词库只传路径：服务端自己读、自己开事务，面板不解析格式。
@@ -1634,14 +1636,14 @@ void DictionaryPanel::AdvanceImport()
             // 单选时说的还是改动前那句（不带文件名），多选才需要点名是哪个文件。
             batch_->message = L"读取文件失败";
             if (batch_->problems.size() < 2)
-                batch_->problems.push_back(name + L"：读取文件失败");
+                batch_->problems.push_back(path.filename().wstring() + L"：读取文件失败");
         }
         else if (Trim(*content).empty())
         {
             ++batch_->failed_files;
             batch_->message = L"文件内容为空";
             if (batch_->problems.size() < 2)
-                batch_->problems.push_back(name + L"：文件内容为空");
+                batch_->problems.push_back(path.filename().wstring() + L"：文件内容为空");
         }
         else
         {
@@ -1660,11 +1662,6 @@ void DictionaryPanel::FinishImport()
     if (!batch_)
         return;
     const size_t files = batch_->files.size();
-    if (files == 0)
-    {
-        batch_.reset();
-        return;
-    }
     const auto described = [this]() {
         std::wstring joined;
         for (size_t i = 0; i < batch_->problems.size(); ++i)
@@ -1706,14 +1703,19 @@ void DictionaryPanel::FinishImport()
             text += L"…";
     }
     // 有文件或条目失败就不是全绿：部分成功也不该报成成功。
-    context_.host.ShowToast(text, batch_->failed_files == 0 && batch_->failed_entries == 0);
-    // 快捷短语用模态框编辑，导入完先关掉再刷新，和改动前的顺序一致。
-    if (kind_ == Kind::Quick && dialogOpen_)
+    const bool success = batch_->failed_files == 0 && batch_->failed_entries == 0;
+    // 批次进行中用户切了词库：点名词库，否则「全拼不合法」不知道说的是哪一个。
+    if (kind_ == Kind::Dictionary && batch_->dictionary != dictionary_)
+        text = DictionaryLabel(batch_->dictionary) + L"：" + text;
+    context_.host.ShowToast(text, success);
+    // 快捷短语用模态框编辑：只在导入成功时关，失败就留着用户还没保存的内容。
+    if (success && kind_ == Kind::Quick && dialogOpen_)
     {
         dialogOpen_ = false;
         context_.host.CloseModal();
     }
-    if (batch_->dictionary == dictionary_)
+    // 一个文件都没进去时不刷新：改动前导入失败也不发 query，刷了只是多一次往返。
+    if (batch_->ok_files > 0 && batch_->dictionary == dictionary_)
         RefreshQuery(batch_->action);
     batch_.reset();
 }

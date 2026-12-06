@@ -1050,10 +1050,15 @@ TEST_CASE(ForeignImportDropsTheNameWhenSeveralFilesArePicked)
 
     const auto first = harness.WriteImportFile(L"rime-a.txt", "");
     const auto second = harness.WriteImportFile(L"rime-b.txt", "");
-    harness.QueuePick({first, second, harness.WriteImportFile(L"rime-c.txt", "")});
+    const auto third = harness.WriteImportFile(L"rime-c.txt", "");
+    harness.QueuePick({first, second, third});
     // 种子页没有选中来源时首屏不发查询，所以只数「这次导入新增了几条请求」。
     const size_t before = harness.Queries().size();
     harness.Panel().ImportForeign("rime", "文学");
+
+    // 外国词库按格式过滤，页面只给主过滤器，兜底项由壳统一补。
+    REQUIRE_EQ(harness.Host().filters.back().first, std::wstring(L"Rime 词库 (*.txt;*.yaml)"));
+    REQUIRE_EQ(harness.Host().filters.back().second, std::wstring(L"*.txt;*.yaml;*.yml"));
 
     auto sent = harness.Queries();
     REQUIRE_EQ(sent.size(), before + 1);
@@ -1069,6 +1074,19 @@ TEST_CASE(ForeignImportDropsTheNameWhenSeveralFilesArePicked)
     REQUIRE_EQ(sent.back().at("path").get<std::string>(), test::Utf8(second));
     REQUIRE(!sent.back().contains("name"));
 
+    harness.Respond(sent.back(),
+                    Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}, {"sourceName", "rime-b"}});
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), before + 3);
+    REQUIRE_EQ(sent.back().at("path").get<std::string>(), test::Utf8(third));
+
+    harness.Respond(sent.back(),
+                    Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}, {"sourceName", "rime-c"}});
+    // 结束提示得列出这一批新建的三个来源，否则用户不知道多选换来了哪几个词库。
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"新建词库：rime-a、rime-b、rime-c") != std::wstring::npos);
+    REQUIRE(harness.Host().toasts.back().second);
+
     // 单选时名称还在：用户填的来源名要跟着这个文件一起进库。
     PanelHarness single(DictionaryPanel::Kind::Seed);
     single.Build();
@@ -1078,4 +1096,44 @@ TEST_CASE(ForeignImportDropsTheNameWhenSeveralFilesArePicked)
     const auto singleSent = single.Queries();
     REQUIRE_EQ(singleSent.size(), size_t{1});
     REQUIRE_EQ(singleSent.back().at("name").get<std::string>(), std::string("文学"));
+}
+
+// 空文件在前端就判掉，不占一次往返：它只记一笔失败，后面的文件照常提交。
+TEST_CASE(EmptyFileIsSkippedWithoutARequest)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick({harness.WriteImportFile(L"empty.txt", ""), harness.WriteImportFile(L"ok.txt", "词戊 500\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+
+    auto sent = harness.Queries();
+    // 首屏 query 之后第一个请求就是第二个文件：空文件没发请求。
+    REQUIRE_EQ(sent.size(), size_t{2});
+    REQUIRE_EQ(sent.at(1).at("content").get<std::string>(), std::string("词戊 500\n"));
+
+    harness.Respond(sent.at(1), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"empty.txt") != std::wstring::npos);
+    REQUIRE(summary.find(L"1 个文件失败") != std::wstring::npos);
+    REQUIRE(!harness.Host().toasts.back().second);
+}
+
+// 批次进行中用户切了词库：收尾提示得点名是哪个词库，否则「全拼不合法」不知道说的是谁。
+TEST_CASE(ImportBatchNamesTheDictionaryWhenTheUserSwitched)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick({harness.WriteImportFile(L"a.txt", "词甲 100\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+    const auto sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{2});
+
+    harness.Panel().SetDictionary("wubi");
+    harness.Respond(sent.at(1), Json{{"ok", false}, {"message", "全拼不合法"}});
+    REQUIRE_EQ(harness.Host().toasts.back().first, std::wstring(L"全拼词库：全拼不合法"));
+    REQUIRE(!harness.Host().toasts.back().second);
 }

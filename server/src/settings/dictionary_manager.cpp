@@ -610,7 +610,14 @@ bool InsertChineseWord(sqlite3 *db, const quanpin::Segments &segments, const std
 json::object SummarizeImport(int inserted, int skipped, int failed, const std::vector<std::string> &error_details)
 {
     if (inserted == 0 && skipped == 0 && failed == 0)
-        return Result(false, "文件中没有可导入的词条");
+    {
+        json::object empty = Result(false, "文件中没有可导入的词条");
+        // 字段集合不在两种响应之间变脸：面板与将来的调用方都按恒有这三个数读。
+        empty["inserted"] = 0;
+        empty["skipped"] = 0;
+        empty["failed"] = 0;
+        return empty;
+    }
 
     std::string message;
     if (inserted > 0)
