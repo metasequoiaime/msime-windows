@@ -610,6 +610,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"candidate_window_fixed_width", GetConfiguredCandidateWindowFixedWidth()},
             {"candidate_window_fixed_width_ratio", GetConfiguredCandidateWindowFixedWidthRatio()},
             {"candidate_window_fixed_height", GetConfiguredCandidateWindowFixedHeight()},
+            {"candidate_window_fixed_height_ratio", GetConfiguredCandidateWindowFixedHeightRatio()},
             {"candidate_skin", GetConfiguredCandidateSkin()},
             {"candidate_window_preedit_style", GetConfiguredCandidateWindowPreeditStyle()},
             {"candidate_window_preedit_shuangpin_quanpin", GetConfiguredCandidateWindowPreeditShuangpinQuanpin()},
@@ -940,6 +941,12 @@ bool ApplyConfigUpdate(const json::object &data)
     }
     if (path == "appearance.candidate_window_fixed_height")
         return SetConfiguredCandidateWindowFixedHeight(json::value_to<bool>(data.at("value")));
+    if (path == "appearance.candidate_window_fixed_height_ratio")
+    {
+        const json::value &value = data.at("value");
+        const double ratio = value.is_double() ? value.as_double() : static_cast<double>(value.as_int64());
+        return SetConfiguredCandidateWindowFixedHeightRatio(ratio);
+    }
     if (path == "appearance.candidate_skin")
         return SetConfiguredCandidateSkin(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.candidate_window_preedit_style")

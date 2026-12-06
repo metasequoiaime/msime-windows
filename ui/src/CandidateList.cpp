@@ -192,6 +192,23 @@ size_t CandidateList::CountItemsOnFirstLine() const
     return count;
 }
 
+size_t CandidateList::CountItemsEndingAbove(float bottom) const
+{
+    if (itemGeometry_.size() != items_.size() || itemGeometry_.empty())
+        return items_.size();
+    // 半个 DIP 的余量吸收浮点误差，不能因此把刚好放下的最后一行算成放不下。
+    const float limit = bottom - bounds_.y + 0.5f;
+    size_t count = 0;
+    while (count < itemGeometry_.size())
+    {
+        const RectF &bounds = itemGeometry_[count].bounds;
+        if (bounds.y + bounds.height > limit)
+            break;
+        ++count;
+    }
+    return count;
+}
+
 void CandidateList::TruncateItems(size_t count)
 {
     if (count >= items_.size())

@@ -256,24 +256,29 @@ double GetConfiguredCandidateWindowFixedWidthRatio()
     return g_candidate_window_fixed_width_ratio;
 }
 
+namespace
+{
+// 屏幕比例存千分之一精度，滑块拖出来的浮点尾巴不进配置文件。写成功后 stored 是存进去的那个值。
+bool WriteScreenRatio(const char *key, double ratio, double &stored)
+{
+    const int permille = static_cast<int>(ratio * 1000.0 + 0.5);
+    std::string text = std::to_string(permille / 1000) + "." + std::to_string(1000 + permille % 1000).substr(1);
+    while (text.size() > 3 && text.back() == '0')
+        text.pop_back();
+    if (!WriteConfiguredValue("appearance", key, text))
+        return false;
+    stored = permille / 1000.0;
+    return true;
+}
+} // namespace
+
 bool SetConfiguredCandidateWindowFixedWidthRatio(double ratio)
 {
     if (!(ratio >= kCandidateWindowFixedWidthRatioMin && ratio <= kCandidateWindowFixedWidthRatioMax))
     {
         return false;
     }
-    // 存千分之一精度，滑块拖出来的浮点尾巴不进配置文件。
-    const int permille = static_cast<int>(ratio * 1000.0 + 0.5);
-    ratio = permille / 1000.0;
-    std::string text = std::to_string(permille / 1000) + "." + std::to_string(1000 + permille % 1000).substr(1);
-    while (text.size() > 3 && text.back() == '0')
-        text.pop_back();
-    if (!WriteConfiguredValue("appearance", "candidate_window_fixed_width_ratio", text))
-    {
-        return false;
-    }
-    g_candidate_window_fixed_width_ratio = ratio;
-    return true;
+    return WriteScreenRatio("candidate_window_fixed_width_ratio", ratio, g_candidate_window_fixed_width_ratio);
 }
 
 bool CandidateWindowFixedWidthActive()
@@ -294,6 +299,20 @@ bool SetConfiguredCandidateWindowFixedHeight(bool enabled)
     }
     g_candidate_window_fixed_height = enabled;
     return true;
+}
+
+double GetConfiguredCandidateWindowFixedHeightRatio()
+{
+    return g_candidate_window_fixed_height_ratio;
+}
+
+bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio)
+{
+    if (!(ratio >= kCandidateWindowFixedHeightRatioMin && ratio <= kCandidateWindowFixedHeightRatioMax))
+    {
+        return false;
+    }
+    return WriteScreenRatio("candidate_window_fixed_height_ratio", ratio, g_candidate_window_fixed_height_ratio);
 }
 
 const std::string &GetConfiguredCandidateSkin()

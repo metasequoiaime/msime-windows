@@ -1571,6 +1571,59 @@ TEST_CASE(statistics_retention_defaults_forever_and_round_trips)
     fs::remove_all(unique_root, ec);
 }
 
+// 竖排固定高度的屏幕比例：两份模板都带这个键（否则升级合并时用户调过的高度会被丢弃），
+// 缺键和越界回退到默认，setter 拒绝越界、按千分之一精度落盘并在重读后保持。
+TEST_CASE(candidate_window_fixed_height_ratio_defaults_validates_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path installed_path(MSIME_DEFAULT_CONFIG_PATH);
+    const fs::path working_path =
+        installed_path.parent_path().parent_path().parent_path() / "server/assets/config/config.toml";
+    for (const fs::path &path : {installed_path, working_path})
+    {
+        std::ifstream input(path, std::ios::binary);
+        REQUIRE(static_cast<bool>(input));
+        const std::string text((std::istreambuf_iterator<char>(input)), {});
+        const auto parsed = toml::parse(text);
+        REQUIRE(parsed["appearance"]["candidate_window_fixed_height_ratio"].value<double>().has_value());
+        REQUIRE(parsed["appearance"]["candidate_window_fixed_height_ratio"].value_or(0.0) ==
+                kCandidateWindowFixedHeightRatioDefault);
+    }
+
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+        InitImeConfig();
+        REQUIRE(GetConfiguredCandidateWindowFixedHeightRatio() == kCandidateWindowFixedHeightRatioDefault);
+
+        WriteText(data_dir / L"config.toml", "[appearance]\ncandidate_window_fixed_height = true\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredCandidateWindowFixedHeightRatio() == kCandidateWindowFixedHeightRatioDefault);
+
+        WriteText(data_dir / L"config.toml", "[appearance]\ncandidate_window_fixed_height_ratio = 0.9\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredCandidateWindowFixedHeightRatio() == kCandidateWindowFixedHeightRatioDefault);
+
+        const std::string before_invalid_set = ReadText(data_dir / L"config.toml");
+        REQUIRE(!SetConfiguredCandidateWindowFixedHeightRatio(0.1));
+        REQUIRE(!SetConfiguredCandidateWindowFixedHeightRatio(0.8));
+        REQUIRE_EQ(ReadText(data_dir / L"config.toml"), before_invalid_set);
+
+        // 滑块拖出来的浮点尾巴只存千分之一精度。
+        REQUIRE(SetConfiguredCandidateWindowFixedHeightRatio(0.4251));
+        REQUIRE(ReadText(data_dir / L"config.toml").find("candidate_window_fixed_height_ratio = 0.425") !=
+                std::string::npos);
+        InitImeConfig();
+        REQUIRE(GetConfiguredCandidateWindowFixedHeightRatio() == 0.425);
+    }
+    fs::remove_all(unique_root, ec);
+}
+
 // 设置窗口驻留时长：出厂模板必须带这个键（否则升级合并时用户的选择会被丢弃），
 // 缺键和非法值回退到 off（关闭即退出），合法值能落盘并在重读后保持。
 TEST_CASE(settings_window_linger_defaults_off_and_round_trips)

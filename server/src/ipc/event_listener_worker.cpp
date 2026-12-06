@@ -1008,11 +1008,16 @@ void WorkerThread()
         case TaskType::ApplyCandidatePageSize: {
             // 界面线程重读到配置变化后发来这个任务；字形也可能一起变了，那样就按新字形换写法。
             const int pageSize = GetConfiguredCandidatePageSize();
-            // 横排固定宽度量出的各页个数只对量的那套版式成立；宽度、字号、字体或皮肤变了就作废重量。
+            // 界面量出的各页个数（横排固定宽度，或一页高过窗口上限）只对量的那套版式成立；
+            // 排列方向、宽度、字号、字体或皮肤变了就作废重量。
             static std::string fit_layout_signature;
             const std::string layout_signature = std::to_string(CandidateWindowFixedWidthActive()) + '|' +
                                                  std::to_string(GetConfiguredCandidateWindowFixedWidthRatio()) + '|' +
+                                                 GetConfiguredCandidateWindowLayout() + '|' +
+                                                 std::to_string(GetConfiguredCandidateWindowFixedHeight()) + '|' +
+                                                 std::to_string(GetConfiguredCandidateWindowFixedHeightRatio()) + '|' +
                                                  std::to_string(GetConfiguredCandidateFontSize()) + '|' +
+                                                 std::to_string(GetConfiguredCandidateWindowPreeditFontSize()) + '|' +
                                                  GetConfiguredCandidateEnglishFont() + '|' +
                                                  GetConfiguredCandidateFont() + '|' + GetConfiguredCandidateSkin();
             const bool fit_layout_changed = fit_layout_signature != layout_signature;
@@ -1065,8 +1070,8 @@ void WorkerThread()
         case TaskType::UiCandidatePageFitted: {
             // 只认屏幕上那一版候选页的当前页：之后又按了键、翻了页或换了一批候选，这份回报就过期了，
             // 新的那一版画出来时界面会再量一次。
-            if (!CandidateWindowFixedWidthActive() || IsUiLessMode() ||
-                task.fitted_generation != PublishedCandidatePageGeneration())
+            // 回报有两种来源：横排固定宽度一行放不下，或字号太大一页高过窗口上限（任何版式都可能）。
+            if (IsUiLessMode() || task.fitted_generation != PublishedCandidatePageGeneration())
                 break;
             auto &ui = Global::candidate_ui;
             if (!ui.note_page_fit(task.fitted_page_start, task.fitted_count))

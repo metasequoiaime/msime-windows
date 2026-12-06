@@ -281,6 +281,7 @@ extern bool g_candidate_window_single_line;
 extern bool g_candidate_window_fixed_width;
 extern double g_candidate_window_fixed_width_ratio;
 extern bool g_candidate_window_fixed_height;
+extern double g_candidate_window_fixed_height_ratio;
 extern std::string g_candidate_skin;
 extern std::string g_candidate_window_preedit_style;
 extern bool g_candidate_fixed_badge;

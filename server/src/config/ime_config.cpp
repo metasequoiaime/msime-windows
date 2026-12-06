@@ -249,6 +249,7 @@ bool g_candidate_window_single_line = false;
 bool g_candidate_window_fixed_width = false;
 double g_candidate_window_fixed_width_ratio = kCandidateWindowFixedWidthRatioDefault;
 bool g_candidate_window_fixed_height = false;
+double g_candidate_window_fixed_height_ratio = kCandidateWindowFixedHeightRatioDefault;
 std::string g_candidate_skin = "fluent";
 std::string g_candidate_window_preedit_style = "pinyin";
 bool g_candidate_fixed_badge = true;
@@ -901,6 +902,14 @@ bool LoadImeConfig()
                     : kCandidateWindowFixedWidthRatioDefault;
         }
         g_candidate_window_fixed_height = tbl["appearance"]["candidate_window_fixed_height"].value_or(false);
+        {
+            const double ratio = tbl["appearance"]["candidate_window_fixed_height_ratio"].value_or(
+                kCandidateWindowFixedHeightRatioDefault);
+            g_candidate_window_fixed_height_ratio =
+                ratio >= kCandidateWindowFixedHeightRatioMin && ratio <= kCandidateWindowFixedHeightRatioMax
+                    ? ratio
+                    : kCandidateWindowFixedHeightRatioDefault;
+        }
         const std::string skin = tbl["appearance"]["candidate_skin"].value_or(std::string("fluent"));
         g_candidate_skin = IsValidCandidateSkinId(skin) ? skin : "fluent";
         {

@@ -458,16 +458,16 @@ class ColorSwatch : public msimeui::Visual
 };
 
 // ---------------------------------------------------------------------------------
-// 横排固定宽度：屏幕宽度比例滑块，类似 <input type="range"> 带 <datalist> 刻度。
+// 固定宽度 / 固定高度：屏幕比例滑块，类似 <input type="range"> 带 <datalist> 刻度。
 // 1/8–3/4 之间连续可取，靠近 1/8、1/4、3/8、1/2、5/8、3/4 这几个刻度时吸附过去；右侧读数
-// 显示比例和按设置窗口所在屏幕折算的像素宽度。拖动只更新读数，松手才写配置。
+// 显示比例和按设置窗口所在屏幕折算的像素数（宽度或高度，取决于传进来的屏幕尺寸）。拖动只更新读数，松手才写配置。
 // ---------------------------------------------------------------------------------
 class ScreenFractionSlider : public msimeui::Visual
 {
   public:
     using ChangeHandler = std::function<void(double ratio)>;
 
-    explicit ScreenFractionSlider(std::function<int()> screenWidthPx) : screenWidthPx_(std::move(screenWidthPx))
+    explicit ScreenFractionSlider(std::function<int()> screenPx) : screenPx_(std::move(screenPx))
     {
     }
 
@@ -612,7 +612,7 @@ class ScreenFractionSlider : public msimeui::Visual
     }
     static double Clamp(double ratio)
     {
-        return std::clamp(ratio, kCandidateFixedWidthMin, kCandidateFixedWidthMax);
+        return std::clamp(ratio, kRatioMin, kRatioMax);
     }
     RectF TrackRect() const
     {
@@ -622,7 +622,7 @@ class ScreenFractionSlider : public msimeui::Visual
     float XForValue(double ratio) const
     {
         const RectF track = TrackRect();
-        const double t = (ratio - kCandidateFixedWidthMin) / (kCandidateFixedWidthMax - kCandidateFixedWidthMin);
+        const double t = (ratio - kRatioMin) / (kRatioMax - kRatioMin);
         return track.x + track.width * static_cast<float>(std::clamp(t, 0.0, 1.0));
     }
     void UpdateFromPoint(const POINT &point)
@@ -630,10 +630,10 @@ class ScreenFractionSlider : public msimeui::Visual
         const RectF track = TrackRect();
         const PointF dip = window_->ClientPixelsToDips(point);
         const double t = std::clamp(static_cast<double>((dip.x - track.x) / track.width), 0.0, 1.0);
-        double ratio = kCandidateFixedWidthMin + t * (kCandidateFixedWidthMax - kCandidateFixedWidthMin);
+        double ratio = kRatioMin + t * (kRatioMax - kRatioMin);
         // 千分之五一档；离刻度不到 4 DIP 时吸附到刻度上。
         ratio = std::round(ratio / 0.005) * 0.005;
-        const double snap = 4.0 * (kCandidateFixedWidthMax - kCandidateFixedWidthMin) / track.width;
+        const double snap = 4.0 * (kRatioMax - kRatioMin) / track.width;
         for (const Stop &stop : Stops())
         {
             if (std::abs(stop.ratio - ratio) <= snap)
@@ -661,14 +661,15 @@ class ScreenFractionSlider : public msimeui::Visual
             swprintf_s(buffer, std::abs(percent - std::round(percent)) < 0.05 ? L"%.0f%%" : L"%.1f%%", percent);
             fraction = buffer;
         }
-        const int screen = screenWidthPx_ ? screenWidthPx_() : 0;
+        const int screen = screenPx_ ? screenPx_() : 0;
         if (screen <= 0)
             return fraction;
         return fraction + L" · " + std::to_wstring(static_cast<int>(std::lround(value_ * screen))) + L" px";
     }
 
-    static constexpr double kCandidateFixedWidthMin = 0.125;
-    static constexpr double kCandidateFixedWidthMax = 0.75;
+    // 与 ime_config.h 的 kCandidateWindowFixed{Width,Height}Ratio{Min,Max} 一致，两种固定尺寸共用同一个范围。
+    static constexpr double kRatioMin = 0.125;
+    static constexpr double kRatioMax = 0.75;
     static constexpr float kTrackWidth = 220.0f;
     static constexpr float kTrackHeight = 4.0f;
     static constexpr float kThumbRadius = 7.0f;
@@ -676,7 +677,7 @@ class ScreenFractionSlider : public msimeui::Visual
     static constexpr float kReadoutWidth = 104.0f;
     static constexpr float kHeight = 38.0f;
 
-    std::function<int()> screenWidthPx_;
+    std::function<int()> screenPx_;
     double value_ = 0.25;
     double committed_ = 0.25;
     bool dragging_ = false;
@@ -684,14 +685,25 @@ class ScreenFractionSlider : public msimeui::Visual
     ChangeHandler onCommit_;
 };
 
-// 设置窗口当前所在屏幕的宽度（物理像素）；候选窗用的是光标所在屏幕，单屏时两者一样。
+// 设置窗口当前所在屏幕工作区（不含任务栏）的宽度（物理像素）。候选窗的固定宽度按光标所在屏幕的
+// 工作区算（ComputeCandidateLayoutLimits），读数要跟它一致；单屏时两块屏是同一块。
 int SettingsMonitorWidthPx(HWND hwnd)
 {
     HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
     if (!monitor || !GetMonitorInfoW(monitor, &info))
-        return GetSystemMetrics(SM_CXSCREEN);
-    return info.rcMonitor.right - info.rcMonitor.left;
+        return GetSystemMetrics(SM_CXFULLSCREEN);
+    return info.rcWork.right - info.rcWork.left;
+}
+
+// 同上，工作区高度（物理像素）。
+int SettingsMonitorHeightPx(HWND hwnd)
+{
+    HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    if (!monitor || !GetMonitorInfoW(monitor, &info))
+        return GetSystemMetrics(SM_CYFULLSCREEN);
+    return info.rcWork.bottom - info.rcWork.top;
 }
 
 std::shared_ptr<Dropdown> SurfaceThemeDropdown(PageContext &context, const char *path)
@@ -962,10 +974,22 @@ VisualPtr BuildAppearancePage(PageContext &context)
         rows->Add(widthRowHideable);
 
         auto fixedHeightRow = std::make_shared<Hideable>(
-            withDivider(MakeRow(L"固定高度", L"候选窗口始终保持放得下每页候选项数量的高度，候选少时下方留空",
+            withDivider(MakeRow(L"固定高度",
+                                L"候选窗口高度固定为屏幕高度的一定比例，候选少时下方留空，放不下的候选移到下一页",
                                 BindToggle(context, "appearance.candidate_window_fixed_height"))),
             false);
         rows->Add(fixedHeightRow);
+
+        auto heightSlider =
+            std::make_shared<ScreenFractionSlider>([host]() { return SettingsMonitorHeightPx(host->Hwnd()); });
+        heightSlider->SetOnCommit(
+            [model](double ratio) { model->Update("appearance.candidate_window_fixed_height_ratio", ratio); });
+        // 与「窗口宽度」一样，算作「固定高度」的一部分。
+        auto heightRow = MakeRow(L"窗口高度", L"占当前屏幕高度的比例，靠近刻度时自动吸附", heightSlider);
+        heightRow->SetMinHeight(48.0f);
+        heightRow->SetMargin({0.0f, 6.0f, 0.0f, 4.0f});
+        auto heightRowHideable = std::make_shared<Hideable>(heightRow, false);
+        rows->Add(heightRowHideable);
         page.AddSection(rows);
 
         context.OnConfig([model, weakSingle = std::weak_ptr<Hideable>(singleLineRow),
@@ -973,10 +997,14 @@ VisualPtr BuildAppearancePage(PageContext &context)
                           weakFixedWidth = std::weak_ptr<Hideable>(fixedWidthRow),
                           weakWidth = std::weak_ptr<Hideable>(widthRowHideable),
                           weakSlider = std::weak_ptr<ScreenFractionSlider>(slider),
-                          weakFixedHeight = std::weak_ptr<Hideable>(fixedHeightRow)]() {
+                          weakFixedHeight = std::weak_ptr<Hideable>(fixedHeightRow),
+                          weakHeight = std::weak_ptr<Hideable>(heightRowHideable),
+                          weakHeightSlider = std::weak_ptr<ScreenFractionSlider>(heightSlider)]() {
             const bool horizontal = model->GetString("appearance.candidate_window_layout", "vertical") == "horizontal";
             const bool fixedWidth = model->GetBool("appearance.candidate_window_fixed_width", false);
             const double ratio = model->GetNumber("appearance.candidate_window_fixed_width_ratio", 0.25);
+            const bool fixedHeight = model->GetBool("appearance.candidate_window_fixed_height", false);
+            const double heightRatio = model->GetNumber("appearance.candidate_window_fixed_height_ratio", 0.375);
             if (auto row = weakSingle.lock())
                 row->SetVisible(horizontal);
             // 固定宽度下宽度已经定死，强制单行不起作用。
@@ -993,6 +1021,13 @@ VisualPtr BuildAppearancePage(PageContext &context)
             }
             if (auto row = weakFixedHeight.lock())
                 row->SetVisible(!horizontal);
+            if (auto row = weakHeight.lock())
+                row->SetVisible(!horizontal && fixedHeight);
+            if (auto control = weakHeightSlider.lock())
+            {
+                control->SetCommitted(heightRatio);
+                control->SetValue(heightRatio);
+            }
         });
     }
 

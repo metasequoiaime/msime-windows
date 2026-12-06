@@ -388,6 +388,7 @@ set(SRC_FILES
     "./src/utils/window_utils.h"
     "./src/window/candidate_presenter.cpp"
     "./src/window/candidate_presenter.h"
+    "./src/window/candidate_layout_limits.h"
     "./src/window/caret_fallback.cpp"
     "./src/window/caret_fallback.h"
     "./src/window/candidate_skin_layers.cpp"

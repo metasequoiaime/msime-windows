@@ -801,9 +801,15 @@ double GetConfiguredCandidateWindowFixedWidthRatio();
 bool SetConfiguredCandidateWindowFixedWidthRatio(double ratio);
 // 横排且开了固定宽度：分页按界面量出的每页实际个数走。
 bool CandidateWindowFixedWidthActive();
-// 竖排固定高度：候选框始终保持放得下 page_size 个候选的高度。横排不受影响。
+// 竖排固定高度：候选框高度始终是当前屏幕高度的 ratio 倍，候选少时下方留空，放不下的候选挪到下一页，
+// page_size 只作每页个数的上限。横排不受影响。
+inline constexpr double kCandidateWindowFixedHeightRatioMin = 0.125;
+inline constexpr double kCandidateWindowFixedHeightRatioMax = 0.75;
+inline constexpr double kCandidateWindowFixedHeightRatioDefault = 0.375;
 bool GetConfiguredCandidateWindowFixedHeight();
 bool SetConfiguredCandidateWindowFixedHeight(bool enabled);
+double GetConfiguredCandidateWindowFixedHeightRatio();
+bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio);
 // 固定排位候选词徽标：总开关 + 样式枚举（"paperclip" | "pushpin" | "dot"）。
 bool GetConfiguredCandidateFixedBadge();
 bool SetConfiguredCandidateFixedBadge(bool enabled);
