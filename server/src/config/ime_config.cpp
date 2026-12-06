@@ -313,6 +313,7 @@ struct ConfigFileIdentity
     FILETIME creation_time{};
     FILETIME write_time{};
     LARGE_INTEGER change_time{};
+    bool has_change_time = false;
 
     bool operator==(const ConfigFileIdentity &other) const
     {
@@ -321,8 +322,8 @@ struct ConfigFileIdentity
                creation_time.dwHighDateTime == other.creation_time.dwHighDateTime &&
                creation_time.dwLowDateTime == other.creation_time.dwLowDateTime &&
                write_time.dwHighDateTime == other.write_time.dwHighDateTime &&
-               write_time.dwLowDateTime == other.write_time.dwLowDateTime &&
-               change_time.QuadPart == other.change_time.QuadPart;
+               write_time.dwLowDateTime == other.write_time.dwLowDateTime && has_change_time == other.has_change_time &&
+               (!has_change_time || change_time.QuadPart == other.change_time.QuadPart);
     }
 };
 
@@ -364,6 +365,11 @@ class ConfigChangeNotification
         return false;
     }
 
+    void Stop()
+    {
+        Close();
+    }
+
   private:
     void Close()
     {
@@ -386,6 +392,8 @@ class ConfigChangeNotification
 std::optional<ConfigFileIdentity> g_config_last_identity;
 std::optional<uint64_t> g_config_last_content_hash;
 ConfigChangeNotification g_config_change_notification;
+std::mutex g_config_reload_mutex;
+std::mutex g_config_state_mutex;
 constexpr auto kConfigHashCheckInterval = std::chrono::seconds(30);
 std::chrono::steady_clock::time_point g_next_config_hash_check;
 // ai_providers.json 的修改时间。服务商注册表不在 config.toml 里，只看 config.toml 的修改时间会漏掉它的变化。
@@ -511,14 +519,15 @@ std::optional<ConfigFileIdentity> ReadConfigFileIdentity(const std::filesystem::
 
     BY_HANDLE_FILE_INFORMATION info{};
     FILE_BASIC_INFO basic{};
-    const bool valid = GetFileInformationByHandle(handle, &info) &&
-                       GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic));
+    const bool valid = GetFileInformationByHandle(handle, &info);
+    const bool has_change_time = valid && GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic));
     CloseHandle(handle);
     if (!valid)
         return std::nullopt;
 
-    return ConfigFileIdentity{info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow,   info.nFileSizeHigh,
-                              info.nFileSizeLow,         info.ftCreationTime, info.ftLastWriteTime, basic.ChangeTime};
+    return ConfigFileIdentity{info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow,
+                              info.nFileSizeHigh,        info.nFileSizeLow,   info.ftCreationTime,
+                              info.ftLastWriteTime,      basic.ChangeTime,    has_change_time};
 }
 
 uint64_t HashFileContents(const std::filesystem::path &path)
@@ -536,6 +545,7 @@ uint64_t HashFileContents(const std::filesystem::path &path)
 
 void RememberConfigWriteTime()
 {
+    std::lock_guard lock(g_config_state_mutex);
     g_config_change_notification.Watch(g_config_path.parent_path());
     g_config_last_identity = ReadConfigFileIdentity(g_config_path);
     if (g_config_last_identity)
@@ -549,8 +559,17 @@ void RememberProviderStoreWriteTime()
 {
     std::error_code error;
     const auto write_time = std::filesystem::last_write_time(AiAssistant::ProviderStore::StorePath(), error);
+    std::lock_guard lock(g_config_state_mutex);
     g_provider_store_last_write_time = error ? std::nullopt : std::optional(write_time);
     g_provider_store_seen = true;
+}
+
+void SimulateMissedConfigNotificationForTesting()
+{
+    std::lock_guard lock(g_config_state_mutex);
+    g_config_change_notification.Stop();
+    g_config_last_identity = ReadConfigFileIdentity(g_config_path);
+    g_next_config_hash_check = {};
 }
 } // namespace ime_config_detail
 
@@ -1451,6 +1470,7 @@ SchemeType ParseScheme(const std::string &value)
 
 void InvalidateImeConfigWriteTime()
 {
+    std::lock_guard lock(g_config_state_mutex);
     g_config_last_identity.reset();
     g_config_last_content_hash.reset();
     g_next_config_hash_check = {};
@@ -1516,24 +1536,31 @@ void InitImeConfig()
 
 bool ReloadImeConfigIfChanged()
 {
-    const bool directory_changed = g_config_change_notification.Poll();
-    const auto identity = ReadConfigFileIdentity(g_config_path);
-    bool config_changed = identity && (!g_config_last_identity || !(*identity == *g_config_last_identity));
-    const auto now = std::chrono::steady_clock::now();
-    if (identity && !config_changed && (directory_changed || now >= g_next_config_hash_check))
-    {
-        // The timer catches changes when a directory notification is lost.
-        if (now >= g_next_config_hash_check)
-            g_next_config_hash_check = now + kConfigHashCheckInterval;
-        config_changed = g_config_last_content_hash && HashFileContents(g_config_path) != *g_config_last_content_hash;
-    }
+    std::lock_guard reload_lock(g_config_reload_mutex);
+    bool config_changed = false;
     bool store_changed = false;
-    if (identity && !config_changed && g_provider_store_seen)
     {
-        std::error_code store_error;
-        const auto store_time = std::filesystem::last_write_time(AiAssistant::ProviderStore::StorePath(), store_error);
-        const auto current = store_error ? std::nullopt : std::optional(store_time);
-        store_changed = current != g_provider_store_last_write_time;
+        std::lock_guard state_lock(g_config_state_mutex);
+        const bool directory_changed = g_config_change_notification.Poll();
+        const auto identity = ReadConfigFileIdentity(g_config_path);
+        config_changed = identity && (!g_config_last_identity || !(*identity == *g_config_last_identity));
+        const auto now = std::chrono::steady_clock::now();
+        if (!config_changed && (directory_changed || now >= g_next_config_hash_check))
+        {
+            // The timer catches changes when a directory notification is lost.
+            if (now >= g_next_config_hash_check)
+                g_next_config_hash_check = now + kConfigHashCheckInterval;
+            config_changed =
+                g_config_last_content_hash && HashFileContents(g_config_path) != *g_config_last_content_hash;
+        }
+        if (!config_changed && g_provider_store_seen)
+        {
+            std::error_code store_error;
+            const auto store_time =
+                std::filesystem::last_write_time(AiAssistant::ProviderStore::StorePath(), store_error);
+            const auto current = store_error ? std::nullopt : std::optional(store_time);
+            store_changed = current != g_provider_store_last_write_time;
+        }
     }
     if (!config_changed && !store_changed)
     {

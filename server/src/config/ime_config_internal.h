@@ -20,6 +20,9 @@
 
 namespace ime_config_detail
 {
+// Simulate a missed directory event without waiting for the periodic hash deadline.
+void SimulateMissedConfigNotificationForTesting();
+
 constexpr int kCandidateFontSizeMin = 12;
 constexpr int kCandidateFontSizeMax = 32;
 constexpr double kFloatingToolbarScaleMin = 0.75;

@@ -3,6 +3,7 @@
 
 #include "config/credential_protection.h"
 #include "config/ime_config.h"
+#include "config/ime_config_internal.h"
 #include "global/globals.h"
 
 #include <windows.h>
@@ -421,6 +422,39 @@ TEST_CASE(config_reload_detects_a_change_that_keeps_the_same_timestamp)
         REQUIRE(!ReloadImeConfigIfChanged());
     }
 
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_reload_uses_periodic_hash_after_a_missed_notification)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"reload-missed-notification";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+        const std::string original_text = ReadText(config_path);
+        std::string edited_text = original_text;
+        const auto schema_position = edited_text.find("schema = \"quanpin\"");
+        REQUIRE(schema_position != std::string::npos);
+        edited_text.replace(schema_position, std::string("schema = \"quanpin\"").size(), "schema = \"zhuyin\" ");
+        REQUIRE_EQ(edited_text.size(), original_text.size());
+        WriteText(config_path, edited_text);
+
+        // The test keeps the old hash and hides the changed file identity.
+        ime_config_detail::SimulateMissedConfigNotificationForTesting();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Zhuyin);
+        REQUIRE(!ReloadImeConfigIfChanged());
+    }
     fs::remove_all(unique_root, ec);
 }
 
