@@ -404,9 +404,12 @@ TEST_CASE(LatinWordTakesTheLastOrdinarySlotBeforeEnglishAndEmoji)
     placement.require_exact = true;
     placement.input = "wor";
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, placement);
-    RequirePrefix(items,
-                  Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 4), {"work"},
-                          {"T恤", "T恤衫", "→"}, ChineseWords(4, 12)}));
+    RequirePrefix(items, Concat({ChineseWords(0, 1),
+                                 {"\xF0\x9F\x98\x80"},
+                                 ChineseWords(1, 4),
+                                 {"work"},
+                                 {"T恤", "T恤衫", "→"},
+                                 ChineseWords(4, 12)}));
     RequireStableUnderRenormalization(items, placement);
 }
 
@@ -585,8 +588,9 @@ TEST_CASE(LatinWordsMoveAsWholeSpellingGroups)
     items.insert(items.begin() + 2, SpellingOf(tee, "T卹"));
     items.push_back(MixedSource("\xF0\x9F\x98\x80", CandidateSource::Emoji));
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, PageOf(6));
-    RequireWords(items, Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 4),
-                                {"T恤", "T恤"}, ChineseWords(4, 8)}));
+    RequireWords(
+        items,
+        Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 4), {"T恤", "T恤"}, ChineseWords(4, 8)}));
     REQUIRE_EQ(items[6].variant_rank, 1);
     RequireStableUnderRenormalization(items, PageOf(6));
 
@@ -596,8 +600,12 @@ TEST_CASE(LatinWordsMoveAsWholeSpellingGroups)
     items.insert(items.begin() + 1, Latin("浙L", 4));
     items.push_back(MixedSource("\xF0\x9F\x98\x80", CandidateSource::Emoji));
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, PageOf(6));
-    RequireWords(items, Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 3), {"浙L"},
-                                {"中文3", "中文3"}, ChineseWords(4, 8)}));
+    RequireWords(items, Concat({ChineseWords(0, 1),
+                                {"\xF0\x9F\x98\x80"},
+                                ChineseWords(1, 3),
+                                {"浙L"},
+                                {"中文3", "中文3"},
+                                ChineseWords(4, 8)}));
     REQUIRE_EQ(items[6].variant_rank, 1);
 }
 
