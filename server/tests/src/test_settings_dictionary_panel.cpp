@@ -979,12 +979,17 @@ TEST_CASE(ImportKeepsGoingWhenAFileFails)
 
     auto sent = harness.Queries();
     REQUIRE_EQ(sent.size(), size_t{2});
-    harness.Respond(sent.at(1), Json{{"ok", false}, {"message", "全拼不合法"}});
+    harness.Respond(sent.at(1), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
     sent = harness.Queries();
     REQUIRE_EQ(sent.size(), size_t{3});
-    REQUIRE_EQ(sent.at(2).at("content").get<std::string>(), std::string("词丙 300\n"));
+    REQUIRE_EQ(sent.at(2).at("content").get<std::string>(), std::string("词乙 200\n"));
+    // 第二个文件的响应带 ok=false：它自己记一笔失败，但不能停掉第三个文件。
+    harness.Respond(sent.at(2), Json{{"ok", false}, {"message", "全拼不合法"}});
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{4});
+    REQUIRE_EQ(sent.at(3).at("content").get<std::string>(), std::string("词丙 300\n"));
 
-    harness.Respond(sent.at(2), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    harness.Respond(sent.at(3), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
     // 失败原因要点名是哪个文件，否则三个文件一起选完根本不知道哪个没进去。
     const std::wstring summary = harness.Host().toasts.back().first;
     REQUIRE(summary.find(L"b.txt") != std::wstring::npos);

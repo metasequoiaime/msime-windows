@@ -1707,13 +1707,14 @@ void DictionaryPanel::FinishImport()
     }
     // 有文件或条目失败就不是全绿：部分成功也不该报成成功。
     context_.host.ShowToast(text, batch_->failed_files == 0 && batch_->failed_entries == 0);
-    if (batch_->dictionary == dictionary_)
-        RefreshQuery(batch_->action);
+    // 快捷短语用模态框编辑，导入完先关掉再刷新，和改动前的顺序一致。
     if (kind_ == Kind::Quick && dialogOpen_)
     {
         dialogOpen_ = false;
         context_.host.CloseModal();
     }
+    if (batch_->dictionary == dictionary_)
+        RefreshQuery(batch_->action);
     batch_.reset();
 }
 

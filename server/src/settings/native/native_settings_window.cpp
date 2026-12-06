@@ -2219,10 +2219,12 @@ class SettingsWindowImpl : public HostServices
         if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
             return files;
         dialog->SetTitle(title.c_str());
-        // 页面只给一种文件类型；没给过滤器就放开成所有文件。
-        const COMDLG_FILTERSPEC filter = {filterName ? filterName : L"所有文件",
-                                          filterPattern && *filterPattern ? filterPattern : L"*.*"};
-        dialog->SetFileTypes(1, &filter);
+        // 页面给主过滤器，另留一个「所有文件」兜底：与改动前三个对话框一致，
+        // 别让扩展名写歪的词库因为过滤器匹配不上就从列表里消失。
+        const COMDLG_FILTERSPEC filters[] = {
+            {filterName ? filterName : L"所有文件", filterPattern && *filterPattern ? filterPattern : L"*.*"},
+            {L"所有文件", L"*.*"}};
+        dialog->SetFileTypes(ARRAYSIZE(filters), filters);
         DWORD options = 0;
         if (SUCCEEDED(dialog->GetOptions(&options)))
             dialog->SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
