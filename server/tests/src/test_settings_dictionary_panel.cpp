@@ -60,9 +60,11 @@ class StubHost : public HostServices
     }
     void ShowModal(VisualPtr, std::function<void()>) override
     {
+        ++modalOpens;
     }
     void CloseModal() override
     {
+        ++modalCloses;
     }
     void NavigateTo(const std::string &) override
     {
@@ -79,6 +81,9 @@ class StubHost : public HostServices
     std::vector<std::pair<std::wstring, std::wstring>> filters;
     // 真实宿主弹框等用户点确认；这里直接给答案。
     bool confirm = true;
+    // 模态框的开关次数：导入失败不能把用户正在编辑的弹窗关掉。
+    size_t modalOpens = 0;
+    size_t modalCloses = 0;
 
   private:
     msimeui::Window &window_;
@@ -1136,4 +1141,61 @@ TEST_CASE(ImportBatchNamesTheDictionaryWhenTheUserSwitched)
     harness.Respond(sent.at(1), Json{{"ok", false}, {"message", "全拼不合法"}});
     REQUIRE_EQ(harness.Host().toasts.back().first, std::wstring(L"全拼词库：全拼不合法"));
     REQUIRE(!harness.Host().toasts.back().second);
+}
+
+// 带坏行的文件已经入库了词条：服务端回 ok:true、failed:1。这仍算「文件导入完成」，
+// 要按改动前的口径刷新列表，不能报成整份文件失败；只是 toast 不绿。
+TEST_CASE(ImportWithBadLinesCountsTheFileAndRefreshes)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick(
+        {harness.WriteImportFile(L"a.txt", "词甲 100\n"), harness.WriteImportFile(L"b.txt", "词乙 200\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+
+    auto sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{2});
+    harness.Respond(sent.back(), Json{{"ok", true},
+                                      {"inserted", 3},
+                                      {"skipped", 0},
+                                      {"failed", 1},
+                                      {"message", "成功导入 3 条，失败 1 条。第 2 条：全拼不合法"}});
+
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{3});
+    harness.Respond(sent.back(), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+
+    // 两个文件都算完成，收尾补一条刷新。
+    REQUIRE_EQ(harness.Queries().size(), size_t{4});
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"2 个文件导入完成") != std::wstring::npos);
+    REQUIRE(summary.find(L"共导入 4 条") != std::wstring::npos);
+    REQUIRE(summary.find(L"失败 1 条") != std::wstring::npos);
+    REQUIRE(summary.find(L"个文件失败") == std::wstring::npos);
+    REQUIRE(!harness.Host().toasts.back().second);
+}
+
+// 快捷短语用模态框编辑：整批导入失败时弹窗得留着，否则用户写了一半的短语就丢了。
+TEST_CASE(QuickImportFailureKeepsTheEditDialog)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Quick);
+    harness.Build();
+    harness.Show();
+    harness.Respond(harness.Queries().front(), QueryPage(0, 1, false, 1));
+
+    harness.Click(harness.FindButton(L"新增短语"));
+    REQUIRE_EQ(harness.Host().modalOpens, size_t{1});
+
+    harness.QueuePick({harness.WriteImportFile(L"a.txt", "")});
+    harness.Panel().Import("import");
+    REQUIRE(!harness.Host().toasts.back().second);
+    REQUIRE_EQ(harness.Host().modalCloses, size_t{0});
+
+    // 导入成功后照旧关掉弹窗。
+    harness.QueuePick({harness.WriteImportFile(L"b.txt", "abc 短语\n")});
+    harness.Panel().Import("import");
+    harness.Respond(harness.Queries().back(), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    REQUIRE_EQ(harness.Host().modalCloses, size_t{1});
 }

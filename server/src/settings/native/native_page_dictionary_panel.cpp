@@ -1606,8 +1606,7 @@ void DictionaryPanel::StartImportBatch(std::string action, std::string dictionar
     batch.name = std::move(name);
     batch_ = std::move(batch);
     // 大词库要读、解析、逐条校验写库，几十万条得十几秒，先告诉用户在做了；整批只弹这一次。
-    if (!batch_->files.empty())
-        context_.host.ShowToast(L"正在导入词库，请稍候", true);
+    context_.host.ShowToast(L"正在导入词库，请稍候", true);
     AdvanceImport();
 }
 
@@ -1689,6 +1688,8 @@ void DictionaryPanel::FinishImport()
         text = std::to_wstring(files) + L" 个文件导入完成，共导入 " + std::to_wstring(batch_->imported) + L" 条";
         if (batch_->skipped > 0)
             text += L"，跳过 " + std::to_wstring(batch_->skipped) + L" 条";
+        if (batch_->failed_entries > 0)
+            text += L"，失败 " + std::to_wstring(batch_->failed_entries) + L" 条";
     }
     if (files > 1 && batch_->action == "importForeign" && !batch_->created.empty())
     {
@@ -1705,8 +1706,9 @@ void DictionaryPanel::FinishImport()
     // 有文件或条目失败就不是全绿：部分成功也不该报成成功。
     const bool success = batch_->failed_files == 0 && batch_->failed_entries == 0;
     // 批次进行中用户切了词库：点名词库，否则「全拼不合法」不知道说的是哪一个。
-    if (kind_ == Kind::Dictionary && batch_->dictionary != dictionary_)
-        text = DictionaryLabel(batch_->dictionary) + L"：" + text;
+    const std::wstring label = DictionaryLabel(batch_->dictionary);
+    if (kind_ == Kind::Dictionary && batch_->dictionary != dictionary_ && !label.empty())
+        text = label + L"：" + text;
     context_.host.ShowToast(text, success);
     // 快捷短语用模态框编辑：只在导入成功时关，失败就留着用户还没保存的内容。
     if (success && kind_ == Kind::Quick && dialogOpen_)
@@ -1888,7 +1890,10 @@ void DictionaryPanel::OnResponse(const Json &message)
                                         ? Widen(message["message"].get<std::string>())
                                         : (ok ? L"导入成功" : L"导入失败");
         batch_->message = reason;
-        if (ok && failed == 0)
+        // 服务端的 ok 只表示「这次请求有结果」：词条级 failed > 0 的响应依然是 ok，
+        // 那是部分成功而不是整份文件失败——按文件失败算会把「已入库 3 条」报成失败，
+        // 也会让 ok_files 归零、整批结束后漏掉列表刷新。
+        if (ok)
         {
             ++batch_->ok_files;
             if (batch_->action == "importForeign" && message.contains("sourceName") &&
