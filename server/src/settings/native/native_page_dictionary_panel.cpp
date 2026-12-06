@@ -1070,37 +1070,15 @@ msimeui::Visual *DictTableScroll::FindFocusableAt(const PointF &point)
 // ---------------------------------------------------------------------------------
 // Files
 // ---------------------------------------------------------------------------------
-std::optional<std::wstring> PickAndReadTextFile(HWND owner, bool allowYaml, bool &readFailed)
+std::optional<std::wstring> DictionaryPanel::ReadDictionaryFile(const std::filesystem::path &path, bool &readFailed)
 {
     readFailed = false;
-    std::filesystem::path selected;
-    ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
-        return std::nullopt;
-    const COMDLG_FILTERSPEC withYaml[] = {{L"词库文件 (*.txt;*.yaml;*.yml)", L"*.txt;*.yaml;*.yml"},
-                                          {L"所有文件", L"*.*"}};
-    const COMDLG_FILTERSPEC textOnly[] = {{L"文本文件 (*.txt)", L"*.txt"}, {L"所有文件", L"*.*"}};
-    if (allowYaml)
-        dialog->SetFileTypes(ARRAYSIZE(withYaml), withYaml);
-    else
-        dialog->SetFileTypes(ARRAYSIZE(textOnly), textOnly);
-    DWORD options = 0;
-    if (SUCCEEDED(dialog->GetOptions(&options)))
-        dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
-    ComPtr<IShellItem> item;
-    if (FAILED(dialog->Show(owner)) || FAILED(dialog->GetResult(&item)))
-        return std::nullopt;
-    PWSTR path = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
-        return std::nullopt;
-    selected = path;
-    CoTaskMemFree(path);
-
-    std::ifstream file(selected, std::ios::binary);
+    // 批量导入一次只读一个文件：内容留在局部变量里，请求发出去就释放，几十 MB 的 txt 不会攒成一堆。
+    std::ifstream file(path, std::ios::binary);
     if (!file)
     {
         readFailed = true;
-        return std::wstring();
+        return std::nullopt;
     }
     const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     bool ok = true;
@@ -1108,7 +1086,7 @@ std::optional<std::wstring> PickAndReadTextFile(HWND owner, bool allowYaml, bool
     if (!ok)
     {
         readFailed = true;
-        return std::wstring();
+        return std::nullopt;
     }
     return text;
 }
@@ -1576,23 +1554,21 @@ void DictionaryPanel::DeleteSelected()
 
 void DictionaryPanel::Import(const std::string &action)
 {
-    const std::string target = dictionary_;
-    bool failed = false;
-    const auto content =
-        PickAndReadTextFile(context_.host.Hwnd(), kind_ == Kind::Dictionary && action == "import", failed);
-    if (!content)
-        return;
-    if (failed)
+    if (batch_)
     {
-        context_.host.ShowToast(L"读取文件失败", false);
+        context_.host.ShowToast(L"正在导入词库，请稍候", true);
         return;
     }
-    if (Trim(*content).empty())
-    {
-        context_.host.ShowToast(L"文件内容为空", false);
+    // 与改动前的对话框同一组过滤器：整库导入收 yaml，纯汉字导入只收 txt。
+    const bool allowYaml = kind_ == Kind::Dictionary && action == "import";
+    const wchar_t *filterName = allowYaml ? L"词库文件 (*.txt;*.yaml;*.yml)" : L"文本文件 (*.txt)";
+    const wchar_t *filterPattern = allowYaml ? L"*.txt;*.yaml;*.yml" : L"*.txt";
+    std::vector<std::filesystem::path> files;
+    for (const std::wstring &path : context_.host.PickFiles(L"选择词库文件", filterName, filterPattern))
+        files.emplace_back(path);
+    if (files.empty())
         return;
-    }
-    Post(action, {{"dictionary", target}, {"content", Narrow(*content)}});
+    StartImportBatch(action, dictionary_, std::move(files), {}, {});
 }
 
 void DictionaryPanel::ImportForeign(const std::string &format, const std::string &name)
@@ -1600,40 +1576,145 @@ void DictionaryPanel::ImportForeign(const std::string &format, const std::string
     const ForeignDictionary::Format *info = ForeignDictionary::FindFormat(format);
     if (!info)
         return;
-    for (const auto &item : pending_)
+    if (batch_)
     {
-        if (item.second.action == "importForeign")
+        context_.host.ShowToast(L"正在导入词库，请稍候", true);
+        return;
+    }
+    std::vector<std::filesystem::path> files;
+    for (const std::wstring &path :
+         context_.host.PickFiles(std::wstring(L"选择") + info->label, info->filterName, info->filterPattern))
+        files.emplace_back(path);
+    if (files.empty())
+        return;
+    // 一次选了多个文件时「这一个来源叫什么」没有答案：每个文件各用自己的文件名，丢掉输入框里的名称。
+    const std::string target = files.size() > 1 ? std::string{} : name;
+    StartImportBatch("importForeign", "quanpin", std::move(files), format, target);
+}
+
+void DictionaryPanel::StartImportBatch(std::string action, std::string dictionary,
+                                       std::vector<std::filesystem::path> files, std::string format, std::string name)
+{
+    ImportBatch batch;
+    batch.action = std::move(action);
+    batch.dictionary = std::move(dictionary);
+    batch.files = std::move(files);
+    batch.format = std::move(format);
+    batch.name = std::move(name);
+    batch_ = std::move(batch);
+    // 大词库要读、解析、逐条校验写库，几十万条得十几秒，先告诉用户在做了；整批只弹这一次。
+    if (!batch_->files.empty())
+        context_.host.ShowToast(L"正在导入词库，请稍候", true);
+    AdvanceImport();
+}
+
+void DictionaryPanel::AdvanceImport()
+{
+    if (!batch_)
+        return;
+    while (batch_->next < batch_->files.size())
+    {
+        const std::filesystem::path &path = batch_->files[batch_->next];
+        const std::wstring name = path.filename().wstring();
+        if (batch_->action == "importForeign")
         {
-            context_.host.ShowToast(L"正在导入词库，请稍候", true);
+            // 外国词库只传路径：服务端自己读、自己开事务，面板不解析格式。
+            Json data = {{"dictionary", "quanpin"}, {"format", batch_->format}, {"path", Narrow(path.wstring())}};
+            if (!batch_->name.empty())
+                data["name"] = batch_->name;
+            batch_->requestId = Post(batch_->action, std::move(data));
             return;
         }
+        bool readFailed = false;
+        const std::optional<std::wstring> content = ReadDictionaryFile(path, readFailed);
+        // 读不出来的文件不占一次往返：记一笔，接着下一个，最后并进同一句汇总。
+        if (!content || readFailed)
+        {
+            ++batch_->failed_files;
+            // 单选时说的还是改动前那句（不带文件名），多选才需要点名是哪个文件。
+            batch_->message = L"读取文件失败";
+            if (batch_->problems.size() < 2)
+                batch_->problems.push_back(name + L"：读取文件失败");
+        }
+        else if (Trim(*content).empty())
+        {
+            ++batch_->failed_files;
+            batch_->message = L"文件内容为空";
+            if (batch_->problems.size() < 2)
+                batch_->problems.push_back(name + L"：文件内容为空");
+        }
+        else
+        {
+            // 一个文件一个请求、一个事务：同一时刻只有这一份内容在内存里。
+            batch_->requestId =
+                Post(batch_->action, {{"dictionary", batch_->dictionary}, {"content", Narrow(*content)}});
+            return;
+        }
+        ++batch_->next;
     }
+    FinishImport();
+}
 
-    ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+void DictionaryPanel::FinishImport()
+{
+    if (!batch_)
         return;
-    const std::wstring title = std::wstring(L"选择") + info->label;
-    const COMDLG_FILTERSPEC filters[] = {{info->filterName, info->filterPattern}, {L"所有文件", L"*.*"}};
-    dialog->SetTitle(title.c_str());
-    dialog->SetFileTypes(ARRAYSIZE(filters), filters);
-    DWORD options = 0;
-    if (SUCCEEDED(dialog->GetOptions(&options)))
-        dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
-    ComPtr<IShellItem> item;
-    if (FAILED(dialog->Show(context_.host.Hwnd())) || FAILED(dialog->GetResult(&item)))
+    const size_t files = batch_->files.size();
+    if (files == 0)
+    {
+        batch_.reset();
         return;
-    PWSTR path = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
-        return;
-    const std::wstring selected = path;
-    CoTaskMemFree(path);
-
-    // 大词库要读、解析、逐条校验写库，几十万条得十几秒，先告诉用户在做了。
-    context_.host.ShowToast(L"正在导入词库，请稍候", true);
-    Json data = {{"dictionary", "quanpin"}, {"format", format}, {"path", Narrow(selected)}};
-    if (!name.empty())
-        data["name"] = name;
-    Post("importForeign", std::move(data));
+    }
+    const auto described = [this]() {
+        std::wstring joined;
+        for (size_t i = 0; i < batch_->problems.size(); ++i)
+        {
+            if (i)
+                joined += L"；";
+            joined += batch_->problems[i];
+        }
+        return joined;
+    };
+    std::wstring text;
+    // 单选时服务端文案就是最完整的说明（含「第 N 条」，失败时也是），原样用它：
+    // 选一个文件的行为必须与改动前逐字节一致。
+    if (files == 1)
+    {
+        text = batch_->message;
+    }
+    else if (batch_->ok_files == 0)
+        text = std::to_wstring(files) + L" 个文件导入失败：" + described();
+    else if (batch_->failed_files > 0)
+        text = std::to_wstring(files) + L" 个文件导入完成，" + std::to_wstring(batch_->failed_files) +
+               L" 个文件失败：" + described();
+    else
+    {
+        text = std::to_wstring(files) + L" 个文件导入完成，共导入 " + std::to_wstring(batch_->imported) + L" 条";
+        if (batch_->skipped > 0)
+            text += L"，跳过 " + std::to_wstring(batch_->skipped) + L" 条";
+    }
+    if (files > 1 && batch_->action == "importForeign" && !batch_->created.empty())
+    {
+        text += L"，新建词库：";
+        for (size_t i = 0; i < batch_->created.size() && i < 3; ++i)
+        {
+            if (i)
+                text += L"、";
+            text += batch_->created[i];
+        }
+        if (batch_->created.size() > 3)
+            text += L"…";
+    }
+    // 有文件或条目失败就不是全绿：部分成功也不该报成成功。
+    context_.host.ShowToast(text, batch_->failed_files == 0 && batch_->failed_entries == 0);
+    if (batch_->dictionary == dictionary_)
+        RefreshQuery(batch_->action);
+    if (kind_ == Kind::Quick && dialogOpen_)
+    {
+        dialogOpen_ = false;
+        context_.host.CloseModal();
+    }
+    batch_.reset();
 }
 
 void DictionaryPanel::Export(const std::string &dictionary)
@@ -1789,6 +1870,39 @@ void DictionaryPanel::OnResponse(const Json &message)
         return;
     const Pending context = found->second;
     pending_.erase(found);
+    // 批次里的每个文件各发一个请求：这里不动列表、不弹单条 toast，只累加，
+    // 否则逐文件刷新会把用户刚翻到的页反复拉回第一页。
+    if (batch_ && requestId == batch_->requestId)
+    {
+        const bool ok = message.value("ok", false);
+        const int64_t inserted = message.value("inserted", int64_t{0});
+        const int64_t skipped = message.value("skipped", int64_t{0});
+        const int64_t failed = message.value("failed", int64_t{0});
+        batch_->imported += static_cast<size_t>(inserted);
+        batch_->skipped += static_cast<size_t>(skipped);
+        batch_->failed_entries += static_cast<size_t>(failed);
+        const std::wstring reason = message.contains("message") && message["message"].is_string()
+                                        ? Widen(message["message"].get<std::string>())
+                                        : (ok ? L"导入成功" : L"导入失败");
+        batch_->message = reason;
+        if (ok && failed == 0)
+        {
+            ++batch_->ok_files;
+            if (batch_->action == "importForeign" && message.contains("sourceName") &&
+                message["sourceName"].is_string())
+                batch_->created.push_back(Widen(message["sourceName"].get<std::string>()));
+        }
+        else
+        {
+            ++batch_->failed_files;
+            // 原因最多留两条，再多也读不完；失败文件数在汇总里概括其余的。
+            if (batch_->problems.size() < 2 && batch_->next < batch_->files.size())
+                batch_->problems.push_back(batch_->files[batch_->next].filename().wstring() + L"：" + reason);
+        }
+        ++batch_->next;
+        AdvanceImport();
+        return;
+    }
     if (requestId == deletingRequestId_)
     {
         deletingRequestId_.clear();

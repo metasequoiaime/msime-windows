@@ -641,7 +641,13 @@ json::object SummarizeImport(int inserted, int skipped, int failed, const std::v
     }
     if (inserted > 0)
         NotifyImeServerClearDictCache();
-    return Result(inserted > 0 || (failed == 0 && skipped > 0), message);
+    json::object result = Result(inserted > 0 || (failed == 0 && skipped > 0), message);
+    // 面板拿这三个数汇总整批（一次导入一个文件）：inserted/skipped 是条数，failed 必须是条目失败数，
+    // 面板才能把「有词条没进去」的文件判成部分失败而不只是布尔。
+    result["inserted"] = inserted;
+    result["skipped"] = skipped;
+    result["failed"] = failed;
+    return result;
 }
 
 // 一次性把 wubi86 的单字行读进内存。wubi86 只有 UNIQUE(key,value) 与

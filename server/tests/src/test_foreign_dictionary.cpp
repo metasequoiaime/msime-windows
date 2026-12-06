@@ -325,6 +325,10 @@ TEST_CASE(ForeignDictionaryImportWritesThroughThePinyinImportPath)
     REQUIRE(imported.at("ok").as_bool());
     const std::string message(imported.at("message").as_string());
     REQUIRE(message.rfind("成功导入 3 条，跳过 1 条（已存在），失败 1 条。第 5 条：１２：", 0) == 0);
+    // 面板整批导入时按这三个数拼汇总文案，失败数必须是条目数：一条词没进去不等于整个文件没进去。
+    REQUIRE_EQ(imported.at("inserted").as_int64(), int64_t{3});
+    REQUIRE_EQ(imported.at("skipped").as_int64(), int64_t{1});
+    REQUIRE_EQ(imported.at("failed").as_int64(), int64_t{1});
 
     // 词频 {1, 50, 100} 排名次换算；没写词频的记 10。lue 按规范写法 lve 入库，查得到。
     REQUIRE_EQ(PinyinWeight("nihao", "你好"), int64_t{1000});

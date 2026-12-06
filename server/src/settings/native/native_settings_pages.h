@@ -26,6 +26,13 @@ class HostServices
     virtual ~HostServices() = default;
     virtual HWND Hwnd() const = 0;
     virtual msimeui::Window *Window() const = 0;
+    // 设置页唯一的选文件入口：词库导入要一次选多个；返回空表示取消。
+    // 默认实现就是「取消」，测试宿主不必为了编译而实现一个永远用不上的对话框。
+    virtual std::vector<std::wstring> PickFiles(const std::wstring &title, const wchar_t *filterName,
+                                                const wchar_t *filterPattern)
+    {
+        return {};
+    }
     // `.dict-toast`: bottom-center of the content area, hides after a few seconds.
     virtual void ShowToast(const std::wstring &message, bool success = true) = 0;
     // `confirmDialog()`: modal with a cancel and a danger button.
