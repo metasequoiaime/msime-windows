@@ -147,8 +147,11 @@ TEST_CASE(CandidateSceneFixedHeightPastHalfScreenStaysTruncatedWhenRelaidForPain
     REQUIRE_EQ(skin.List()->CountItemsEndingAbove(skin.ListVisibleBottom()), fit);
     REQUIRE(ItemBottom(skin, fit - 1) <= paintedCard.y + paintedCard.height);
 
-    // 修复前 PlaceAndShow 另按半屏截高度：绘制时卡片被压回半屏，截过的行又放不下了。
-    paint.EnsureLayout({placed.width, (std::min)(placed.height, 720.0f)});
+    // 修复前 PlaceAndShow 另按半屏截高度：绘制时卡片只要比截断时矮到放不下最后一行，它就越界。
+    // 半屏能不能放下这几行取决于机器上的字体度量，这里按量出的空白算：让卡片底边比最后一行高 1 DIP。
+    // （固定高度的卡片在最后一行下面留空，那段空白不能算进去。）
+    const float slack = placedCard.y + placedCard.height - ItemBottom(skin, fit - 1);
+    paint.EnsureLayout({placed.width, placed.height - slack - 1.0f});
     REQUIRE(skin.List()->CountItemsEndingAbove(skin.ListVisibleBottom()) < fit);
 }
 
