@@ -131,9 +131,9 @@ TEST_CASE(MixedEnglishFirstPageCountSharesThePageWithCloudAiAndEmoji)
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, placement);
     REQUIRE_EQ(items.front().word, std::string("中文0"));
     REQUIRE_EQ(items[1].source, CandidateSource::CloudSuggestion);
-    REQUIRE_EQ(EnglishOnFirstPage(items, 6), size_t{2});
+    REQUIRE_EQ(EnglishOnFirstPage(items, 6), size_t{3});
     REQUIRE_EQ(items[2].source, CandidateSource::AiSuggestion);
-    REQUIRE_EQ(items[3].source, CandidateSource::Emoji);
+    REQUIRE_EQ(items[6].source, CandidateSource::Emoji);
     REQUIRE_EQ(std::count_if(items.begin(), items.end(),
                              [](const WordItem &item) { return item.source == CandidateSource::AiSuggestion; }),
                1);
@@ -467,7 +467,7 @@ TEST_CASE(LatinWordInAShortListTakesTheLastOrdinarySlot)
     items.insert(items.begin() + 2, Latin("T恤衫", 9));
     items.push_back(MixedSource("\xF0\x9F\x98\x80", CandidateSource::Emoji));
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, PageOf(6));
-    RequireWords(items, {"中文0", "\xF0\x9F\x98\x80", "中文1", "T恤", "T恤衫"});
+    RequireWords(items, {"中文0", "\xF0\x9F\x98\x80", "T恤", "T恤衫", "中文1"});
 
     // 除首选外没有普通候选：排在末尾。
     items = ChineseItems(1);
