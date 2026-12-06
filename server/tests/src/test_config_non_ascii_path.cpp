@@ -386,7 +386,8 @@ TEST_CASE(config_reload_detects_a_change_that_keeps_the_same_timestamp)
         std::string edited_text = original_text;
         const auto schema_position = edited_text.find("schema = \"quanpin\"");
         REQUIRE(schema_position != std::string::npos);
-        edited_text.replace(schema_position, std::string("schema = \"quanpin\"").size(), "schema = \"zhuyin\"");
+        edited_text.replace(schema_position, std::string("schema = \"quanpin\"").size(), "schema = \"zhuyin\" ");
+        REQUIRE_EQ(edited_text.size(), original_text.size());
 
         // Keep the size and write time stable while changing the file in place.
         WriteText(config_path, edited_text);
