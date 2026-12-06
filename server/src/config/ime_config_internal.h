@@ -21,7 +21,7 @@
 namespace ime_config_detail
 {
 constexpr int kCandidateFontSizeMin = 12;
-constexpr int kCandidateFontSizeMax = 32;
+constexpr int kCandidateFontSizeMax = 72;
 constexpr double kFloatingToolbarScaleMin = 0.75;
 constexpr double kFloatingToolbarScaleMax = 1.5;
 constexpr int kFloatingToolbarFontSizeMin = 16;

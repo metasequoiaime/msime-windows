@@ -804,10 +804,10 @@ VisualPtr BuildAppearancePage(PageContext &context)
         rows->Add(fallback->Panel());
 
         addRow(MakeRow(L"候选窗字号", L"",
-                       BindDropdown(context, "appearance.font_size", NumberOptions(12, 32), Dropdown::Options{true},
+                       BindDropdown(context, "appearance.font_size", NumberOptions(12, 72), Dropdown::Options{true},
                                     ValueKind::Integer)));
         addRow(MakeRow(L"候选窗预编辑字号", L"",
-                       BindDropdown(context, "appearance.candidate_window_preedit_font_size", NumberOptions(12, 32),
+                       BindDropdown(context, "appearance.candidate_window_preedit_font_size", NumberOptions(12, 72),
                                     Dropdown::Options{true}, ValueKind::Integer)));
 
         // 候选文字颜色

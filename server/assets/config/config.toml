@@ -284,9 +284,9 @@ english_font = "Segoe UI"
 default_font = "Microsoft YaHei"
 # 主字体缺字时依次使用这些补充字体，最后回落到系统字体；[] 表示仅使用系统回落。
 fallback_fonts = ["Noto Sans SC", "Microsoft YaHei"]
-# 字体大小（px），可选：12–32
+# 字体大小（px），可选：12–72
 font_size = 16
-# 候选窗口顶部预编辑字号（px），可选：12–32
+# 候选窗口顶部预编辑字号（px），可选：12–72
 candidate_window_preedit_font_size = 16
 # 候选文字颜色，"auto" 跟随主题，或 #RRGGBB
 cand_text_color = "auto"
