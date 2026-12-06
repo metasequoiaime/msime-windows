@@ -88,9 +88,9 @@ TEST_CASE(MixedEnglishFirstPageCountReservesEmojiAndClampsLearnedSlots)
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, placement);
     REQUIRE_EQ(items.front().word, std::string("中文0"));
     REQUIRE_EQ(items[1].source, CandidateSource::Emoji);
-    REQUIRE_EQ(items[2].word, std::string("work"));
-    REQUIRE_EQ(items[3].word, std::string("works"));
-    REQUIRE_EQ(items[4].word, std::string("worked"));
+    REQUIRE_EQ(items[2].word, std::string("中文1"));
+    REQUIRE_EQ(items[3].word, std::string("work"));
+    REQUIRE_EQ(items[4].word, std::string("works"));
 }
 
 TEST_CASE(MixedEnglishFirstPageCountHonorsSmallPagesAndExplicitFixedPositions)
@@ -406,10 +406,11 @@ TEST_CASE(LatinWordTakesTheLastOrdinarySlotBeforeEnglishAndEmoji)
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, placement);
     RequirePrefix(items, Concat({ChineseWords(0, 1),
                                  {"\xF0\x9F\x98\x80"},
-                                 ChineseWords(1, 4),
+                                 ChineseWords(1, 3),
+                                 {"T恤"},
                                  {"work"},
-                                 {"T恤", "T恤衫", "→"},
-                                 ChineseWords(4, 12)}));
+                                 {"T恤衫", "→"},
+                                 ChineseWords(3, 12)}));
     RequireStableUnderRenormalization(items, placement);
 }
 
@@ -424,9 +425,9 @@ TEST_CASE(FirstPageTailWithoutEnglishPutsTheLatinWordBeforeTheEmoji)
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, PageOf(6));
     RequireWords(items, Concat({ChineseWords(0, 1),
                                 {"\xF0\x9F\x98\x80"},
-                                ChineseWords(1, 5),
+                                ChineseWords(1, 4),
                                 {"T恤", "T恤衫", "→"},
-                                ChineseWords(5, 10),
+                                ChineseWords(4, 10),
                                 {"\xF0\x9F\x98\x81"}}));
     RequireStableUnderRenormalization(items, PageOf(6));
 }
@@ -440,7 +441,7 @@ TEST_CASE(ExactEnglishKeepsItsSlotNextToTheLatinWord)
     placement.require_exact = true;
     placement.input = "work";
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, placement);
-    RequirePrefix(items, {"中文0", "work", "\xF0\x9F\x98\x80", "中文1", "中文2", "中文3", "T恤"});
+    RequirePrefix(items, {"中文0", "work", "\xF0\x9F\x98\x80", "中文1", "中文2", "T恤", "中文3"});
 }
 
 TEST_CASE(LearnedEnglishSlotKeepsItsPlaceNextToTheLatinWord)
@@ -590,8 +591,8 @@ TEST_CASE(LatinWordsMoveAsWholeSpellingGroups)
     FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, PageOf(6));
     RequireWords(
         items,
-        Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 4), {"T恤", "T恤"}, ChineseWords(4, 8)}));
-    REQUIRE_EQ(items[6].variant_rank, 1);
+        Concat({ChineseWords(0, 1), {"\xF0\x9F\x98\x80"}, ChineseWords(1, 3), {"T恤", "T恤"}, ChineseWords(3, 8)}));
+    REQUIRE_EQ(items[5].variant_rank, 1);
     RequireStableUnderRenormalization(items, PageOf(6));
 
     // 中文3 有两种写法、正好排在 emoji 前：字母词放上首页就得拆开它或挪动 emoji，所以排到首页之后。
