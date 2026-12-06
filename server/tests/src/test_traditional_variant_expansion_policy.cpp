@@ -1025,3 +1025,37 @@ TEST_CASE(usable_carried_spelling_is_refused_when_the_carried_index_is_past_the_
     const std::optional<CarriedHighlightSpelling> far = CarriedHighlightSpelling{"檯", 1000000, "台"};
     REQUIRE(!FanyImeIpc::UsableCarriedSpelling(items, 1000000, far).has_value());
 }
+
+// 「馀」前面最近的组首是云候选「群众」：云行之后会被整行替换，挂在上面的项会跟着丢，所以挂到本地组首「余」上。
+// 云行被删掉后收拢，「馀」仍在。
+TEST_CASE(variant_expansion_hangs_a_displaced_item_on_a_local_head_rather_than_a_ui_only_row)
+{
+    const auto expanded =
+        Expand({WordItem("yu", "余", 9), WordItem("qunzhong", "群众", 0, CandidateSource::CloudSuggestion),
+                WordItem("yu", "馀", 7)});
+    REQUIRE_EQ(OutputTexts(expanded), (Spellings{"餘", "余", "群眾"}));
+    REQUIRE(expanded[2].attached_items.empty());
+    REQUIRE_EQ(Words(expanded[0].attached_items), (Spellings{"馀"}));
+
+    auto without_cloud = expanded;
+    without_cloud.erase(
+        std::remove_if(without_cloud.begin(), without_cloud.end(),
+                       [](const WordItem &item) { return item.source == CandidateSource::CloudSuggestion; }),
+        without_cloud.end());
+    REQUIRE_EQ(Words(FanyImeIpc::CollapseTraditionalVariants(without_cloud)), (Spellings{"余", "馀"}));
+}
+
+// 高亮的底词在新列表里找不到、高亮落到第 0 项时，不把旧写法带给第 0 项的底词。
+TEST_CASE(respell_does_not_carry_a_spelling_when_the_highlighted_word_is_not_placed)
+{
+    const auto traditional = Expand({WordItem("ni", "你", 9), WordItem("tai", "台", 8), WordItem("ta", "他", 7)});
+    const auto drop_tai = [](std::vector<WordItem> items) {
+        items.erase(std::remove_if(items.begin(), items.end(), [](const WordItem &item) { return item.word == "台"; }),
+                    items.end());
+        return items;
+    };
+    const auto simplified = FanyImeIpc::RespellCandidateList(traditional, 3, 2, drop_tai);
+    REQUIRE_EQ(Words(simplified.items), (Spellings{"你", "他"}));
+    RequireHighlight(simplified.highlight, 0, 0);
+    REQUIRE(!simplified.carried.has_value());
+}

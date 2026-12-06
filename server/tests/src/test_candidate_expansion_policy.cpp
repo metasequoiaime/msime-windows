@@ -534,3 +534,39 @@ TEST_CASE(candidate_expansion_outside_selection_clears_hung_items_of_the_ui_only
     REQUIRE(kept != ui.items.end());
     REQUIRE(kept->attached_items.empty());
 }
+
+// 选词中分支：追加批的组首「乙」与云候选同字被挡掉时，它挂着的「戊」转挂到列表最后一个本地组首「甲」上，
+// 不挂到排在最后的云行上，也不随被挡掉的组首丢掉。
+TEST_CASE(candidate_expansion_after_selection_keeps_the_hung_items_of_a_head_blocked_by_a_ui_only_row)
+{
+    Global::CandidateUiState ui;
+    ui.page_size = 8;
+    auto items = ExpandHanging({WordItem("jia", "甲", 9)});
+    items.push_back(WordItem("yi", "乙", 0, CandidateSource::CloudSuggestion));
+    ui.set_items(items);
+    ui.begin_selection();
+
+    const auto expanded = ExpandHanging({WordItem("yi", "乙", 8), WordItem("wu", "戊", 6, CandidateSource::Generated)});
+    REQUIRE_EQ(WordsOf(expanded[0].attached_items), (std::vector<std::string>{"戊"}));
+    REQUIRE(!FanyImeIpc::SetExpandedCandidatesKeepingPagePosition(ui, expanded));
+    REQUIRE_EQ(WordsOf(ui.items), (std::vector<std::string>{"甲", "乙"}));
+    REQUIRE(ui.items[1].attached_items.empty());
+    REQUIRE_EQ(WordsOf(ui.items[0].attached_items), (std::vector<std::string>{"戊"}));
+}
+
+// 非选词分支：本地候选「戊」挂在「甲」上时，同字的云候选「戊」不再带过来，收拢后「戊」只出现一次。
+TEST_CASE(candidate_expansion_outside_selection_drops_a_ui_only_row_whose_word_is_hung)
+{
+    Global::CandidateUiState ui;
+    ui.page_size = 8;
+    ui.set_items({WordItem("wu", "戊", 0, CandidateSource::CloudSuggestion)});
+
+    const auto expanded =
+        ExpandHanging({WordItem("jia", "甲", 9), WordItem("wu", "戊", 6, CandidateSource::Generated)});
+    REQUIRE_EQ(WordsOf(expanded[0].attached_items), (std::vector<std::string>{"戊"}));
+    REQUIRE(FanyImeIpc::SetExpandedCandidatesKeepingPagePosition(ui, expanded));
+    const auto collapsed = FanyImeIpc::CollapseTraditionalVariants(ui.items);
+    REQUIRE_EQ(
+        std::count_if(collapsed.begin(), collapsed.end(), [](const WordItem &item) { return item.word == "戊"; }),
+        std::ptrdiff_t{1});
+}

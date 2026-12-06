@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -109,28 +110,49 @@ inline bool SameCandidateIdentity(const WordItem &left, const WordItem &right)
     return left.word == right.word && left.pinyin == right.pinyin && left.source == right.source;
 }
 
-namespace traditional_variant_detail
+// 这些来源只活在界面列表里，会话扩展重建不出来。
+inline bool IsUiOnlyCandidateSource(CandidateSource source)
 {
-inline bool ListsCandidateIdentity(const std::vector<WordItem> &items, const WordItem &candidate)
-{
-    return std::any_of(items.begin(), items.end(), [&](const WordItem &item) {
-        return SameCandidateIdentity(item, candidate) || ListsCandidateIdentity(item.attached_items, candidate);
-    });
+    switch (source)
+    {
+    case CandidateSource::CloudSuggestion:
+    case CandidateSource::AiSuggestion:
+    case CandidateSource::EnglishDictionary:
+    case CandidateSource::Emoji:
+    case CandidateSource::Kaomoji:
+    case CandidateSource::Symbol:
+    case CandidateSource::DateTime:
+        return true;
+    default:
+        return false;
+    }
 }
 
-inline void AppendWithHungItems(WordItem item, const std::vector<WordItem> &top_level, std::vector<WordItem> &out)
+namespace traditional_variant_detail
+{
+// SameCandidateIdentity 比较的三个字段拼成的键。
+inline std::string CandidateIdentityKey(const WordItem &item)
+{
+    return item.word + '\x1f' + item.pinyin + '\x1f' + std::to_string(static_cast<int>(item.source));
+}
+
+inline void CollectCandidateIdentities(const std::vector<WordItem> &items, std::unordered_set<std::string> &keys)
+{
+    for (const auto &item : items)
+    {
+        keys.insert(CandidateIdentityKey(item));
+        CollectCandidateIdentities(item.attached_items, keys);
+    }
+}
+
+inline void AppendWithHungItems(WordItem item, std::unordered_set<std::string> &listed, std::vector<WordItem> &out)
 {
     std::vector<WordItem> hung(std::move(item.attached_items));
     out.push_back(std::move(item));
     for (auto &child : hung)
     {
-        const bool already_listed =
-            std::any_of(out.begin(), out.end(),
-                        [&](const WordItem &placed) { return SameCandidateIdentity(placed, child); }) ||
-            std::any_of(top_level.begin(), top_level.end(),
-                        [&](const WordItem &placed) { return SameCandidateIdentity(placed, child); });
-        if (!already_listed)
-            AppendWithHungItems(std::move(child), top_level, out);
+        if (listed.insert(CandidateIdentityKey(child)).second)
+            AppendWithHungItems(std::move(child), listed, out);
     }
 }
 
@@ -140,19 +162,32 @@ inline std::vector<WordItem> ReattachHungItems(std::vector<WordItem> items)
         std::any_of(items.begin(), items.end(), [](const WordItem &item) { return !item.attached_items.empty(); });
     if (!any_hung)
         return items;
-    std::vector<WordItem> top_level;
-    top_level.reserve(items.size());
+    // 顶层已有的身份与已放回的身份都不再放回。
+    std::unordered_set<std::string> listed;
+    listed.reserve(items.size() * 2);
     for (const auto &item : items)
-        top_level.emplace_back(item.pinyin, item.word, 0, item.source);
+        listed.insert(CandidateIdentityKey(item));
     std::vector<WordItem> out;
     out.reserve(items.size());
     for (auto &item : items)
-        AppendWithHungItems(std::move(item), top_level, out);
+        AppendWithHungItems(std::move(item), listed, out);
     return out;
 }
 
+// 能挂项的组首：本地候选的组首。界面独有的行（云、AI、英文等）会被整行替换或删掉，挂在上面的项会跟着丢。
+inline bool CanHostHungItems(const WordItem &item)
+{
+    return item.variant_rank == 0 && !IsUiOnlyCandidateSource(item.source);
+}
+
+// 最后一个能挂项的组首；列表里没有本地组首时退到最后一个组首。
 inline std::optional<size_t> LastGroupHeadIndex(const std::vector<WordItem> &items)
 {
+    for (size_t index = items.size(); index > 0; --index)
+    {
+        if (CanHostHungItems(items[index - 1]))
+            return index - 1;
+    }
     for (size_t index = items.size(); index > 0; --index)
     {
         if (items[index - 1].variant_rank == 0)
@@ -167,10 +202,12 @@ inline void HangOnLastGroupHead(std::vector<WordItem> &items, std::vector<WordIt
     const auto head = traditional_variant_detail::LastGroupHeadIndex(items);
     if (!head)
         return;
+    std::unordered_set<std::string> listed;
+    traditional_variant_detail::CollectCandidateIdentities(items, listed);
     auto &hung = items[*head].attached_items;
     for (auto &candidate : candidates)
     {
-        if (!traditional_variant_detail::ListsCandidateIdentity(items, candidate))
+        if (listed.insert(traditional_variant_detail::CandidateIdentityKey(candidate)).second)
             hung.push_back(std::move(candidate));
     }
 }
@@ -184,10 +221,12 @@ inline void HangOnLastGroupHead(std::vector<WordItem> &items, std::vector<WordIt
  * 填了写法的项之间，两个不同底词（word）出同一种写法时只留一项，依次按：
  * 单字写法被两个以上简体写法（index.IsSimplifiedSpelling 为真）的单字底词展开、且它的首选底词
  * （index.PreferredWordOf）也在其中时，留首选底词；写法就等于自己底词、且这个底词是简体写法时，留它；
- * 否则留前面的。另一项去掉这种写法；写法全被去掉的候选不占列表的一项，挂到输出里它之前、离它最近的组首上，
+ * 否则留前面的。另一项去掉这种写法；写法全被去掉的候选不占列表的一项，挂到输出里它之前、离它最近的本地组首上
+ * （界面独有来源的行不挂项，见 IsUiOnlyCandidateSource；整张列表都没有本地组首时才挂到界面独有的组首上），
  * 挂着的项 output_text 为空、variant_rank 为 0，只有组首带挂着的项，同一组首挂多项时按输入顺序存。
- * 它之前没有组首（它排在第一，前面的项都被抢走）时，挂到它第一种写法的归属底词的组首上，这一条的收拢结果
- * 见 CollapseTraditionalVariants。同一底词以不同拼音或来源出现多次时各自保留。原样保留的项不参与比较，也不会被删。
+ * 它之前没有本地组首（它排在第一，前面的项都被抢走）时，挂到它第一种写法的归属底词的组首上（归属底词是界面
+ * 独有的行时挂到第一个本地组首上），这一条的收拢结果见
+ * CollapseTraditionalVariants。同一底词以不同拼音或来源出现多次时各自保留。原样保留的项不参与比较，也不会被删。
  * 输入里已挂着的项先按 CollapseTraditionalVariants 的放回规则放回列表，再展开。
  */
 inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> items,
@@ -245,9 +284,16 @@ inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> ite
     }
     for (auto reverse = leading.rbegin(); reverse != leading.rend(); ++reverse)
     {
-        const auto head = std::find_if(expanded.begin(), expanded.end(), [&](const WordItem &placed) {
-            return placed.variant_rank == 0 && placed.word == reverse->first;
+        // 归属底词的组首是界面独有的行时，改挂到第一个本地组首；都没有时仍挂归属底词的组首。
+        auto head = std::find_if(expanded.begin(), expanded.end(), [&](const WordItem &placed) {
+            return traditional_variant_detail::CanHostHungItems(placed) && placed.word == reverse->first;
         });
+        if (head == expanded.end())
+            head = std::find_if(expanded.begin(), expanded.end(), traditional_variant_detail::CanHostHungItems);
+        if (head == expanded.end())
+            head = std::find_if(expanded.begin(), expanded.end(), [&](const WordItem &placed) {
+                return placed.variant_rank == 0 && placed.word == reverse->first;
+            });
         if (head != expanded.end())
             head->attached_items.insert(head->attached_items.begin(), std::move(reverse->second));
     }
@@ -406,7 +452,7 @@ RespelledCandidateList RespellCandidateList(std::vector<WordItem> items, size_t 
     const std::optional<std::string> highlighted_word =
         highlighted_index < items.size() ? std::optional<std::string>(items[highlighted_index].word) : std::nullopt;
     RespelledCandidateList respelled{expand(CollapseTraditionalVariants(std::move(items))), {}, std::nullopt};
-    size_t absolute = 0;
+    std::optional<size_t> absolute;
     if (highlighted_word)
     {
         if (const auto position = PagePositionOfWord(respelled.items, *highlighted_word, page_size, spelling))
@@ -415,8 +461,10 @@ RespelledCandidateList RespellCandidateList(std::vector<WordItem> items, size_t 
             absolute = static_cast<size_t>(position->page_index * page_size + position->index_in_page);
         }
     }
-    if (!spelling.empty() && absolute < respelled.items.size() && respelled.items[absolute].output_text.empty())
-        respelled.carried = CarriedHighlightSpelling{spelling, absolute, respelled.items[absolute].word};
+    // 高亮的底词在新列表里找不到、落到第 0 项时不带写法，否则会把旧写法记到别的底词上。
+    if (!spelling.empty() && absolute && *absolute < respelled.items.size() &&
+        respelled.items[*absolute].output_text.empty())
+        respelled.carried = CarriedHighlightSpelling{spelling, *absolute, respelled.items[*absolute].word};
     return respelled;
 }
 

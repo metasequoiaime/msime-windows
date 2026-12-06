@@ -13,23 +13,7 @@
 
 namespace FanyImeIpc
 {
-// 这些来源只活在界面列表里，会话扩展重建不出来。
-inline bool IsUiOnlyCandidateSource(CandidateSource source)
-{
-    switch (source)
-    {
-    case CandidateSource::CloudSuggestion:
-    case CandidateSource::AiSuggestion:
-    case CandidateSource::EnglishDictionary:
-    case CandidateSource::Emoji:
-    case CandidateSource::Kaomoji:
-    case CandidateSource::Symbol:
-    case CandidateSource::DateTime:
-        return true;
-    default:
-        return false;
-    }
-}
+// 判定界面独有来源的 IsUiOnlyCandidateSource 在 traditional_variant_expansion_policy.h，挂项时也要用。
 
 // Session expansion rebuilds local candidates; asynchronous results only live in the UI list.
 // Quick phrases are rebuilt by the caller, so carry over only asynchronous sources, deduplicating
@@ -95,7 +79,12 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
                 continue;
             }
             if (ui_only_words.count(candidate.word) != 0)
+            {
+                // 这一项被同字的界面独有候选挡掉，它挂着的项不能跟着丢。
+                for (auto &hung : candidate.attached_items)
+                    hang_candidates.push_back(std::move(hung));
                 continue;
+            }
             if (!candidate.output_text.empty())
             {
                 const auto owner = spelling_owners.emplace(candidate.output_text, candidate.word).first;
@@ -117,11 +106,19 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
         ui.clear_page();
         return true;
     }
+    // 扩展结果里的字，连同挂着的项：挂着的本地项收拢后会放回列表，同字的界面独有候选再带过来就会重复。
+    std::unordered_set<std::string> expanded_words;
+    const auto collect_words = [&](const auto &self, const std::vector<WordItem> &items) -> void {
+        for (const auto &item : items)
+        {
+            expanded_words.insert(item.word);
+            self(self, item.attached_items);
+        }
+    };
+    collect_words(collect_words, expanded);
     for (const auto &candidate : ui.items)
     {
-        if (IsUiOnlyCandidateSource(candidate.source) &&
-            std::none_of(expanded.begin(), expanded.end(),
-                         [&](const WordItem &item) { return item.word == candidate.word; }))
+        if (IsUiOnlyCandidateSource(candidate.source) && expanded_words.insert(candidate.word).second)
         {
             WordItem kept = candidate;
             kept.attached_items.clear();
