@@ -381,16 +381,27 @@ TEST_CASE(config_reload_detects_a_change_that_keeps_the_same_timestamp)
         InitImeConfig();
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
         const auto stamp = fs::last_write_time(config_path);
+        const auto original_size = fs::file_size(config_path);
 
-        // 模拟「两次写入落在同一个时间刻度」：内容换成双拼，但修改时间保持原样。
-        // 服务端的 300ms 轮询靠 ReloadImeConfigIfChanged 判断有没有变，这时如果只看时间戳
-        // 就会认为没变，表现为切换输入方案要重启才生效。
-        WriteText(config_path, "[input]\nschema = \"shuangpin\"\n");
+        // Keep the size and write time stable while changing the file in place.
+        WriteText(config_path, "[input]\nschema = \"zhuyin\"\n");
         fs::last_write_time(config_path, stamp);
         REQUIRE(fs::last_write_time(config_path) == stamp);
+        REQUIRE_EQ(fs::file_size(config_path), original_size);
 
         REQUIRE(ReloadImeConfigIfChanged());
-        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Shuangpin);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Zhuyin);
+
+        // An atomic replacement can keep both values while changing the file identity.
+        const fs::path replacement = data_dir / L"config.next.toml";
+        WriteText(replacement, "[input]\nschema = \"quanpin\"\n");
+        fs::last_write_time(replacement, stamp);
+        REQUIRE(
+            MoveFileExW(replacement.c_str(), config_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
+        REQUIRE(fs::last_write_time(config_path) == stamp);
+        REQUIRE_EQ(fs::file_size(config_path), original_size);
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
 
         // 内容确实没再变时不能每次都当成变了，否则轮询会退化成每次全量重载。
         REQUIRE(!ReloadImeConfigIfChanged());
