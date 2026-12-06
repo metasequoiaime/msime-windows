@@ -21,7 +21,7 @@
 namespace ime_config_detail
 {
 constexpr int kCandidateFontSizeMin = 12;
-constexpr int kCandidateFontSizeMax = 32;
+constexpr int kCandidateFontSizeMax = 72;
 constexpr double kFloatingToolbarScaleMin = 0.75;
 constexpr double kFloatingToolbarScaleMax = 1.5;
 constexpr int kFloatingToolbarFontSizeMin = 16;
@@ -281,6 +281,7 @@ extern bool g_candidate_window_single_line;
 extern bool g_candidate_window_fixed_width;
 extern double g_candidate_window_fixed_width_ratio;
 extern bool g_candidate_window_fixed_height;
+extern double g_candidate_window_fixed_height_ratio;
 extern std::string g_candidate_skin;
 extern std::string g_candidate_window_preedit_style;
 extern std::string g_candidate_ai_badge_style;

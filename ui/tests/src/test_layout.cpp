@@ -333,6 +333,40 @@ TEST_CASE(uniform_vertical_rows_do_not_follow_their_text)
     REQUIRE_NEAR(list.MeasureInLayout({160.0f, 1000.0f}).height, rowH);
 }
 
+TEST_CASE(candidates_below_the_visible_bottom_are_not_counted_as_fitting)
+{
+    // 列表排在预编辑行下面，父容器按整个高度给它排了位置，可见区域却只到 bottom：
+    // 底边超出 bottom 的几项不算放得下。
+    CandidateList list(28.0f);
+    CandidateList::Appearance appearance;
+    appearance.itemHeight = 28.0f;
+    appearance.itemGap = 2.0f;
+    appearance.uniformRowHeight = true;
+    list.SetAppearance(appearance);
+    list.SetOrientation(CandidateList::Orientation::Vertical);
+    list.SetItems({{L"1", L"一", L"", L""},
+                   {L"2", L"二", L"", L""},
+                   {L"3", L"三", L"", L""},
+                   {L"4", L"四", L"", L""},
+                   {L"5", L"五", L"", L""}});
+    const float rowH = list.UniformRowHeight();
+    const float top = 40.0f;
+    const float bottom = top + rowH * 3.0f + 2.0f * 2.0f + rowH * 0.5f;
+    const SizeF measured = list.MeasureInLayout({160.0f, 1000.0f});
+    list.ArrangeInLayout({0.0f, top, 160.0f, measured.height});
+    REQUIRE(list.CountItemsEndingAbove(bottom) == 3);
+    // 恰好放下第 3 行的底边也算放得下。
+    REQUIRE(list.CountItemsEndingAbove(top + rowH * 3.0f + 2.0f * 2.0f) == 3);
+    REQUIRE(list.CountItemsEndingAbove(top + 1000.0f) == 5);
+
+    // 截掉放不下的几项后，剩下的都在可见区域里。
+    list.TruncateItems(3);
+    const SizeF truncated = list.MeasureInLayout({160.0f, 1000.0f});
+    list.ArrangeInLayout({0.0f, top, 160.0f, truncated.height});
+    REQUIRE_NEAR(truncated.height, rowH * 3.0f + 2.0f * 2.0f);
+    REQUIRE(list.CountItemsEndingAbove(bottom) == 3);
+}
+
 TEST_CASE(vertical_candidate_rows_fill_min_width_card)
 {
     // 复刻候选窗真实层级：Card(最小宽度) -> body(StackPanel) -> CandidateList。

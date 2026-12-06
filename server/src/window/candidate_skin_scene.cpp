@@ -487,6 +487,7 @@ void CandidateSkinScene::Build(bool horizontal, bool pageArrows, bool expandPane
                 callbacks_.pageArrow(part == msimeui::PagerArrows::Part::Next);
         });
     }
+    pagerBelowList_ = false;
     if (expandBody_)
     {
         // 候选行已经放在展开区里了。
@@ -500,7 +501,10 @@ void CandidateSkinScene::Build(bool horizontal, bool pageArrows, bool expandPane
         // 竖排时箭头是列表下方单独的一矮行，靠右。
         body_->AddChild(list_);
         if (pager_)
+        {
             body_->AddChild(pager_);
+            pagerBelowList_ = true;
+        }
     }
     msimeui::Brush brush;
     brush.fill = D2D1::ColorF(0x202020);
@@ -969,6 +973,18 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
     result.tokens = tokens;
     result.palette = palette;
     return result;
+}
+
+float CandidateSkinScene::ListVisibleBottom() const
+{
+    if (!body_)
+        return 0.0f;
+    // body_ 在卡片内容区里，自己的高度被截到了内容区以内；列表和它下面的箭头行却按各自的完整高度排。
+    const msimeui::RectF body = body_->GetBounds();
+    float bottom = body.y + body.height;
+    if (pagerBelowList_ && pager_)
+        bottom -= pager_->GetBounds().height + kCandidateBodyRowSpacingDip;
+    return bottom;
 }
 
 void CandidateSkinScene::SetDecorationCandidates(const std::vector<PageWord> &page, size_t selectedIndex)

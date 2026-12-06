@@ -76,25 +76,6 @@ int AlignHostPixels(int value)
     return ((value + kBucket - 1) / kBucket) * kBucket;
 }
 
-// Recompute half-screen DIP limits against `scale` when it differs from the
-// monitor-derived scale, so clamping and window sizing stay on one scale.
-// 横排强制单行时宽度上限放开到整个屏幕宽度，横排列表只在超出屏幕时才换行。
-HalfScreenDipLimits ApplyScaleToHalfScreenLimits(POINT pt, FLOAT scale)
-{
-    HalfScreenDipLimits limits = QueryHalfScreenDipLimitsForPoint(pt);
-    const double widthFraction =
-        GetConfiguredCandidateWindowSingleLine() && GetConfiguredCandidateWindowLayout() == "horizontal" ? 1.0 : 0.5;
-    const double monitorWidthPx = static_cast<double>((std::max)(1, limits.monitor.right - limits.monitor.left));
-    if (scale > 0.0f)
-    {
-        const double monitorHeightPx = static_cast<double>((std::max)(1, limits.monitor.bottom - limits.monitor.top));
-        limits.scale = scale;
-        limits.maxHeightDip = (monitorHeightPx * 0.5) / static_cast<double>(scale);
-    }
-    limits.maxWidthDip = (monitorWidthPx * widthFraction) / static_cast<double>(limits.scale);
-    return limits;
-}
-
 std::wstring AssetRoot()
 {
     return CommonUtils::get_ime_data_path_w();
@@ -104,6 +85,27 @@ constexpr float kShadowPadLeft = 32.0f;
 constexpr float kShadowPadTop = 20.0f;
 constexpr float kShadowPadRight = 32.0f;
 constexpr float kShadowPadBottom = 40.0f;
+
+// 本次显示的尺寸上限：光标所在显示器的工作区按 `scale`（不大于 0 时取显示器自己的缩放）换成 DIP，
+// 再叠上排列方式、强制单行、固定宽度与固定高度的配置。量版式和定宿主窗口必须用同一份结果。
+CandidateLayoutLimits ResolveCandidateLayoutLimits(POINT caret, FLOAT scale, float cardMinWidthDip)
+{
+    const HalfScreenDipLimits monitor = QueryHalfScreenDipLimitsForPoint(caret);
+    CandidateLayoutInputs in;
+    in.workAreaWidthPx = static_cast<double>(monitor.monitor.right) - static_cast<double>(monitor.monitor.left);
+    in.workAreaHeightPx = static_cast<double>(monitor.monitor.bottom) - static_cast<double>(monitor.monitor.top);
+    in.scale = scale > 0.0f ? scale : monitor.scale;
+    in.horizontal = GetConfiguredCandidateWindowLayout() == "horizontal";
+    in.singleLine = GetConfiguredCandidateWindowSingleLine();
+    in.fixedWidth = CandidateWindowFixedWidthActive();
+    in.fixedWidthRatio = GetConfiguredCandidateWindowFixedWidthRatio();
+    in.fixedHeight = GetConfiguredCandidateWindowFixedHeight();
+    in.fixedHeightRatio = GetConfiguredCandidateWindowFixedHeightRatio();
+    in.cardMinWidthDip = cardMinWidthDip;
+    in.framePadHorizontalDip = kShadowPadLeft + kShadowPadRight;
+    in.framePadVerticalDip = kShadowPadTop + kShadowPadBottom;
+    return ComputeCandidateLayoutLimits(in);
+}
 // Below this fraction of the kept extent, the page really got smaller (fewer or
 // shorter candidates) and the card follows it; above it, the difference is a
 // late addition coming or going and the card keeps its size.
@@ -865,7 +867,7 @@ bool CandidatePresenter::RestoreHostAfterMenu()
 }
 
 void CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightDip, float cardLeftDip, float cardTopDip,
-                                      const ResolvedCandidateScale &resolved)
+                                      const ResolvedCandidateScale &resolved, const CandidateLayoutLimits &layoutLimits)
 {
     FLOAT scale = resolved.scale;
     CandidateScaleSource scaleSource = resolved.source;
@@ -880,9 +882,10 @@ void CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightD
         scale = 1.0f;
         scaleSource = CandidateScaleSource::Monitor;
     }
-    const HalfScreenDipLimits limits = ApplyScaleToHalfScreenLimits(caret, scale);
-    widthDip = static_cast<float>(ClampWidthDipToHalfScreen(widthDip, limits));
-    heightDip = static_cast<float>(ClampHeightDipToHalfScreen(heightDip, limits));
+    // 和量版式时同一份上限（固定宽度 / 固定高度会把它放开到半屏以外）。Present 会按这里记下的尺寸
+    // 重新排版，若在这里另按半屏截，绘制时卡片会比截断候选时小，最后几行就画到卡片外面。
+    widthDip = (std::min)(widthDip, layoutLimits.maxWidthDip);
+    heightDip = (std::min)(heightDip, layoutLimits.maxHeightDip);
     lastLayoutWidthDip_ = widthDip;
     lastLayoutHeightDip_ = heightDip;
     cardLeftDip = (std::max)(0.0f, cardLeftDip);
@@ -1092,26 +1095,17 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
     // window sizing and rendering DPI — a foreground window changing mid-show
     // must not split measure (clamped at one scale) from placement (another).
     const ResolvedCandidateScale scale = ResolveCandidateScaleForCaret(caret);
-    const HalfScreenDipLimits limits = ApplyScaleToHalfScreenLimits(caret, scale.scale);
-    float maxW = limits.maxWidthDip > 1.0 ? static_cast<float>(limits.maxWidthDip) : 480.0f;
-    const float maxH = limits.maxHeightDip > 1.0 ? static_cast<float>(limits.maxHeightDip) : 640.0f;
-    // 横排固定宽度：卡片宽度钉在光标所在屏幕宽度（物理像素）的固定比例上，按本次显示的缩放换成 DIP。
+    // 尺寸上限也只算这一次，一路传到 PlaceAndShow，绘制前的重新排版用的就是这份。
+    // 横排固定宽度：卡片宽度钉在光标所在屏幕宽度（物理像素）的固定比例上，按本次显示的缩放换成 DIP，
     // 一行放不下的候选不换行，裁掉后回报给工作线程，由它把它们划到下一页。
-    const bool fixedWidth = CandidateWindowFixedWidthActive();
-    float fixedCardWidthDip = 0.0f;
-    if (fixedWidth)
-    {
-        const double monitorWidthPx =
-            (std::max)(1.0, static_cast<double>(limits.monitor.right) - static_cast<double>(limits.monitor.left));
-        const double dipScale = limits.scale > 0.0f ? static_cast<double>(limits.scale) : 1.0;
-        fixedCardWidthDip =
-            (std::max)(cardMinWidthDip_,
-                       static_cast<float>(monitorWidthPx * GetConfiguredCandidateWindowFixedWidthRatio() / dipScale));
-        maxW = fixedCardWidthDip + kShadowPadLeft + kShadowPadRight;
-    }
-    // 竖排固定高度：卡片始终保持放得下 page_size 个候选的高度，候选少的页下面留空。
-    const bool fixedHeight =
-        GetConfiguredCandidateWindowLayout() == "vertical" && GetConfiguredCandidateWindowFixedHeight();
+    // 竖排固定高度：卡片高度同理钉在屏幕高度的固定比例上，候选少的页下面留空，放不下的由下面按高度截断。
+    const CandidateLayoutLimits layoutLimits = ResolveCandidateLayoutLimits(caret, scale.scale, cardMinWidthDip_);
+    const float maxW = layoutLimits.maxWidthDip;
+    const float maxH = layoutLimits.maxHeightDip;
+    const bool fixedWidth = layoutLimits.FixedWidth();
+    const float fixedCardWidthDip = layoutLimits.fixedCardWidthDip;
+    const bool fixedHeight = layoutLimits.FixedHeight();
+    const float fixedCardHeightDip = layoutLimits.fixedCardHeightDip;
     // 固定高度时每一行的行高也固定：emoji 或回落字体的字比汉字行高略高，不能让那一行把卡片撑高几像素。
     // 皮肤重新套用时外观会被整份换掉，所以每次显示都对一下。
     if (impl_->list && impl_->list->GetAppearance().uniformRowHeight != fixedHeight)
@@ -1142,7 +1136,10 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
     if (impl_->card)
     {
         impl_->card->SetMinWidth(fixedWidth ? fixedCardWidthDip : cardMinWidthDip_);
-        impl_->card->ClearMinHeight();
+        if (fixedHeight)
+            impl_->card->SetMinHeight(fixedCardHeightDip);
+        else
+            impl_->card->ClearMinHeight();
     }
     layoutRoot();
     if (fixedWidth && impl_->list)
@@ -1158,19 +1155,21 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
             layoutRoot();
         }
     }
-    float fixedCardHeightDip = 0.0f;
-    if (fixedHeight && impl_->card && impl_->list)
+    // 字号开得很大时一页候选会高过 maxH：卡片被截在上限以内，列表却排在预编辑行下面、按完整高度往下排，
+    // 后面几项会画到卡片外面。只留放得下的那几项，和横排固定宽度一样回报给工作线程，由它把其余的划到下一页。
+    // 展开网格自己会滚动，不在此列。
+    if (!expanded_ && impl_->list)
     {
-        const size_t pageSize = static_cast<size_t>((std::max)(1, GetConfiguredCandidatePageSize()));
-        const size_t count = impl_->list->GetItemCount();
-        if (count < pageSize)
+        const size_t total = impl_->list->GetItemCount();
+        const size_t fit =
+            (std::max)(static_cast<size_t>(1), impl_->list->CountItemsEndingAbove(impl_->scene.ListVisibleBottom()));
+        if (fit < total)
         {
-            // 定高行（见下面打开 uniformRowHeight 的地方）每行一样高，空出来的行按同一步长补。
-            const float rowStep = impl_->list->UniformRowHeight() + impl_->list->GetAppearance().itemGap;
-            const size_t missing = pageSize - count;
-            // 一个候选都没有时列表仍占一行高（CandidateList::Measure），那一行算在已有的里面。
-            fixedCardHeightDip =
-                impl_->card->GetBounds().height + rowStep * static_cast<float>(count == 0 ? missing - 1 : missing);
+            ignoreSelectionCallback_ = true;
+            impl_->list->TruncateItems(fit);
+            ignoreSelectionCallback_ = false;
+            shownCount = static_cast<int>(fit);
+            layoutRoot();
         }
     }
     if (impl_->card)
@@ -1194,7 +1193,8 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         stickyCardWidthDip_ = fitContent_ || fixedWidth
                                   ? natural.width
                                   : (std::min)(StickyCardExtent(stickyCardWidthDip_, natural.width), maxCardWidthDip);
-        stickyCardHeightDip_ = (std::max)(StickyCardExtent(stickyCardHeightDip_, natural.height), fixedCardHeightDip);
+        // 固定高度的卡片本来就是定高，不用再撑。
+        stickyCardHeightDip_ = fixedHeight ? natural.height : StickyCardExtent(stickyCardHeightDip_, natural.height);
         if (stickyCardWidthDip_ > natural.width + 0.5f || stickyCardHeightDip_ > natural.height + 0.5f)
         {
             impl_->card->SetMinWidth((std::max)(cardMinWidthDip_, stickyCardWidthDip_));
@@ -1215,7 +1215,7 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         cardLeftDip = card.x;
         cardTopDip = card.y;
     }
-    PlaceAndShow(caret, widthDip, heightDip, cardLeftDip, cardTopDip, scale);
+    PlaceAndShow(caret, widthDip, heightDip, cardLeftDip, cardTopDip, scale, layoutLimits);
     ::is_global_wnd_cand_shown = true;
     FanyNamedPipe::NoteCandidatePageVisibility(true);
     // 后续候选不够填满一屏时，不用等滚动就再要一批。

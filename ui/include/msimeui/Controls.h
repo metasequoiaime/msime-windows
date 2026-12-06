@@ -734,6 +734,12 @@ class CandidateList : public Visual
     // Horizontal: how many leading items the last Measure put on the first
     // line (all of them when nothing wrapped or the list is not measured).
     size_t CountItemsOnFirstLine() const;
+    // How many leading items end at or above `bottom` (window coordinates)
+    // after the last arrange; all of them when the list is not measured.
+    // A parent can arrange the list taller than the space it actually shows
+    // (a stack panel offers every child its whole height), so the caller
+    // passes the visible bottom rather than relying on the list's own bounds.
+    size_t CountItemsEndingAbove(float bottom) const;
     // Drops every item from `count` on, keeping the selection on the last
     // remaining item when it was past the cut.
     void TruncateItems(size_t count);

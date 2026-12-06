@@ -199,6 +199,10 @@ class CandidateSkinScene
     {
         return card_;
     }
+    // 上一次 Arrange 后候选列表在窗口里能画到的最低处：卡片内容区的底边，竖排时再让出列表下方的翻页箭头行。
+    // StackPanel 给每个子元素的都是整个高度，候选窗高过上限时列表会被排到卡片外面，
+    // 只看列表自己的 bounds 看不出来。第一次 Apply 之前为 0。
+    float ListVisibleBottom() const;
     const std::shared_ptr<msimeui::TextBlock> &Preedit() const
     {
         return preedit_;
@@ -261,6 +265,8 @@ class CandidateSkinScene
     std::shared_ptr<msimeui::StackPanel> cardColumn_;
     std::shared_ptr<msimeui::Container> frame_;
     std::shared_ptr<msimeui::StackPanel> body_;
+    // 翻页箭头是 body_ 里列表下方单独的一行（竖排），而不是排在列表右边或没有箭头。
+    bool pagerBelowList_ = false;
     std::shared_ptr<msimeui::TextBlock> preedit_;
     std::shared_ptr<msimeui::CandidateList> list_;
     std::shared_ptr<msimeui::PagerArrows> pager_;
