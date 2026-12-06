@@ -382,9 +382,14 @@ TEST_CASE(config_reload_detects_a_change_that_keeps_the_same_timestamp)
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
         const auto stamp = fs::last_write_time(config_path);
         const auto original_size = fs::file_size(config_path);
+        const std::string original_text = ReadText(config_path);
+        std::string edited_text = original_text;
+        const auto schema_position = edited_text.find("schema = \"quanpin\"");
+        REQUIRE(schema_position != std::string::npos);
+        edited_text.replace(schema_position, std::string("schema = \"quanpin\"").size(), "schema = \"zhuyin\"");
 
         // Keep the size and write time stable while changing the file in place.
-        WriteText(config_path, "[input]\nschema = \"zhuyin\"\n");
+        WriteText(config_path, edited_text);
         fs::last_write_time(config_path, stamp);
         REQUIRE(fs::last_write_time(config_path) == stamp);
         REQUIRE_EQ(fs::file_size(config_path), original_size);
@@ -394,7 +399,7 @@ TEST_CASE(config_reload_detects_a_change_that_keeps_the_same_timestamp)
 
         // An atomic replacement can keep both values while changing the file identity.
         const fs::path replacement = data_dir / L"config.next.toml";
-        WriteText(replacement, "[input]\nschema = \"quanpin\"\n");
+        WriteText(replacement, original_text);
         fs::last_write_time(replacement, stamp);
         REQUIRE(
             MoveFileExW(replacement.c_str(), config_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
