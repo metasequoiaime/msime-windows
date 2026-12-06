@@ -41,6 +41,7 @@ constexpr UINT kFloatingToolbarAutoHideFadeMs = 400;
 // anchor has stayed unresolved this long. Firefox's overflowed address bar never
 // resolves it (#618).
 constexpr UINT_PTR TIMER_ID_CANDIDATE_CARET_FALLBACK = 15;
+constexpr UINT_PTR TIMER_ID_CANDIDATE_SHOW_RETRY = 16;
 constexpr UINT kCandidateCaretFallbackDelayMs = 100;
 // Focus reaches the foreground hook (out-of-context, posted) a step before the
 // incoming TIP activation does (it travels the Main pipe, and the reveal is

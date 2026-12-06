@@ -24,6 +24,7 @@
 #include "window/candidate_wheel_paging.h"
 #include "window/host_pointer_dispatch.h"
 #include "window/ime_windows.h"
+#include "window/ime_windows_internal.h"
 
 #include "msimeui/Controls.h"
 #include "msimeui/DeviceResources.h"
@@ -1021,6 +1022,8 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
 {
     if (!bound_ || !hwnd_ || !impl_ || !impl_->root)
     {
+        CAND_DIAG_LOGF(L"candidate-d2d show rejected: not bound bound={} hwnd={} impl={} root={}", bound_,
+                       hwnd_ != nullptr, impl_ != nullptr, impl_ && impl_->root != nullptr);
         return;
     }
     // A composition can start before the host reports a usable text extent
@@ -1037,6 +1040,12 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         ::is_global_wnd_cand_shown = true;
         FanyNamedPipe::NoteCandidatePageVisibility(true);
         CAND_DIAG_LOGF(L"candidate-d2d show deferred: no usable caret anchor ({},{})", caret.x, caret.y);
+        // Retry after a short delay: the caret may arrive via the fallback
+        // mechanism (TSF response or screen corner pin) and re-trigger show.
+        if (hwnd_ && !SetTimer(hwnd_, TIMER_ID_CANDIDATE_SHOW_RETRY, 200, nullptr))
+        {
+            CAND_DIAG_LOGF(L"candidate-d2d show retry timer failed gle={}", GetLastError());
+        }
         return;
     }
     CloseContextMenu(false);

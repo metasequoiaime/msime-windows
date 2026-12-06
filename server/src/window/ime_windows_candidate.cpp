@@ -81,6 +81,7 @@ void UnpinCaretFallback()
 void ResetCaretFallback(HWND hwnd)
 {
     KillTimer(hwnd, TIMER_ID_CANDIDATE_CARET_FALLBACK);
+    KillTimer(hwnd, TIMER_ID_CANDIDATE_SHOW_RETRY);
     ++g_caret_fallback_generation;
     g_caret_fallback_armed = false;
     g_caret_fallback_attempts = 0;
@@ -268,12 +269,14 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
     if (message == WM_SHOW_MAIN_WINDOW)
     {
         g_candidate_show_msg_pending.store(false);
+        KillTimer(hwnd, TIMER_ID_CANDIDATE_SHOW_RETRY);
         // A show arriving while a hide is still inside its grace window means the
         // hide belonged to an earlier keystroke of the same burst. Drop it, so the
         // window stays up and the user never sees the blink.
         if (g_candidate_hide_pending)
         {
-            KillTimer(hwnd, TIMER_ID_CANDIDATE_HIDE_GRACE);
+        KillTimer(hwnd, TIMER_ID_CANDIDATE_HIDE_GRACE);
+        KillTimer(hwnd, TIMER_ID_CANDIDATE_SHOW_RETRY);
             g_candidate_hide_pending = false;
             CAND_DIAG_LOGF(L"hide cancelled by show within grace");
         }
@@ -594,6 +597,24 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             CAND_DIAG_LOGF(L"caret-fallback request generation={} attempt={} client_pid={}",
                            g_caret_fallback_generation, g_caret_fallback_attempts, clientProcessId);
             CaretFallback::Request(hwnd, WM_CANDIDATE_CARET_FALLBACK, g_caret_fallback_generation, clientProcessId);
+            break;
+        }
+        if (wParam == TIMER_ID_CANDIDATE_SHOW_RETRY)
+        {
+            KillTimer(hwnd, TIMER_ID_CANDIDATE_SHOW_RETRY);
+            // The caret may have arrived via the fallback mechanism (TSF response
+            // or screen corner pin). Re-evaluate and show if we now have a
+            // usable anchor.
+            if (Global::Point[1] != Global::INVALID_Y || g_caret_fallback_valid)
+            {
+                CAND_DIAG_LOGF(L"candidate show retry: caret=({},{}) fallback_valid={}", Global::Point[0],
+                               Global::Point[1], g_caret_fallback_valid);
+                FineTuneWindow(hwnd);
+            }
+            else
+            {
+                CAND_DIAG_LOGF(L"candidate show retry: still no caret, will not re-arm");
+            }
             break;
         }
         if (wParam == TIMER_ID_CANDIDATE_MOVE_SETTLE)
