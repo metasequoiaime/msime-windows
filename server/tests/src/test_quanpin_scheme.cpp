@@ -1824,3 +1824,87 @@ TEST_CASE(FuzzySShhouKeepsShiHouFirstAndNoFuzzyShou)
         throw std::runtime_error("shhou produced a fuzzy 手 from the re-parsed spelling shou");
     }
 }
+
+TEST_CASE(QuanpinZeroInitialSingleLetterLeadsWithExactKeyCharacters)
+{
+    QuanpinDictionary dictionary;
+
+    const auto a_candidates = dictionary.query("a");
+    REQUIRE(a_candidates.size() >= 2);
+    REQUIRE_EQ(a_candidates[0].word, std::string("啊"));
+    REQUIRE_EQ(a_candidates[1].word, std::string("阿"));
+
+    const auto e_candidates = dictionary.query("e");
+    REQUIRE(!e_candidates.empty());
+    REQUIRE_EQ(e_candidates.front().word, std::string("饿"));
+    std::unordered_set<std::string> e_words;
+    for (const auto &item : e_candidates)
+    {
+        REQUIRE(e_words.insert(item.word).second);
+    }
+
+    const auto o_candidates = dictionary.query("o");
+    REQUIRE(o_candidates.size() >= 2);
+    REQUIRE_EQ(o_candidates[0].word, std::string("哦"));
+    REQUIRE_EQ(o_candidates[1].word, std::string("噢"));
+}
+
+namespace
+{
+std::vector<std::string> DatabaseWords(const std::vector<WordItem> &candidates)
+{
+    std::vector<std::string> words;
+    for (const auto &item : candidates)
+    {
+        if (item.source == CandidateSource::Database)
+        {
+            words.push_back(item.word);
+        }
+    }
+    return words;
+}
+} // namespace
+
+TEST_CASE(QuanpinZeroInitialLeadGroupMatchesShippedDictionary)
+{
+    QuanpinDictionary dictionary;
+
+    const auto e_words = DatabaseWords(dictionary.query("e"));
+    const std::vector<std::string> expected_e{"饿", "呃", "恶", "额", "嗯", "而"};
+    REQUIRE(e_words.size() >= expected_e.size());
+    REQUIRE_EQ(
+        std::vector<std::string>(e_words.begin(), e_words.begin() + static_cast<std::ptrdiff_t>(expected_e.size())),
+        expected_e);
+
+    const auto a_words = DatabaseWords(dictionary.query("a"));
+    const std::vector<std::string> expected_a{"啊", "阿"};
+    REQUIRE(a_words.size() >= expected_a.size());
+    REQUIRE_EQ(
+        std::vector<std::string>(a_words.begin(), a_words.begin() + static_cast<std::ptrdiff_t>(expected_a.size())),
+        expected_a);
+
+    const auto o_words = DatabaseWords(dictionary.query("o"));
+    const std::vector<std::string> expected_o{"哦", "噢"};
+    REQUIRE(o_words.size() >= expected_o.size());
+    REQUIRE_EQ(
+        std::vector<std::string>(o_words.begin(), o_words.begin() + static_cast<std::ptrdiff_t>(expected_o.size())),
+        expected_o);
+}
+
+TEST_CASE(QuanpinInitialCandidatesExpandKeepTheFirstPageOrder)
+{
+    QuanpinDictionary dictionary;
+
+    const auto first_page = dictionary.query("a");
+    const auto first_words = DatabaseWords(first_page);
+    REQUIRE_EQ(first_words.size(), static_cast<std::size_t>(24));
+    REQUIRE(QuanpinDictionary::can_expand_initial_candidates("a", first_page));
+
+    auto expanded = first_page;
+    REQUIRE(dictionary.expand_initial_candidates("a", expanded));
+    const auto expanded_words = DatabaseWords(expanded);
+    REQUIRE(expanded_words.size() > first_words.size());
+    REQUIRE_EQ(std::vector<std::string>(expanded_words.begin(),
+                                        expanded_words.begin() + static_cast<std::ptrdiff_t>(first_words.size())),
+               first_words);
+}

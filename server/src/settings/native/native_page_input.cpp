@@ -3,6 +3,7 @@
 
 #include "cloud/bilibili_translation.h"
 #include "config/ai_provider.h"
+#include "config/ime_config.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
@@ -200,7 +201,7 @@ class RichText : public msimeui::Visual
     // A margin-left becomes leading spaces' worth of advance via a narrow no-break space run.
     std::wstring Text(size_t i) const
     {
-        return spans_[i].text;
+        return msimeui::DisplayText(spans_[i].text);
     }
 
     int SpanAt(const POINT &point)
@@ -1291,6 +1292,7 @@ struct InputPage
     std::string schema = "quanpin";
     std::shared_ptr<RadioGroup> modeGroup = std::make_shared<RadioGroup>();
     std::shared_ptr<RadioGroup> schemeGroup = std::make_shared<RadioGroup>();
+    std::shared_ptr<Hideable> zhuyinSchemeOption;
     std::shared_ptr<RadioGroup> japaneseGroup = std::make_shared<RadioGroup>();
     std::shared_ptr<Dropdown> shuangpin;
     std::shared_ptr<Label> shuangpinDirectory;
@@ -1322,6 +1324,8 @@ struct InputPage
         show(quanpinSections, "quanpin");
         show(shuangpinSections, "shuangpin");
         show(wubiSections, "wubi");
+        if (zhuyinSchemeOption)
+            zhuyinSchemeOption->SetVisible(IsZhuyinDictionaryAvailable() || schema == "zhuyin");
         japaneseSection->SetVisible(japanese);
     }
 };
@@ -1391,7 +1395,8 @@ struct TranslationServicePanel
         {
             // 选择器模式下这里的 provider 已经解析成「生成式上次用的那家」，所以不再是 jev。
             // AI 联想总开关与这里无关，只要凭据齐就能用。
-            text = L"请先在「整句与云候选」页面填写当前服务商的接口地址、模型和 Token（Ollama 不需要）";
+            text =
+                L"请先在「整句与云候选」页面填写当前服务商的接口地址、模型和 Token（Ollama 不需要，自定义接口可留空）";
             return AiState().usable;
         }
         if (provider == "custom")
@@ -1650,15 +1655,18 @@ VisualPtr BuildInputPage(PageContext &context)
         auto quanpin = s->schemeGroup->Add(L"全拼", "quanpin");
         auto shuangpin = s->schemeGroup->Add(L"双拼", "shuangpin");
         auto wubi = s->schemeGroup->Add(L"五笔", "wubi");
+        auto zhuyin = s->schemeGroup->Add(L"注音（大千）", "zhuyin");
         s->schemeGroup->SetValue("quanpin");
         s->schemeGroup->SetOnChanged([s, model](const std::string &value) {
             s->schema = value;
             s->SyncSections();
             model->Update("input.schema", value);
         });
+        s->zhuyinSchemeOption = std::make_shared<Hideable>(
+            Col({std::make_shared<Divider>(Divider::Kind::Option), zhuyin}, 8.0f), IsZhuyinDictionaryAvailable());
         // .input-option-content: margin-top 12px, gap 8px
         auto options = Col({quanpin, std::make_shared<Divider>(Divider::Kind::Option), shuangpin,
-                            std::make_shared<Divider>(Divider::Kind::Option), wubi},
+                            std::make_shared<Divider>(Divider::Kind::Option), wubi, s->zhuyinSchemeOption},
                            8.0f);
         options->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
         s->chineseSections.push_back(AddHideableSection(page, Col({MakeTitle(L"输入方案"), options})));
@@ -1980,7 +1988,7 @@ VisualPtr BuildInputPage(PageContext &context)
         s->modeGroup->SetValue(mode);
         s->mode = mode;
         const std::string schema = model->GetString("input.schema");
-        if (schema == "quanpin" || schema == "shuangpin" || schema == "wubi")
+        if (schema == "quanpin" || schema == "shuangpin" || schema == "wubi" || schema == "zhuyin")
         {
             s->schemeGroup->SetValue(schema);
             s->schema = schema;

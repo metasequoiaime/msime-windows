@@ -28,6 +28,7 @@
 #include "engine/quanpin/quanpin_utils.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "cloud/cloud_translation.h"
+#include "conversion/chinese_converter.h"
 #include "english/english_ime.h"
 #include "config/ime_config.h"
 #include "ai/jev_candidate_policy.h"
@@ -61,11 +62,18 @@ void PrepareCandidateTranslationRequest();
 
 std::string g_candidate_translation_scope;
 
+// 键的推导本身在 FanyImeIpc::CandidateTranslationQuery，发请求、组页和重绘判断都走这一个入口，两边的键才一致。
+// 注音候选是原生繁体，没有简体底词，键取它的简体形式（OpenCC）；其余方案的键与转换无关。
+bool CanonicalTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
+{
+    return FanyImeIpc::CandidateTranslationQuery(
+        item, query, [](const std::string &text) { return ChineseConverter::ToSimplified(text); });
+}
+
 // 只认开关打开的那一边：英文候选的译文由英文候选那边的开关管，中文里混输的英文也一样。
-// 键的推导本身在 FanyImeIpc::CandidateTranslationQuery，发请求、组页和重绘判断共用那一份。
 bool BuildTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
 {
-    return FanyImeIpc::CandidateTranslationQuery(item, query) && CandidateTranslationsEnabledFor(query.direction);
+    return CanonicalTranslationQuery(item, query) && CandidateTranslationsEnabledFor(query.direction);
 }
 
 bool IsQuickPhraseInput(const std::string &raw)
@@ -106,8 +114,8 @@ void PlaceQuickPhrases(std::vector<WordItem> &items, const std::string &current_
 }
 
 // 日期时间混入普通候选的唤醒词，与 Shift+T 模式同一套（rq / riqi / date、sj / shijian / time、
-// xq / xingqi / week）。整串精确匹配才算：全拼直接认原始输入；双拼的整拼要按方案换算，shijian 在
-// 小鹤里打成 uijm，所以再拿换算出的全拼认一次。
+// xq / xingqi / week / day、rqsj / sjrq / riqishijian / shijianriqi / datetime）。整串精确匹配才算：全拼直接认原始
+// 输入；双拼的整拼要按方案换算，shijian 在小鹤里打成 uijm，所以再拿换算出的全拼认一次。
 std::string DateTimeMixedKeyword(const std::string &current_input, SchemeType scheme)
 {
     if (current_input.empty() || !std::all_of(current_input.begin(), current_input.end(),
@@ -392,7 +400,7 @@ std::string BuildCurrentCandidatePage()
         std::string raw_translation;
         bool dictionary_translation = false;
         EnglishIme::TranslationQuery translation_query;
-        const bool has_query = !translation_page && FanyImeIpc::CandidateTranslationQuery(item, translation_query);
+        const bool has_query = !translation_page && CanonicalTranslationQuery(item, translation_query);
         const bool english_source =
             has_query && translation_query.direction == EnglishIme::TranslationDirection::EnglishToChinese;
         if (has_query && CandidateTranslationsEnabledFor(translation_query.direction))
@@ -688,6 +696,7 @@ namespace
 // 当前候选列表按哪种字形显示：PrepareCandidateList 组页、RespellCandidatesForCharacterSetChange 切换字形时记下。
 // 只在任务线程上读写。
 std::string g_candidate_list_character_set;
+std::optional<FanyImeIpc::CarriedHighlightSpelling> g_carried_highlight_spelling;
 // PrepareCandidateList 组页时这张列表有没有按字形展开写法（简拼与普通拼音的候选有，V 模式、日期时间、
 // Y 模式原文、补的整串候选这些没有）。没有展开的列表切换字形时不换写法。只在任务线程上读写。
 bool g_candidate_list_spelled_by_character_set = false;
@@ -837,6 +846,15 @@ std::pair<std::string, std::string> RankingKeysForCandidate(const WordItem &item
         const std::string key =
             item.pinyin.empty() && g_inputSession ? g_inputSession->get_pinyin_sequence() : item.pinyin;
         return {WubiRankingContextKey(key), item.pinyin};
+    }
+    if (item.scheme == SchemeType::Zhuyin)
+    {
+        const std::string key =
+            !item.canonical_pinyin.empty()
+                ? item.canonical_pinyin
+                : (!item.pinyin.empty() ? item.pinyin
+                                        : (g_inputSession ? g_inputSession->get_pinyin_sequence() : std::string{}));
+        return {"zhuyin:" + key, key};
     }
     const std::string context_key = CurrentRankingContextKey();
     return {context_key, CandidateDatabaseKey(item, context_key)};
@@ -1103,6 +1121,7 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
     const size_t itemCount = items.size();
 
     g_candidate_list_character_set = character_set;
+    g_carried_highlight_spelling.reset();
     g_candidate_list_spelled_by_character_set = spelled_by_character_set;
     ui.set_items(std::move(items));
     // The identity travels with the page. Commit paths compare it with the live
@@ -1247,8 +1266,10 @@ bool EnsureCandidatePageForComposition(uint64_t client_id, uint64_t activation_e
 namespace
 {
 // 只换当前列表的写法，不重新组页：翻页扩展出的候选、已插入的云和 AI 候选、混输结果按原来的先后顺序留着。
-// 写法全归列表里别的底词的候选（「余」「馀」同在列表时的「馀」）切到繁体时不出现，切回简体也找不回来，
-// 要到下一次组页。高亮回到切换前那个底词的写法组组首，新列表里没有它时落在第一页第一项。
+// 写法全归列表里别的底词的候选（「余」「馀」同在列表时的「馀」）切到繁体时挂在前面的组首上（排在最前时挂在
+// 归属底词的组首上），切回简体时收拢后放回组首后面，不丢。高亮落在切换前那种写法上：切到简体时带出那种写法
+// （g_carried_highlight_spelling），切回繁体时找回它；组里没有它、或新列表里没有那个底词时，落在组首或第一页
+// 第一项。
 void RespellCandidateListKeepingHighlight(const std::string &character_set)
 {
     auto &ui = Global::candidate_ui;
@@ -1256,7 +1277,9 @@ void RespellCandidateListKeepingHighlight(const std::string &character_set)
     const bool selection_started = ui.selection_started;
     auto respelled = FanyImeIpc::RespellCandidateList(
         std::move(ui.items), highlighted_index, ui.page_size,
-        [&](std::vector<WordItem> items) { return WithTraditionalVariantsFor(std::move(items), character_set); });
+        [&](std::vector<WordItem> items) { return WithTraditionalVariantsFor(std::move(items), character_set); },
+        g_carried_highlight_spelling);
+    g_carried_highlight_spelling = std::move(respelled.carried);
     ui.set_items(std::move(respelled.items));
     ui.page_index = respelled.highlight.page_index;
     ui.selected_index_in_page = respelled.highlight.index_in_page;
@@ -1269,9 +1292,9 @@ bool RespellCandidatesForCharacterSetChange()
     if (!g_inputSession || Global::candidate_ui.items.empty() || IsCandidateSubPageActive() ||
         g_candidate_list_character_set == GetConfiguredCharacterSet())
         return false;
-    if (!FanyImeIpc::CandidateListFollowsCharacterSet(
-            /*japanese_scheme=*/g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji,
-            /*radical_candidate_list=*/IsRadicalCandidateListActive(), /*english_input_mode=*/g_english_input_mode))
+    if (!FanyImeIpc::CandidateListFollowsCharacterSet(g_inputSession->current_scheme_type(),
+                                                      /*radical_candidate_list=*/IsRadicalCandidateListActive(),
+                                                      /*english_input_mode=*/g_english_input_mode))
         return false;
     const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();
     if (!owner || !IsPipeActivationCurrent(owner.client_id, owner.activation_epoch))

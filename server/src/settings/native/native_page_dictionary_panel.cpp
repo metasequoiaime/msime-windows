@@ -3,6 +3,7 @@
 #include "ipc/candidate_display_text.h"
 #include "settings/foreign_dictionary.h"
 #include "msimeui/DeviceResources.h"
+#include "msimeui/Fonts.h"
 #include "msimeui/Window.h"
 
 #include <shobjidl.h>
@@ -107,7 +108,8 @@ void DrawCell(msimeui::DeviceResources &dr, const std::wstring &text, const Text
         format->SetTrimming(&trimming, ellipsis.Get());
     }
     ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format.Get(), rect.width,
+    const std::wstring shown = msimeui::DisplayText(text);
+    if (FAILED(factory->CreateTextLayout(shown.c_str(), static_cast<UINT32>(shown.size()), format.Get(), rect.width,
                                          rect.height, layout.GetAddressOf())))
         return;
     if (ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(color))
@@ -307,6 +309,15 @@ void DictInput::SetMultiline(bool multiline)
     height_ = multiline ? 96.0f : 42.0f;
     box_->SetPreferredHeight(height_);
     appliedState_ = -1;
+    InvalidateMeasure();
+}
+
+void DictInput::SetHeight(float height)
+{
+    if (multiline_ || height <= 0.0f)
+        return;
+    height_ = height;
+    box_->SetPreferredHeight(height_);
     InvalidateMeasure();
 }
 
@@ -1276,10 +1287,8 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     {
         header_->SetLabels(HeaderLabels());
         body_->SetEmpty(EmptyText());
-        body_->SetReadOnly(kind_ == Kind::Seed);
-        header_->SetSelectable(kind_ != Kind::Seed);
         if (kind_ == Kind::Seed)
-            hint_->SetText(L"词条按来源独立保存，不会混入个人用户词库；停用后保留词条，随时可以重新启用");
+            hint_->SetText(L"删除的词条不会被重新导入或同步带回；停用的词库可以删除词条，启用后才能修改");
         SyncPager();
     }
     else
@@ -1300,7 +1309,7 @@ void DictionaryPanel::AddTo(Column &column)
         if (const auto panel = weak.lock())
             panel->EnsureLoaded();
     });
-    // 种子词库的词条只读：没有搜索、导入、新增和批量删除，来源的选择与启停在 SeedDictionaryManager 那一行。
+    // 种子词库没有搜索、批量导入和新增：来源的选择、启停和「删除选中」在 SeedDictionaryManager 的工具栏里。
     if (kind_ != Kind::Seed)
     {
         // `.dict-toolbar` 拆成两行：搜索框和「查询」一行，表格级操作一行。原来五个控件挤在一行，
@@ -1327,8 +1336,18 @@ void DictionaryPanel::AddTo(Column &column)
         toolbar->Add(searchRow);
         toolbar->Add(actions);
         column.Add(toolbar);
+        column.Add(hint_);
     }
-    column.Add(hint_);
+    else
+    {
+        // 种子词库：说明在左、「删除选中」在右，同一行贴着表格，勾选和批量删除挨在一起。
+        hint_->SetMargin({});
+        auto hintRow = std::make_shared<Row>(16.0f);
+        hintRow->SetPadding({22.0f, 0.0f, 22.0f, 12.0f});
+        hintRow->Add(hint_, 1.0f);
+        hintRow->Add(removeSelected_);
+        column.Add(hintRow);
+    }
     column.Add(header_);
     column.Add(scroll_);
 
@@ -1358,7 +1377,7 @@ std::array<std::wstring, 4> DictionaryPanel::HeaderLabels() const
     if (kind_ == Kind::Quick)
         return {L"编码", L"快捷短语", L"权重", L"操作"};
     if (kind_ == Kind::Seed)
-        return {L"读音", L"词条", L"权重", L""};
+        return {L"读音", L"词条", L"权重", L"操作"};
     if (dictionary_ == "english")
         return {L"单词", L"显示内容", L"权重", L"操作"};
     if (dictionary_ == "latin")
@@ -1456,6 +1475,9 @@ std::string DictionaryPanel::Post(const std::string &action, Json data)
     data["requestId"] = requestId;
     data["action"] = action;
     data["dictionary"] = target;
+    // 种子词条的查询、修改、删除都按来源定位。
+    if (kind_ == Kind::Seed && !data.contains("sourceId"))
+        data["sourceId"] = sourceId_;
     context_.model.Post("dictionaryRequest", std::move(data));
     return requestId;
 }
@@ -1641,10 +1663,10 @@ void DictionaryPanel::OpenDialog(const Entry *row)
     std::wstring wordLabel = quick ? L"快捷短语（Enter 换行，Ctrl+Enter 保存）" : L"词条";
     if (!quick)
     {
-        codeLabel = english                    ? L"单词"
-                    : dictionary_ == "quanpin" ? L"全拼"
-                    : dictionary_ == "latin"   ? L"读音（留空自动注音）"
-                                               : L"五笔编码";
+        codeLabel = english                                           ? L"单词"
+                    : dictionary_ == "quanpin" || kind_ == Kind::Seed ? L"全拼"
+                    : dictionary_ == "latin"                          ? L"读音（留空自动注音）"
+                                                                      : L"五笔编码";
         wordLabel = english ? L"显示内容" : L"词条";
     }
     if (row)

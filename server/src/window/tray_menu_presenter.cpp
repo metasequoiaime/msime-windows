@@ -8,6 +8,7 @@
 #include "utils/window_utils.h"
 #include "voice-input/voice_input_service.h"
 #include "window/small_windows.h"
+#include "window/host_pointer_dispatch.h"
 #include "window/ime_windows.h"
 #include "window/tray_menu_placement.h"
 
@@ -62,6 +63,7 @@ constexpr SchemeChoice kSchemeChoices[] = {
     {"quanpin", L"全拼"},
     {"shuangpin", L"双拼"},
     {"wubi", L"五笔"},
+    {"zhuyin", L"注音（大千）"},
 };
 
 const char kSvgInputScheme[] =
@@ -260,8 +262,13 @@ void TrayMenuPresenter::RebuildScene()
 
     auto schemeStack = std::make_shared<msimeui::StackPanel>(2.0f);
     const std::string currentScheme = GetConfiguredInputSchemeName();
+    const bool showZhuyin = currentScheme == "zhuyin" || IsZhuyinDictionaryAvailable();
     for (const SchemeChoice &choice : kSchemeChoices)
     {
+        if (std::string_view(choice.name) == "zhuyin" && !showZhuyin)
+        {
+            continue;
+        }
         auto item = std::make_shared<msimeui::MenuFlyoutItem>(choice.label, false);
         item->SetLeadingSvg(currentScheme == choice.name ? kSvgCheck : kSvgBlank);
         const std::string scheme = choice.name;
@@ -597,8 +604,11 @@ bool TrayMenuPresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
     case WM_MOUSELEAVE:
-        impl_->window->DispatchImportedMessage(message, wParam, lParam);
-        Present();
+        if (FanyImeUi::DispatchHostPointerMessage(*impl_->window, message, wParam, lParam) ==
+            FanyImeUi::HostRepaint::Now)
+        {
+            Present();
+        }
         return true;
     default:
         return false;

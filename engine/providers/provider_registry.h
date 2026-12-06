@@ -3,6 +3,7 @@
 #include "pinyin_candidate_provider.h"
 #include "wubi_candidate_provider.h"
 #include "japanese_candidate_provider.h"
+#include "zhuyin_candidate_provider.h"
 #include "../core/scheme_type.h"
 #include <string>
 
@@ -55,8 +56,14 @@ class ProviderRegistry
         pinyin_provider_.set_helpcode_keymap(std::move(table));
     }
 
+    ZhuyinCandidateProvider &zhuyin_provider() noexcept
+    {
+        return zhuyin_provider_;
+    }
+
   private:
     PinyinCandidateProvider pinyin_provider_;
     WubiCandidateProvider wubi_provider_;
     JapaneseCandidateProvider japanese_provider_;
+    ZhuyinCandidateProvider zhuyin_provider_;
 };

@@ -1624,6 +1624,46 @@ TEST_CASE(settings_window_linger_defaults_off_and_round_trips)
 }
 
 // 设置窗口启动动画：出厂模板必须带这个键（否则升级合并时用户的选择会被丢弃），
+// 设置窗口繁体显示：出厂模板里有这个键且默认关闭，打开后能落盘并在重读后保持。
+TEST_CASE(settings_traditional_defaults_off_and_round_trips)
+{
+    {
+        std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+        REQUIRE(static_cast<bool>(input));
+        const std::string installed((std::istreambuf_iterator<char>(input)), {});
+        const auto parsed = toml::parse(installed);
+        REQUIRE(parsed["appearance"]["settings_traditional"].is_boolean());
+        REQUIRE(!parsed["appearance"]["settings_traditional"].value_or(true));
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredSettingsTraditional());
+
+        REQUIRE(SetConfiguredSettingsTraditional(true));
+        REQUIRE(GetConfiguredSettingsTraditional());
+        InitImeConfig();
+        REQUIRE(GetConfiguredSettingsTraditional());
+
+        REQUIRE(SetConfiguredSettingsTraditional(false));
+        InitImeConfig();
+        REQUIRE(!GetConfiguredSettingsTraditional());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 // 缺键时默认开启，关闭后能落盘并在重读后保持。
 TEST_CASE(settings_launch_animation_defaults_on_and_round_trips)
 {
@@ -1726,6 +1766,78 @@ TEST_CASE(floating_toolbar_auto_hide_defaults_and_round_trips)
             REQUIRE(GetConfiguredFloatingToolbarAutoHide());
             REQUIRE_EQ(GetConfiguredFloatingToolbarAutoHideDelay(), seconds);
         }
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(floating_toolbar_handwriting_defaults_off_in_both_templates)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto working_path =
+        std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+        "server/assets/config/config.toml";
+    std::ifstream development(working_path, std::ios::binary);
+    REQUIRE(static_cast<bool>(development));
+    const std::string working((std::istreambuf_iterator<char>(development)), {});
+    for (const std::string *text : {&installed, &working})
+    {
+        const auto parsed = toml::parse(*text);
+        REQUIRE(!parsed["general"]["floating_toolbar_handwriting"].value_or(true));
+    }
+}
+
+TEST_CASE(floating_toolbar_handwriting_item_defaults_off_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        WriteText(data_dir / L"config.toml", "[general]\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarItems().handwriting);
+
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("screen_keyboard", true));
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("settings", false));
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("handwriting", true));
+        REQUIRE(GetConfiguredFloatingToolbarItems().handwriting);
+        REQUIRE(toml::parse(ReadText(data_dir / L"config.toml"))["general"]["floating_toolbar_handwriting"].value_or(
+            false));
+
+        InitImeConfig();
+        REQUIRE(GetConfiguredFloatingToolbarItems().handwriting);
+        REQUIRE(GetConfiguredFloatingToolbarItems().screen_keyboard);
+        REQUIRE(!GetConfiguredFloatingToolbarItems().settings);
+        REQUIRE(GetConfiguredFloatingToolbarItems().fullwidth);
+        REQUIRE(GetConfiguredFloatingToolbarItems().punctuation);
+        REQUIRE(GetConfiguredFloatingToolbarItems().character_set);
+        REQUIRE(GetConfiguredFloatingToolbarItems().emoji);
+
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("handwriting", false));
+        REQUIRE(!toml::parse(ReadText(data_dir / L"config.toml"))["general"]["floating_toolbar_handwriting"].value_or(
+            true));
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarItems().handwriting);
+        REQUIRE(GetConfiguredFloatingToolbarItems().screen_keyboard);
+        REQUIRE(!GetConfiguredFloatingToolbarItems().settings);
+
+        WriteText(data_dir / L"config.toml", "[general]\nfloating_toolbar_handwriting = true\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredFloatingToolbarItems().handwriting);
+
+        WriteText(data_dir / L"config.toml", "[general]\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarItems().handwriting);
     }
 
     fs::remove_all(unique_root, ec);

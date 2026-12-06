@@ -145,7 +145,7 @@ inline void ApplyFixedPositionBadge(CandidateViewItem &view, bool show, const st
     if (style == "pushpin")
         view.badge += " \xF0\x9F\x93\x8C"; // 📌
     else if (style == "dot")
-        view.badge += " \xC2\xB7"; // ·
+        view.badge += " \xE2\x97\x8F"; // ●
     else if (style == "paperclip")
         view.badge += " \xF0\x9F\x93\x8E"; // 📎
 }

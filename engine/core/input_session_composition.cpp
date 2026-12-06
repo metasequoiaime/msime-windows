@@ -1421,6 +1421,30 @@ bool InputSession::is_japanese() const
     return current_scheme_type() == SchemeType::JapaneseRomaji;
 }
 
+bool InputSession::zhuyin_list_open() const
+{
+    return engine_.zhuyin_list_open();
+}
+
+std::string InputSession::zhuyin_converted_text() const
+{
+    const auto *scheme = engine_.zhuyin_scheme();
+    return scheme ? scheme->converted_text() : std::string{};
+}
+
+std::string InputSession::take_zhuyin_committed()
+{
+    return engine_.take_zhuyin_committed();
+}
+
+bool InputSession::select_zhuyin_candidate(std::size_t index)
+{
+    if (!engine_.select_zhuyin_candidate(index))
+        return false;
+    update_mixed_candidates();
+    return true;
+}
+
 void InputSession::clear_pending_sequence()
 {
     pending_pinyin_sequence_.clear();
@@ -1450,6 +1474,9 @@ void InputSession::apply_pending_sequence()
         break;
     case SchemeType::JapaneseRomaji:
         engine_.replace_japanese_raw_input(raw_input, raw_input_with_cases);
+        break;
+    case SchemeType::Zhuyin:
+        engine_.replace_zhuyin_raw_input(raw_input, raw_input_with_cases);
         break;
     }
     clear_pending_sequence();

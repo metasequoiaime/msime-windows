@@ -6,4 +6,5 @@ enum class SchemeType
     Shuangpin,
     Wubi,
     JapaneseRomaji,
+    Zhuyin,
 };

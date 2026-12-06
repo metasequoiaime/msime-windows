@@ -43,6 +43,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_prepare_env.py'
       - name: Test the automatic release CI gate
         run: python3 -m unittest discover -s tests -p 'test_release_pr_ci.py'
+      - name: Test the Zhuyin dictionary build rules
+        run: python3 -m unittest discover -s tests -p 'test_zhuyin_dictionary.py'
       - name: Read the reviewed lock
         id: lock
         run: python3 scripts/product_lock.py outputs --github-output "$GITHUB_OUTPUT"

@@ -256,6 +256,7 @@ std::string g_candidate_fixed_badge_style = "paperclip";
 std::string g_candidate_ai_badge_style = "robot";
 std::string g_settings_window_linger = "off";
 bool g_settings_launch_animation = true;
+bool g_settings_traditional = false;
 // 发现新版本时由后台自动下载安装包并校验。出厂关闭：自动下载会占带宽和磁盘，
 // 属于要用户主动打开的行为。
 bool g_auto_download_update = false;
@@ -666,6 +667,7 @@ bool LoadImeConfig()
         g_floating_toolbar_items.character_set = tbl["general"]["floating_toolbar_character_set"].value_or(true);
         g_floating_toolbar_items.emoji = tbl["general"]["floating_toolbar_emoji"].value_or(true);
         g_floating_toolbar_items.screen_keyboard = tbl["general"]["floating_toolbar_screen_keyboard"].value_or(false);
+        g_floating_toolbar_items.handwriting = tbl["general"]["floating_toolbar_handwriting"].value_or(false);
         g_floating_toolbar_items.settings = tbl["general"]["floating_toolbar_settings"].value_or(true);
         {
             const double scale = tbl["general"]["floating_toolbar_scale"].value_or(1.0);
@@ -926,6 +928,7 @@ bool LoadImeConfig()
             g_settings_window_linger = IsValidSettingsWindowLinger(linger) ? linger : "off";
         }
         g_settings_launch_animation = tbl["appearance"]["settings_launch_animation"].value_or(true);
+        g_settings_traditional = tbl["appearance"]["settings_traditional"].value_or(false);
         g_auto_download_update = tbl["appearance"]["auto_download_update"].value_or(false);
         {
             const std::string theme_mode = tbl["appearance"]["theme_mode"].value_or(std::string("system"));
@@ -1349,6 +1352,10 @@ SchemeType ParseScheme(const std::string &value)
     if (value == "wubi")
     {
         return SchemeType::Wubi;
+    }
+    if (value == "zhuyin")
+    {
+        return SchemeType::Zhuyin;
     }
     return SchemeType::Shuangpin;
 }

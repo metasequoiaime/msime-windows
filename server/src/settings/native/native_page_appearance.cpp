@@ -714,6 +714,11 @@ VisualPtr BuildAppearancePage(PageContext &context)
     SettingsModel *model = &context.model;
     HostServices *host = &context.host;
 
+    page.AddSection(MakeRow(L"设置窗口繁体显示",
+                            L"用 OpenCC 把设置窗口里的文字转成繁体（台湾字形）显示，只影响设置窗口。"
+                            L"重新打开设置窗口后生效。",
+                            BindToggle(context, "appearance.settings_traditional")));
+
     // 候选窗口预览: the same preview the skin page uses, so the current skin, theme,
     // fonts, colors and page size show exactly as there.
     {
