@@ -395,7 +395,14 @@ TEST_CASE(config_reload_detects_a_change_that_keeps_the_same_timestamp)
         REQUIRE(fs::last_write_time(config_path) == stamp);
         REQUIRE_EQ(fs::file_size(config_path), original_size);
 
-        REQUIRE(ReloadImeConfigIfChanged());
+        bool reloaded = false;
+        for (int attempt = 0; attempt < 200 && !reloaded; ++attempt)
+        {
+            reloaded = ReloadImeConfigIfChanged();
+            if (!reloaded)
+                Sleep(10);
+        }
+        REQUIRE(reloaded);
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Zhuyin);
 
         // An atomic replacement can keep both values while changing the file identity.

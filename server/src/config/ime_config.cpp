@@ -326,8 +326,66 @@ struct ConfigFileIdentity
     }
 };
 
+class ConfigChangeNotification
+{
+  public:
+    ~ConfigChangeNotification()
+    {
+        Close();
+    }
+
+    void Watch(const std::filesystem::path &directory)
+    {
+        if (handle_ != INVALID_HANDLE_VALUE && directory_ == directory)
+            return;
+        Close();
+        directory_ = directory;
+        handle_ = FindFirstChangeNotificationW(directory.c_str(), FALSE,
+                                               FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE |
+                                                   FILE_NOTIFY_CHANGE_SIZE);
+    }
+
+    bool Poll()
+    {
+        if (handle_ == INVALID_HANDLE_VALUE)
+            return false;
+        const DWORD status = WaitForSingleObject(handle_, 0);
+        if (status == WAIT_OBJECT_0)
+        {
+            if (!FindNextChangeNotification(handle_))
+                WatchAgain();
+            return true;
+        }
+        if (status == WAIT_FAILED)
+        {
+            WatchAgain();
+            return true;
+        }
+        return false;
+    }
+
+  private:
+    void Close()
+    {
+        if (handle_ != INVALID_HANDLE_VALUE)
+            FindCloseChangeNotification(handle_);
+        handle_ = INVALID_HANDLE_VALUE;
+    }
+
+    void WatchAgain()
+    {
+        const auto directory = directory_;
+        Close();
+        Watch(directory);
+    }
+
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+    std::filesystem::path directory_;
+};
+
 std::optional<ConfigFileIdentity> g_config_last_identity;
 std::optional<uint64_t> g_config_last_content_hash;
+ConfigChangeNotification g_config_change_notification;
 constexpr auto kConfigHashCheckInterval = std::chrono::seconds(30);
 std::chrono::steady_clock::time_point g_next_config_hash_check;
 // ai_providers.json 的修改时间。服务商注册表不在 config.toml 里，只看 config.toml 的修改时间会漏掉它的变化。
@@ -478,6 +536,7 @@ uint64_t HashFileContents(const std::filesystem::path &path)
 
 void RememberConfigWriteTime()
 {
+    g_config_change_notification.Watch(g_config_path.parent_path());
     g_config_last_identity = ReadConfigFileIdentity(g_config_path);
     if (g_config_last_identity)
         g_config_last_content_hash = HashFileContents(g_config_path);
@@ -1457,12 +1516,15 @@ void InitImeConfig()
 
 bool ReloadImeConfigIfChanged()
 {
+    const bool directory_changed = g_config_change_notification.Poll();
     const auto identity = ReadConfigFileIdentity(g_config_path);
     bool config_changed = identity && (!g_config_last_identity || !(*identity == *g_config_last_identity));
-    if (identity && !config_changed && std::chrono::steady_clock::now() >= g_next_config_hash_check)
+    const auto now = std::chrono::steady_clock::now();
+    if (identity && !config_changed && (directory_changed || now >= g_next_config_hash_check))
     {
-        // A periodic hash catches changes when file metadata stays the same.
-        g_next_config_hash_check = std::chrono::steady_clock::now() + kConfigHashCheckInterval;
+        // The timer catches changes when a directory notification is lost.
+        if (now >= g_next_config_hash_check)
+            g_next_config_hash_check = now + kConfigHashCheckInterval;
         config_changed = g_config_last_content_hash && HashFileContents(g_config_path) != *g_config_last_content_hash;
     }
     bool store_changed = false;
