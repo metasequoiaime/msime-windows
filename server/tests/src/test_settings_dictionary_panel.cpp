@@ -278,6 +278,16 @@ TEST_CASE(WritingTheUserListReturnsToTheFirstPage)
     REQUIRE_EQ(native_settings::OffsetAfterWrite("update", 200, ListOrder::ByWeight), size_t{200});
 }
 
+TEST_CASE(DictionaryEditAndDeleteRefreshPreservesScrollPosition)
+{
+    REQUIRE(native_settings::PreserveScrollAfterWrite("update"));
+    REQUIRE(native_settings::PreserveScrollAfterWrite("delete"));
+    REQUIRE(native_settings::PreserveScrollAfterWrite("deleteMany"));
+    REQUIRE(!native_settings::PreserveScrollAfterWrite("create"));
+    REQUIRE(!native_settings::PreserveScrollAfterWrite("import"));
+    REQUIRE(!native_settings::PreserveScrollAfterWrite("importHans"));
+}
+
 TEST_CASE(DictionaryPagerShowsTheTotalAndCalculatesTheLastPage)
 {
     REQUIRE_EQ(native_settings::PageStatus(0, 100, 205), L"第 1–100 条，共计 205 条");

@@ -254,6 +254,8 @@ enum class ListOrder
     ByWeight,
 };
 size_t OffsetAfterWrite(const std::string &action, size_t offset, ListOrder order);
+// Edits and deletes refresh the current result in place; creating or importing entries may start a new list.
+bool PreserveScrollAfterWrite(const std::string &action);
 size_t LastPageOffset(size_t total, size_t pageSize);
 std::wstring PageStatus(size_t offset, size_t count, size_t total);
 
