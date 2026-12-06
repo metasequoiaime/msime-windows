@@ -189,14 +189,12 @@ inline std::optional<size_t> SlottedEnglishIndex(const std::vector<WordItem> &it
 // Keep asynchronous mixed-input candidates in stable priority slots regardless
 // of the order in which their workers finish. English keeps its legacy slotting
 // (promoted ahead of AI unless a cloud result forces it behind cloud+AI), and
-// emoji/kaomoji are placed at the end of the candidate list so they do not
-// displace normal Chinese candidates:
-//   no cloud:         Chinese..., English, AI, ..., emoji, kaomoji, symbols
-//   cloud:            Chinese..., cloud, AI, English, ..., emoji, kaomoji, symbols
-//   cloud only:       Chinese..., cloud, English, ..., emoji, kaomoji, symbols
-//   base:             Chinese..., English, ..., emoji, kaomoji, symbols
-// 知道每页候选数（page_size）时，最匹配的那个 emoji 单独放在首页末位，其余 emoji 仍在末尾；
-// 补全词的默认位置和学到的英文槽位相应让到首页倒数第二位，两者都留在首页。
+// the best-matching emoji is placed right after the first Chinese candidate
+// (like WeChat input method), with the rest at the end:
+//   no cloud:         Chinese..., emoji, English, AI, ..., emoji, kaomoji, symbols
+//   cloud:            Chinese..., emoji, cloud, AI, English, ..., emoji, kaomoji, symbols
+//   cloud only:       Chinese..., emoji, cloud, English, ..., emoji, kaomoji, symbols
+//   base:             Chinese..., emoji, English, ..., emoji, kaomoji, symbols
 // 日期时间只在 rq / sj / xq 这类唤醒词上出现，用户打它就是要日期，所以它排在所有异步候选前面，
 // 紧跟首个中文候选，展开全部格式的入口紧跟在它后面：Chinese, date/time, 📅日期, cloud, ...
 // 字母词（WordItem::latin_word）与首个混输符号最后放：字母词按传进来的先后在前，首个符号在后，只占普通候选的
@@ -313,6 +311,17 @@ inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t lo
 
     // 没有云候选时 AI 紧跟在英文后面，它和英文前面的候选一样不该被额外的英文挤出首页。
     const bool ai_follows_english = !cloud_candidate && ai_candidate;
+    std::optional<WordItem> first_page_emoji;
+    if (english_placement.page_size >= 2 && !emoji_candidates.empty())
+    {
+        first_page_emoji = std::move(emoji_candidates.front());
+        emoji_candidates.erase(emoji_candidates.begin());
+    }
+    // 首个 emoji 紧跟首个中文候选（位置 local_prefix_slots），像微信输入法那样
+    // 在中文候选第二位展示匹配的 emoji，而不是放在首页末位。
+    if (first_page_emoji)
+        insert_at(local_prefix_slots, std::move(*first_page_emoji));
+
     size_t slot = IndexAfterLocalCandidates(items, local_prefix_slots);
     if (!date_time_candidates.empty())
     {
@@ -352,8 +361,7 @@ inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t lo
                           [&](const WordItem &item) { return static_cast<size_t>(item.fixed_position) <= positions; }));
     };
     const size_t fixed_on_first_page = fixed_within(page_size);
-    const size_t fixed_before_emoji = first_page_emoji ? fixed_within(page_size - 1) : 0;
-    const size_t reserved = (first_page_emoji ? 1 : 0) + fixed_on_first_page;
+    const size_t reserved = fixed_on_first_page;
 
     // 额外英文也从已经排好序的真实词库结果取，不生成词形。默认位置在英文前面的候选（中文首选、日期、
     // 云、AI）、首页 emoji 和首页上的固定英文都留在首页；每页太小时回到单个英文的原有行为。
@@ -388,6 +396,7 @@ inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t lo
 
     for (auto &candidate : english_candidates)
         items.push_back(std::move(candidate));
+    // 其余 emoji 仍在末尾（颜文字、日期之前）。
     for (auto &candidate : emoji_candidates)
         items.push_back(std::move(candidate));
     for (auto &candidate : kaomoji_candidates)
@@ -418,11 +427,6 @@ inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t lo
         for (auto &candidate : first_page_english)
             insert_at(next++, std::move(candidate));
     }
-
-    // 英文挪完再放 emoji，英文的下标不会被它挤动；列表不满一页时它就落在末尾。用户固定了位置的英文
-    // 在下面最后插入：排在它前面的那些插回后 emoji 正好回到首页末位，同位时 emoji 让位。
-    if (first_page_emoji)
-        insert_at(page_size - 1 - fixed_before_emoji, std::move(*first_page_emoji));
 
     std::stable_sort(
         fixed_english_candidates.begin(), fixed_english_candidates.end(),

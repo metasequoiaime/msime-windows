@@ -518,6 +518,7 @@ void InsertFirstAndAppendRest(std::vector<WordItem> &items, std::vector<WordItem
 
 // 混输线程（MixedCandidates）查完一次输入后，把英文、emoji、颜文字、符号、日期时间一并合进当前候选，
 // 只刷新一次候选窗。各来源的开关在这里再核一遍：请求发出后用户可能刚在设置页关掉了它。
+// 首个 emoji 紧跟首个中文候选（位置 1），像微信输入法那样；其余 emoji 仍在末尾。
 void ApplyMixedCandidates(MixedCandidates::Result result, const std::string &input, uint64_t generation)
 {
     if (!GetConfiguredMixedCandidatesEnabled() || !MixedCandidates::IsCurrent(input, generation) ||
@@ -575,7 +576,7 @@ void ApplyMixedCandidates(MixedCandidates::Result result, const std::string &inp
     {
         auto emoji = ReplaceSourceAndDeduplicate(items, CandidateSource::Emoji, std::move(result.emoji));
         changed = changed || !emoji.empty();
-        AppendCandidates(items, std::move(emoji));
+        InsertFirstAndAppendRest(items, std::move(emoji), 1);
     }
 
     if (GetConfiguredKaomojiMixedInputEnabled())

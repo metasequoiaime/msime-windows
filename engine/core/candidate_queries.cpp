@@ -151,7 +151,7 @@ std::vector<WordItem> CandidateQueries::mixed(std::vector<WordItem> candidates, 
     if (expressive_options.emoji_candidates && prefix.size() >= 2)
     {
         emoji_candidates =
-            collect_unique(local_modes::query_mixed_emoji(prefix, scheme, paths_.resource(assets::other_dictionary), 3,
+            collect_unique(local_modes::query_mixed_emoji(prefix, scheme, paths_.resource(assets::other_dictionary), 5,
                                                           shuangpin_profile_)
                                .candidates);
     }
