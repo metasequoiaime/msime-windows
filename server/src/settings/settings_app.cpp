@@ -638,6 +638,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"font_size", GetConfiguredCandidateFontSize()},
             {"candidate_window_preedit_font_size", GetConfiguredCandidateWindowPreeditFontSize()},
             {"cand_text_color", GetConfiguredCandidateTextColor()},
+            {"first_candidate_text_color", GetConfiguredFirstCandidateTextColor()},
+            {"first_candidate_background", GetConfiguredFirstCandidateBackground()},
             {"system_fonts", GetSystemFontFamilies()},
             {"external_candidate_skins", std::move(external_skins)},
             {"candidate_skin_scan_issues", std::move(skin_issues)},
@@ -968,6 +970,10 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCandidateWindowPreeditFontSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.cand_text_color")
         return SetConfiguredCandidateTextColor(json::value_to<std::string>(data.at("value")));
+    if (path == "appearance.first_candidate_text_color")
+        return SetConfiguredFirstCandidateTextColor(json::value_to<std::string>(data.at("value")));
+    if (path == "appearance.first_candidate_background")
+        return SetConfiguredFirstCandidateBackground(json::value_to<bool>(data.at("value")));
     if (path == "appearance.theme_mode")
         return SetConfiguredThemeMode(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.theme_settings")

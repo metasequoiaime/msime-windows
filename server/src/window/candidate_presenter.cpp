@@ -251,7 +251,8 @@ void CandidatePresenter::ApplySkin()
     fingerprint << skinId << '|' << GetConfiguredThemeCand() << '|' << (candLight ? 'L' : 'D') << '|'
                 << GetConfiguredCandidateFont() << '|' << GetConfiguredCandidateFontSize() << '|'
                 << GetConfiguredCandidateWindowPreeditFontSize() << '|' << GetConfiguredCandidateWindowLayout() << '|'
-                << GetConfiguredCandidateTextColor() << '|' << GetConfiguredCandidateWindowPreeditStyle();
+                << GetConfiguredCandidateTextColor() << '|' << GetConfiguredFirstCandidateTextColor() << '|'
+                << GetConfiguredFirstCandidateBackground() << '|' << GetConfiguredCandidateWindowPreeditStyle();
     fingerprint << '|' << GetConfiguredCandidateEnglishFont() << '|' << GetConfiguredCandidateWindowFitContent();
     // 卷轴展开网格的列数上限跟每页候选数走。
     fingerprint << '|' << GetConfiguredCandidatePageSize();
@@ -287,6 +288,8 @@ void CandidatePresenter::ApplySkin()
     for (const auto &font : GetConfiguredCandidateFallbackFontFamilies())
         settings.fallbackFontFamilies.push_back(string_to_wstring(font));
     settings.textColor = GetConfiguredCandidateTextColor();
+    settings.firstTextColor = GetConfiguredFirstCandidateTextColor();
+    settings.firstBackground = GetConfiguredFirstCandidateBackground();
     settings.preeditHidden = GetConfiguredCandidateWindowPreeditStyle() == "empty";
     settings.fitContent = GetConfiguredCandidateWindowFitContent();
     settings.pageSize = GetConfiguredCandidatePageSize();

@@ -306,6 +306,10 @@ const std::string &GetConfiguredStatisticsRetention();
 bool SetConfiguredStatisticsRetention(const std::string &retention);
 const std::string &GetConfiguredCandidateTextColor();
 bool SetConfiguredCandidateTextColor(const std::string &color);
+const std::string &GetConfiguredFirstCandidateTextColor();
+bool SetConfiguredFirstCandidateTextColor(const std::string &color);
+bool GetConfiguredFirstCandidateBackground();
+bool SetConfiguredFirstCandidateBackground(bool enabled);
 // Installed font family names for settings dropdowns (cached after first call).
 const std::vector<std::string> &GetSystemFontFamilies();
 // Resolve a GDI/legacy face name (for example "Family W03") to the

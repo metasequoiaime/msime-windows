@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
@@ -216,6 +217,49 @@ TEST_CASE(candidate_text_rasterizes_identically_wherever_it_lands)
     }
     std::printf("candidate probe worst channel difference %d/255 over %zu renders\n", worst, glyphs.size());
     REQUIRE(worst == 0);
+}
+
+TEST_CASE(first_candidate_color_and_fill_are_independent)
+{
+    GridHiddenWindow window;
+    msimeui::DeviceResources resources;
+    REQUIRE(resources.EnsureForComposition(window.hwnd));
+    msimeui::CandidateList::Appearance appearance;
+    appearance.firstTextColor = D2D1::ColorF(0xFF0000);
+    appearance.textColor = appearance.labelColor = D2D1::ColorF(0x0000FF);
+    appearance.rowFillSelected = D2D1::ColorF(0x00FF00);
+    appearance.showSelectedBar = false;
+    msimeui::CandidateList list(32.0f);
+    list.SetItems({{L"1", L"First"}, {L"2", L"Second"}});
+    for (const auto [background, selected] : {std::pair<bool, size_t>{false, 0}, {true, 0}, {false, 1}})
+    {
+        appearance.firstBackground = background;
+        list.SetAppearance(appearance);
+        list.SetSelectedIndex(selected);
+        const auto size = list.Measure({240.0f, 100.0f});
+        list.Arrange({0.0f, 0.0f, size.width, size.height});
+        const auto pixels = RenderTo(resources.GetDeviceContext(), 240, 100, 96.0f, [&]() { list.Render(resources); });
+        for (size_t index = 0; index < 2; ++index)
+        {
+            const auto bounds = list.GetItemBounds(index);
+            REQUIRE(bounds.x >= 0 && bounds.x + bounds.width <= pixels.width);
+            REQUIRE(bounds.y >= 0 && bounds.y + bounds.height <= pixels.height);
+            unsigned red = 0, green = 0, blue = 0;
+            for (int y = static_cast<int>(std::ceil(bounds.y)); y < bounds.y + bounds.height; ++y)
+            {
+                for (int x = static_cast<int>(std::ceil(bounds.x)); x < bounds.x + bounds.width; ++x)
+                {
+                    const auto *bgra = &pixels.bgra[(y * pixels.width + x) * 4];
+                    red += bgra[2] > 160 && bgra[0] < 80 && bgra[1] < 80;
+                    green += bgra[1] > 160 && bgra[0] < 80 && bgra[2] < 80;
+                    blue += bgra[0] > 160 && bgra[1] < 80 && bgra[2] < 80;
+                }
+            }
+            REQUIRE((red > 0) == (index == 0));
+            REQUIRE((green > 0) == (index == selected && (index != 0 || background)));
+            REQUIRE((blue > 0) == (index == 1));
+        }
+    }
 }
 
 TEST_CASE(candidate_label_and_preedit_keep_their_position_across_atlas_offsets)

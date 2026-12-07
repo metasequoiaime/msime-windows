@@ -292,6 +292,8 @@ font_size = 16
 candidate_window_preedit_font_size = 16
 # 候选文字颜色，"auto" 跟随主题，或 #RRGGBB
 cand_text_color = "auto"
+first_candidate_text_color = "auto"
+first_candidate_background = true
 # 每页候选词数量，可选：3, 4, 5, 6, 7, 8, 9
 page_size = 8
 # 候选窗口严格按文字所需的宽度收紧，不垫出厂最小宽度；皮肤 skin.toml 的 fit_content 打开时始终收紧

@@ -681,6 +681,8 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const int previous_font_size = GetConfiguredCandidateFontSize();
             const int previous_preedit_font_size = GetConfiguredCandidateWindowPreeditFontSize();
             const std::string previous_cand_text_color = GetConfiguredCandidateTextColor();
+            const std::string previous_first_color = GetConfiguredFirstCandidateTextColor();
+            const bool previous_first_background = GetConfiguredFirstCandidateBackground();
             const auto previous_temporary_japanese_policy = FanyNamedPipe::TemporaryJapanesePolicy();
             const VoiceInputConfig previous_voice_input = GetConfiguredVoiceInput();
             if (ReloadImeConfigIfChanged())
@@ -736,7 +738,9 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                      previous_theme_cand != GetConfiguredThemeCand() || previous_font != GetConfiguredCandidateFont() ||
                      previous_font_size != GetConfiguredCandidateFontSize() ||
                      previous_preedit_font_size != GetConfiguredCandidateWindowPreeditFontSize() ||
-                     previous_cand_text_color != GetConfiguredCandidateTextColor()))
+                     previous_cand_text_color != GetConfiguredCandidateTextColor() ||
+                     previous_first_color != GetConfiguredFirstCandidateTextColor() ||
+                     previous_first_background != GetConfiguredFirstCandidateBackground()))
                 {
                     if (CandidatePresenter::Instance().IsBound())
                     {
