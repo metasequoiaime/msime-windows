@@ -698,6 +698,19 @@ std::optional<FanyImeIpc::CarriedHighlightSpelling> g_carried_highlight_spelling
 // Y 模式原文、补的整串候选这些没有）。没有展开的列表切换字形时不换写法。只在任务线程上读写。
 bool g_candidate_list_spelled_by_character_set = false;
 
+FanyImeIpc::OriginalInputState CurrentOriginalInputState()
+{
+    const std::string input = g_inputSession->get_pinyin_sequence_with_cases();
+    FanyImeIpc::OriginalInputState state;
+    state.scheme = g_inputSession->current_scheme_type();
+    state.english_input_mode = g_english_input_mode;
+    state.special_mode_active = IsSpecialModeCompositionActive(input) || g_r_mode_triggered;
+    state.creating_word_active = GlobalIme::composition.creating_word.active;
+    state.caret_at_end = g_inputSession->prefix_end() == input.size();
+    state.candidate_sub_page_active = IsCandidateSubPageActive();
+    return state;
+}
+
 bool CandidateListAcceptsExpansion()
 {
     // 译文页、日期页是一份固定的列表，session 里再多的候选也不属于它。
@@ -734,6 +747,8 @@ bool ExpandCandidatesKeepingPagePosition()
         g_inputSession->has_active_helpcode());
     PlaceQuickPhrases(expanded, g_inputSession->get_pinyin_sequence_with_cases());
     expanded = WithTraditionalVariants(std::move(expanded));
+    expanded = FanyImeIpc::WithOriginalInputCandidate(
+        std::move(expanded), g_inputSession->get_pinyin_sequence_with_cases(), CurrentOriginalInputState());
     return FanyImeIpc::SetExpandedCandidatesKeepingPagePosition(ui, std::move(expanded),
                                                                 CurrentEnglishPlacement(ui.items));
 }
@@ -1077,13 +1092,17 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
         PlaceQuickPhrases(items, current_input);
         fixedPosMs = segment.Split();
         // 异步候选还没回来，字母词也要先在默认位置上；混输开关全关时这里就是它的最终位置。
-        const size_t page_size = CurrentEnglishPlacement(items).page_size;
+        const auto original_state = CurrentOriginalInputState();
+        const bool original_offered = FanyImeIpc::ShouldOfferOriginalInput(current_input, original_state);
+        const size_t page_size =
+            FanyImeIpc::OrdinaryPageSizeBehindOriginalInput(CurrentEnglishPlacement(items).page_size, original_offered);
         items = FanyImeIpc::ArrangeQueriedCandidates(
             std::move(items), g_inputSession->get_pinyin_sequence().size() == 1,
             [&](std::vector<WordItem> queried) {
                 return WithTraditionalVariantsFor(std::move(queried), character_set);
             },
             page_size);
+        items = FanyImeIpc::WithOriginalInputCandidate(std::move(items), current_input, original_state);
         spelled_by_character_set = true;
     }
 

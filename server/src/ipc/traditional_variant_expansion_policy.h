@@ -32,7 +32,7 @@ enum class VariantExpansion
 
 inline VariantExpansion VariantExpansionFor(const WordItem &item)
 {
-    if (item.scheme == SchemeType::JapaneseRomaji || item.scheme == SchemeType::Zhuyin)
+    if (item.scheme == SchemeType::JapaneseRomaji || item.scheme == SchemeType::Zhuyin || item.original_input)
         return VariantExpansion::Unchanged;
     switch (item.source)
     {

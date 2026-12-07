@@ -1447,7 +1447,7 @@ void EnqueueLearnQuickPhraseOrderTask(const std::string &code, const std::string
 
 // 英文槽位同样每次现查，写完不用清缓存。selected_index 为空表示选中的就是占槽位的英文。
 void EnqueueLearnEnglishSlotTask(const std::string &code, int english_index, std::optional<int> selected_index,
-                                 uint64_t client_id, uint64_t activation_epoch)
+                                 int max_slot, uint64_t client_id, uint64_t activation_epoch)
 {
     static FanyImeIpc::SelectionRankingReplayGuard replay_guard;
     const std::string replay_key = "s\x1f" + code + '\x1f' + std::to_string(english_index) + '\x1f' +
@@ -1455,7 +1455,6 @@ void EnqueueLearnEnglishSlotTask(const std::string &code, int english_index, std
     if (code.empty() || !replay_guard.should_apply(replay_key, client_id, activation_epoch, GetTickCount64()))
         return;
     const auto &frequency = GetConfiguredFrequencyAdjustment();
-    const int max_slot = EnglishSlotMaximum();
     DictionaryWriter().Post([code, english_index, selected_index, max_slot, mode = frequency.mode,
                              linear_step = frequency.linear_step, trigger_count = frequency.trigger_count] {
         if (selected_index)
