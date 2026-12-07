@@ -114,6 +114,7 @@ inline bool IsFirstPageFirstBehindOriginalRow(bool original_row_first, int page_
     return original_row_first ? index_in_page <= 1 : index_in_page == 0;
 }
 
+// english 不能为空：首个英文插在第二位，调用方须先判空。
 template <typename Reorder, typename Expand>
 void MergeEnglishIntoMixedList(std::vector<WordItem> &items, std::vector<WordItem> english, Reorder &&reorder,
                                Expand &&expand)
