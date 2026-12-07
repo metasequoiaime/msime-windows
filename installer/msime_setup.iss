@@ -1291,13 +1291,14 @@ begin
   end;
 end;
 
+{ Inno 自己的开关 / 和 - 两种前缀都认，这里跟着认，免得写成 -KEEPDATA 被悄悄忽略、静默卸载把数据删光。}
 function UninstallKeepDataRequested: Boolean;
 var
   Index: Integer;
 begin
   Result := False;
   for Index := 1 to ParamCount do
-    if CompareText(ParamStr(Index), '/KEEPDATA') = 0 then
+    if (CompareText(ParamStr(Index), '/KEEPDATA') = 0) or (CompareText(ParamStr(Index), '-KEEPDATA') = 0) then
     begin
       Result := True;
       exit;

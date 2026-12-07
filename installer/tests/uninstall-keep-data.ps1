@@ -520,6 +520,16 @@ try {
     Assert-Snapshot (New-Expected $before $runtimeKeys) (Get-Snapshot $s.Data) $s.Name
     $scenarioCount++
 
+    $s = New-Scenario 'dash-keepdata-keeps'
+    Assert-DataDirIsScratch $s.Data
+    Write-Fixture $s.Data 'exclusive' ($userFiles + $factoryFiles)
+    Install-Probe $s.App $s.Dir
+    $before = Get-Snapshot $s.Data
+    $state = Invoke-SilentUninstall $s.App $s.Data '-keepdata' $s.Dir
+    Assert-UninstallState $state $s.Name 'True' 'False' $s.Data
+    Assert-Snapshot (New-Expected $before $runtimeKeys) (Get-Snapshot $s.Data) $s.Name
+    $scenarioCount++
+
     $s = New-Scenario 'keepdata-removes-runtime-items-only'
     Assert-DataDirIsScratch $s.Data
     Write-Fixture $s.Data 'exclusive' ($userFiles + $factoryFiles + @('clipboard_history.json', 'msime.db-wal', 'my-backup\msime_user.db', 'notes.txt'))
