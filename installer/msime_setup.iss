@@ -610,6 +610,10 @@ end;
   过程里，选择写进首次生成的 config.toml。
 
   升级时跳过：那时 config.toml 已经属于用户，安装器不该替他重新决定。}
+#ifndef LightPackage
+#include "cloud_page.iss"
+#endif
+
 procedure InitializeWizard;
 begin
   { 词库、用户配置、皮肤和界面资源都在这个目录下，整包有几百 MB，
@@ -628,20 +632,7 @@ begin
   DataDirPage.Buttons[0].OnClick := @DataDirBrowseClick;
 
 #ifndef LightPackage
-  NetworkPage := CreateInputOptionPage(
-    DataDirPage.ID,
-    '联网功能',
-    '选择安装后哪些功能可以联网',
-    '拼音切分、候选排序和词频学习全部在本机完成，不联网。' + #13#10 +
-    '下面这一项是唯一一个装完就会生效的联网功能。AI 联想、候选翻译、语音输入都需要你自己填入 API token 之后才会发出任何请求。' + #13#10#13#10 +
-    '安装后随时可以在「设置 → 输入」里改变这个选择。',
-    False,
-    False
-  );
-  CloudCandidatesIndex := NetworkPage.Add(
-    '启用云候选：输入过程中把当前正在输入的拼写通过 HTTPS 发送给 Google 的 input-tools 服务' +
-    '（inputtools.google.com），换回一条额外候选。已上屏的文本、词库内容和学习到的词频都不会发送。');
-  NetworkPage.Values[CloudCandidatesIndex] := True;
+  CreateNetworkPage(DataDirPage.ID);
 #endif
 end;
 

@@ -35,11 +35,37 @@ begin
 end;
 
 #include "../cloud_choice.iss"
+#include "../cloud_page.iss"
+
+procedure CheckDisclosureClicks;
+var
+  I, Top, Height: Integer;
+  LabelControl: TNewStaticText;
+begin
+  for I := 0 to NetworkPage.Surface.ControlCount - 1 do begin
+    if not (NetworkPage.Surface.Controls[I] is TNewStaticText) then continue;
+    LabelControl := TNewStaticText(NetworkPage.Surface.Controls[I]);
+    if Pos('HTTPS', LabelControl.Caption) = 0 then continue;
+    Top := LabelControl.Top;
+    Height := LabelControl.Height;
+    if (Height <= 0) or (Top + Height > NetworkPage.SurfaceHeight) then
+      RaiseException('Cloud disclosure is clipped');
+    SendMessage(LabelControl.Handle, $0201, 1, $00020002);
+    SendMessage(LabelControl.Handle, $0202, 0, $00020002);
+    if NetworkPage.Values[CloudCandidatesIndex] then RaiseException('Click did not disable cloud candidates');
+    SendMessage(LabelControl.Handle, $0201, 1, $00020002);
+    SendMessage(LabelControl.Handle, $0202, 0, $00020002);
+    if not NetworkPage.Values[CloudCandidatesIndex] then RaiseException('Click did not enable cloud candidates');
+    if (Top <> LabelControl.Top) or (Height <> LabelControl.Height) then RaiseException('Disclosure moved on click');
+    exit;
+  end;
+  RaiseException('Cloud disclosure is missing');
+end;
 
 procedure InitializeWizard;
 begin
-  NetworkPage := CreateInputOptionPage(wpWelcome, 'Network', 'Network', 'Network', False, False);
-  CloudCandidatesIndex := NetworkPage.Add('Cloud candidates');
+  CreateNetworkPage(wpWelcome);
+  CheckDisclosureClicks;
   NetworkPage.Values[CloudCandidatesIndex] := ExpandConstant('{param:CLOUD|1}') <> '0';
 end;
 
