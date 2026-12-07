@@ -41,6 +41,8 @@ floating_toolbar_auto_hide = false
 floating_toolbar_auto_hide_delay = 5
 # 悬浮工具栏阴影（与候选窗一致的柔和阴影）
 floating_toolbar_shadow = true
+# 悬浮工具栏上次拖到的位置（屏幕像素，工具栏左上角），拖动后自动记录；[] 表示放在默认的右下角
+floating_toolbar_position = []
 # 翻页方式
 paging_minus_equal = true
 paging_comma_period = true

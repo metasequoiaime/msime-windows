@@ -158,6 +158,9 @@ int g_floating_toolbar_font_size = kFloatingToolbarFontSizeDefault;
 bool g_floating_toolbar_auto_hide = false;
 int g_floating_toolbar_auto_hide_delay = kFloatingToolbarAutoHideDelayDefault;
 bool g_floating_toolbar_shadow = true;
+bool g_floating_toolbar_position_valid = false;
+int g_floating_toolbar_position_x = 0;
+int g_floating_toolbar_position_y = 0;
 bool g_english_candidates_enabled = false;
 bool g_candidate_translations_enabled = false;
 std::atomic_bool g_english_candidate_translations_enabled{false};
@@ -679,6 +682,21 @@ bool LoadImeConfig()
                                                      ? auto_hide_delay
                                                      : kFloatingToolbarAutoHideDelayDefault;
             g_floating_toolbar_shadow = tbl["general"]["floating_toolbar_shadow"].value_or(true);
+            // [x, y] in screen pixels; anything else (the shipped [] included) means
+            // "no recorded position" and the toolbar starts in the default corner.
+            g_floating_toolbar_position_valid = false;
+            if (const toml::array *position = tbl["general"]["floating_toolbar_position"].as_array();
+                position && position->size() == 2)
+            {
+                const std::optional<int> x = (*position)[0].value<int>();
+                const std::optional<int> y = (*position)[1].value<int>();
+                if (x && y && (*position)[0].is_integer() && (*position)[1].is_integer())
+                {
+                    g_floating_toolbar_position_valid = true;
+                    g_floating_toolbar_position_x = *x;
+                    g_floating_toolbar_position_y = *y;
+                }
+            }
         }
         g_english_candidates_enabled = tbl["general"]["cn_en_mixed_input"].value_or(false);
         g_candidate_translations_enabled = tbl["general"]["candidate_translations"].value_or(false);

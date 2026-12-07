@@ -13,6 +13,7 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace
 {
@@ -1818,6 +1819,68 @@ TEST_CASE(floating_toolbar_auto_hide_defaults_and_round_trips)
             InitImeConfig();
             REQUIRE(GetConfiguredFloatingToolbarAutoHide());
             REQUIRE_EQ(GetConfiguredFloatingToolbarAutoHideDelay(), seconds);
+        }
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+// 悬浮工具栏位置（#1418）：两个模板都带空数组（没有记录 = 右下角默认位置），拖动后写入的
+// [x, y] 重启能读回来，负坐标（主屏左侧或上方的副屏）也照样保存；格式不对的值一律当作没有记录。
+TEST_CASE(floating_toolbar_position_defaults_empty_and_round_trips)
+{
+    {
+        std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+        REQUIRE(static_cast<bool>(input));
+        const std::string installed((std::istreambuf_iterator<char>(input)), {});
+        const auto working_path =
+            std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+            "server/assets/config/config.toml";
+        std::ifstream development(working_path, std::ios::binary);
+        REQUIRE(static_cast<bool>(development));
+        const std::string working((std::istreambuf_iterator<char>(development)), {});
+        for (const std::string *text : {&installed, &working})
+        {
+            const auto parsed = toml::parse(*text);
+            const toml::array *position = parsed["general"]["floating_toolbar_position"].as_array();
+            REQUIRE(position != nullptr);
+            REQUIRE(position->empty());
+        }
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        int x = 0;
+        int y = 0;
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarPosition(x, y));
+
+        for (const auto &[saved_x, saved_y] : {std::pair{1650, 980}, std::pair{-1720, -300}})
+        {
+            REQUIRE(SetConfiguredFloatingToolbarPosition(saved_x, saved_y));
+            InitImeConfig();
+            REQUIRE(GetConfiguredFloatingToolbarPosition(x, y));
+            REQUIRE_EQ(x, saved_x);
+            REQUIRE_EQ(y, saved_y);
+        }
+
+        for (const char *malformed :
+             {"[]", "[1]", "[1, 2, 3]", "[1, \"2\"]", "[1.5, 2]", "\"1,2\"", "[99999999999, 2]"})
+        {
+            WriteText(data_dir / L"config.toml",
+                      std::string("[general]\nfloating_toolbar_position = ") + malformed + "\n");
+            InitImeConfig();
+            REQUIRE(!GetConfiguredFloatingToolbarPosition(x, y));
         }
     }
 

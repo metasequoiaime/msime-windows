@@ -284,6 +284,25 @@ TEST_CASE(shipped_tsf_diagnostic_log_survives_template_upgrade)
     REQUIRE(!toml::parse(installed)["general"]["tsf_diagnostic_log"].value_or(true));
 }
 
+// 记住的悬浮工具栏位置不在模板默认值里（模板是 []），升级重建配置时必须原样保留。
+TEST_CASE(shipped_floating_toolbar_position_survives_template_upgrade)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const std::string configured = "[general]\nfloating_toolbar_position = [-1720, 300]\n";
+
+    for (const auto &baseline : {std::string(), installed})
+    {
+        const auto merged = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
+        const toml::array *position = merged["general"]["floating_toolbar_position"].as_array();
+        REQUIRE(position != nullptr);
+        REQUIRE_EQ(position->size(), static_cast<size_t>(2));
+        REQUIRE_EQ((*position)[0].value_or(0), -1720);
+        REQUIRE_EQ((*position)[1].value_or(0), 300);
+    }
+}
+
 TEST_CASE(shipped_shuangpin_helpcode_triggers_default_and_survive_template_upgrade)
 {
     std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);

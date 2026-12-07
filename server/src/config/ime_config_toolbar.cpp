@@ -1,4 +1,4 @@
-// 悬浮工具栏与光标状态角标配置：显隐、按钮项、缩放与字号，以及角标的开关、聚焦时显示和位置。
+// 悬浮工具栏与光标状态角标配置：显隐、按钮项、缩放与字号、上次拖到的位置，以及角标的开关、聚焦时显示和位置。
 #include "window/caret_state_indicator_policy.h"
 #include "config/ime_config_internal.h"
 #include <cmath>
@@ -197,5 +197,28 @@ bool SetConfiguredFloatingToolbarShadow(bool enabled)
     if (!WriteConfiguredValue("general", "floating_toolbar_shadow", enabled ? "true" : "false"))
         return false;
     g_floating_toolbar_shadow = enabled;
+    return true;
+}
+
+bool GetConfiguredFloatingToolbarPosition(int &x, int &y)
+{
+    if (!g_floating_toolbar_position_valid)
+        return false;
+    x = g_floating_toolbar_position_x;
+    y = g_floating_toolbar_position_y;
+    return true;
+}
+
+bool SetConfiguredFloatingToolbarPosition(int x, int y)
+{
+    // A drag that ends where it started (or a click on the handle) needs no write.
+    if (g_floating_toolbar_position_valid && g_floating_toolbar_position_x == x && g_floating_toolbar_position_y == y)
+        return true;
+    if (!WriteConfiguredValue("general", "floating_toolbar_position",
+                              "[" + std::to_string(x) + ", " + std::to_string(y) + "]"))
+        return false;
+    g_floating_toolbar_position_valid = true;
+    g_floating_toolbar_position_x = x;
+    g_floating_toolbar_position_y = y;
     return true;
 }
