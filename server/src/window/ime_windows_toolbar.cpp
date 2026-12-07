@@ -1,4 +1,4 @@
-// 悬浮工具栏宿主：按配置计算尺寸、拖动后收回可见屏幕、随 DPI 重新布局与放置、
+// 悬浮工具栏宿主：按配置计算尺寸、拖动后收回可见屏幕并记住位置、随 DPI 重新布局与放置、
 // 显隐决策与自动隐藏，以及 WndProcFtbWindow。
 #include "window/ime_windows_internal.h"
 #include "global/globals.h"
@@ -105,12 +105,33 @@ void KeepFloatingToolbarInsideVisibleScreens(HWND hwnd)
                   rect.top, info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom);
 }
 
+// Record where the drag ended so the next start puts the toolbar back there.
+// The bar's own top-left is stored, not the host's, so toggling the shadow
+// margin between runs does not shift it.
+void RememberFloatingToolbarPosition(HWND hwnd)
+{
+    RECT rect{};
+    if (!hwnd || !GetWindowRect(hwnd, &rect))
+    {
+        return;
+    }
+    const RECT insets =
+        FloatingToolbarShadowInsetsPx(rect.right - rect.left, rect.bottom - rect.top, GetWindowScale(hwnd));
+    const int x = rect.left + insets.left;
+    const int y = rect.top + insets.top;
+    if (!SetConfiguredFloatingToolbarPosition(x, y))
+    {
+        FTB_DIAG_LOGF(L"ftb position save failed ({},{})", x, y);
+    }
+}
+
 // Recompute FTB outer HWND from design DIPs * current DPI. Placement used to be
 // SWP_NOSIZE-only, so a live display-scale change left the host stuck at the
 // create-time physical size while the content grew.
 //
-// reset_to_default_corner=true snaps to the primary-monitor bottom-right slot
-// (startup / first layout). false keeps the current top-left so IME activate,
+// reset_to_default_corner=true is the startup placement: the position recorded
+// after the last drag if there is one, otherwise the primary-monitor
+// bottom-right slot. false keeps the current top-left so IME activate,
 // fullscreen exit, and config toggles do not undo a user drag.
 //
 // scaleOverride>0: use that factor (WM_DPICHANGED's wParam) instead of
@@ -167,7 +188,19 @@ void LayoutFloatingToolbar(HWND hwnd, bool reset_to_default_corner, FLOAT scaleO
     const RECT shadowInsets = FloatingToolbarShadowInsetsPx(width, height, scale);
     int posX = 0;
     int posY = 0;
-    if (reset_to_default_corner)
+    bool restoredSavedPosition = false;
+    int savedX = 0;
+    int savedY = 0;
+    if (reset_to_default_corner && GetConfiguredFloatingToolbarPosition(savedX, savedY))
+    {
+        // The saved point is the bar's top-left; the host starts one shadow
+        // margin further up-left. The monitor it was on may be gone or smaller
+        // now, so it is pulled back onto a visible screen after SetWindowPos.
+        posX = savedX - shadowInsets.left;
+        posY = savedY - shadowInsets.top;
+        restoredSavedPosition = true;
+    }
+    else if (reset_to_default_corner)
     {
         // The inset is measured from the visible bar, not the shadow margin.
         MonitorCoordinates coordinates = GetMainMonitorCoordinates();
@@ -194,6 +227,10 @@ void LayoutFloatingToolbar(HWND hwnd, bool reset_to_default_corner, FLOAT scaleO
     ::FTB_HOST_INSETS_PX = shadowInsets;
     ::FTB_HOST_INSETS_VALID = true;
     ClipFloatingToolbarToVisibleScreens(hwnd);
+    if (restoredSavedPosition)
+    {
+        KeepFloatingToolbarInsideVisibleScreens(hwnd);
+    }
     if (FloatingToolbarPresenter::Instance().IsBound())
     {
         FloatingToolbarPresenter::Instance().Present();
@@ -794,6 +831,7 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
             RemeasureFloatingToolbarAfterDpiChange(hwnd);
         }
         KeepFloatingToolbarInsideVisibleScreens(hwnd);
+        RememberFloatingToolbarPosition(hwnd);
         return 0;
 
     case WM_WINDOWPOSCHANGED: {

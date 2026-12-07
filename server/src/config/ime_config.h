@@ -588,6 +588,11 @@ bool SetConfiguredFloatingToolbarAutoHideDelay(int seconds);
 // sit flush with a screen edge; the shadow margin may hang off the screen.
 bool GetConfiguredFloatingToolbarShadow();
 bool SetConfiguredFloatingToolbarShadow(bool enabled);
+// Where the user last dropped the toolbar: top-left of the visible bar (shadow
+// margin excluded) in physical screen pixels. Returns false when nothing is
+// recorded ([] or a malformed value), which keeps the bottom-right default.
+bool GetConfiguredFloatingToolbarPosition(int &x, int &y);
+bool SetConfiguredFloatingToolbarPosition(int x, int y);
 bool GetConfiguredEnglishCandidatesEnabled();
 bool SetConfiguredEnglishCandidatesEnabled(bool enabled);
 // 中文候选的译文（译成 tencent_tmt.target_language）。
