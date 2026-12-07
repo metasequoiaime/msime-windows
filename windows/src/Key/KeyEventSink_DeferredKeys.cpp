@@ -175,10 +175,17 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         clearComposition();
         break;
     }
-    case FUNCTION_TOGGLE_ENGLISH_CANDIDATES:
+    case FUNCTION_TOGGLE_ENGLISH_CANDIDATES: {
         shadow.temporaryJapanesePolicy = FanyImeTemporaryJapanese::ToggleEnglish(shadow.temporaryJapanesePolicy);
+        // Punctuation follows the mode, as the dispatch applies it (SyncPunctuationWithEnglishCandidates), so
+        // punctuation keys queued behind the toggle classify against the punctuation it selects.
+        shadow.punctuationOpen =
+            Global::ResolveFollowedPunctuationOpen(
+                shadow.imeOpen, (shadow.temporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0) !=
+            FALSE;
         clearComposition();
         break;
+    }
     case FUNCTION_CANCEL:
         clearComposition();
         break;
@@ -430,6 +437,10 @@ void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keySta
     shadow.caret = _deferredProjectedCaret;
     shadow.candidateActive = _deferredProjectedCandidateActive;
     shadow.zhuyinListOpen = _deferredProjectedZhuyinListOpen;
+    if (keyState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES)
+    {
+        FanyUtils::RefreshPunctuationLockFromConfig();
+    }
     ApplyDeferredKeyState(shadow, keyState, wch, code);
     if (keyState.Function == FUNCTION_CANCEL && !GlobalIme::word_for_creating_word.empty())
     {

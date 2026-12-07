@@ -1496,7 +1496,17 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             &requestId,
             sendInputStateAction ? static_cast<unsigned>(FanyImeInputStateShortcuts::Action::EnglishCandidates) : 0);
         if (KeystrokeState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES)
+        {
             KeystrokeState.Function = FUNCTION_CANCEL;
+            if (sendResult == KeyEventSendResult::Sent && _pCompositionProcessorEngine && _pThreadMgr)
+            {
+                // Switch punctuation now rather than when the Server's broadcast arrives, so the keys queued
+                // behind the toggle -- classified against the same switch in ApplyDeferredKeyState -- see it.
+                // The broadcast then finds this client already synced and changes nothing.
+                _pCompositionProcessorEngine->SyncPunctuationWithEnglishCandidates(
+                    _pThreadMgr, _tfClientId, !_pCompositionProcessorEngine->EnglishCandidatesPunctuationApplied());
+            }
+        }
         if (KeystrokeState.Function == FUNCTION_TOGGLE_CHARACTER_SET)
         {
             // No document edit or response is needed. In particular, an ambiguous

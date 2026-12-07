@@ -1228,6 +1228,14 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
     case WM_ApplyCapsLockEdge:
         pIME->_ApplyCapsLockKeyDownSideEffects((GetKeyState(VK_CAPITAL) & 0x0001) != 0);
         break;
+    case WM_SyncEnglishCandidatesPunctuation: {
+        CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
+        if (engine && pIME->_GetThreadMgr())
+        {
+            engine->SyncPunctuationWithEnglishCandidates(pIME->_GetThreadMgr(), pIME->_GetClientId(), wParam != 0);
+        }
+        break;
+    }
     case WM_SyncCapsLockPunctuation: {
         CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
         if (engine)
