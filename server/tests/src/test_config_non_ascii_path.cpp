@@ -3,16 +3,20 @@
 
 #include "config/credential_protection.h"
 #include "config/ime_config.h"
+#include "config/ime_config_internal.h"
 #include "global/globals.h"
 
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <thread>
 
 namespace
 {
@@ -381,22 +385,168 @@ TEST_CASE(config_reload_detects_a_change_that_keeps_the_same_timestamp)
         InitImeConfig();
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
         const auto stamp = fs::last_write_time(config_path);
+        const auto original_size = fs::file_size(config_path);
+        const std::string original_text = ReadText(config_path);
+        std::string edited_text = original_text;
+        const auto schema_position = edited_text.find("schema = \"quanpin\"");
+        REQUIRE(schema_position != std::string::npos);
+        edited_text.replace(schema_position, std::string("schema = \"quanpin\"").size(), "schema = \"zhuyin\" ");
+        REQUIRE_EQ(edited_text.size(), original_text.size());
 
-        // 模拟「两次写入落在同一个时间刻度」：内容换成双拼，但修改时间保持原样。
-        // 服务端的 300ms 轮询靠 ReloadImeConfigIfChanged 判断有没有变，这时如果只看时间戳
-        // 就会认为没变，表现为切换输入方案要重启才生效。
-        WriteText(config_path, "[input]\nschema = \"shuangpin\"\n");
+        // Keep the size and write time stable while changing the file in place.
+        WriteText(config_path, edited_text);
         fs::last_write_time(config_path, stamp);
         REQUIRE(fs::last_write_time(config_path) == stamp);
+        REQUIRE_EQ(fs::file_size(config_path), original_size);
 
+        bool reloaded = false;
+        for (int attempt = 0; attempt < 200 && !reloaded; ++attempt)
+        {
+            reloaded = ReloadImeConfigIfChanged();
+            if (!reloaded)
+                Sleep(10);
+        }
+        REQUIRE(reloaded);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Zhuyin);
+
+        // An atomic replacement can keep both values while changing the file identity.
+        const fs::path replacement = data_dir / L"config.next.toml";
+        WriteText(replacement, original_text);
+        fs::last_write_time(replacement, stamp);
+        REQUIRE(
+            MoveFileExW(replacement.c_str(), config_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
+        REQUIRE(fs::last_write_time(config_path) == stamp);
+        REQUIRE_EQ(fs::file_size(config_path), original_size);
         REQUIRE(ReloadImeConfigIfChanged());
-        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Shuangpin);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
 
         // 内容确实没再变时不能每次都当成变了，否则轮询会退化成每次全量重载。
         REQUIRE(!ReloadImeConfigIfChanged());
         REQUIRE(!ReloadImeConfigIfChanged());
     }
 
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_reload_uses_periodic_hash_after_a_missed_notification)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"reload-missed-notification";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+        const std::string original_text = ReadText(config_path);
+        std::string edited_text = original_text;
+        const auto schema_position = edited_text.find("schema = \"quanpin\"");
+        REQUIRE(schema_position != std::string::npos);
+        edited_text.replace(schema_position, std::string("schema = \"quanpin\"").size(), "schema = \"zhuyin\" ");
+        REQUIRE_EQ(edited_text.size(), original_text.size());
+        WriteText(config_path, edited_text);
+
+        // The test keeps the old hash and hides the changed file identity.
+        ime_config_detail::SimulateMissedConfigNotificationForTesting();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Zhuyin);
+        REQUIRE(!ReloadImeConfigIfChanged());
+    }
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_reload_serializes_concurrent_pollers_during_replacement)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"reload-concurrent-pollers";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    const fs::path replacement = data_dir / L"config.next.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+
+        constexpr int rounds = 12;
+        std::atomic<int> ready{0};
+        std::atomic<int> reloads{0};
+        std::atomic<int> writer_error{0};
+        std::atomic<bool> start{false};
+        std::atomic<bool> stop{false};
+        auto poll = [&] {
+            ready.fetch_add(1);
+            while (!start.load())
+                std::this_thread::yield();
+            while (!stop.load())
+            {
+                if (ReloadImeConfigIfChanged())
+                    reloads.fetch_add(1);
+                else
+                    Sleep(1);
+            }
+        };
+        std::thread first(poll);
+        std::thread second(poll);
+        std::thread writer([&] {
+            while (ready.load() != 2)
+                std::this_thread::yield();
+            start.store(true);
+            for (int round = 0; round < rounds; ++round)
+            {
+                const char *schema = round % 2 == 0 ? "zhuyin" : "quanpin";
+                {
+                    std::ofstream output(replacement, std::ios::binary | std::ios::trunc);
+                    output << "[input]\nschema = \"" << schema << "\"\n";
+                    if (!output)
+                    {
+                        writer_error.store(1);
+                        break;
+                    }
+                }
+                bool replaced = false;
+                for (int attempt = 0; attempt < 1000 && !replaced; ++attempt)
+                {
+                    replaced = MoveFileExW(replacement.c_str(), config_path.c_str(),
+                                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+                    if (!replaced)
+                        Sleep(1);
+                }
+                if (!replaced)
+                {
+                    writer_error.store(2);
+                    break;
+                }
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                while (reloads.load() < round + 1 && std::chrono::steady_clock::now() < deadline)
+                    Sleep(1);
+                if (reloads.load() < round + 1)
+                {
+                    writer_error.store(3);
+                    break;
+                }
+            }
+            Sleep(50);
+            stop.store(true);
+        });
+        writer.join();
+        first.join();
+        second.join();
+        REQUIRE_EQ(writer_error.load(), 0);
+        REQUIRE_EQ(reloads.load(), rounds);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+    }
     fs::remove_all(unique_root, ec);
 }
 
