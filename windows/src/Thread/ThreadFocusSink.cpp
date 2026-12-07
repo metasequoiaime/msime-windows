@@ -159,7 +159,7 @@ STDAPI CMetasequoiaIME::OnKillThreadFocus()
     (void)_CaptureWindowsTextInputHostFocusLoss();
     // Some hosts report only thread-focus loss on an application switch.
     // Same-process auxiliary windows and TextInputHost do not end the preview.
-    if (_voiceCompositionActive && _IsComposing() && !_focusLostToWindowsTextInputHost &&
+    if (_inlinePreview != InlinePreview::None && _IsComposing() && !_focusLostToWindowsTextInputHost &&
         !_localSessionResetPending.load(std::memory_order_acquire))
     {
         DWORD foregroundProcessId = 0;
@@ -183,9 +183,8 @@ STDAPI CMetasequoiaIME::OnKillThreadFocus()
     // as real application focus changes. The known-good implementation did
     // not use this callback as an IPC/session boundary: document/top-context
     // changes are already handled by ITfThreadMgrEventSink, and TIP switching
-    // is handled by Deactivate. Ordinary compositions remain intact here,
-    // especially for TextInputHost.exe / Win+.. Voice previews are cancelled
-    // above only when another application has actually become foreground.
+    // is handled by Deactivate. Cancel a preview above only when another
+    // application has actually become foreground; Win+. keeps its composition.
     if (_pCandidateListUIPresenter)
     {
         ITfDocumentMgr *pCandidateListDocumentMgr = nullptr;

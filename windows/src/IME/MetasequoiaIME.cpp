@@ -281,7 +281,7 @@ CMetasequoiaIME::CMetasequoiaIME()
     _voiceCompositionAssembleMsg = 0;
     _voiceCompositionAssembleGeneration = 0;
     _voiceCompositionAssembleActive = false;
-    _voiceCompositionActive = false;
+    _inlinePreview = InlinePreview::None;
     _localSessionResetPending.store(false);
     _localSessionResetToken.store(0);
     _localResetEditSessionQueued = false;
