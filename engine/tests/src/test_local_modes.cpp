@@ -222,10 +222,12 @@ int run_test()
     const std::array<const char *, 4> expected_v_integer = {"壹佰贰拾叁", "一百二十三", "壹佰贰拾叁元整", "CXXIII"};
     require_words(metasequoia::local_modes::query_v_mode("123"), expected_v_integer,
                   "V mode did not convert an integer to Chinese in the fixed order.");
-    const std::array<const char *, 3> expected_v_money = {"壹佰贰拾叁元肆角伍分", "壹佰贰拾叁点肆伍",
-                                                          "一百二十三点四五"};
-    require_words(metasequoia::local_modes::query_v_mode("123.45"), expected_v_money,
-                  "V mode did not put the money form first for a decimal.");
+    // 小数与整数同序：大写读法、小写读法、金额。
+    // PR #1692 审核意见：同一个字母键在整数和小数上选到同一类候选。
+    const std::array<const char *, 3> expected_v_decimal = {"壹佰贰拾叁点肆伍", "一百二十三点四五",
+                                                            "壹佰贰拾叁元肆角伍分"};
+    require_words(metasequoia::local_modes::query_v_mode("123.45"), expected_v_decimal,
+                  "V mode did not convert a decimal to Chinese in the same order as an integer.");
     const std::array<const char *, 4> expected_v_thousands = {"壹万贰仟叁佰肆拾伍", "一万二千三百四十五",
                                                               "壹万贰仟叁佰肆拾伍元整", "12,345"};
     require_words(metasequoia::local_modes::query_v_mode("12345"), expected_v_thousands,

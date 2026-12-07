@@ -208,12 +208,13 @@ std::vector<std::string> number_candidates(const std::string &integer, const std
     }
     else
     {
-        // 带小数时多半是金额，金额排第一；两种读法按位读小数。
-        texts.push_back(money_for_parts(integer, fraction));
+        // 小数与整数同序，同一个字母键在整数和小数上选到同一类候选（a 大写、b 小写、c 金额）；
+        // 金额超过两位小数先四舍五入到分。
         if (!financial.empty())
             texts.push_back(financial + "点" + spelled_digits(fraction, kFinancialDigits));
         if (!reading.empty())
             texts.push_back(reading + "点" + spelled_digits(fraction, kReadingDigits));
+        texts.push_back(money_for_parts(integer, fraction));
     }
     return texts;
 }
