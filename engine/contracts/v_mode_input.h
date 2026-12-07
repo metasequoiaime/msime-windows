@@ -4,7 +4,7 @@
 
 // V 模式（数字转中文、算式计算）的输入形状。V 后面跟数字或左括号就进 V 模式：
 //
-//   V123        一百二十三、壹佰贰拾叁……
+//   V123        壹佰贰拾叁、一百二十三……
 //   V123.45     壹佰贰拾叁元肆角伍分……
 //   V1+2*3      7
 //   V2^10       1024（乘方是 ^，不是 **；% 是取余）
@@ -37,7 +37,7 @@ template <typename Char> constexpr bool IsDigit(Char ch)
     return ch >= Char('0') && ch <= Char('9');
 }
 
-// 算式里除数字以外的字符，与 Rust 版 expression.rs 的 SPELLING_SYMBOLS 是同一张表：^ 是乘方，% 是取余。
+// 算式里除数字以外的字符：^ 是乘方，% 是取余。
 template <typename Char> constexpr bool IsOperator(Char ch)
 {
     return ch == Char('.') || ch == Char('+') || ch == Char('-') || ch == Char('*') || ch == Char('/') ||

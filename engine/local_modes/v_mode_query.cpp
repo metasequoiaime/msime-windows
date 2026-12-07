@@ -20,8 +20,6 @@ constexpr const char *kGroupUnits[] = {"", "万", "亿", "万亿"};
 constexpr std::size_t kMaxIntegerDigits = 16;
 // 括号嵌套的上限，防止病态输入把递归下降打爆栈。
 constexpr int kMaxExpressionDepth = 64;
-// 能进 V 模式算式的全部字符，与 Rust 版的 SPELLING_SYMBOLS 是同一张表。表外字符一出，整串没有候选。
-constexpr const char *kSpellingSymbols = "0123456789+-*/.()%^";
 // 结果保留 15 位有效数字；整数部分小于 2^53 的不用舍入，双精度本来就精确。
 constexpr int kSignificantDigits = 15;
 constexpr double kExactIntegerLimit = 9007199254740992.0;
@@ -43,7 +41,7 @@ std::string strip_leading_zeros(const std::string &digits)
     return first == std::string::npos ? std::string{} : digits.substr(first);
 }
 
-// 去掉前导零后是否不小于 limit（同为十进制数字串）。Rust 版的纯数字上限是 10^15，读法上限是 16 位。
+// 去掉前导零后是否不小于 limit（同为十进制数字串）。
 bool digits_at_least(const std::string &digits, const char *limit)
 {
     const std::string trimmed = strip_leading_zeros(digits);
@@ -122,6 +120,18 @@ std::string spelled_digits(const std::string &digits, const char *const *table)
     return text;
 }
 
+std::string with_thousands_separators(const std::string &digits)
+{
+    std::string text;
+    for (std::size_t index = 0; index < digits.size(); ++index)
+    {
+        if (index > 0 && (digits.size() - index) % 3 == 0)
+            text += ',';
+        text += digits[index];
+    }
+    return text;
+}
+
 // 纯数字：整数，或「整数.小数」，各至少一位。
 bool split_number(const std::string &input, std::string &integer, std::string &fraction)
 {
@@ -131,14 +141,41 @@ bool split_number(const std::string &input, std::string &integer, std::string &f
     return all_digits(integer) && (dot == std::string::npos || all_digits(fraction));
 }
 
-bool is_plain_number(const std::string &input)
+// 罗马数字：只到 3999，零和更大的数没有通用写法，返回空串。
+std::string roman_numeral(const std::string &digits)
 {
-    return input.find_first_not_of("0123456789.") == std::string::npos;
+    const std::string trimmed = strip_leading_zeros(digits);
+    if (trimmed.empty() || trimmed.size() > 4)
+        return {};
+    unsigned value = static_cast<unsigned>(std::stoul(trimmed));
+    if (value == 0 || value > 3999)
+        return {};
+    static constexpr struct
+    {
+        unsigned value;
+        const char *symbol;
+    } kTable[] = {{1000, "M"}, {900, "CM"}, {500, "D"}, {400, "CD"}, {100, "C"}, {90, "XC"}, {50, "L"},
+                  {40, "XL"},  {10, "X"},   {9, "IX"},  {5, "V"},    {4, "IV"},  {1, "I"}};
+    std::string text;
+    for (const auto &entry : kTable)
+    {
+        for (; value >= entry.value; value -= entry.value)
+            text += entry.symbol;
+    }
+    return text;
+}
+
+// 整数部分不小于 10^15：没有通用的读法，也不出金额。
+bool integer_part_too_large(const std::string &integer)
+{
+    return digits_at_least(integer, "1000000000000000");
 }
 
 // 金额：恰好两位小数时按分读；超过两位（算式结果常常是 3.333333）先四舍五入到分。
 std::string money_for_parts(const std::string &integer, const std::string &fraction)
 {
+    if (integer_part_too_large(integer))
+        return {};
     if (fraction.size() <= 2)
         return chinese_money(integer, fraction);
     const double value = std::strtod((integer + "." + fraction).c_str(), nullptr);
@@ -150,63 +187,67 @@ std::string money_for_parts(const std::string &integer, const std::string &fract
     return chinese_money(std::to_string(cents / 100), std::string(buffer, 2));
 }
 
-// 候选里的金额行：照 Rust 版 amount_in_capitals，只认非负、至多两位小数、整数部分小于 10^15，超过就不出。
-std::optional<std::string> amount_in_capitals(const std::string &number)
+// 候选顺序固定（issue #639）：大写读法、小写读法、货币、罗马数字、千分位。不调频，也不随使用次数
+// 改序——这批候选不进词库，顺序只由输入决定。整数部分不小于 10^15 时整串没有候选。
+std::vector<std::string> number_candidates(const std::string &integer, const std::string &fraction)
 {
-    std::string integer;
-    std::string fraction;
-    if (!split_number(number, integer, fraction))
-        return std::nullopt;
-    if (digits_at_least(integer, "1000000000000000"))
-        return std::nullopt;
-    const std::string text = chinese_money(integer, fraction);
-    return text.empty() ? std::nullopt : std::optional<std::string>(text);
-}
-
-// 纯数字的候选行，照 Rust 版 number_rows：整数是 小写读法、大写读法、金额；小数是 小写点读、金额（至多两位小数
-// 才有）。整数部分不小于 10^15 时整串没有候选。
-std::vector<std::string> number_rows(const std::string &input)
-{
-    std::string integer;
-    std::string fraction;
-    if (!split_number(input, integer, fraction))
+    if (integer_part_too_large(integer))
         return {};
-    if (digits_at_least(integer, "1000000000000000"))
-        return {};
-
     std::vector<std::string> texts;
-    const std::string reading = integer_text(integer, false);
     const std::string financial = integer_text(integer, true);
+    const std::string reading = integer_text(integer, false);
+    const std::string digits_only = strip_leading_zeros(integer);
     if (fraction.empty())
     {
-        texts.push_back(reading);
         texts.push_back(financial);
-        const std::optional<std::string> amount = amount_in_capitals(input);
-        if (amount)
-            texts.push_back(*amount);
+        texts.push_back(reading);
+        texts.push_back(chinese_money(integer, {}));
+        texts.push_back(roman_numeral(digits_only));
+        if (digits_only.size() >= 4)
+            texts.push_back(with_thousands_separators(digits_only));
     }
     else
     {
-        texts.push_back(reading + "点" + spelled_digits(fraction, kReadingDigits));
-        const std::optional<std::string> amount = amount_in_capitals(input);
-        if (amount)
-            texts.push_back(*amount);
+        // 带小数时多半是金额，金额排第一；两种读法按位读小数。
+        texts.push_back(money_for_parts(integer, fraction));
+        if (!financial.empty())
+            texts.push_back(financial + "点" + spelled_digits(fraction, kFinancialDigits));
+        if (!reading.empty())
+            texts.push_back(reading + "点" + spelled_digits(fraction, kReadingDigits));
     }
     return texts;
 }
 
-// 算式的候选行，照 Rust 版 expression_rows：结果、算式=结果、金额（结果能当金额时才有）。
-std::vector<std::string> expression_rows(const std::string &input, const std::string &result)
+// 算式候选顺序固定：阿拉伯结果、算式=结果、大写读法、小写读法、货币。负结果读作「负…」，
+// 不出金额。结果的整数部分不小于 10^15 时只剩前两行。
+std::vector<std::string> expression_candidates(const std::string &input, const std::string &result)
 {
     std::vector<std::string> texts{result, input + "=" + result};
-    const std::optional<std::string> amount = amount_in_capitals(result);
-    if (amount)
-        texts.push_back(*amount);
+    const bool negative = !result.empty() && result.front() == '-';
+    std::string integer;
+    std::string fraction;
+    if (!split_number(negative ? result.substr(1) : result, integer, fraction))
+        return texts;
+    if (integer_part_too_large(integer))
+        return texts;
+    const std::string sign = negative ? std::string("负") : std::string{};
+    const std::string financial = integer_text(integer, true);
+    const std::string reading = integer_text(integer, false);
+    const std::string fraction_suffix_financial =
+        fraction.empty() ? std::string{} : "点" + spelled_digits(fraction, kFinancialDigits);
+    const std::string fraction_suffix_reading =
+        fraction.empty() ? std::string{} : "点" + spelled_digits(fraction, kReadingDigits);
+    if (!financial.empty())
+        texts.push_back(sign + financial + fraction_suffix_financial);
+    if (!reading.empty())
+        texts.push_back(sign + reading + fraction_suffix_reading);
+    if (!negative)
+        texts.push_back(money_for_parts(integer, fraction));
     return texts;
 }
 
-// 链式乘方和乘方前的负号有歧义（2^3^2 是 2^(3^2) 还是 (2^3)^2？-2^2 是 -4 还是 4？），照 Rust 版
-// power_is_disputed 判定：这两种写法不出候选，用户加括号消歧后才能算。判定在求值之前，与 Rust 同序。
+// 链式乘方和乘方前的负号有歧义（2^3^2 是 2^(3^2) 还是 (2^3)^2？-2^2 是 -4 还是 4？），这两种写法不出候选，
+// 用户加括号消歧后才能算。判定在求值之前，候选、￥ 上屏与 evaluate_v_mode_expression 走同一条。
 bool power_is_disputed(const std::string &code)
 {
     // 从 index 起跳过一个操作数（可带正负号），返回停下来处的位置：先跳符号，再跳数字（可带小数点）或整个括号组。
@@ -260,8 +301,9 @@ bool power_is_disputed(const std::string &code)
     return false;
 }
 
-// 求值语法照 exmex（Rust 版用的库）：sum → term → power → unary → primary，同级左结合，一元正负号比所有
-// 二元运算符都紧。
+// 优先级从低到高：sum（+ -）→ term（* / %）→ power（^）→ unary（一元正负号）→ primary（括号、数字），同级
+// 左结合（2*6%4 是 (2*6)%4），一元正负号比所有二元运算符都紧。** 不是乘方：* 后面紧跟 * 解析失败，V2**10
+// 没有候选。
 class ExpressionParser
 {
   public:
@@ -311,7 +353,7 @@ class ExpressionParser
         return true;
     }
 
-    // ^ 左结合（和 exmex 一样），所以 2^3^2 求值层是 512；不出候选靠上面的 power_is_disputed。
+    // ^ 左结合，2^3^2 在这一层按 (2^3)^2 算；链式乘方不出候选，靠上面的 power_is_disputed 在求值之前拦下。
     bool power(double &value, int depth)
     {
         if (!unary(value, depth))
@@ -382,8 +424,8 @@ class ExpressionParser
     std::size_t position_ = 0;
 };
 
-// 指数写法照 Rust 的 {:e}：不带 + 号，指数不补零。
-std::string rust_exponent(std::string text)
+// 指数写法不带 + 号，指数不补零：1e+20 写成 1e20，1e-07 写成 1e-7。
+std::string trim_exponent(std::string text)
 {
     const std::size_t e = text.find('e');
     if (e == std::string::npos)
@@ -410,7 +452,7 @@ std::optional<std::string> format_number(double value)
     {
         char buffer[64] = {};
         std::snprintf(buffer, sizeof(buffer), "%.*e", kSignificantDigits - 1, value);
-        const std::string text = rust_exponent(buffer);
+        const std::string text = trim_exponent(buffer);
         rounded = std::strtod(text.c_str(), nullptr);
         if (!std::isfinite(rounded))
             return text;
@@ -425,13 +467,18 @@ std::optional<std::string> format_number(double value)
             std::to_chars(buffer, buffer + sizeof(buffer), rounded, std::chars_format::scientific);
         if (scientific.ec != std::errc())
             return std::nullopt;
-        return rust_exponent(std::string(buffer, scientific.ptr));
+        return trim_exponent(std::string(buffer, scientific.ptr));
     }
     const std::to_chars_result fixed =
         std::to_chars(buffer, buffer + sizeof(buffer), rounded, std::chars_format::fixed);
     if (fixed.ec != std::errc())
         return std::nullopt;
     return std::string(buffer, fixed.ptr);
+}
+
+bool has_operator(const std::string &input)
+{
+    return input.find_first_of("+-*/%^()") != std::string::npos;
 }
 } // namespace
 
@@ -488,25 +535,36 @@ std::optional<std::string> v_mode_number_text(double value)
 
 std::vector<WordItem> query_v_mode(const std::string &input, int limit)
 {
-    if (limit <= 0 || input.empty() || input.find_first_not_of(kSpellingSymbols) != std::string::npos)
+    if (limit <= 0 || input.empty())
         return {};
 
     std::vector<std::string> texts;
-    if (is_plain_number(input))
-        texts = number_rows(input);
-    else
+    std::string integer;
+    std::string fraction;
+    if (!has_operator(input) && split_number(input, integer, fraction))
+    {
+        texts = number_candidates(integer, fraction);
+    }
+    else if (has_operator(input))
     {
         std::string result;
         if (evaluate_v_mode_expression(input, result))
-            texts = expression_rows(input, result);
+            texts = expression_candidates(input, result);
     }
 
-    const std::size_t count = std::min(texts.size(), static_cast<std::size_t>(std::min(limit, kResultLimit)));
+    texts.erase(std::remove(texts.begin(), texts.end(), std::string{}), texts.end());
     std::vector<WordItem> results;
-    results.reserve(count);
-    for (std::size_t index = 0; index < count; ++index)
-        results.emplace_back("", std::move(texts[index]), static_cast<std::int64_t>(count - index),
-                             CandidateSource::Generated);
+    for (std::string &text : texts)
+    {
+        if (std::find_if(results.begin(), results.end(), [&](const WordItem &item) { return item.word == text; }) !=
+            results.end())
+            continue;
+        if (static_cast<int>(results.size()) >= limit)
+            break;
+        results.emplace_back("", std::move(text), 0, CandidateSource::Generated);
+    }
+    for (std::size_t index = 0; index < results.size(); ++index)
+        results[index].weight = static_cast<std::int64_t>(results.size() - index);
     return results;
 }
 
@@ -516,7 +574,7 @@ std::string v_mode_money_text(const std::string &input)
         return {};
     std::string integer;
     std::string fraction;
-    if (is_plain_number(input))
+    if (!has_operator(input))
     {
         if (!split_number(input, integer, fraction))
             return {};

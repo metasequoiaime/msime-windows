@@ -218,17 +218,18 @@ int run_test()
                 metasequoia::local_modes::date_time_category("9:05") == "time",
             "Specific date/time recognition or grouping was incorrect.");
 
-    // V 模式：数字转中文。候选逐行照 Rust 版 expression.rs，顺序固定：小写读法、大写读法、金额。
-    const std::array<const char *, 3> expected_v_integer = {"一百二十三", "壹佰贰拾叁", "壹佰贰拾叁元整"};
+    // V 模式：数字转中文。顺序固定：大写读法、小写读法、货币、罗马数字、千分位。
+    const std::array<const char *, 4> expected_v_integer = {"壹佰贰拾叁", "一百二十三", "壹佰贰拾叁元整", "CXXIII"};
     require_words(metasequoia::local_modes::query_v_mode("123"), expected_v_integer,
                   "V mode did not convert an integer to Chinese in the fixed order.");
-    const std::array<const char *, 2> expected_v_money = {"一百二十三点四五", "壹佰贰拾叁元肆角伍分"};
+    const std::array<const char *, 3> expected_v_money = {"壹佰贰拾叁元肆角伍分", "壹佰贰拾叁点肆伍",
+                                                          "一百二十三点四五"};
     require_words(metasequoia::local_modes::query_v_mode("123.45"), expected_v_money,
-                  "V mode did not read a decimal as digits followed by the money form.");
-    const std::array<const char *, 3> expected_v_thousands = {"一万二千三百四十五", "壹万贰仟叁佰肆拾伍",
-                                                              "壹万贰仟叁佰肆拾伍元整"};
+                  "V mode did not put the money form first for a decimal.");
+    const std::array<const char *, 4> expected_v_thousands = {"壹万贰仟叁佰肆拾伍", "一万二千三百四十五",
+                                                              "壹万贰仟叁佰肆拾伍元整", "12,345"};
     require_words(metasequoia::local_modes::query_v_mode("12345"), expected_v_thousands,
-                  "V mode did not put the reading before the financial form.");
+                  "V mode did not add the thousands-separated form.");
     require(metasequoia::local_modes::v_mode_money_text("123") == "壹佰贰拾叁元整" &&
                 metasequoia::local_modes::v_mode_money_text("123.456") == "壹佰贰拾叁元肆角陆分" &&
                 metasequoia::local_modes::v_mode_money_text("1+2*3") == "柒元整" &&
@@ -262,8 +263,8 @@ int run_test()
                 chinese_money("0", "") == "零元整" && chinese_money("1", "456").empty(),
             "Chinese money amounts were wrong.");
 
-    // V 模式：算式计算。候选顺序：结果、算式=结果、金额。^ 是乘方、% 是取余，同级左结合，照 Rust 版。
-    const std::array<const char *, 3> expected_v_expression = {"7", "1+2*3=7", "柒元整"};
+    // V 模式：算式计算。候选顺序：结果、算式=结果、大写读法、小写读法、货币。
+    const std::array<const char *, 5> expected_v_expression = {"7", "1+2*3=7", "柒", "七", "柒元整"};
     require_words(metasequoia::local_modes::query_v_mode("1+2*3"), expected_v_expression,
                   "V mode did not evaluate an arithmetic expression.");
     const std::array<std::array<const char *, 2>, 12> expressions = {{
