@@ -15,6 +15,7 @@
 #include "PunctuationCommitText.h"
 #include "FanyDefines.h"
 #include "../../../engine/contracts/preedit_caret_map.h"
+#include "../../../engine/contracts/zhuyin_key_policy.h"
 
 namespace
 {
@@ -145,6 +146,7 @@ HRESULT CMetasequoiaIME::_HandleComplete(TfEditCookie ec, _In_ ITfContext *pCont
     // into the next one: a leftover word would be prepended to its preedit.
     GlobalIme::word_for_creating_word.clear();
     GlobalIme::pending_create_word_preedit.clear();
+    Global::ZhuyinCandidateListOpen.store(false, std::memory_order_relaxed);
     _DeleteCandidateList(FALSE, pContext);
 
     // just terminate the composition
@@ -161,6 +163,7 @@ HRESULT CMetasequoiaIME::_HandleCompleteCommitFirst(TfEditCookie ec, _In_ ITfCon
     // the composition being finished, never to the next one.
     GlobalIme::word_for_creating_word.clear();
     GlobalIme::pending_create_word_preedit.clear();
+    Global::ZhuyinCandidateListOpen.store(false, std::memory_order_relaxed);
 
     _DeleteCandidateList(FALSE, pContext);
 
@@ -181,6 +184,7 @@ HRESULT CMetasequoiaIME::_HandleCancel(TfEditCookie ec, _In_ ITfContext *pContex
     g_toggleImeFallbackBuffer.clear();
     GlobalIme::word_for_creating_word = L"";
     GlobalIme::pending_create_word_preedit.clear();
+    Global::ZhuyinCandidateListOpen.store(false, std::memory_order_relaxed);
     _RemoveDummyCompositionForComposing(ec, _pComposition);
 
     _DeleteCandidateList(FALSE, pContext);
@@ -232,6 +236,7 @@ void CMetasequoiaIME::_ClearCreatingWordState()
     g_toggleImeFallbackBuffer.clear();
     GlobalIme::word_for_creating_word.clear();
     GlobalIme::pending_create_word_preedit.clear();
+    Global::ZhuyinCandidateListOpen.store(false, std::memory_order_relaxed);
 }
 
 HRESULT CMetasequoiaIME::_HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext)
@@ -653,12 +658,20 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
         if (receivedData->msg_type == Global::DataFromServerMsgType::UiLessComposition)
         {
             uiLessPage = FanyImeUiLessPage::Parse(receivedData->text);
+            if (const auto listOpen = FanyImeZhuyin::DecodePreeditListOpen(uiLessPage.preedit))
+            {
+                Global::ZhuyinCandidateListOpen.store(*listOpen, std::memory_order_relaxed);
+            }
             uiLessPreedit = uiLessPage.preedit;
             gotUiLessComposition = true;
         }
         else if (receivedData->msg_type == Global::DataFromServerMsgType::Preedit)
         {
             uiLessPreedit = receivedData->text;
+            if (const auto listOpen = FanyImeZhuyin::DecodePreeditListOpen(uiLessPreedit))
+            {
+                Global::ZhuyinCandidateListOpen.store(*listOpen, std::memory_order_relaxed);
+            }
             gotUiLessComposition = true;
         }
     }
@@ -708,6 +721,11 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
 
             if (gotServerPreedit)
             {
+                // Strip Zhuyin synchronous candidate-list open/closed marker before caret-map decoding.
+                if (const auto listOpen = FanyImeZhuyin::DecodePreeditListOpen(readingStr))
+                {
+                    Global::ZhuyinCandidateListOpen.store(*listOpen, std::memory_order_relaxed);
+                }
                 // 双拼显示全拼时预编辑和按键缓冲不再是同一串字母，Server 把光标映射附在末尾。
                 FanyImePreeditCaretMap::Decode(readingStr, preeditCaretMap);
             }
@@ -995,6 +1013,12 @@ HRESULT CMetasequoiaIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfCont
 HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfContext *pContext,
                                                    const CreatingWordPayload &payload)
 {
+    std::wstring displayPreedit = payload.display_preedit;
+    if (const auto listOpen = FanyImeZhuyin::DecodePreeditListOpen(displayPreedit))
+    {
+        Global::ZhuyinCandidateListOpen.store(*listOpen, std::memory_order_relaxed);
+    }
+
     GlobalIme::word_for_creating_word = payload.word;
     g_toggleImeFallbackBuffer = payload.remaining_raw;
     GlobalIme::pending_create_word_preedit.clear();
@@ -1003,7 +1027,7 @@ HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfCont
         // The payload preedit is authoritative (汉字 + remaining raw). Handing it
         // to the worker also keeps it from reading the pipe again for a reply
         // this caller already consumed.
-        GlobalIme::pending_create_word_preedit = payload.display_preedit;
+        GlobalIme::pending_create_word_preedit = std::move(displayPreedit);
     }
 
     CCompositionProcessorEngine *pCompositionProcessorEngine = _pCompositionProcessorEngine;

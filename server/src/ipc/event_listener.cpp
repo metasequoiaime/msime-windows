@@ -38,6 +38,7 @@
 #include "engine/contracts/date_time_input.h"
 #include "engine/contracts/uiless_page.h"
 #include "engine/contracts/v_mode_input.h"
+#include "engine/contracts/zhuyin_key_policy.h"
 #include "conversion/chinese_converter.h"
 #include "conversion/traditional_spelling_index.h"
 #include "log/candidate_diag_log.h"
@@ -807,8 +808,8 @@ namespace
 {
 bool ShouldConvertCandidateTextIn(const std::string &character_set, bool radical_candidate_list)
 {
-    const bool japanese_scheme = g_inputSession && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji;
-    return FanyImeIpc::ShouldConvertCandidateTextToTraditional(character_set == "traditional", japanese_scheme,
+    const SchemeType scheme = g_inputSession ? g_inputSession->current_scheme_type() : SchemeType::Quanpin;
+    return FanyImeIpc::ShouldConvertCandidateTextToTraditional(character_set == "traditional", scheme,
                                                                radical_candidate_list);
 }
 
@@ -927,7 +928,10 @@ FanyImeIpc::VariantChoiceScope CurrentVariantChoiceScope(const WordItem &item)
     const bool japanese_scheme =
         item.scheme == SchemeType::JapaneseRomaji ||
         (g_inputSession && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji);
-    return {ShownCandidateCharacterSet() == "traditional", japanese_scheme, IsRadicalCandidateListActive()};
+    const bool zhuyin_scheme = item.scheme == SchemeType::Zhuyin ||
+                               (g_inputSession && g_inputSession->current_scheme_type() == SchemeType::Zhuyin);
+    return {ShownCandidateCharacterSet() == "traditional", japanese_scheme, IsRadicalCandidateListActive(),
+            zhuyin_scheme};
 }
 
 WordItem WithFirstTraditionalSpelling(WordItem item)
@@ -1098,7 +1102,7 @@ bool SendCurrentDataToClient(uint64_t client_id, uint64_t activation_epoch, uint
 
 namespace
 {
-std::wstring BuildUiLessPagePayload(const std::wstring &preedit)
+std::wstring BuildUiLessPagePayload(const std::wstring &preedit, const std::wstring &preedit_suffix = {})
 {
     EnsureCandidatePageReady();
     const auto &ui = Global::candidate_ui;
@@ -1106,13 +1110,14 @@ std::wstring BuildUiLessPagePayload(const std::wstring &preedit)
                               ? 0
                               : std::clamp(ui.selected_index_in_page, 0, static_cast<int>(ui.page_words.size()) - 1);
     const auto generation = Global::candidate_page_generation.load(std::memory_order_acquire);
-    const auto metadata = FanyImeUiLessPage::Format({}, {}, selection, generation).size();
+    // The Zhuyin list-state suffix must survive even when the visible preedit is clipped.
+    const auto metadata = FanyImeUiLessPage::Format(preedit_suffix, {}, selection, generation).size();
     const size_t available = FanyImePipeLimits::CandidateTextMaxLength - metadata;
     const size_t reserved = (std::min)(available, 2 * ui.page_words.size());
     const auto reading = FanyImeIpc::ClipPreview(preedit, available - reserved);
     const auto page = BuildUiLessCandidatePageW(available - reading.size());
     ::WriteDataToSharedMemory(page, true);
-    return FanyImeUiLessPage::Format(reading, page, selection, generation);
+    return FanyImeUiLessPage::Format(reading + preedit_suffix, page, selection, generation);
 }
 } // namespace
 
@@ -1123,8 +1128,13 @@ bool SendUiLessCompositionToClient(uint64_t client_id, uint64_t activation_epoch
     {
         preedit = GetTsfPreedit();
     }
+    std::wstring preedit_suffix;
+    if (!g_english_input_mode && g_inputSession && g_inputSession->current_scheme_type() == SchemeType::Zhuyin)
+    {
+        preedit_suffix = FanyImeZhuyin::EncodePreeditListOpen({}, g_inputSession->zhuyin_list_open());
+    }
     Global::MsgTypeToTsf = Global::DataFromServerMsgType::UiLessComposition;
-    Global::candidate_ui.selected_text = BuildUiLessPagePayload(preedit);
+    Global::candidate_ui.selected_text = BuildUiLessPagePayload(preedit, preedit_suffix);
     return SendCurrentDataToClient(client_id, activation_epoch, request_id);
 }
 

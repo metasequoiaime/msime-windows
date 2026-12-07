@@ -1065,7 +1065,8 @@
         "enum": [
           "quanpin",
           "shuangpin",
-          "wubi"
+          "wubi",
+          "zhuyin"
         ]
       }
     },

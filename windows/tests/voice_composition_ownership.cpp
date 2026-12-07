@@ -1,6 +1,7 @@
 // Production write/cancel bodies run with an in-memory text store. No windows or installed TIP.
 #include <windows.h>
 #include <msctf.h>
+#include <atomic>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -84,6 +85,10 @@ struct TestEngine
         ++purges;
     }
 };
+namespace Global
+{
+std::atomic_bool ZhuyinCandidateListOpen{false};
+}
 namespace GlobalIme
 {
 std::wstring word_for_creating_word, pending_create_word_preedit;
@@ -190,11 +195,13 @@ int main()
         g_toggleImeFallbackBuffer = L"old";
         GlobalIme::word_for_creating_word = L"old";
         GlobalIme::pending_create_word_preedit = L"old";
+        Global::ZhuyinCandidateListOpen.store(true);
         check(service._CommitMultilineCandidate(0, &context, L"one\ntwo。") == S_OK &&
                   context.range.text == L"one\r\ntwo。" && service.commits == 1 && service.engine.purges == 1 &&
                   g_toggleImeFallbackBuffer.empty() && GlobalIme::word_for_creating_word.empty() &&
                   GlobalIme::pending_create_word_preedit.empty(),
               "multiline punctuation clears the previous candidate and mode-switch input before the next key");
+        check(!Global::ZhuyinCandidateListOpen.load(), "multiline commit closes the Zhuyin candidate list");
     }
     // Cover each ordinary write entry, including candidate/punctuation and explicit commits.
     for (int entry = 0; entry != 4; ++entry)

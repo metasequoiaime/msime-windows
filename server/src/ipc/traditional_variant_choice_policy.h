@@ -52,13 +52,14 @@ struct VariantChoiceScope
     bool japanese_scheme = false;
     // 当前候选列表是 U 模式拆字结果（见 IsRadicalCandidateList）。
     bool radical_candidate_list = false;
+    bool zhuyin_scheme = false;
 };
 
-/** 只有候选显示的是繁体写法时（繁体字形、非日语方案、非 U 模式）才读写写法记录。 */
+/** 只有候选显示的是繁体写法时（繁体字形、非日语/注音方案、非 U 模式）才读写写法记录。 */
 inline bool RemembersVariantChoices(const VariantChoiceScope &scope)
 {
     return ShouldConvertCandidateTextToTraditional(scope.traditional_character_set, scope.japanese_scheme,
-                                                   scope.radical_candidate_list);
+                                                   scope.radical_candidate_list, scope.zhuyin_scheme);
 }
 
 enum class VariantChoiceAction
@@ -102,8 +103,8 @@ inline std::string VariantChoiceKeyOf(const WordItem &item)
  */
 inline bool SelectionCanChangeVariantChoice(const WordItem &item)
 {
-    return item.scheme != SchemeType::JapaneseRomaji && item.variant_rank > 0 && !item.output_text.empty() &&
-           !item.word.empty();
+    return item.scheme != SchemeType::JapaneseRomaji && item.scheme != SchemeType::Zhuyin && item.variant_rank > 0 &&
+           !item.output_text.empty() && !item.word.empty();
 }
 
 /**
@@ -176,7 +177,7 @@ inline std::optional<std::string> VariantChoiceWordToForgetOnDelete(const Varian
                                                                     const WordItem &item)
 {
     const bool pinyin_candidate = item.scheme == SchemeType::Quanpin || item.scheme == SchemeType::Shuangpin;
-    if (scope.japanese_scheme || !pinyin_candidate || item.word.empty())
+    if (scope.japanese_scheme || scope.zhuyin_scheme || !pinyin_candidate || item.word.empty())
         return std::nullopt;
     return item.word;
 }

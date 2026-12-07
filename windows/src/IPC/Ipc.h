@@ -348,6 +348,8 @@ inline std::atomic<unsigned> PagingHelpcodeKeys{0};
 // 不开。V 后面的数字和 . + - * / ( ) 按 engine/contracts/v_mode_input.h 的规则当编码键吃掉。
 inline std::atomic<FanyImeVModeInput::Trigger> VModeTrigger{FanyImeVModeInput::Trigger::Off};
 inline std::atomic_bool JapaneseInputModeEnabled{false};
+inline std::atomic_bool ZhuyinSchemeEnabled{false};
+inline std::atomic_bool ZhuyinCandidateListOpen{false};
 // Enabled only after a supporting Server sends the persisted setting.
 inline std::atomic_bool TrilingualCycleEnabled{false};
 inline std::atomic_bool CapsLockEnabled{false};

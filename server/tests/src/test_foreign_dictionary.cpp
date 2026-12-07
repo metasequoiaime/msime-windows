@@ -483,6 +483,104 @@ TEST_CASE(SeedDictionariesShareWordsAndNeverTouchShippedEntries)
     REQUIRE_EQ(PinyinWeight("nihao", "你好"), int64_t{4242});
 }
 
+// 种子词条逐条修改、删除：删除留墓碑（重新导入也不复活），修改即用户接管，来源里的那一行换成改后的词。
+TEST_CASE(SeedDictionaryEntriesCanBeEditedAndDeleted)
+{
+    ScopedForeignDataDir data;
+    CreatePinyinTables(data, {"ni'hao", "shi'jie", "shi'ji"});
+    const std::filesystem::path file = data.path() / L"可编辑.txt";
+    {
+        std::ofstream stream(file, std::ios::binary);
+        stream << "你好\tni hao\t100\n世界\tshi jie\t50\n世纪\tshi ji\t10\n";
+    }
+    const auto import = [&]() {
+        return SettingsDictionary::HandleRequest(
+            {{"dictionary", "quanpin"}, {"action", "importForeign"}, {"format", "rime"}, {"path", test::Utf8(file)}});
+    };
+    const auto imported = import();
+    REQUIRE(imported.at("ok").as_bool());
+    const std::string source_id(imported.at("sourceId").as_string());
+    const auto seeds = [&](boost::json::object request) {
+        request["dictionary"] = "seeds";
+        request["sourceId"] = source_id;
+        return SettingsDictionary::HandleRequest(request);
+    };
+    const auto words = [&]() {
+        std::vector<std::string> result;
+        for (const auto &row : seeds({{"action", "query"}, {"offset", 0}, {"limit", 100}}).at("rows").as_array())
+            result.emplace_back(row.as_object().at("word").as_string());
+        std::sort(result.begin(), result.end());
+        return result;
+    };
+    const auto count = [&]() {
+        return SettingsDictionary::HandleRequest({{"dictionary", "seeds"}, {"action", "listSources"}})
+            .at("sources")
+            .as_array()[0]
+            .as_object()
+            .at("entryCount")
+            .as_int64();
+    };
+    REQUIRE_EQ(count(), int64_t{3});
+
+    // 单条删除：主库撤下，列表和计数都不再有它，重新导入同一个文件也不会把它带回来。
+    const auto removed = seeds({{"action", "delete"}, {"oldCode", "ni'hao"}, {"oldWord", "你好"}});
+    REQUIRE(removed.at("ok").as_bool());
+    REQUIRE_EQ(PinyinWeight("nihao", "你好"), int64_t{-1});
+    REQUIRE_EQ(count(), int64_t{2});
+    REQUIRE_EQ(words(), (std::vector<std::string>{"世界", "世纪"}));
+    REQUIRE(import().at("ok").as_bool());
+    REQUIRE_EQ(PinyinWeight("nihao", "你好"), int64_t{-1});
+
+    // 只改权重：主库按新权重，列表显示新权重。
+    const auto reweighted = seeds({{"action", "update"},
+                                   {"oldCode", "shi'jie"},
+                                   {"oldWord", "世界"},
+                                   {"code", "shi'jie"},
+                                   {"word", "世界"},
+                                   {"weight", 321}});
+    REQUIRE(reweighted.at("ok").as_bool());
+    REQUIRE_EQ(PinyinWeight("shijie", "世界"), int64_t{321});
+    for (const auto &row : seeds({{"action", "query"}, {"offset", 0}, {"limit", 100}}).at("rows").as_array())
+    {
+        if (row.as_object().at("word").as_string() == "世界")
+            REQUIRE_EQ(row.as_object().at("weight").as_int64(), int64_t{321});
+    }
+
+    // 改词：旧词撤下，新词按改后的读音生效，并留在这个来源的列表里。
+    const auto renamed = seeds({{"action", "update"},
+                                {"oldCode", "shi'ji"},
+                                {"oldWord", "世纪"},
+                                {"code", "shi jie"},
+                                {"word", "视界"},
+                                {"weight", 20}});
+    REQUIRE(renamed.at("ok").as_bool());
+    REQUIRE_EQ(PinyinWeight("shiji", "世纪"), int64_t{-1});
+    REQUIRE_EQ(PinyinWeight("shijie", "视界"), int64_t{20});
+    REQUIRE_EQ(words(), (std::vector<std::string>{"世界", "视界"}));
+
+    // 停用的来源不能改，但可以删；批量删除一次删完。
+    REQUIRE(seeds({{"action", "setSourceEnabled"}, {"enabled", false}}).at("ok").as_bool());
+    REQUIRE(!seeds({{"action", "update"},
+                    {"oldCode", "shi'jie"},
+                    {"oldWord", "世界"},
+                    {"code", "shi'jie"},
+                    {"word", "世界"},
+                    {"weight", 5}})
+                 .at("ok")
+                 .as_bool());
+    REQUIRE(seeds({{"action", "setSourceEnabled"}, {"enabled", true}}).at("ok").as_bool());
+    const auto batch =
+        seeds({{"action", "deleteMany"},
+               {"entries", boost::json::array{boost::json::object{{"code", "shi'jie"}, {"word", "世界"}},
+                                              boost::json::object{{"code", "shi'jie"}, {"word", "视界"}},
+                                              boost::json::object{{"code", "shi'jie"}, {"word", "不存在"}}}}});
+    REQUIRE(batch.at("ok").as_bool());
+    REQUIRE_EQ(batch.at("failed").as_int64(), int64_t{1});
+    REQUIRE_EQ(PinyinWeight("shijie", "世界"), int64_t{-1});
+    REQUIRE_EQ(PinyinWeight("shijie", "视界"), int64_t{-1});
+    REQUIRE_EQ(count(), int64_t{0});
+}
+
 TEST_CASE(SeedDictionaryLatinWordsSupportLegacyTablesWithoutUniqueConstraints)
 {
     ScopedForeignDataDir data;

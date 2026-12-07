@@ -22,6 +22,7 @@ inline std::vector<WordItem> OrderedDateTimeCandidates(const std::string &keywor
 }
 
 // 格式 ID 以分组名开头（"date:ymd_dash"），由它反查出这组的唤醒词，调频时要拿整组的出厂顺序。
+// datetime 组的五个唤醒词共用一份顺序，反查统一回 rqsj；"datetime:" 不以 "date:" 开头，两个前缀判断互不误认。
 inline std::string DateTimeKeywordForFormat(const std::string &format_id)
 {
     if (format_id.rfind("date:", 0) == 0)
@@ -30,5 +31,7 @@ inline std::string DateTimeKeywordForFormat(const std::string &format_id)
         return "sj";
     if (format_id.rfind("week:", 0) == 0)
         return "xq";
+    if (format_id.rfind("datetime:", 0) == 0)
+        return "rqsj";
     return {};
 }

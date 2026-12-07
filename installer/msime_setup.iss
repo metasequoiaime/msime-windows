@@ -879,6 +879,9 @@ begin
     (CompareText(FileName, 'dictionary-manifest.json') = 0) or
     (CompareText(FileName, 'dict_japanese.dat') = 0) or
     (CompareText(FileName, 'MOZC_DICTIONARY_LICENSE.txt') = 0) or
+    { 注音词库只有本地构建的词库带，产品锁的 dict-* Release 还没有它，所以包里可能没有这两项。}
+    (CompareText(FileName, 'msime-zhuyin.db') = 0) or
+    (CompareText(FileName, 'msime-libchewing_data_LICENSE.txt') = 0) or
     (CompareText(FileName, 'english.db') = 0) or
     (CompareText(FileName, 'others.db') = 0) or
     (CompareText(FileName, 'sentence-model.safetensors') = 0) or

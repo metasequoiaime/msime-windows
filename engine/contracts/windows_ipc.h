@@ -532,7 +532,18 @@ constexpr std::uint32_t InsertVoiceText = CancelComposition + 1;
 // block, with FanyImePipeFlags::PagingHelpcodeRewrite and rebuilds its buffer from the CompositionRestored reply.
 // Older DLLs ignore the opcode and keep treating the letter as pinyin.
 constexpr std::uint32_t PagingHelpcodeKeysChanged = 44;
-constexpr std::uint32_t QuickPhraseFrame = 45;
+// 45 was UiLanguageChanged, removed together with the UI language setting. Do not reuse it: a DLL built in
+// between still treats 45 as a language change.
+// Whether the active Chinese input scheme is Zhuyin (Dachen standard layout). Payload "0"/"1".
+// While "1", TSF sync and deferred classifiers apply FanyImeZhuyin::ClassifyKey rules (IDLE_SYMBOLS,
+// DACHEN_SYMBOLS, LIST_OPEN_SYMBOLS, Space as tone 1 / list open without clearing shadow composition,
+// Enter waiting for converted Traditional Chinese, and Taiwan SHIFT_PUNCTUATION).
+constexpr std::uint32_t ZhuyinSchemeChanged = 46;
+// Session-reset notification for the Zhuyin candidate selection list open state. Payload "0"/"1".
+// Per-key open/closed transitions travel synchronously inside key replies (FanyImeZhuyin::EncodePreeditListOpen);
+// this worker opcode is used on connect/scheme-switch resets so TSF never keeps a stale "1".
+constexpr std::uint32_t ZhuyinCandidateListOpenChanged = 47;
+constexpr std::uint32_t QuickPhraseFrame = 48;
 constexpr std::uint32_t MaxKnown = QuickPhraseFrame;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;

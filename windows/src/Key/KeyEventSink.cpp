@@ -596,8 +596,10 @@ BOOL CMetasequoiaIME::_IsKeyEaten(         //
             (isComposing || (candidateMode != CANDIDATE_NONE) ||
              (pCompositionProcessorEngine && pCompositionProcessorEngine->GetVirtualKeyLength() > 0));
 
-        // CapsLock alphabet keys belong to the application unless input is already in progress
-        if (ShouldPassCapsLockAlphabet(isCapsLockOn, isInputInProgress, *pCodeOut, wch))
+        // CapsLock alphabet (and idle Zhuyin Dachen) keys belong to the application unless input is already in progress
+        const bool zhuyinActive = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                  !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+        if (ShouldPassCapsLockAlphabet(isCapsLockOn, isInputInProgress, *pCodeOut, wch, zhuyinActive))
         {
             return isTouchKeyboardSpecialKeys;
         }
@@ -1567,7 +1569,22 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             const bool shouldFinalizeHighlightedCandidateWithPunctuation =
                 _candidateMode != CANDIDATE_NONE && _pCandidateListUIPresenter &&
                 Global::CommitWithHighlightedCandPunc.count(wch) > 0;
-            if (shouldFinalizeHighlightedCandidateWithPunctuation)
+            const bool zhuyinActive = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                      !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+            const wchar_t zhuyinShiftPunct = zhuyinActive ? FanyImeZhuyin::LookupShiftPunctuationWide(wch) : L'\0';
+            const bool zhuyinComposing = _IsComposing() || _candidateMode != CANDIDATE_NONE;
+            if (zhuyinShiftPunct != L'\0' && zhuyinComposing)
+            {
+                // Server commits converted Traditional Chinese + Taiwan full-width mark.
+                punctuationCommitText.clear();
+            }
+            else if (zhuyinActive && !zhuyinComposing && wch != 0)
+            {
+                // Idle Zhuyin only claims a punctuation key for the Taiwan Shift marks, or when a queued
+                // key turned out to land after the composition ended: that one is typed as itself.
+                punctuationCommitText.assign(1, zhuyinShiftPunct != L'\0' ? zhuyinShiftPunct : wch);
+            }
+            else if (shouldFinalizeHighlightedCandidateWithPunctuation)
             {
                 // Empty means the edit session must consume this request's
                 // candidate reply and append the punctuation derived from wch

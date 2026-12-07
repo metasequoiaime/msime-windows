@@ -14,6 +14,15 @@ target_link_libraries(test_native_settings_controls PRIVATE msimeui Boost::local
     nlohmann_json::nlohmann_json)
 add_test(NAME native_settings_controls COMMAND test_native_settings_controls)
 
+add_executable(test_host_pointer_dispatch
+    portable/main.cpp
+    src/test_host_pointer_dispatch.cpp
+    ../src/window/host_pointer_dispatch.cpp)
+target_include_directories(test_host_pointer_dispatch PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(test_host_pointer_dispatch PRIVATE NOMINMAX=1)
+target_link_libraries(test_host_pointer_dispatch PRIVATE msimeui)
+add_test(NAME host_pointer_dispatch COMMAND test_host_pointer_dispatch)
+
 add_executable(test_voice_control_dispatch src/test_voice_control_dispatch.cpp
     ../src/ipc/voice_control_dispatch.cpp)
 target_include_directories(test_voice_control_dispatch PRIVATE ../src "${MSIME_ENGINE_DIR}")
@@ -103,6 +112,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark_model_path.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_date_time_query.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_layout_limits.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_v_mode_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_emoji_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_kaomoji_query.cpp"
@@ -116,6 +126,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_quanpin_scheme.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_wubi.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_japanese_romaji.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_zhuyin_keys.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_shuangpin_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_engine_shuangpin_session.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_caret_prefix_input_session.cpp"
@@ -201,6 +212,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_voice_providers.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_vendor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_provider_store.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_assistant_optional_token.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_reasoning_strip.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_voice_batch_protocol.cpp"
     "${CMAKE_SOURCE_DIR}/src/voice-input/voice_batch_protocol.cpp"
@@ -267,6 +279,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_toolbar.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_write.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/engine_input_session.cpp"
+    "${CMAKE_SOURCE_DIR}/src/session/session_factory.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/common_utils.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/hanzi_pinyin.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/ime_paths.cpp"
@@ -381,6 +394,9 @@ set(SETTINGS_UI_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_page_build.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_dictionary_panel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_search_field.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_api_credential_optional_token.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_ai_custom_token.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_scene_overflow.cpp"
 )
 foreach(_source IN LISTS _settings_sources)
     if(_source MATCHES "settings_app\\.cpp$" OR NOT _source MATCHES "\\.cpp$")
@@ -393,6 +409,7 @@ add_executable(MetasequoiaImeSettingsUiTests ${SETTINGS_UI_TEST_SOURCES})
 target_include_directories(MetasequoiaImeSettingsUiTests PRIVATE "${CMAKE_BINARY_DIR}/vcpkg_installed/x64-windows/include")
 target_link_libraries(MetasequoiaImeSettingsUiTests PRIVATE
     msimeui
+    OpenCC::OpenCC
     MetasequoiaIme::Engine
     fmt::fmt
     Boost::locale
@@ -413,6 +430,7 @@ target_link_libraries(MetasequoiaImeSettingsUiTests PRIVATE
     d2d1
     dwrite
     shell32
+    ws2_32
 )
 add_test(NAME MetasequoiaImeSettingsUiTests COMMAND MetasequoiaImeSettingsUiTests)
 

@@ -51,6 +51,30 @@ TEST_CASE(candidate_translation_query_uses_canonical_keys)
     REQUIRE(!FanyImeIpc::CandidateTranslationQuery(WordItem("", "", 0), query));
 }
 
+// Zhuyin rows come from the native Traditional dictionary: item.word is already Traditional, so the key is whatever
+// the caller's converter makes of it. Other schemes never go through the converter.
+TEST_CASE(candidate_translation_query_converts_zhuyin_rows_only)
+{
+    const auto fake_to_simplified = [](const std::string &text) {
+        return text == "臺灣" ? std::string("台湾") : std::string("unexpected:") + text;
+    };
+    EnglishIme::TranslationQuery query;
+
+    WordItem zhuyin("ㄊㄞˊ ㄨㄢ", "臺灣", 0);
+    zhuyin.scheme = SchemeType::Zhuyin;
+    REQUIRE(FanyImeIpc::CandidateTranslationQuery(zhuyin, query, fake_to_simplified));
+    REQUIRE_EQ(query.key, std::string("台湾"));
+    REQUIRE(query.direction == EnglishIme::TranslationDirection::ChineseToEnglish);
+
+    REQUIRE(FanyImeIpc::CandidateTranslationQuery(TraditionalRow("马上", "馬上"), query, fake_to_simplified));
+    REQUIRE_EQ(query.key, std::string("马上"));
+
+    WordItem zhuyin_english("", "iPhone", 0, CandidateSource::Generated);
+    zhuyin_english.scheme = SchemeType::Zhuyin;
+    REQUIRE(FanyImeIpc::CandidateTranslationQuery(zhuyin_english, query, fake_to_simplified));
+    REQUIRE_EQ(query.key, std::string("iphone"));
+}
+
 // The repaint check must see the same keys the translation request was sent with. Comparing against displayed text
 // (page_words) missed every Traditional row and every typed-case English word.
 TEST_CASE(translation_page_visibility_matches_request_keys_for_real_rows)

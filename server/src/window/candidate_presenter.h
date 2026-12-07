@@ -1,6 +1,7 @@
 #pragma once
 
 #include "utils/window_utils.h"
+#include "window/candidate_layout_limits.h"
 
 #include <cstdint>
 #include <memory>
@@ -43,11 +44,14 @@ class CandidatePresenter
     // Returns the generation of the snapshot that was actually rendered, so the caller can echo it
     // back to Global::rendered_candidate_page_generation once the paint is on screen.
     std::uint64_t FillItemsFromUi();
-    // `scale` carries the scale resolved once per show in ShowFromGlobalState
-    // so measure, clamping, sizing and rendering all share one source; an
-    // unset (scale == 0) value makes PlaceAndShow resolve it itself.
+    // `scale` and `limits` are resolved once per show in ShowFromGlobalState so
+    // measure, truncation, clamping, sizing and rendering all share one source;
+    // an unset (scale == 0) scale makes PlaceAndShow resolve it itself. The size
+    // is clamped with the same limits it was measured against, never re-derived:
+    // a re-derived half-screen cap would re-lay the card smaller at paint time
+    // than the rows it was truncated for.
     void PlaceAndShow(POINT caret, float widthDip, float heightDip, float cardLeftDip, float cardTopDip,
-                      const ResolvedCandidateScale &scale = {});
+                      const ResolvedCandidateScale &scale, const CandidateLayoutLimits &limits);
     // Hide leaves the host cloaked; clearing it keeps the next uncloak from
     // briefly showing the previous card.
     void PresentEmptyFrame();

@@ -112,6 +112,42 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         {
             return hr;
         }
+        else if (serverMsgType == Global::DataFromServerMsgType::CompositionRestored)
+        {
+            // The Server kept the composition alive (a pinned segment, a closed
+            // list, a retracted syllable) and answered with its own copy. Rebuild
+            // TSF's state from that payload -- finalizing here would end the whole
+            // composition while the Server is still composing.
+            return _HandleApplyCompositionRestore(ec, pContext, serverCandidateString);
+        }
+        else if (serverMsgType == Global::DataFromServerMsgType::Preedit)
+        {
+            // Same rule for a Preedit answer: it describes an ongoing composition,
+            // never a commit. Hand it to the input worker instead of finalizing.
+            GlobalIme::pending_create_word_preedit = serverCandidateString;
+            return _HandleCompositionInputWorker(_pCompositionProcessorEngine, ec, pContext, FANY_IME_NO_REQUEST_ID);
+        }
+        else if (serverMsgType == Global::DataFromServerMsgType::CommitExactText)
+        {
+            // The Server named the exact text to commit: insert that, never the
+            // local keystroke buffer, then let the common finalize below finish.
+            GlobalIme::word_for_creating_word = L"";
+            GlobalIme::pending_create_word_preedit.clear();
+            if (serverCandidateString.find(L'\n') != std::wstring::npos)
+            {
+                return _CommitMultilineCandidate(ec, pContext, serverCandidateString);
+            }
+            candidateString.Set(serverCandidateString.c_str(), serverCandidateString.length());
+            hr = _InsertTextToComposition(ec, pContext, &candidateString);
+            if (FAILED(hr))
+            {
+                hr = _AddComposingAndChar(ec, pContext, &candidateString);
+            }
+            if (FAILED(hr))
+            {
+                return hr;
+            }
+        }
         else if (serverMsgType == Global::DataFromServerMsgType::Normal) // 只有正常情况下才会上屏
         {
             std::wstring commitText = serverCandidateString;
