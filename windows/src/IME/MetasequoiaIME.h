@@ -63,6 +63,8 @@ const DWORD WM_InsertVoiceText = WM_USER + 34;
 // receipt (low 32 bits in wParam, high in lParam) is answered "not written"
 // from the owner thread, which holds the Main pipe.
 const DWORD WM_RejectVoiceInsert = WM_USER + 35;
+// The Server's English-candidates mode changed (wParam 1 = on): re-sync the followed punctuation.
+const DWORD WM_SyncEnglishCandidatesPunctuation = WM_USER + 36;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip

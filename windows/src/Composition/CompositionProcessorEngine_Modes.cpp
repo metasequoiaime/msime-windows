@@ -414,7 +414,8 @@ void CCompositionProcessorEngine::SyncPunctuationWithImeMode(_In_ ITfThreadMgr *
                                                              BOOL isOpen)
 {
     SetPunctuationMode(pThreadMgr, tfClientId,
-                       FollowedPunctuationOpen(isOpen != FALSE, Global::CapsLockEnabled.load(std::memory_order_relaxed))
+                       FollowedPunctuationOpen(isOpen != FALSE, Global::CapsLockEnabled.load(std::memory_order_relaxed),
+                                               Global::EnglishCandidatesActive())
                            ? TRUE
                            : FALSE);
 }
@@ -429,8 +430,26 @@ void CCompositionProcessorEngine::SyncPunctuationWithCapsLock(_In_ ITfThreadMgr 
     _capsLockPunctuationKnown = true;
     _capsLockPunctuationApplied = capsLockEnabled;
     SetPunctuationMode(pThreadMgr, tfClientId,
-                       FollowedPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId) != FALSE, capsLockEnabled) ? TRUE
-                                                                                                             : FALSE);
+                       FollowedPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId) != FALSE, capsLockEnabled,
+                                               Global::EnglishCandidatesActive())
+                           ? TRUE
+                           : FALSE);
+}
+
+void CCompositionProcessorEngine::SyncPunctuationWithEnglishCandidates(_In_ ITfThreadMgr *pThreadMgr,
+                                                                       TfClientId tfClientId, bool englishCandidates)
+{
+    if (_englishCandidatesPunctuationApplied == englishCandidates)
+    {
+        return;
+    }
+    _englishCandidatesPunctuationApplied = englishCandidates;
+    SetPunctuationMode(pThreadMgr, tfClientId,
+                       FollowedPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId) != FALSE,
+                                               Global::CapsLockEnabled.load(std::memory_order_relaxed),
+                                               englishCandidates)
+                           ? TRUE
+                           : FALSE);
 }
 
 void CCompositionProcessorEngine::ApplyPendingImeModeAfterCompositionCommit(_In_ ITfThreadMgr *pThreadMgr,
@@ -591,6 +610,7 @@ void CCompositionProcessorEngine::InitializeMetasequoiaIMECompartment(_In_ ITfTh
 
     _capsLockPunctuationKnown = true;
     _capsLockPunctuationApplied = Global::CapsLockEnabled.load(std::memory_order_relaxed);
+    _englishCandidatesPunctuationApplied = Global::EnglishCandidatesActive();
     SyncPunctuationWithImeMode(pThreadMgr, tfClientId, openChinese);
 
     PrivateCompartmentsUpdated(pThreadMgr);

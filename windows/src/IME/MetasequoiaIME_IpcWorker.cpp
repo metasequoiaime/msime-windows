@@ -757,8 +757,16 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         {
             if (pIME->_workerPipeGeneration.load(std::memory_order_acquire) != workerGeneration)
                 continue;
-            pIME->_temporaryJapanesePolicy.store(FanyImeTemporaryJapanese::FromPayload(buf.data[0]),
-                                                 std::memory_order_relaxed);
+            const FanyImeTemporaryJapanese::Policy policy = FanyImeTemporaryJapanese::FromPayload(buf.data[0]);
+            pIME->_temporaryJapanesePolicy.store(policy, std::memory_order_relaxed);
+            // The mode is global and broadcast to every client, so each one keeps English punctuation
+            // while it is on, whichever application toggled it. The owner thread ignores repeats.
+            const HWND ownerWindow = pIME->_msgWndHandle;
+            if (ownerWindow && IsWindow(ownerWindow))
+            {
+                PostMessage(ownerWindow, WM_SyncEnglishCandidatesPunctuation,
+                            (policy & FanyImeTemporaryJapanese::EnglishCandidates) != 0 ? 1 : 0, 0);
+            }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged)
         {
