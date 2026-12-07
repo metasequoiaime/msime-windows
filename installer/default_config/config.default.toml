@@ -212,6 +212,7 @@ proxy_server = ""
 mode = "promote"
 # 五笔候选的调频方式，取值同上，默认关闭（保持码表固定码序）；触发频次与线性步长两边共用
 wubi_mode = "disabled"
+japanese_mode = "promote"
 # 每选中几次执行一次调频，范围 1~10
 trigger_count = 1
 # 线性调频每次前移数量，范围 1~10
@@ -419,8 +420,12 @@ wubi_four_code_auto_commit = true
 # 五笔顶字：完整四码后再敲一个字母时上屏首选，并把这个字母留作下一组合开头
 # 关闭只在混输开启时生效：第五个字母并入混输串；混输关闭时该字母无处容纳，仍按顶字上屏首选，不会丢字
 wubi_fifth_code_top_commit = true
-# 日语方案，当前支持："romaji"
+# 日语键盘方案："romaji"（罗马音）或 "jis_kana"（JIS 实体键位假名直输）
 japanese_schema = "romaji"
+# 日语罗马音预编辑。输入框和候选窗分别选 raw（原始罗马字）、segmented（按音节分隔）或 kana（假名）。
+japanese_inline_style = "kana"
+japanese_candidate_style = "kana"
+japanese_edit_by_kana = true
 # 造词时按 Esc：true 只清掉还没选的拼音、保留已选的词，再按一次才整体取消（小狼毫风格）；false 直接整体取消
 escape_keeps_selected_word = false
 # 回车上屏英文时把该英文单词写入英文词库，下次可作为候选
@@ -547,6 +552,7 @@ toggle_english_candidates = "Ctrl+Shift+KeyE"
 toggle_full_width = "Ctrl+Shift+Space"
 toggle_punctuation = "Ctrl+Period"
 toggle_character_set_ctrl_shift_f = true
+toggle_japanese_ctrl_shift_r = true
 # 双拼方案下 Shift + Enter 提交转换后的全拼；关闭后 Shift + Enter 按 Enter 处理（提交原始输入）
 commit_pinyin_shift_enter = true
 # 中日英循环切换：开启后上面的中英文切换快捷键按中文、日文、英文依次切换，有输入时先上屏原始字母
@@ -692,7 +698,7 @@ kaomoji_mode = false # Shift+M 进入颜文字快捷输入模式（支持全拼/
 symbol_mode = true # Shift+S 进入符号快捷输入模式：输入分组码（xl 希腊字母、sx 数学、szq 带圈数字、jt 箭头）或符号名（alpha、infinity）
 jianpin_mode = true # Shift+J 进入超级简拼模式（仅双拼生效；全拼直接输入声母即为简拼，无需该模式）
 y_mode = true # Shift+Y 进入临时英文模式（中文状态下直接打英文，上屏后回到中文）
-r_mode = true # Shift+R 进入临时日语模式（中文状态下使用罗马字输入日语，上屏后回到中文）
+r_mode = true # Shift+R 在中文与日语之间临时切换，日语模式下使用全拼输入中文
 v_mode = true # V 模式：V 后接数字转中文（V123、V123.45）或计算算式（V1+2*3、V2**10，支持 + - * / ** 和括号）；字母选候选（a 是第一个），￥ 上屏金额大写，回车直接上屏结果；双拼和五笔用大写 V，全拼大小写均可
 
 #

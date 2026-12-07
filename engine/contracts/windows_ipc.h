@@ -191,6 +191,11 @@ constexpr std::uint32_t DirectHelpcodeEndTriggerRewrite = 0x00800000u;
 // before any key-modifier policy runs.
 constexpr std::uint32_t PagingHelpcodeRewrite = 0x00400000u;
 
+// The client will consume an exact text reply even with an empty romaji body.
+constexpr std::uint32_t JapaneseUnitEditKey = 0x00080000u;
+constexpr std::uint32_t JapaneseKanaKey = 0x00100000u;
+constexpr std::uint32_t JapaneseMarkRequest = 0x00200000u;
+
 constexpr std::uint32_t EncodeImeSwitchCapsLockSnapshot(bool enabled)
 {
     return ImeSwitchCapsSnapshotPresent | (enabled ? ImeSwitchCapsSnapshotEnabled : 0u);

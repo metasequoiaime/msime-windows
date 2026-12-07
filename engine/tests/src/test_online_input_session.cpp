@@ -262,6 +262,12 @@ int main()
         require(!japanese.apply_online_candidate(*japanese_query, "AI", CandidateSource::AiSuggestion),
                 "Japanese accepted an AI suggestion despite being cloud-only.");
 
+        metasequoia::InputSession unfinished(SchemeType::JapaneseRomaji);
+        type(unfinished, "tunagit");
+        require(!unfinished.online_query(), "An unfinished Japanese consonant was sent for cloud conversion.");
+        type(unfinished, "e");
+        require(unfinished.online_query().has_value(), "Finishing the Japanese mora did not restore cloud conversion.");
+
         metasequoia::InputSession wubi(SchemeType::Wubi);
         type(wubi, "aaaa");
         require(!wubi.online_query().has_value(), "Wubi unexpectedly exposed an online query.");

@@ -140,6 +140,7 @@ extern const GUID MetasequoiaIMEGuidLangBarPunctuation;
 
 extern const GUID MetasequoiaIMEGuidDisplayAttributeInput;
 extern const GUID MetasequoiaIMEGuidDisplayAttributeConverted;
+extern const GUID MetasequoiaIMEGuidDisplayAttributeJapanesePending;
 
 extern const GUID MetasequoiaIMEGuidCandUIElement;
 

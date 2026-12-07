@@ -31,6 +31,7 @@
 #include "../../../engine/contracts/mid_sentence_helpcode.h"
 #include "../../../engine/contracts/zhuyin_key_policy.h"
 #include "KeyEventSinkInternal.h"
+#include "JisKanaKey.h"
 #include "TemporaryJapaneseKeyPolicy.h"
 
 using namespace key_event_sink_detail;
@@ -91,6 +92,39 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
 
     switch (keyState.Function)
     {
+    case FUNCTION_ROMAJI_UNIT_EDIT:
+    case FUNCTION_JIS_KANA: {
+        static_assert(japanese::JapaneseRawCapacity == MAX_PINYIN_LENGTH);
+        if (japanese::JisMark(wch) || code == VK_RETURN)
+        {
+            clearComposition();
+            break;
+        }
+        const size_t marker = shadow.japaneseMode ? 0 : 1;
+        if (shadow.rawInput.size() < marker)
+        {
+            shadow.projectionValid = false;
+            break;
+        }
+        std::string body(shadow.rawInput.begin() + marker, shadow.rawInput.end());
+        size_t caret = shadow.caret > marker ? shadow.caret - marker : 0;
+        if (keyState.Function == FUNCTION_ROMAJI_UNIT_EDIT)
+            japanese::EditRomajiUnits(body, caret, code, wch, japanese::JapaneseRawCapacity - marker);
+        else if (japanese::EditJisKana(body, caret, code, wch))
+        {
+            clearComposition();
+            break;
+        }
+        if (body.size() + marker <= MAX_PINYIN_LENGTH)
+        {
+            shadow.rawInput.resize(marker);
+            shadow.rawInput.append(body.begin(), body.end());
+            shadow.inputLength = shadow.rawInput.size();
+            shadow.caret = marker + caret;
+            shadow.candidateActive = !body.empty();
+        }
+        break;
+    }
     case FUNCTION_INPUT:
         shadow.caret =
             FanyImeTemporaryJapanese::ClampCaret(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
@@ -159,7 +193,9 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         break;
     case FUNCTION_CYCLE_INPUT_MODE: {
         shadow.temporaryJapanesePolicy = FanyImeTemporaryJapanese::LeaveEnglish(shadow.temporaryJapanesePolicy);
-        const auto destination = FanyImeTrilingualInput::Next(shadow.imeOpen, shadow.japaneseMode);
+        const auto destination = code == 'R' ? (shadow.japaneseMode ? FanyImeTrilingualInput::Mode::Chinese
+                                                                    : FanyImeTrilingualInput::Mode::Japanese)
+                                             : FanyImeTrilingualInput::Next(shadow.imeOpen, shadow.japaneseMode);
         const bool wasImeOpen = shadow.imeOpen;
         shadow.imeOpen = destination != FanyImeTrilingualInput::Mode::English;
         if (shadow.imeOpen)
@@ -225,6 +261,20 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         clearComposition();
         break;
     case FUNCTION_SERVER_CANDIDATE_KEY:
+        if (FanyImeTemporaryJapanese::IsScriptKey(code))
+        {
+            clearComposition();
+            break;
+        }
+        if (SupportsJapaneseCandidateKeys() &&
+            FanyImeTemporaryJapanese::IsMode(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
+                                             shadow.rawInput.data(), shadow.rawInput.size()) &&
+            FanyImeTemporaryJapanese::CandidatePunctuation(code, wch) &&
+            !(code == VK_OEM_PLUS && (wch == L'=' || wch == L'+')))
+        {
+            clearComposition();
+            break;
+        }
         if (Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) && !shadow.japaneseMode)
         {
             if (code == VK_RETURN || FanyImeZhuyin::LookupShiftPunctuationWide(wch) != L'\0')
@@ -526,10 +576,11 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
                                       ? _deferredProjectedImeOpen
                                       : _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
     if (projectedImeOpen && !_serverUnavailableFallbackActive && !_IsKeyboardDisabled() &&
-        IsCharacterSetInputModeToggle(*classifiedCode, capturedModifiers))
+        (IsJapaneseModeToggle(*classifiedCode, capturedModifiers) ||
+         IsCharacterSetInputModeToggle(*classifiedCode, capturedModifiers)))
     {
         keyState->Category = CATEGORY_COMPOSING;
-        keyState->Function = FUNCTION_TOGGLE_CHARACTER_SET;
+        keyState->Function = *classifiedCode == 'R' ? FUNCTION_CYCLE_INPUT_MODE : FUNCTION_TOGGLE_CHARACTER_SET;
         return true;
     }
     if (projectedImeOpen && !_serverUnavailableFallbackActive && !_IsKeyboardDisabled() &&
@@ -626,13 +677,23 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     // always use the latest configured R-mode eligibility.
     shadow.temporaryJapanesePolicy = static_cast<FanyImeTemporaryJapanese::Policy>(
         (shadow.temporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) |
-        (GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::Allowed));
+        (GetTemporaryJapanesePolicy() & (FanyImeTemporaryJapanese::Allowed | FanyImeTemporaryJapanese::Reverse |
+                                         FanyImeTemporaryJapanese::JisKana | FanyImeTemporaryJapanese::EditByKana)));
 
     const auto setKeyState = [keyState](KEYSTROKE_CATEGORY category, KEYSTROKE_FUNCTION function) {
         keyState->Category = category;
         keyState->Function = function;
         return true;
     };
+
+    if (shadow.imeOpen && FanyImeTemporaryJapanese::RouteRomajiUnitEdit(
+                              shadow.japaneseMode, shadow.temporaryJapanesePolicy, shadow.rawInput.data(),
+                              shadow.rawInput.size(), shadow.caret, *classifiedCode, *classifiedWch, capturedModifiers))
+        return setKeyState(CATEGORY_CANDIDATE, FUNCTION_ROMAJI_UNIT_EDIT);
+    if (shadow.imeOpen &&
+        ClassifyJisKana(*classifiedCode, lParam, capturedModifiers, shadow.japaneseMode, shadow.temporaryJapanesePolicy,
+                        shadow.rawInput.data(), shadow.rawInput.size(), *classifiedWch))
+        return setKeyState(CATEGORY_CANDIDATE, FUNCTION_JIS_KANA);
 
     // Backspace hold guard (#347): inside a hold that began in composition, a
     // repeat that arrives after the projected composition is gone must still be
@@ -776,12 +837,28 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         }
     }
 
+    if (shadow.imeOpen && FanyImeTemporaryJapanese::RouteScriptKey(
+                              SupportsJapaneseScriptKeys(), shadow.japaneseMode, shadow.temporaryJapanesePolicy,
+                              shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode, capturedModifiers))
+        return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
+    if (shadow.imeOpen && SupportsJapaneseStandaloneMarks() &&
+        FanyImeTemporaryJapanese::RouteStandaloneMark(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
+                                                      shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode,
+                                                      *classifiedWch, capturedModifiers))
+        return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
+    if (shadow.imeOpen &&
+        FanyImeTemporaryJapanese::RouteCandidateKey(
+            SupportsJapaneseCandidateKeys(), shadow.japaneseMode, shadow.temporaryJapanesePolicy,
+            shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode, *classifiedWch, capturedModifiers))
+        return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
     const auto japaneseKey = ClassifyJapaneseKey(
         *classifiedCode, *classifiedWch, capturedModifiers, shadow.japaneseMode, shadow.temporaryJapanesePolicy,
         shadow.rawInput.data(), shadow.rawInput.size(), shadow.inputLength > 0);
     const bool japaneseKeyMode = FanyImeTemporaryJapanese::IsMode(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
                                                                   shadow.rawInput.data(), shadow.rawInput.size());
-    if (isInputKey && japaneseKey.Function == FUNCTION_INPUT)
+    if (isInputKey &&
+        (japaneseKey.Function == FUNCTION_INPUT ||
+         (japaneseKeyMode && shadow.inputLength > 0 && *classifiedCode == VK_OEM_7 && *classifiedWch == L'\'')))
         return setKeyState(CATEGORY_COMPOSING, FUNCTION_INPUT);
 
     if (shadow.candidateActive && isInputKey)
@@ -918,8 +995,10 @@ _KEYSTROKE_STATE CMetasequoiaIME::_ResolvePagingHelpcodeKeyState(UINT code, WCHA
         _pagingHelpcodeHint = false;
     }
 
-    if (!_deferredKeyProjectionValid || _deferredProjectedJapaneseMode || _msgWndHandle == nullptr ||
-        !UsesPagingHelpcodeTrigger())
+    if (!_deferredKeyProjectionValid ||
+        FanyImeTemporaryJapanese::IsMode(_deferredProjectedJapaneseMode, _deferredProjectedTemporaryJapanesePolicy,
+                                         _deferredProjectedRawInput.data(), _deferredProjectedRawInput.size()) ||
+        _msgWndHandle == nullptr || !UsesPagingHelpcodeTrigger())
     {
         return resolved;
     }

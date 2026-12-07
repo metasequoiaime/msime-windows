@@ -50,13 +50,17 @@ std::string g_input_mode = "chinese";
 std::atomic<bool> g_configured_input_mode_japanese{false};
 std::atomic<ActiveInputMode> g_active_input_mode{ActiveInputMode::Configured};
 std::atomic<bool> g_trilingual_cycle_enabled{false};
-std::string g_japanese_schema = "romaji";
+std::atomic_bool g_japanese_kana_layout{false};
+std::atomic<bool> g_japanese_edit_by_kana{true};
+std::atomic<japanese::PreeditStyle> g_japanese_inline_style{japanese::PreeditStyle::Kana};
+std::atomic<japanese::PreeditStyle> g_japanese_candidate_style{japanese::PreeditStyle::Kana};
 std::string g_character_set = "simplified";
 std::string g_default_ime_mode = "chinese";
 std::string g_ime_mode_scope = "app";
 bool g_switch_language_shift_enabled = true;
 bool g_switch_language_ctrl_enabled = false;
 bool g_switch_language_ctrl_alt_space_enabled = true;
+std::atomic<bool> g_japanese_shortcut_enabled{true};
 bool g_character_set_shortcut_enabled = true;
 bool g_commit_pinyin_shift_enter_enabled = true;
 InputStateShortcutValues g_input_state_shortcuts = [] {
@@ -534,7 +538,7 @@ bool LoadImeConfig()
             const bool trilingual_cycle = tbl["keybindings"]["trilingual_cycle"].value_or(false);
             // An unrelated settings reload must not undo a runtime language cycle.
             // Explicit language/cycle preference changes start from the saved mode.
-            if (!trilingual_cycle || trilingual_cycle != g_trilingual_cycle_enabled.load(std::memory_order_relaxed) ||
+            if (trilingual_cycle != g_trilingual_cycle_enabled.load(std::memory_order_relaxed) ||
                 configured_mode != g_input_mode)
                 g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
             g_input_mode = configured_mode;
@@ -543,7 +547,12 @@ bool LoadImeConfig()
         }
         {
             const std::string schema = tbl["input"]["japanese_schema"].value_or(std::string("romaji"));
-            g_japanese_schema = schema == "romaji" ? schema : "romaji";
+            g_japanese_kana_layout.store(schema == "jis_kana");
+            g_japanese_edit_by_kana.store(tbl["input"]["japanese_edit_by_kana"].value_or(true));
+            g_japanese_inline_style.store(
+                japanese::ParsePreeditStyle(tbl["input"]["japanese_inline_style"].value_or(std::string("kana"))));
+            g_japanese_candidate_style.store(
+                japanese::ParsePreeditStyle(tbl["input"]["japanese_candidate_style"].value_or(std::string("kana"))));
         }
         const std::string character_set = tbl["input"]["character_set"].value_or(std::string("simplified"));
         g_character_set = character_set == "traditional" ? "traditional" : "simplified";
@@ -873,6 +882,7 @@ bool LoadImeConfig()
             g_switch_language_ctrl_enabled = tbl["keybindings"]["switch_language_ctrl"].value_or(false);
             g_switch_language_ctrl_alt_space_enabled =
                 tbl["keybindings"]["switch_language_ctrl_alt_space"].value_or(legacy_ctrl_alt_space);
+            g_japanese_shortcut_enabled = tbl["keybindings"]["toggle_japanese_ctrl_shift_r"].value_or(true);
             g_character_set_shortcut_enabled = tbl["keybindings"]["toggle_character_set_ctrl_shift_f"].value_or(true);
             g_commit_pinyin_shift_enter_enabled = tbl["keybindings"]["commit_pinyin_shift_enter"].value_or(true);
             for (std::size_t i = 0; i < g_input_state_shortcuts.size(); ++i)
@@ -891,6 +901,8 @@ bool LoadImeConfig()
             g_frequency_adjustment.mode = valid_mode(mode) ? mode : "promote";
             const std::string wubi_mode = tbl["frequency_adjustment"]["wubi_mode"].value_or(std::string("disabled"));
             g_frequency_adjustment.wubi_mode = valid_mode(wubi_mode) ? wubi_mode : "disabled";
+            const auto japanese_mode = tbl["frequency_adjustment"]["japanese_mode"].value_or(std::string("promote"));
+            g_frequency_adjustment.japanese_mode = valid_mode(japanese_mode) ? japanese_mode : "promote";
             const int trigger = tbl["frequency_adjustment"]["trigger_count"].value_or(1);
             const int step = tbl["frequency_adjustment"]["linear_step"].value_or(1);
             g_frequency_adjustment.trigger_count = trigger >= 1 && trigger <= 10 ? trigger : 1;

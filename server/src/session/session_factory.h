@@ -5,6 +5,6 @@
 #include <string>
 
 std::shared_ptr<IInputSession> CreateInputSessionFromConfig();
-std::shared_ptr<IInputSession> CreateTemporaryJapaneseInputSession();
+std::shared_ptr<IInputSession> CreateTemporaryInputSession(SchemeType scheme);
 std::string DescribeConfiguredInputSessionBackendFromConfig();
 std::string DescribeEffectiveInputSessionBackendFromConfig();

@@ -29,6 +29,7 @@ struct SwitchLanguageHotkeys
     bool ctrl = false;
     bool ctrl_alt_space = true;
     bool character_set_ctrl_shift_f = true;
+    bool japanese_ctrl_shift_r = true;
     bool commit_pinyin_shift_enter = true;
     // DR Dict candidate lookup chord ([dr_dict]): Ctrl+Shift+Enter looks up the highlighted candidate.
     // Already ANDed with dr_dict.enabled; default off. (The preedit lookup is the Server hook's.)

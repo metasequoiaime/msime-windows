@@ -3,6 +3,7 @@
 #include "../common/helpcode_utils.h"
 #include "../contracts/date_time_input.h"
 #include "../contracts/direct_helpcode.h"
+#include "../contracts/temporary_japanese_input.h"
 #include "../local_modes/date_time_query.h"
 #include "../local_modes/emoji_query.h"
 #include "../local_modes/jianpin_query.h"
@@ -18,6 +19,7 @@
 #include <cctype>
 #include <iterator>
 #include <unordered_set>
+#include <utf8/cpp17.h>
 #include <utility>
 
 namespace metasequoia
@@ -182,17 +184,19 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
         return {true, std::nullopt, std::nullopt};
     }
     if (shift_only && character == 'R' && local_mode_options_.temporary_japanese && !has_composition() &&
-        (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin))
+        (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin || is_japanese()))
     {
         temporary_original_scheme_ = scheme();
-        engine_.switch_scheme(SchemeType::JapaneseRomaji);
-        local_input_mode_ = LocalInputMode::TemporaryJapanese;
+        const bool reverse = is_japanese();
+        engine_.switch_scheme(reverse ? SchemeType::Quanpin : SchemeType::JapaneseRomaji);
+        local_input_mode_ = reverse ? LocalInputMode::TemporaryChinese : LocalInputMode::TemporaryJapanese;
         local_preedit_ = "R";
         local_candidates_.clear();
         return {true, std::nullopt, std::nullopt};
     }
 
     const bool lowercase_letter = character >= 'a' && character <= 'z';
+    const bool japanese_long_vowel = is_japanese() && character == '-';
     const bool semicolon_final =
         character == ';' && scheme() == SchemeType::Shuangpin && ShuangpinProfileUsesSemicolonFinal(shuangpin_profile_);
     const bool mid_sentence_marker = character == shuangpin::kMidSentenceHelpcodeMarker && has_composition() &&
@@ -209,7 +213,7 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
         ((scheme() == SchemeType::Quanpin && quanpin_helpcode_enabled_) ||
          (scheme() == SchemeType::Shuangpin && (shuangpin_helpcode_enabled_ || direct_helpcode_enabled_)));
     if (!lowercase_letter && !active_helpcode && !mid_sentence_code && !mid_sentence_marker && !end_helpcode_marker &&
-        character != '\'' && !semicolon_final && !direct_slash)
+        character != '\'' && !semicolon_final && !direct_slash && !japanese_long_vowel)
     {
         return {};
     }
@@ -221,6 +225,7 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
     const std::string previous_preedit = preedit();
     const auto unsigned_character = static_cast<unsigned char>(character);
     const ImeKeyCode key_code = character == '\''     ? ImeKey::Apostrophe
+                                : japanese_long_vowel ? ImeKey::Minus
                                 : direct_slash        ? ImeKey::Slash
                                 : mid_sentence_marker ? ImeKey::Backquote
                                 : end_helpcode_marker ? ImeKey::Backquote
@@ -247,14 +252,27 @@ KeyResult InputSession::handle_candidate_key(char character)
 
 KeyResult InputSession::handle_punctuation(char character)
 {
-    if (!chinese_punctuation_enabled_)
+    std::string punctuation;
+    if (!dedicated_english_mode_ && is_japanese())
     {
-        return {};
+        // A typed hyphen belongs to the romaji long-vowel handler.
+        if (character == '-')
+            return {};
+        const auto mark = FanyImeTemporaryJapanese::CandidatePunctuation(0, static_cast<unsigned char>(character));
+        if (!mark)
+            return {};
+        utf8::append(mark, std::back_inserter(punctuation));
+        const auto &raw = get_pinyin_sequence_with_cases();
+        if (has_composition() && !FanyImeTemporaryJapanese::HasRomajiBody(raw.data(), raw.size()))
+            reset_composition();
     }
-
-    const auto punctuation = punctuation_.translate(character);
-    if (!punctuation)
-        return {};
+    else
+    {
+        const auto translated = chinese_punctuation_enabled_ ? punctuation_.translate(character) : nullptr;
+        if (!translated)
+            return {};
+        punctuation = translated;
+    }
 
     KeyResult result = finish_composition();
     result.handled = true;
@@ -296,7 +314,7 @@ KeyResult InputSession::handle_command(Command command)
             {
                 reset_composition();
             }
-            else if (local_input_mode_ == LocalInputMode::TemporaryJapanese)
+            else if (IsTemporaryRMode(local_input_mode_))
             {
                 engine_.handle_key(ImeKey::Backspace);
                 local_preedit_ = "R" + engine_.get_preedit();
@@ -318,8 +336,7 @@ KeyResult InputSession::handle_command(Command command)
         return commit(0);
     case Command::CommitRaw: {
         std::string raw = preedit();
-        if ((local_input_mode_ == LocalInputMode::TemporaryEnglish ||
-             local_input_mode_ == LocalInputMode::TemporaryJapanese) &&
+        if ((local_input_mode_ == LocalInputMode::TemporaryEnglish || IsTemporaryRMode(local_input_mode_)) &&
             !raw.empty())
         {
             raw.erase(raw.begin());
@@ -636,7 +653,7 @@ void InputSession::set_local_mode_options(LocalModeOptions options)
         (local_input_mode_ == LocalInputMode::Kaomoji && !local_mode_options_.kaomoji) ||
         (local_input_mode_ == LocalInputMode::SuperJianpin && !local_mode_options_.super_jianpin) ||
         (local_input_mode_ == LocalInputMode::TemporaryEnglish && !local_mode_options_.temporary_english) ||
-        (local_input_mode_ == LocalInputMode::TemporaryJapanese && !local_mode_options_.temporary_japanese))
+        (IsTemporaryRMode(local_input_mode_) && !local_mode_options_.temporary_japanese))
     {
         reset_composition();
     }
@@ -912,8 +929,7 @@ KeyResult InputSession::commit(std::size_t index)
         selected = candidates()[index];
         text = selected->word;
     }
-    else if (!((local_input_mode_ == LocalInputMode::TemporaryEnglish ||
-                local_input_mode_ == LocalInputMode::TemporaryJapanese) &&
+    else if (!((local_input_mode_ == LocalInputMode::TemporaryEnglish || IsTemporaryRMode(local_input_mode_)) &&
                local_preedit_.size() == 1))
     {
         text = preedit();
@@ -926,8 +942,9 @@ KeyResult InputSession::commit(std::size_t index)
         if (transition.continues_composition)
             return {true, std::move(text), std::move(diagnostic)};
     }
-    if (selected && local_input_mode_ == LocalInputMode::None && !dedicated_english_mode_ && !is_japanese() &&
-        !is_wubi_native_candidate(*selected) &&
+    if (selected &&
+        (local_input_mode_ == LocalInputMode::None || local_input_mode_ == LocalInputMode::TemporaryChinese) &&
+        !dedicated_english_mode_ && !is_japanese() && !is_wubi_native_candidate(*selected) &&
         (selected->source == CandidateSource::Database || selected->source == CandidateSource::UserDatabase))
     {
         // Selecting a pinyin answer out of a wubi mixed composition hands its rest to pinyin: the tail
@@ -940,6 +957,11 @@ KeyResult InputSession::commit(std::size_t index)
                                                       immediate_phrase_progress_.word, selected->word, transition);
         if (transition.continues_composition)
         {
+            if (local_input_mode_ == LocalInputMode::TemporaryChinese)
+            {
+                local_preedit_ = "R" + engine_.get_preedit();
+                local_candidates_ = engine_.get_candidates();
+            }
             immediate_phrase_progress_ = std::move(progress);
             discard_abandoned_phrase_progress();
             return {true, std::move(text), std::move(diagnostic)};
@@ -966,15 +988,19 @@ KeyResult InputSession::handle_local_character(char character)
         local_preedit_.push_back(character);
         return {true, std::nullopt, update_local_candidates()};
     }
-    if (local_input_mode_ == LocalInputMode::TemporaryJapanese)
+    if (IsTemporaryRMode(local_input_mode_))
     {
         const auto unsigned_character = static_cast<unsigned char>(character);
-        if (!std::isalpha(unsigned_character) && character != '\'')
+        if (local_input_mode_ == LocalInputMode::TemporaryChinese && character == '\'' &&
+            engine_.get_request().raw_input.empty())
+            return {true, std::nullopt, std::nullopt};
+        if (!std::isalpha(unsigned_character) && character != '\'' && !(character == '-' && is_japanese()))
         {
             return {};
         }
-        const ImeKeyCode key_code =
-            character == '\'' ? ImeKey::Apostrophe : static_cast<ImeKeyCode>(std::toupper(unsigned_character));
+        const ImeKeyCode key_code = character == '\''  ? ImeKey::Apostrophe
+                                    : character == '-' ? ImeKey::Minus
+                                                       : static_cast<ImeKeyCode>(std::toupper(unsigned_character));
         engine_.handle_key(key_code, 0, static_cast<ImeCharacter>(unsigned_character));
         local_preedit_ = "R" + engine_.get_preedit();
         local_candidates_ = engine_.get_candidates();
@@ -1316,6 +1342,13 @@ std::optional<std::string> InputSession::learn_candidate(std::size_t index)
     }
 
     const WordItem selected = candidates()[index];
+    if (selected.scheme == SchemeType::JapaneseRomaji)
+    {
+        if (index == 0 ||
+            (frequency_adjustment_configured_ && frequency_adjustment_.mode == FrequencyAdjustmentMode::Disabled))
+            return std::nullopt;
+        return adjust_candidate_frequency(index, frequency_adjustment_, false);
+    }
     std::optional<std::string> quick_phrase_diagnostic = learn_quick_phrase_order(index);
     if (selected.source == CandidateSource::QuickPhrase)
     {
@@ -1398,7 +1431,7 @@ KeyResult InputSession::pin_candidate(std::size_t index)
     // 前缀补全的位置由打分定，置顶会把它钉在首选的键下面，下次首选换了它还占着那一格。
     if (candidates()[index].latin_word || candidates()[index].prefix_completion)
         return {};
-    if (source != CandidateSource::EnglishDictionary &&
+    if (candidates()[index].scheme != SchemeType::JapaneseRomaji && source != CandidateSource::EnglishDictionary &&
         ((source != CandidateSource::Database && source != CandidateSource::UserDatabase) ||
          scheme() == SchemeType::JapaneseRomaji || scheme() == SchemeType::Zhuyin))
         return {};
@@ -1421,6 +1454,18 @@ std::optional<std::string> InputSession::adjust_candidate_frequency(std::size_t 
                                                                     FrequencyAdjustmentOptions options, bool force_top)
 {
     const WordItem &selected = candidates()[index];
+    if (selected.scheme == SchemeType::JapaneseRomaji)
+    {
+        const auto &key = selected.canonical_pinyin;
+        bool changed = false;
+        const bool ok = user_dictionary::adjust_candidate_ranking(
+            {}, path_to_utf8(paths_.user(assets::user_journal)), "japanese:" + key, candidates(), key, selected.word,
+            frequency_mode_name(options.mode), options.linear_step, options.trigger_count, force_top, &changed,
+            user_dictionary::DictionaryKind::Japanese);
+        if (changed)
+            engine_.reset_cache();
+        return ok ? std::nullopt : std::optional<std::string>("日语候选调频未保存");
+    }
     if (selected.source == CandidateSource::EnglishDictionary)
     {
         std::string context = dedicated_english_mode_ ? dedicated_english_preedit_

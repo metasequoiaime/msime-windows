@@ -344,7 +344,7 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed( //
     _In_reads_(1) WCHAR *pwch,                      //
     BOOL fComposing,                                //
     CANDIDATE_MODE candidateMode,                   //
-    BOOL hasCandidateWithWildcard,                  //
+    BOOL hasCandidateWithWildcard, UINT modifiers,  //
     _Out_opt_ _KEYSTROKE_STATE *pKeyState           //
 )
 {
@@ -379,6 +379,21 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed( //
         return TRUE;
     }
 
+    if (FanyImeTemporaryJapanese::RouteScriptKey(
+            SupportsJapaneseScriptKeys(), Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+            GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength(), uCode, modifiers) ||
+        FanyImeTemporaryJapanese::RouteCandidateKey(SupportsJapaneseCandidateKeys(),
+                                                    Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+                                                    GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(),
+                                                    _keystrokeBuffer.GetLength(), uCode, pwch ? *pwch : 0, modifiers))
+    {
+        if (pKeyState)
+        {
+            pKeyState->Category = CATEGORY_CANDIDATE;
+            pKeyState->Function = FUNCTION_SERVER_CANDIDATE_KEY;
+        }
+        return TRUE;
+    }
     if (IsJapaneseLongVowelKey(uCode, pwch ? *pwch : 0, _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength()))
     {
         if (pKeyState)

@@ -207,9 +207,17 @@ TEST_CASE(JapaneseProviderCombinesGeneratedKanaAndSqliteCandidates)
         direct.raw_input_with_cases = "qa";
         direct.valid = true;
         const auto direct_candidates = provider.query(direct);
-        REQUIRE_EQ(direct_candidates.size(), static_cast<size_t>(2));
-        REQUIRE_EQ(direct_candidates[0].word, std::string("亜"));
-        REQUIRE_EQ(direct_candidates[1].word, std::string("会"));
+        // A raw SQLite key can also be a valid romaji spelling. Both dictionary
+        // entries keep their weight order alongside the literal kana candidates.
+        const auto first = WordIndex(direct_candidates, "亜");
+        const auto second = WordIndex(direct_candidates, "会");
+        REQUIRE(first < second && second < direct_candidates.size());
+        REQUIRE_EQ(direct_candidates[first].pinyin, direct.raw_input_with_cases);
+        REQUIRE_EQ(direct_candidates[second].pinyin, direct.raw_input_with_cases);
+        const auto reading = japanese::ConvertRomaji(direct.raw_input);
+        REQUIRE(reading.complete);
+        REQUIRE(ContainsWord(direct_candidates, reading.hiragana));
+        REQUIRE(ContainsWord(direct_candidates, japanese::HiraganaToKatakana(reading.hiragana)));
 
         QueryRequest prefix;
         prefix.scheme = SchemeType::JapaneseRomaji;

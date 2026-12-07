@@ -22,7 +22,17 @@ enum class DictionaryKind
     // 98 五笔与新世纪五笔，日志里写 wubi98 / wubixsj，表名同。只追加在末尾，已有的值不变。
     Wubi98,
     WubiXsj,
+    Japanese,
 };
+
+struct JapaneseEntry
+{
+    std::string reading, word;
+    std::int64_t weight;
+    bool deleted;
+};
+std::vector<JapaneseEntry> japanese_entries(const std::string &user_db_path, const std::string &reading);
+inline constexpr int JapaneseDefaultWeight = 10000;
 
 // 五笔方案下这一版码表的调频、删词和用户词归入的种类。
 DictionaryKind wubi_dictionary_kind(metasequoia::WubiProfile profile);

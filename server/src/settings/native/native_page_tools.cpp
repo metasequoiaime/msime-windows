@@ -306,11 +306,7 @@ VisualPtr BuildToolsPage(PageContext &context)
                  L"中文模式下按 Shift+Y，之后输入的字母按英文处理，不会当作拼音。空格上屏当前输入；数字可选英"
                  L"文词库中的单词。上屏后自动回到中文输入。",
                  "utility.y_mode"));
-    page.AddSection(
-        centered(L"临时日语(R 模式)",
-                 L"中文模式下按 Shift+R，之后输入的字母按日语罗马字处理。空格上屏首选，数字可选其他日语候选。"
-                 L"上屏后自动回到中文输入。",
-                 "utility.r_mode"));
+    page.AddSection(MakeRow(L"中日临时切换 (R 模式)", L"", BindToggle(context, "utility.r_mode")));
     page.AddSection(
         centered(L"数字与计算(V 模式)",
                  L"中文模式下输入 V 再接数字或算式：V123 → 壹佰贰拾叁 / 一百二十三 / 壹佰贰拾叁元整 / CXXIII；"

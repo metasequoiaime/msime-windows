@@ -6,6 +6,7 @@
 #include "engine/core/scheme_type.h"
 #include "engine/shuangpin/shuangpin_profile.h"
 #include "engine/contracts/input_state_shortcuts.h"
+#include "engine/contracts/japanese_preedit_style.h"
 #include <toml++/toml.h>
 #include <filesystem>
 #include <map>
@@ -237,6 +238,7 @@ struct FrequencyAdjustmentConfig
     // 五笔候选单独的调频方式，取值同 mode，默认关闭：五笔靠固定码序盲打，选一次就挪位置会打乱记忆。
     // trigger_count 与 linear_step 两边共用。
     std::string wubi_mode = "disabled";
+    std::string japanese_mode = "promote";
     int trigger_count = 1;
     int linear_step = 1;
 };
@@ -324,11 +326,17 @@ bool SetConfiguredTrilingualCycleEnabled(bool enabled);
 // Runtime language during cycling; the saved preference remains GetConfiguredInputMode().
 const std::string &GetActiveInputMode();
 // Changes memory only. The key handler applies the session and publishes in request order.
-bool SetActiveInputMode(const std::string &mode);
+bool SetActiveInputMode(const std::string &mode, bool direct_shortcut = false);
 const std::string &GetConfiguredJapaneseSchema();
 bool SetConfiguredJapaneseSchema(const std::string &schema);
+bool GetConfiguredJapaneseEditByKana();
+bool SetConfiguredJapaneseEditByKana(bool enabled);
+japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window);
+bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value);
 const std::string &GetConfiguredCharacterSet();
 bool SetConfiguredCharacterSet(const std::string &character_set);
+bool GetConfiguredJapaneseShortcutEnabled();
+bool SetConfiguredJapaneseShortcutEnabled(bool enabled);
 bool GetConfiguredCharacterSetShortcutEnabled();
 bool SetConfiguredCharacterSetShortcutEnabled(bool enabled);
 // Shift+Enter commits the converted spelling under the Shuangpin scheme. Turning it off

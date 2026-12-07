@@ -90,6 +90,18 @@ bool SetConfiguredCharacterSet(const std::string &character_set)
     return true;
 }
 
+bool GetConfiguredJapaneseShortcutEnabled()
+{
+    return g_japanese_shortcut_enabled.load();
+}
+bool SetConfiguredJapaneseShortcutEnabled(bool enabled)
+{
+    if (!WriteConfiguredValue("keybindings", "toggle_japanese_ctrl_shift_r", enabled ? "true" : "false"))
+        return false;
+    g_japanese_shortcut_enabled = enabled;
+    return true;
+}
+
 bool GetConfiguredCharacterSetShortcutEnabled()
 {
     return g_character_set_shortcut_enabled;
@@ -1222,9 +1234,10 @@ const std::string &GetActiveInputMode()
     }
 }
 
-bool SetActiveInputMode(const std::string &mode)
+bool SetActiveInputMode(const std::string &mode, bool direct_shortcut)
 {
-    if (!g_trilingual_cycle_enabled.load(std::memory_order_relaxed) || (mode != "chinese" && mode != "japanese"))
+    if (!(direct_shortcut ? GetConfiguredJapaneseShortcutEnabled() : GetConfiguredTrilingualCycleEnabled()) ||
+        (mode != "chinese" && mode != "japanese"))
     {
         return false;
     }
@@ -1236,12 +1249,42 @@ bool SetActiveInputMode(const std::string &mode)
 
 const std::string &GetConfiguredJapaneseSchema()
 {
-    return g_japanese_schema;
+    static const std::string romaji = "romaji", kana = "jis_kana";
+    return g_japanese_kana_layout.load() ? kana : romaji;
+}
+
+bool GetConfiguredJapaneseEditByKana()
+{
+    return g_japanese_edit_by_kana.load();
+}
+
+bool SetConfiguredJapaneseEditByKana(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "japanese_edit_by_kana", enabled ? "true" : "false"))
+        return false;
+    g_japanese_edit_by_kana.store(enabled);
+    return true;
+}
+
+japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window)
+{
+    return (candidate_window ? g_japanese_candidate_style : g_japanese_inline_style).load();
+}
+
+bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value)
+{
+    const auto style = japanese::ParsePreeditStyle(value);
+    if (japanese::PreeditStyleName(style) != value ||
+        !WriteConfiguredValue("input", candidate_window ? "japanese_candidate_style" : "japanese_inline_style",
+                              EscapeTomlBasicString(value)))
+        return false;
+    (candidate_window ? g_japanese_candidate_style : g_japanese_inline_style).store(style);
+    return true;
 }
 
 bool SetConfiguredJapaneseSchema(const std::string &schema)
 {
-    if (schema != "romaji")
+    if (schema != "romaji" && schema != "jis_kana")
     {
         return false;
     }
@@ -1249,7 +1292,8 @@ bool SetConfiguredJapaneseSchema(const std::string &schema)
     {
         return false;
     }
-    g_japanese_schema = schema;
+    g_japanese_kana_layout.store(schema == "jis_kana");
+    NotifyImeServerInputSchemeChanged();
     return true;
 }
 
@@ -1260,11 +1304,16 @@ const FrequencyAdjustmentConfig &GetConfiguredFrequencyAdjustment()
 
 bool SetConfiguredFrequencyAdjustmentString(const std::string &key, const std::string &value)
 {
-    if ((key != "mode" && key != "wubi_mode") ||
+    if ((key != "mode" && key != "wubi_mode" && key != "japanese_mode") ||
         (value != "disabled" && value != "pin" && value != "halve" && value != "linear" && value != "promote") ||
         !WriteConfiguredValue("frequency_adjustment", key, EscapeTomlBasicString(value)))
         return false;
-    (key == "mode" ? g_frequency_adjustment.mode : g_frequency_adjustment.wubi_mode) = value;
+    if (key == "japanese_mode")
+        g_frequency_adjustment.japanese_mode = value;
+    else if (key == "wubi_mode")
+        g_frequency_adjustment.wubi_mode = value;
+    else
+        g_frequency_adjustment.mode = value;
     return true;
 }
 

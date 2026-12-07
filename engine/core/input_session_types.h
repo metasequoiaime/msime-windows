@@ -68,7 +68,13 @@ enum class LocalInputMode
     SuperJianpin,
     TemporaryEnglish,
     TemporaryJapanese,
+    TemporaryChinese,
 };
+
+constexpr bool IsTemporaryRMode(LocalInputMode mode)
+{
+    return mode == LocalInputMode::TemporaryJapanese || mode == LocalInputMode::TemporaryChinese;
+}
 
 struct LocalModeOptions
 {

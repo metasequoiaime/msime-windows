@@ -364,6 +364,7 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
     // Quick phrases only: 前缀匹配 / 精确匹配 inside the search box.
     std::shared_ptr<Dropdown> match_;
     std::shared_ptr<Label> hint_;
+    std::shared_ptr<Hideable> dictionaryHint_;
     std::shared_ptr<DictTableHeader> header_;
     std::shared_ptr<DictTableBody> body_;
     std::shared_ptr<DictTableScroll> scroll_;
