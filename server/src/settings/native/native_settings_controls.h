@@ -881,7 +881,7 @@ class TextField : public msimeui::Container
     bool appliedLight_ = false;
 };
 
-// `.number-stepper`: − [value] +, 30px tall, values clamped to [min, max].
+// Integer setting with separate up/down hit targets at the trailing edge.
 class NumberStepper : public msimeui::Visual
 {
   public:
@@ -905,7 +905,8 @@ class NumberStepper : public msimeui::Visual
     bool OnKeyDown(WPARAM key, LPARAM lParam) override;
 
   private:
-    int HitPart(const PointF &point) const; // -1 minus, 1 plus, 0 value
+    RectF ArrowBounds(bool increase) const;
+    int HitPart(const PointF &point) const; // -1 down, 1 up, 0 value, 2 outside
     void Change(int value);
 
     int minimum_ = 0;

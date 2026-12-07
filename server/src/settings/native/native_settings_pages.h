@@ -88,8 +88,6 @@ std::shared_ptr<NumberStepper> BindStepper(PageContext &context, std::string pat
                                            int step = 1);
 // Options for a dropdown from (value, label) pairs.
 std::vector<DropdownOption> Options(std::initializer_list<std::pair<const char *, const wchar_t *>> items);
-// Numeric options from `first` to `last` labelled with the number itself.
-std::vector<DropdownOption> NumberOptions(int first, int last, const wchar_t *suffix = L"");
 
 // UTF-8 <-> UTF-16 for JSON strings.
 std::wstring Widen(const std::string &text);

@@ -87,6 +87,47 @@ void CheckHandlerLifetime(WPARAM key)
 }
 } // namespace
 
+TEST_CASE(SettingsNumberArrowsChangeOneStepWithinBounds)
+{
+    msimeui::Window window(L"stepper-tests", L"", 140, 50);
+    native_settings::NumberStepper stepper(12, 72);
+    stepper.Attach(&window);
+    stepper.Arrange({10, 6, 110, 30});
+    stepper.SetValue(18);
+    int updates = 0;
+    stepper.SetOnChanged([&](int value) {
+        REQUIRE_EQ(value, stepper.GetValue());
+        ++updates;
+    });
+    const POINT up{108, 12}, down{108, 29}, label{28, 20};
+    const auto click = [&](POINT point) {
+        REQUIRE(stepper.OnMouseDown(point, 0));
+        REQUIRE(stepper.OnMouseUp(point, 0));
+    };
+    click(up);
+    REQUIRE_EQ(stepper.GetValue(), 19);
+    click(down);
+    REQUIRE_EQ(stepper.GetValue(), 18);
+    click(label);
+    REQUIRE(stepper.OnMouseDown(up, 0));
+    REQUIRE(stepper.OnMouseUp(down, 0));
+    REQUIRE_EQ(updates, 2);
+
+    stepper.SetValue(72);
+    click(up);
+    REQUIRE_EQ(stepper.GetValue(), 72);
+    stepper.SetValue(12);
+    click(down);
+    REQUIRE_EQ(stepper.GetValue(), 12);
+    REQUIRE_EQ(updates, 2);
+    REQUIRE(stepper.OnKeyDown(VK_UP, 0));
+    REQUIRE_EQ(stepper.GetValue(), 13);
+    stepper.SetDisabled(true);
+    REQUIRE(!stepper.OnMouseDown(down, 0));
+    REQUIRE(!stepper.OnKeyDown(VK_DOWN, 0));
+    REQUIRE_EQ(updates, 3);
+}
+
 TEST_CASE(SettingsButtonMouseHandlerOutlivesTheDialogItCloses)
 {
     CheckHandlerLifetime(0);

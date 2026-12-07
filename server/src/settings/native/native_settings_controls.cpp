@@ -3362,7 +3362,7 @@ void NumberStepper::SetDisabled(bool disabled)
 
 SizeF NumberStepper::Measure(const SizeF &)
 {
-    return {1.0f + 24.0f + 88.0f + 24.0f + 1.0f, 30.0f};
+    return {110.0f, 30.0f};
 }
 
 void NumberStepper::Arrange(const RectF &finalRect)
@@ -3370,14 +3370,21 @@ void NumberStepper::Arrange(const RectF &finalRect)
     bounds_ = finalRect;
 }
 
+RectF NumberStepper::ArrowBounds(bool increase) const
+{
+    const float width = std::min(30.0f, bounds_.width);
+    const float height = bounds_.height * 0.5f;
+    return {bounds_.x + bounds_.width - width, bounds_.y + (increase ? 0.0f : height), width, height};
+}
+
 int NumberStepper::HitPart(const PointF &point) const
 {
     if (!Contains(bounds_, point))
         return 2;
-    if (point.x < bounds_.x + 25.0f)
-        return -1;
-    if (point.x >= bounds_.x + bounds_.width - 25.0f)
+    if (Contains(ArrowBounds(true), point))
         return 1;
+    if (Contains(ArrowBounds(false), point))
+        return -1;
     return 0;
 }
 
@@ -3386,28 +3393,21 @@ void NumberStepper::Render(msimeui::DeviceResources &dr)
     const Palette &p = CurrentPalette();
     if (disabled_)
         PushOpacity(dr, 0.45f);
-    const bool focused = false;
     FillRounded(dr, bounds_, 8.0f, p.controlBg);
-    ID2D1RenderTarget *target = dr.GetRenderTarget();
-    target->PushAxisAlignedClip(ToD2D(Inflate(bounds_, -1.0f)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    const RectF minus = {bounds_.x + 1.0f, bounds_.y + 1.0f, 24.0f, bounds_.height - 2.0f};
-    const RectF plus = {bounds_.x + bounds_.width - 25.0f, bounds_.y + 1.0f, 24.0f, bounds_.height - 2.0f};
-    const bool canMinus = value_ > minimum_ && !disabled_;
-    const bool canPlus = value_ < maximum_ && !disabled_;
-    if (hovered_ == -1 && canMinus)
-        FillRect(dr, minus, p.surfaceRaised);
-    if (hovered_ == 1 && canPlus)
-        FillRect(dr, plus, p.surfaceRaised);
-    target->PopAxisAlignedClip();
-    TextStyle sign = BodyStyle();
-    sign.size = 16.0f;
-    DrawTextInRect(dr, L"−", sign, minus, canMinus ? p.accent : p.textMuted, true);
-    DrawTextInRect(dr, L"+", sign, plus, canPlus ? p.accent : p.textMuted, true);
-    FillRect(dr, {minus.x + minus.width, bounds_.y + 1.0f, 1.0f, bounds_.height - 2.0f}, p.border);
-    FillRect(dr, {plus.x - 1.0f, bounds_.y + 1.0f, 1.0f, bounds_.height - 2.0f}, p.border);
+    const auto drawArrow = [&](bool increase) {
+        const RectF area = ArrowBounds(increase);
+        const bool available = !disabled_ && (increase ? value_ < maximum_ : value_ > minimum_);
+        if (available && hovered_ == (increase ? 1 : -1))
+            FillRounded(dr, Inflate(area, -1.0f), 4.0f, p.surfaceRaised);
+        DrawRoundChevron(dr, {area.x + area.width * 0.5f, area.y + area.height * 0.5f}, 8.0f, increase ? 1.0f : 0.0f,
+                         available ? p.text : p.textMuted);
+    };
+    drawArrow(true);
+    drawArrow(false);
+    const float labelLeft = bounds_.x + 10.0f;
     DrawTextInRect(dr, std::to_wstring(value_) + suffix_, BodyStyle(),
-                   {minus.x + minus.width + 1.0f, bounds_.y, 86.0f, bounds_.height}, p.text, true);
-    StrokeRounded(dr, bounds_, 8.0f, focused ? p.accent : p.border, 1.0f);
+                   {labelLeft, bounds_.y, std::max(0.0f, ArrowBounds(true).x - labelLeft), bounds_.height}, p.text);
+    StrokeRounded(dr, bounds_, 8.0f, p.border, 1.0f);
     if (disabled_)
         PopOpacity(dr);
 }
@@ -3439,9 +3439,10 @@ bool NumberStepper::OnMouseUp(const POINT &point, WPARAM)
     if (pressed_ == 2 || !window_)
         return false;
     const int part = HitPart(window_->ClientPixelsToDips(point));
-    if (part == pressed_ && part != 0)
-        Change(value_ + part * step_);
+    const bool activate = !disabled_ && part == pressed_ && part != 0;
     pressed_ = 2;
+    if (activate)
+        Change(value_ + part * step_);
     return true;
 }
 
