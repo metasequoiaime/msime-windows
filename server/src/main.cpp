@@ -83,6 +83,8 @@ const char *SchemeTypeToString(SchemeType scheme_type)
         return "wubi";
     case SchemeType::JapaneseRomaji:
         return "japanese-romaji";
+    case SchemeType::Zhuyin:
+        return "zhuyin";
     default:
         return "unknown";
     }

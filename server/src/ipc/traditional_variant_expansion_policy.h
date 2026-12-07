@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -31,7 +32,7 @@ enum class VariantExpansion
 
 inline VariantExpansion VariantExpansionFor(const WordItem &item)
 {
-    if (item.scheme == SchemeType::JapaneseRomaji || item.original_input)
+    if (item.scheme == SchemeType::JapaneseRomaji || item.scheme == SchemeType::Zhuyin || item.original_input)
         return VariantExpansion::Unchanged;
     switch (item.source)
     {
@@ -104,6 +105,113 @@ inline std::optional<std::string> RememberedSpellingFor(const WordItem &item,
 }
 } // namespace traditional_variant_detail
 
+inline bool SameCandidateIdentity(const WordItem &left, const WordItem &right)
+{
+    return left.word == right.word && left.pinyin == right.pinyin && left.source == right.source;
+}
+
+// 这些来源只活在界面列表里，会话扩展重建不出来。
+inline bool IsUiOnlyCandidateSource(CandidateSource source)
+{
+    switch (source)
+    {
+    case CandidateSource::CloudSuggestion:
+    case CandidateSource::AiSuggestion:
+    case CandidateSource::EnglishDictionary:
+    case CandidateSource::Emoji:
+    case CandidateSource::Kaomoji:
+    case CandidateSource::Symbol:
+    case CandidateSource::DateTime:
+        return true;
+    default:
+        return false;
+    }
+}
+
+namespace traditional_variant_detail
+{
+// SameCandidateIdentity 比较的三个字段拼成的键。
+inline std::string CandidateIdentityKey(const WordItem &item)
+{
+    return item.word + '\x1f' + item.pinyin + '\x1f' + std::to_string(static_cast<int>(item.source));
+}
+
+inline void CollectCandidateIdentities(const std::vector<WordItem> &items, std::unordered_set<std::string> &keys)
+{
+    for (const auto &item : items)
+    {
+        keys.insert(CandidateIdentityKey(item));
+        CollectCandidateIdentities(item.attached_items, keys);
+    }
+}
+
+inline void AppendWithHungItems(WordItem item, std::unordered_set<std::string> &listed, std::vector<WordItem> &out)
+{
+    std::vector<WordItem> hung(std::move(item.attached_items));
+    out.push_back(std::move(item));
+    for (auto &child : hung)
+    {
+        if (listed.insert(CandidateIdentityKey(child)).second)
+            AppendWithHungItems(std::move(child), listed, out);
+    }
+}
+
+inline std::vector<WordItem> ReattachHungItems(std::vector<WordItem> items)
+{
+    const bool any_hung =
+        std::any_of(items.begin(), items.end(), [](const WordItem &item) { return !item.attached_items.empty(); });
+    if (!any_hung)
+        return items;
+    // 顶层已有的身份与已放回的身份都不再放回。
+    std::unordered_set<std::string> listed;
+    listed.reserve(items.size() * 2);
+    for (const auto &item : items)
+        listed.insert(CandidateIdentityKey(item));
+    std::vector<WordItem> out;
+    out.reserve(items.size());
+    for (auto &item : items)
+        AppendWithHungItems(std::move(item), listed, out);
+    return out;
+}
+
+// 能挂项的组首：本地候选的组首。界面独有的行（云、AI、英文等）会被整行替换或删掉，挂在上面的项会跟着丢。
+inline bool CanHostHungItems(const WordItem &item)
+{
+    return item.variant_rank == 0 && !IsUiOnlyCandidateSource(item.source);
+}
+
+// 最后一个能挂项的组首；列表里没有本地组首时退到最后一个组首。
+inline std::optional<size_t> LastGroupHeadIndex(const std::vector<WordItem> &items)
+{
+    for (size_t index = items.size(); index > 0; --index)
+    {
+        if (CanHostHungItems(items[index - 1]))
+            return index - 1;
+    }
+    for (size_t index = items.size(); index > 0; --index)
+    {
+        if (items[index - 1].variant_rank == 0)
+            return index - 1;
+    }
+    return std::nullopt;
+}
+} // namespace traditional_variant_detail
+
+inline void HangOnLastGroupHead(std::vector<WordItem> &items, std::vector<WordItem> candidates)
+{
+    const auto head = traditional_variant_detail::LastGroupHeadIndex(items);
+    if (!head)
+        return;
+    std::unordered_set<std::string> listed;
+    traditional_variant_detail::CollectCandidateIdentities(items, listed);
+    auto &hung = items[*head].attached_items;
+    for (auto &candidate : candidates)
+    {
+        if (listed.insert(traditional_variant_detail::CandidateIdentityKey(candidate)).second)
+            hung.push_back(std::move(candidate));
+    }
+}
+
 /**
  * 把候选列表展开成繁体写法：按 VariantExpansionFor 决定每个候选出几项，每项复制原候选的全部字段，
  * output_text 填写法，variant_rank 是它在这个底词留下的写法里的序号（0 起）。写法取
@@ -113,14 +221,20 @@ inline std::optional<std::string> RememberedSpellingFor(const WordItem &item,
  * 填了写法的项之间，两个不同底词（word）出同一种写法时只留一项，依次按：
  * 单字写法被两个以上简体写法（index.IsSimplifiedSpelling 为真）的单字底词展开、且它的首选底词
  * （index.PreferredWordOf）也在其中时，留首选底词；写法就等于自己底词、且这个底词是简体写法时，留它；
- * 否则留前面的。另一项去掉这种写法，写法全被去掉的候选不出现。同一底词以不同拼音或来源出现多次时
- * 各自保留。原样保留的项不参与比较，也不会被删。
+ * 否则留前面的。另一项去掉这种写法；写法全被去掉的候选不占列表的一项，挂到输出里它之前、离它最近的本地组首上
+ * （界面独有来源的行不挂项，见 IsUiOnlyCandidateSource；整张列表都没有本地组首时才挂到界面独有的组首上），
+ * 挂着的项 output_text 为空、variant_rank 为 0，只有组首带挂着的项，同一组首挂多项时按输入顺序存。
+ * 它之前没有本地组首（它排在第一，前面的项都被抢走）时，挂到它第一种写法的归属底词的组首上（归属底词是界面
+ * 独有的行时挂到第一个本地组首上），这一条的收拢结果见
+ * CollapseTraditionalVariants。同一底词以不同拼音或来源出现多次时各自保留。原样保留的项不参与比较，也不会被删。
+ * 输入里已挂着的项先按 CollapseTraditionalVariants 的放回规则放回列表，再展开。
  */
 inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> items,
                                                        const ChineseConverter::TraditionalSpellingIndex &index,
                                                        TraditionalRegion region,
                                                        const RememberedSpellingLookup &remembered)
 {
+    items = traditional_variant_detail::ReattachHungItems(std::move(items));
     // 每个候选要列出的写法；原样保留的候选为空。
     std::vector<std::vector<std::string>> listed(items.size());
     for (size_t position = 0; position < items.size(); ++position)
@@ -140,6 +254,7 @@ inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> ite
 
     std::vector<WordItem> expanded;
     expanded.reserve(items.size());
+    std::vector<std::pair<std::string, WordItem>> leading;
     for (size_t position = 0; position < items.size(); ++position)
     {
         auto &item = items[position];
@@ -148,6 +263,7 @@ inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> ite
             expanded.push_back(std::move(item));
             continue;
         }
+        const std::string first_owner = owners.at(listed[position].front());
         int variant_rank = 0;
         for (auto &spelling : listed[position])
         {
@@ -158,6 +274,28 @@ inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> ite
             variant.variant_rank = variant_rank++;
             expanded.push_back(std::move(variant));
         }
+        if (variant_rank > 0)
+            continue;
+        const auto head = traditional_variant_detail::LastGroupHeadIndex(expanded);
+        if (head)
+            expanded[*head].attached_items.push_back(std::move(item));
+        else
+            leading.emplace_back(first_owner, std::move(item));
+    }
+    for (auto reverse = leading.rbegin(); reverse != leading.rend(); ++reverse)
+    {
+        // 归属底词的组首是界面独有的行时，改挂到第一个本地组首；都没有时仍挂归属底词的组首。
+        auto head = std::find_if(expanded.begin(), expanded.end(), [&](const WordItem &placed) {
+            return traditional_variant_detail::CanHostHungItems(placed) && placed.word == reverse->first;
+        });
+        if (head == expanded.end())
+            head = std::find_if(expanded.begin(), expanded.end(), traditional_variant_detail::CanHostHungItems);
+        if (head == expanded.end())
+            head = std::find_if(expanded.begin(), expanded.end(), [&](const WordItem &placed) {
+                return placed.variant_rank == 0 && placed.word == reverse->first;
+            });
+        if (head != expanded.end())
+            head->attached_items.insert(head->attached_items.begin(), std::move(reverse->second));
     }
     return expanded;
 }
@@ -173,8 +311,10 @@ inline std::vector<WordItem> FirstVariantsOnly(const std::vector<WordItem> &item
 }
 
 /**
- * 把展开过的列表收拢成每组写法一项：去掉 variant_rank 大于 0 的项，留下的项清空 output_text。
- * 没有展开过的列表原样返回。展开时整项删掉的候选不在展开后的列表里，收拢也找不回来。
+ * 把展开过的列表收拢成每组写法一项：去掉 variant_rank 大于 0 的项，留下的项清空 output_text，再把每项挂着的项
+ * 按存的顺序放回到它后面（挂着的项自己挂着的项同样放回；身份与结果里已有的项、或列表顶层已有的项相同的不放回；
+ * 放回的项不再挂着项）。没有挂着项时，结果只去掉 variant_rank 大于 0 的项、清空 output_text，其余项不变。
+ * 被抢项排在第一时，它的组首在它后面，收拢后它放在归属底词的组首后面，不回到原来的位置；它不丢失、也不重复。
  */
 inline std::vector<WordItem> CollapseTraditionalVariants(std::vector<WordItem> items)
 {
@@ -182,7 +322,7 @@ inline std::vector<WordItem> CollapseTraditionalVariants(std::vector<WordItem> i
                 items.end());
     for (auto &item : items)
         item.output_text.clear();
-    return items;
+    return traditional_variant_detail::ReattachHungItems(std::move(items));
 }
 
 /**
@@ -220,46 +360,111 @@ struct CandidatePagePosition
 };
 
 /**
- * 列表里第一个底词为 word 的写法组组首（variant_rank 为 0 的项）在每页 page_size 项时的位置。
- * 没有这样的项、或 page_size 不大于 0 时返回空。
+ * 列表里第一个底词为 word 的写法组的组首（variant_rank 为 0 的项）的下标；spelling 非空时，这一组里 output_text 等于
+ * spelling 的那一项的下标优先。没有这个底词时返回空。
  */
-inline std::optional<CandidatePagePosition> PagePositionOfWord(const std::vector<WordItem> &items,
-                                                               const std::string &word, int page_size)
+inline std::optional<size_t> GroupIndexOfWord(const std::vector<WordItem> &items, const std::string &word,
+                                              const std::string &spelling)
 {
-    if (page_size <= 0)
-        return std::nullopt;
     const auto head = std::find_if(items.begin(), items.end(),
                                    [&](const WordItem &item) { return item.variant_rank == 0 && item.word == word; });
     if (head == items.end())
         return std::nullopt;
-    const int index = static_cast<int>(std::distance(items.begin(), head));
-    return CandidatePagePosition{index / page_size, index % page_size};
+    const size_t start = static_cast<size_t>(std::distance(items.begin(), head));
+    for (size_t index = start; index < items.size() && (index == start || items[index].variant_rank > 0); ++index)
+    {
+        if (!spelling.empty() && items[index].output_text == spelling)
+            return index;
+    }
+    return start;
 }
 
-/** 组字途中切换字形后的候选列表，与高亮在其中的位置。 */
+/**
+ * 列表里第一个底词为 word 的写法组中一项在每页 page_size 项时的位置（页码、页内下标）。这一项是
+ * GroupIndexOfWord(items, word, spelling) 给出的下标：spelling 非空且这一组里有 output_text 等于 spelling 的项时取它，
+ * 否则取组首。没有这个底词、或 page_size 不大于 0 时返回空。
+ */
+inline std::optional<CandidatePagePosition> PagePositionOfWord(const std::vector<WordItem> &items,
+                                                               const std::string &word, int page_size,
+                                                               const std::string &spelling = std::string())
+{
+    if (page_size <= 0)
+        return std::nullopt;
+    const auto index = GroupIndexOfWord(items, word, spelling);
+    if (!index)
+        return std::nullopt;
+    const int position = static_cast<int>(*index);
+    return CandidatePagePosition{position / page_size, position % page_size};
+}
+
+/** 切到简体时带出的要找的写法：写法、新高亮的绝对下标、该下标处的底词。 */
+struct CarriedHighlightSpelling
+{
+    std::string spelling;
+    size_t index = 0;
+    std::string word;
+};
+
+/** 组字途中切换字形后的候选列表，与高亮在其中的位置；带出的写法见 CarriedHighlightSpelling。 */
 struct RespelledCandidateList
 {
     std::vector<WordItem> items;
     CandidatePagePosition highlight;
+    std::optional<CarriedHighlightSpelling> carried;
 };
+
+inline std::optional<std::string> UsableCarriedSpelling(const std::vector<WordItem> &items, size_t highlighted_index,
+                                                        const std::optional<CarriedHighlightSpelling> &carried)
+{
+    if (!carried || carried->index != highlighted_index || highlighted_index >= items.size() ||
+        items[highlighted_index].word != carried->word)
+        return std::nullopt;
+    return carried->spelling;
+}
+
+namespace traditional_variant_detail
+{
+inline std::string SpellingToFind(const std::vector<WordItem> &items, size_t highlighted_index,
+                                  const std::optional<CarriedHighlightSpelling> &carried)
+{
+    if (highlighted_index < items.size() && !items[highlighted_index].output_text.empty())
+        return items[highlighted_index].output_text;
+    return UsableCarriedSpelling(items, highlighted_index, carried).value_or(std::string());
+}
+} // namespace traditional_variant_detail
 
 /**
  * 组字途中切换字形后的候选列表：items 先收拢成每组写法一项（CollapseTraditionalVariants），再交给
- * expand(std::vector<WordItem>) 按新字形展开，新列表是它的结果。候选的先后顺序不变；写法全归列表里别的底词的候选
- * （「余」「馀」同在列表时的「馀」）切到繁体时不出现，切回简体时也找不回来，要到下一次组页。
- * 高亮落在 highlighted_index 处候选的底词在新列表里的写法组组首，按每页 page_size 项分页
- * （PagePositionOfWord）；highlighted_index 越界、新列表里没有这个底词、或 page_size 不大于 0 时落在第 0 页第 0 项。
+ * expand(std::vector<WordItem>) 按新字形展开，新列表是它的结果。候选的先后顺序不变。写法全归列表里别的底词的候选
+ * （「余」「馀」同在列表时的「馀」）切到繁体时挂在它前面的组首上（它排在最前时，挂在归属底词的组首上），
+ * 切回简体时收拢后放回组首后面，不丢。
+ * 高亮落在 highlighted_index 处候选的底词在新列表里的写法组里：要找的写法（切换前高亮项的 output_text，
+ * 没有时取 carried 中通过 UsableCarriedSpelling 校验的写法）在组里有对应的项就落在它上面，否则落组首；
+ * 新列表里没有这个底词、highlighted_index 越界、或 page_size 不大于 0 时落在第 0 页第 0 项。
+ * 切到简体（新高亮项没有写法）且有要找的写法时，带出这个写法、新高亮的绝对下标与该下标处的底词，供下一次切换使用。
  */
 template <typename Expand>
 RespelledCandidateList RespellCandidateList(std::vector<WordItem> items, size_t highlighted_index, int page_size,
-                                            Expand &&expand)
+                                            Expand &&expand,
+                                            const std::optional<CarriedHighlightSpelling> &carried = std::nullopt)
 {
+    const std::string spelling = traditional_variant_detail::SpellingToFind(items, highlighted_index, carried);
     const std::optional<std::string> highlighted_word =
         highlighted_index < items.size() ? std::optional<std::string>(items[highlighted_index].word) : std::nullopt;
-    RespelledCandidateList respelled{expand(CollapseTraditionalVariants(std::move(items))), {}};
+    RespelledCandidateList respelled{expand(CollapseTraditionalVariants(std::move(items))), {}, std::nullopt};
+    std::optional<size_t> absolute;
     if (highlighted_word)
-        respelled.highlight =
-            PagePositionOfWord(respelled.items, *highlighted_word, page_size).value_or(CandidatePagePosition{});
+    {
+        if (const auto position = PagePositionOfWord(respelled.items, *highlighted_word, page_size, spelling))
+        {
+            respelled.highlight = *position;
+            absolute = static_cast<size_t>(position->page_index * page_size + position->index_in_page);
+        }
+    }
+    // 高亮的底词在新列表里找不到、落到第 0 项时不带写法，否则会把旧写法记到别的底词上。
+    if (!spelling.empty() && absolute && *absolute < respelled.items.size() &&
+        respelled.items[*absolute].output_text.empty())
+        respelled.carried = CarriedHighlightSpelling{spelling, *absolute, respelled.items[*absolute].word};
     return respelled;
 }
 
@@ -345,8 +550,7 @@ struct CandidateSpellingSettings
  */
 inline WordItem WithFirstTraditionalSpellingOf(WordItem item, const CandidateSpellingSettings &settings)
 {
-    if (!ShouldConvertCandidateTextToTraditional(settings.traditional_character_set,
-                                                 settings.scheme == SchemeType::JapaneseRomaji,
+    if (!ShouldConvertCandidateTextToTraditional(settings.traditional_character_set, settings.scheme,
                                                  settings.radical_candidate_list))
         return item;
     auto spelled = ExpandTraditionalVariants({item}, settings.index, settings.region, NoRememberedSpellings());

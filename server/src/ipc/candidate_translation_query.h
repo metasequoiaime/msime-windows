@@ -18,7 +18,11 @@ namespace FanyImeIpc
 // - english.db rows key on item.pinyin, the dictionary's own lowercase key.
 // - Other ASCII words (English mixed into Chinese input) key on their lowercased text.
 // - Emoji, kaomoji, symbols and date/time rows never get a gloss.
-inline bool CandidateTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
+// - Zhuyin candidates come straight from the native Traditional dictionary, so item.word is already Traditional and
+//   there is no simplified base word to key on. The caller passes to_simplified (OpenCC in the Server) and the key
+//   becomes its simplified form; the test-only overload below leaves the text unchanged.
+template <typename ToSimplified>
+bool CandidateTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query, ToSimplified &&to_simplified)
 {
     const std::string &visible = item.word;
     if (visible.empty())
@@ -65,9 +69,15 @@ inline bool CandidateTranslationQuery(const WordItem &item, EnglishIme::Translat
     }
     if (HelpcodeUtils::count_han_chars(visible) > 0)
     {
-        query = {visible, EnglishIme::TranslationDirection::ChineseToEnglish};
+        query = {item.scheme == SchemeType::Zhuyin ? std::string(to_simplified(visible)) : visible,
+                 EnglishIme::TranslationDirection::ChineseToEnglish};
         return true;
     }
     return false;
+}
+
+inline bool CandidateTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
+{
+    return CandidateTranslationQuery(item, query, [](const std::string &text) { return text; });
 }
 } // namespace FanyImeIpc

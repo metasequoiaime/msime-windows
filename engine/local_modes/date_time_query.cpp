@@ -25,7 +25,15 @@ bool is_time_keyword(const std::string &keyword)
 
 bool is_week_keyword(const std::string &keyword)
 {
-    return keyword == "xq" || keyword == "xingqi" || keyword == "week";
+    return keyword == "xq" || keyword == "xingqi" || keyword == "week" || keyword == "day";
+}
+
+// 日期和时间连写的唤醒词，前后两种顺序都认：先打日期或先打时间的人都能直接出。双拼的整拼由
+// date_time_query_input 读成全拼之后，再拿到这里认。
+bool is_datetime_keyword(const std::string &keyword)
+{
+    return keyword == "rqsj" || keyword == "sjrq" || keyword == "riqishijian" || keyword == "shijianriqi" ||
+           keyword == "datetime";
 }
 
 constexpr const char *kWeekdays[] = {"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"};
@@ -357,6 +365,28 @@ std::vector<DateTimeFormat> week_candidates(const LocalDateTime &now)
     };
 }
 
+// 日期和时间写在一起的一组格式。日和时之间不加空格，照 #1629 的写法，这一点与 time:ymd_cn_hm 不同；中文年月日
+// 与 date:ymd_cn 一样不补零，数字写法的月日补零，与 date:ymd_dash、date:ymd_slash 和 ISO 8601 保持一致。
+std::vector<DateTimeFormat> datetime_candidates(const LocalDateTime &now)
+{
+    const unsigned hour12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
+    const std::string period = now.hour < 12 ? "上午" : "下午";
+    const std::string cn_date = format("%u年%u月%u日", now.year, now.month, now.day);
+    const std::string dash_date = format("%04u-%02u-%02u", now.year, now.month, now.day);
+    const std::string slash_date = format("%04u/%02u/%02u", now.year, now.month, now.day);
+    const std::string hms = format("%02u:%02u:%02u", now.hour, now.minute, now.second);
+    const std::string hm = format("%02u:%02u", now.hour, now.minute);
+    return {
+        {"datetime:ymd_cn_hms", cn_date + hms},
+        {"datetime:ymd_dash_hms", dash_date + " " + hms},
+        {"datetime:ymd_cn_hm", cn_date + hm},
+        {"datetime:ymd_dash_hm", dash_date + " " + hm},
+        {"datetime:ymd_slash_hms", slash_date + " " + hms},
+        {"datetime:ymd_cn_period_hm", cn_date + period + format("%u:%02u", hour12, now.minute)},
+        {"datetime:iso8601", dash_date + "T" + hms},
+    };
+}
+
 std::vector<DateTimeFormat> formats_for(const std::string &keyword, const LocalDateTime &now)
 {
     if (is_date_keyword(keyword))
@@ -365,6 +395,8 @@ std::vector<DateTimeFormat> formats_for(const std::string &keyword, const LocalD
         return time_candidates(now, DateTimeParts::Now);
     if (is_week_keyword(keyword))
         return week_candidates(now);
+    if (is_datetime_keyword(keyword))
+        return datetime_candidates(now);
     return {};
 }
 
@@ -501,7 +533,8 @@ LocalDateTime current_local_date_time()
 
 bool is_date_time_keyword(const std::string &keyword)
 {
-    return is_date_keyword(keyword) || is_time_keyword(keyword) || is_week_keyword(keyword);
+    return is_date_keyword(keyword) || is_time_keyword(keyword) || is_week_keyword(keyword) ||
+           is_datetime_keyword(keyword);
 }
 
 std::string date_time_query_input(const std::string &input, SchemeType scheme, const ShuangpinProfile &profile)
@@ -564,6 +597,8 @@ std::string date_time_category(const std::string &input)
         return "time";
     if (is_week_keyword(input))
         return "week";
+    if (is_datetime_keyword(input))
+        return "datetime";
     // 指定的日期时间按形状分组，不看取值：没写完或取值不对时反正没有候选，分组只用来套学到的顺序。
     switch (FanyImeDateTimeInput::MatchComplete(input.data(), input.size()).shape)
     {
@@ -593,9 +628,10 @@ WordItem date_time_menu_item(const std::string &keyword)
 {
     const std::string category = date_time_category(keyword);
     // 📅 / 🕒：和候选里的日期文本区分开，一眼看得出这是展开更多格式的入口，不是要上屏的字。
-    const char *label = category == "time"   ? "\xF0\x9F\x95\x92时间"
-                        : category == "week" ? "\xF0\x9F\x93\x85星期"
-                                             : "\xF0\x9F\x93\x85日期";
+    const char *label = category == "time"       ? "\xF0\x9F\x95\x92时间"
+                        : category == "week"     ? "\xF0\x9F\x93\x85星期"
+                        : category == "datetime" ? "\xF0\x9F\x93\x85日期时间"
+                                                 : "\xF0\x9F\x93\x85日期";
     return WordItem(kDateTimeMenuPrefix + keyword, label, 0, CandidateSource::DateTime);
 }
 

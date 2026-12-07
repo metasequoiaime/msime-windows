@@ -81,6 +81,22 @@ class IInputSession
     // Engine fact for wubi top-word commit: a complete four-letter code the table answered, no
     // uniqueness required. The Server commits the first candidate when the user types past it.
     virtual bool wubi_four_code_is_complete() const = 0;
+    virtual bool zhuyin_list_open() const
+    {
+        return false;
+    }
+    virtual std::string zhuyin_converted_text() const
+    {
+        return {};
+    }
+    virtual std::string take_zhuyin_committed()
+    {
+        return {};
+    }
+    virtual bool select_zhuyin_candidate(std::size_t)
+    {
+        return false;
+    }
     virtual bool has_active_helpcode() const = 0;
     // 光标停在 caret 处时反引号能否作为句中辅助码插进编码串，语义见 engine
     // accepts_mid_sentence_helpcode_marker_at。默认不能。

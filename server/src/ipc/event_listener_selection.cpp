@@ -362,16 +362,17 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             mid_sentence_ranking_candidates = g_inputSession->candidates_without_mid_sentence_helpcode();
         }
         const bool mid_sentence_ranking = !mid_sentence_ranking_candidates.empty();
-        // 日文候选的键是罗马音，不在拼音词库里：调频、造词、云候选落库都会把它当拼音键写进日志，
-        // 升级回放时日文词就成了中文候选（#869）。日文候选一律不往拼音词库写。
+        // 日文与注音候选均不写入拼音词库（msime.db）：日文键是罗马音，注音读只读的 msime-zhuyin.db
+        // （初版 kNoMutation），写入拼音日志会在升级回放时污染中文拼音词库（#869）。
         const bool japanese_candidate = curWordItem.scheme == SchemeType::JapaneseRomaji;
+        const bool readonly_scheme_candidate = japanese_candidate || curWordItem.scheme == SchemeType::Zhuyin;
         // 字母词（T恤）也不调频：拼音分表里没有它的行，调频改不到，只会白记选择计数（#1340）。
         // 长词前缀补全（#1343）的键比首选长，和同页候选不是一个读音，不按排位挪位置，选中时只在它自己的
         // 键下加权（见下面 EnqueueBumpPinyinWeightTask）。
-        bool needs_ranking_update = !japanese_candidate && !curWordItem.latin_word && !curWordItem.prefix_completion &&
-                                    (mid_sentence_ranking || !is_first_page_first);
+        bool needs_ranking_update = !readonly_scheme_candidate && !curWordItem.latin_word &&
+                                    !curWordItem.prefix_completion && (mid_sentence_ranking || !is_first_page_first);
         isNeedUpdateWeight = can_confirm_temporary_word || needs_ranking_update;
-        if (curWordItem.prefix_completion && !curWordItem.canonical_pinyin.empty())
+        if (!readonly_scheme_candidate && curWordItem.prefix_completion && !curWordItem.canonical_pinyin.empty())
         {
             EnqueueBumpPinyinWeightTask(curWordItem.canonical_pinyin, curWordItem.word, client_id, activation_epoch);
         }
@@ -427,9 +428,10 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             // append_canonical_pinyin 累积，lattice 候选的 canonical_pinyin 是整句 key），
             // 直接按 '\'' 拼接即可；音节数与汉字数是否匹配由
             // create_word_from_canonical_pinyin 自行校验，不匹配时安全地拒绝入库。
-            if (!japanese_candidate && FanyImeIpc::ShouldStoreEarlyReturnPhrase(
-                                           curWordItem.source, GlobalIme::composition.creating_word.active,
-                                           GlobalIme::composition.creating_word.pinyin, curWordItem.canonical_pinyin))
+            if (!readonly_scheme_candidate &&
+                FanyImeIpc::ShouldStoreEarlyReturnPhrase(
+                    curWordItem.source, GlobalIme::composition.creating_word.active,
+                    GlobalIme::composition.creating_word.pinyin, curWordItem.canonical_pinyin))
             {
                 const FanyImeIpc::EarlyReturnPhrase phrase =
                     FanyImeIpc::EarlyReturnPhraseToStore(GlobalIme::composition.creating_word.pinyin, prefix_chosen,
@@ -631,14 +633,14 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                 Global::candidate_ui.selected_text =
                     string_to_wstring(GlobalIme::composition.creating_word.prefix_text);
 
-                if (creating_word_progress.can_store && !japanese_candidate)
+                if (creating_word_progress.can_store && !readonly_scheme_candidate)
                 {
                     // 这里异步处理，不然有可能会阻塞住 TSF 端读取 pipe 导致超时
                     EnqueueStoreUserPhraseTask(GlobalIme::composition.creating_word.pinyin,
                                                GlobalIme::composition.creating_word.word,
                                                /*pinyin_is_canonical=*/true, /*permanent=*/true);
                 }
-                if (!japanese_candidate)
+                if (!readonly_scheme_candidate)
                 {
                     const auto &creating_word = GlobalIme::composition.creating_word;
                     EnqueueRememberOrForgetComposedTraditionalVariant(
@@ -657,7 +659,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // 但它和词格整句一样是猜出来的：词库里没有它那一行，下面 isNeedUpdateWeight 要改的
         // 行根本不存在。所以它独立上屏时也要落库。接在造词前缀后面的那种由上面的造词收尾
         // 负责（creating_word_progress.can_store），这里不重复存。
-        if (!japanese_candidate && !isNeedCreateWord && !was_creating_word &&
+        if (!readonly_scheme_candidate && !isNeedCreateWord && !was_creating_word &&
             FanyImeIpc::ShouldStoreStandaloneSentence(curWordItem.source, curWordItem.canonical_pinyin))
         {
             EnqueueStoreUserPhraseTask(curWordItem.canonical_pinyin, curWord, /*pinyin_is_canonical=*/true);
@@ -666,7 +668,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // 看看云联想出来的词是否需要被插入到数据库
         if (curWordItem.source == CandidateSource::CloudSuggestion && !cloudCommittedPinyin.empty())
         {
-            if (!japanese_candidate)
+            if (!readonly_scheme_candidate)
                 EnqueueStoreUserPhraseTask(cloudCommittedPinyin, curWord, cloudCommittedPinyinIsCanonical);
             // 清理云联想变量状态
             Global::cloud_candidate.added = false;

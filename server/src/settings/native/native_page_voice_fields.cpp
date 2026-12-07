@@ -1182,6 +1182,13 @@ std::wstring AiDefaultEndpoint(const std::string &provider)
     return Widen(AiAssistant::ProviderStore::BuiltinDefaultEndpoint(provider));
 }
 
+std::wstring AiTokenPlaceholder(const std::string &provider)
+{
+    return AiAssistant::ProviderUsesToken(provider) && !AiAssistant::ProviderRequiresToken(provider)
+               ? std::wstring(L"可留空")
+               : std::wstring();
+}
+
 std::wstring AiDefaultModel(const std::string &provider)
 {
     return Widen(AiAssistant::ProviderStore::BuiltinDefaultModel(provider));
@@ -1338,7 +1345,10 @@ ActiveAiConfig ReadActiveAiConfig(const SettingsModel &model)
 
     const bool scheme = config.endpoint.rfind("https://", 0) == 0 || config.endpoint.rfind("http://", 0) == 0;
     // 不用 Token 的服务商（Ollama 的本机服务）存没存、存的是什么都不影响它可不可用。
-    const bool tokenOk = !AiAssistant::ProviderUsesToken(config.provider) || config.tokenSet;
+    const bool tokenOk =
+        !AiAssistant::ProviderUsesToken(config.provider) ||
+        (AiAssistant::ProviderRequiresToken(config.provider) ? config.tokenSet
+                                                             : (config.token.empty() || config.tokenSet));
     config.usable = config.provider != "jev" && tokenOk && !config.model.empty() && scheme;
     return config;
 }

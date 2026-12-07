@@ -88,6 +88,8 @@ $japaneseModel = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\dict_j
 $japaneseModelLicense = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'source\mozc_dictionary_oss\README.txt')
 $englishDb = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\english.db')
 $othersDb = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\others.db')
+$zhuyinDb = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\msime-zhuyin.db')
+$zhuyinLicense = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\msime-libchewing_data_LICENSE.txt')
 $neuralModelKeyboard = Join-Path $RepoRoot (Join-Path $NeuralModelDirectory 'sentence-model.safetensors')
 $neuralModelNotice = Join-Path $RepoRoot (Join-Path $NeuralModelDirectory 'NOTICE.md')
 
@@ -181,6 +183,17 @@ else {
         Copy-Item -LiteralPath $dictionaryManifest -Destination (Join-Path $targetAppData 'dictionary-manifest.json') -Force
     }
     Copy-Item -LiteralPath $japaneseModelLicense -Destination (Join-Path $targetAppData 'MOZC_DICTIONARY_LICENSE.txt') -Force
+    # 注音词库只有 scripts/build-dictionary.py 本地构建的词库带，产品锁的 dict-* Release 还没有它：
+    # 有就和许可声明一起放进数据目录根（引擎按 data_file_path("msime-zhuyin.db") 只读打开），没有就跳过。
+    # 库体积不大且只读，直接以 SQLite 进包，不走 BuildDictionaries 的文本源还原。
+    if (Test-Path -LiteralPath $zhuyinDb) {
+        Assert-PathExists -LiteralPath $zhuyinLicense -Description '注音词库授权声明 msime-libchewing_data_LICENSE.txt'
+        Copy-Item -LiteralPath $zhuyinDb -Destination (Join-Path $targetAppData 'msime-zhuyin.db') -Force
+        Copy-Item -LiteralPath $zhuyinLicense -Destination (Join-Path $targetAppData 'msime-libchewing_data_LICENSE.txt') -Force
+    }
+    else {
+        Write-Host "词库目录没有 msime-zhuyin.db，安装包不带注音词库：$zhuyinDb"
+    }
     # 神经整句速度档模型落在资源目录根下，文件名由 engine/contracts/assets 清单声明。
     # 缺文件时引擎静默不出神经整句候选（shared_sentence_model 返回 nullptr），不影响其它候选。
     Copy-Item -LiteralPath $neuralModelKeyboard -Destination (Join-Path $targetAppData 'sentence-model.safetensors') -Force
