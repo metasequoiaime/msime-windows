@@ -1148,6 +1148,11 @@ size_t OffsetAfterWrite(const std::string &action, size_t offset, ListOrder orde
     return offset;
 }
 
+bool PreserveScrollAfterWrite(const std::string &action)
+{
+    return action == "update" || action == "delete" || action == "deleteMany";
+}
+
 size_t LastPageOffset(size_t total, size_t pageSize)
 {
     return total > 0 && pageSize > 0 ? ((total - 1) / pageSize) * pageSize : 0;
@@ -1518,7 +1523,8 @@ void DictionaryPanel::RefreshQuery(const std::string &action)
     const ListOrder order =
         kind_ == Kind::Dictionary && lastQuery_.empty() ? ListOrder::ByUpdatedAt : ListOrder::ByWeight;
     offset_ = OffsetAfterWrite(action, offset_, order);
-    scroll_->ScrollToTop();
+    if (!PreserveScrollAfterWrite(action))
+        scroll_->ScrollToTop();
     PostQuery(offset_);
 }
 
