@@ -192,6 +192,23 @@ size_t CandidateList::CountItemsOnFirstLine() const
     return count;
 }
 
+size_t CandidateList::CountItemsEndingAbove(float bottom) const
+{
+    if (itemGeometry_.size() != items_.size() || itemGeometry_.empty())
+        return items_.size();
+    // 半个 DIP 的余量吸收浮点误差，不能因此把刚好放下的最后一行算成放不下。
+    const float limit = bottom - bounds_.y + 0.5f;
+    size_t count = 0;
+    while (count < itemGeometry_.size())
+    {
+        const RectF &bounds = itemGeometry_[count].bounds;
+        if (bounds.y + bounds.height > limit)
+            break;
+        ++count;
+    }
+    return count;
+}
+
 void CandidateList::TruncateItems(size_t count)
 {
     if (count >= items_.size())
@@ -323,6 +340,10 @@ void CandidateList::SetOrientation(Orientation orientation)
 
 void CandidateList::SetHoverEnabled(bool enabled)
 {
+    if (hoverEnabled_ == enabled)
+    {
+        return;
+    }
     hoverEnabled_ = enabled;
     if (!enabled)
     {
@@ -698,8 +719,12 @@ void CandidateList::Render(DeviceResources &deviceResources)
         const D2D1_COLOR_F &labelColor = highlighted && appearance_.rowLabelSelected.a > 0.001f
                                              ? appearance_.rowLabelSelected
                                              : appearance_.labelColor;
-        const D2D1_COLOR_F &textColor =
-            highlighted && appearance_.rowTextSelected.a > 0.001f ? appearance_.rowTextSelected : appearance_.textColor;
+        D2D1_COLOR_F textColor =
+            item.pinned && appearance_.pinnedTextColor.a > 0.001f ? appearance_.pinnedTextColor : appearance_.textColor;
+        if (highlighted && item.pinned && appearance_.rowPinnedTextSelected.a > 0.001f)
+            textColor = appearance_.rowPinnedTextSelected;
+        else if (highlighted && appearance_.rowTextSelected.a > 0.001f)
+            textColor = appearance_.rowTextSelected;
         ID2D1SolidColorBrush *labelBrush = deviceResources.GetSolidColorBrush(labelColor);
         ID2D1SolidColorBrush *textBrush = deviceResources.GetSolidColorBrush(textColor);
         // 辅助码与翻译在 CSS 里都是 .text 的子节点（.cand-content / .cand-translation），

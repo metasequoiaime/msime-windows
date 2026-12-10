@@ -174,11 +174,6 @@ std::string CandidateOutputText(const WordItem &item);
 std::vector<WordItem> WithTraditionalVariants(std::vector<WordItem> items);
 // 同 WithTraditionalVariants，字形取 character_set（"traditional" 或 "simplified"），不读配置。
 std::vector<WordItem> WithTraditionalVariantsFor(std::vector<WordItem> items, const std::string &character_set);
-// 在每组写法只占一项的列表上做 reorder（apply_fixed_positions、place_quick_phrases 这类按 word 删插的
-// 重排），再按组页时的字形重新展开（规则见 FanyImeIpc::ReorderAsOneItemPerWord）。items 可以是已展开的
-// ui.items；不做简转繁时等于直接 reorder(items)。
-void ReorderCandidatesAsOneItemPerWord(std::vector<WordItem> &items,
-                                       const std::function<void(std::vector<WordItem> &)> &reorder);
 // 当前候选列表组页时的字形、方案、U 模式拆字列表状态与繁体写法地区，交给 FanyImeIpc 里填写法与判定
 // 异步插入的纯函数。
 FanyImeIpc::CandidateSpellingSettings CandidateListSpellingSettings();
@@ -297,7 +292,7 @@ void EnqueueLearnQuickPhraseOrderTask(const std::string &code, const std::string
 // 混输英文槽位的调频。selected_index 为空：选中了占槽位的英文（english_index），按名次前移；
 // 否则越过了英文选了 selected_index 处的候选，英文后退一位。
 void EnqueueLearnEnglishSlotTask(const std::string &code, int english_index, std::optional<int> selected_index,
-                                 uint64_t client_id, uint64_t activation_epoch);
+                                 int max_slot, uint64_t client_id, uint64_t activation_epoch);
 // 日期时间格式的调频：选中了 format_id（WordItem::pinyin）那种格式。
 void EnqueueLearnDateTimeOrderTask(const std::string &format_id, uint64_t client_id, uint64_t activation_epoch);
 // 从用户日志库查繁体写法记录的查询函数。每次调用都在调用线程上查日志库。
@@ -344,10 +339,11 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch);
 bool EnsureCandidatePageForComposition(uint64_t client_id, uint64_t activation_epoch);
 // 当前候选列表记下的字形与配置不同（组字途中切换了简繁）时，记下当前字形。这张列表组页时按字形展开过写法的，
 // 在它上面按当前字形换写法：候选的先后顺序不变；写法全归列表里别的底词的候选（「余」「馀」同在列表时的「馀」）
-// 切到繁体时不出现，切回简体也找不回来，要到下一次组页；高亮移到原来那个底词的写法组组首，新列表里没有它时
-// 移到第一页第一项。没展开过写法的列表（V 模式、日期时间等）连同页码与高亮原样不动。然后刷新本页、
-// 显示并推给 UI-less 宿主，返回 true；列表为空、在译文页或日期页上、列表不随字形变（见
-// FanyImeIpc::CandidateListFollowsCharacterSet）、属主已失效时什么都不做，返回 false。
+// 切到繁体时挂在前面的组首上，切回简体时放回组首后面；高亮落在切换前那种写法上，切到简体时带出那种写法，
+// 切回繁体时找回它，组里没有它时落在组首，新列表里没有那个底词、高亮越界或每页项数不大于 0 时移到第一页第一项。
+// 没展开过写法的列表（V 模式、日期时间等）连同页码与高亮原样不动。然后刷新本页、显示并推给 UI-less 宿主，
+// 返回 true；列表为空、在译文页或日期页上、列表不随字形变（见 FanyImeIpc::CandidateListFollowsCharacterSet）、
+// 属主已失效时什么都不做，返回 false。
 // 只在任务线程上调用。
 bool RespellCandidatesForCharacterSetChange();
 void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id);

@@ -29,6 +29,7 @@ floating_toolbar_punctuation = true
 floating_toolbar_character_set = true
 floating_toolbar_emoji = true
 floating_toolbar_screen_keyboard = false
+floating_toolbar_handwriting = false
 floating_toolbar_settings = true
 # 悬浮工具栏用户缩放（相对系统 DPI），可选：0.75 / 1.0 / 1.25 / 1.5
 floating_toolbar_scale = 1.0
@@ -40,6 +41,8 @@ floating_toolbar_auto_hide = false
 floating_toolbar_auto_hide_delay = 5
 # 悬浮工具栏阴影（与候选窗一致的柔和阴影）
 floating_toolbar_shadow = true
+# 悬浮工具栏上次拖到的位置（屏幕像素，工具栏左上角），拖动后自动记录；[] 表示放在默认的右下角
+floating_toolbar_position = []
 # 翻页方式
 paging_minus_equal = true
 paging_comma_period = true
@@ -261,6 +264,8 @@ theme_mode = "system"
 settings_window_linger = "off"
 # 打开设置窗口时先显示居中的齿轮启动画面，再淡入主界面
 settings_launch_animation = true
+# 设置窗口用繁体（台湾字形）显示，由 OpenCC 在绘制时转换，只影响设置窗口
+settings_traditional = false
 # 发现新版本时由后台自动下载安装包并校验 SHA256。关闭后只在关于页提示新版本。
 # 后台只在输入法进程运行时工作，且只对正式版生效，nightly 与 dev 构建不参与。
 auto_download_update = false
@@ -281,9 +286,9 @@ english_font = "Segoe UI"
 default_font = "Microsoft YaHei"
 # 主字体缺字时依次使用这些补充字体，最后回落到系统字体；[] 表示仅使用系统回落。
 fallback_fonts = ["Noto Sans SC", "Microsoft YaHei"]
-# 字体大小（px），可选：12–32
+# 字体大小（px），可选：12–72
 font_size = 18
-# 候选窗口顶部预编辑字号（px），可选：12–32
+# 候选窗口顶部预编辑字号（px），可选：12–72
 candidate_window_preedit_font_size = 15
 # 候选文字颜色，"auto" 跟随主题，或 #RRGGBB
 cand_text_color = "auto"
@@ -302,8 +307,11 @@ candidate_window_single_line = false
 candidate_window_fixed_width = false
 # 固定宽度占当前屏幕宽度的比例，可选：0.125–0.75
 candidate_window_fixed_width_ratio = 0.25
-# 纵向排列时固定高度：候选窗口始终保持放得下 page_size 个候选的高度
+# 纵向排列时固定高度：候选窗口高度始终为屏幕高度的 candidate_window_fixed_height_ratio，
+# 候选少时下方留空，放不下的候选移到下一页，page_size 变为每页候选数量上限
 candidate_window_fixed_height = false
+# 固定高度占当前屏幕高度的比例，可选：0.125–0.75
+candidate_window_fixed_height_ratio = 0.375
 # 候选窗口与悬浮工具栏皮肤，可选："fluent", "wechat", "wechat_scroll", "graphite", "willow_green", "autumn_osmanthus", "microsoft"，或外部皮肤的 id
 candidate_skin = "fluent"
 # 候选窗口顶部预编辑，可选："pinyin", "empty"
@@ -312,10 +320,6 @@ candidate_skin = "fluent"
 candidate_window_preedit_style = "pinyin"
 # 双拼方案下候选窗预编辑显示转换后的全拼分词（ni'hao），关闭时显示双拼原串
 candidate_window_preedit_shuangpin_quanpin = false
-# 固定排位候选词是否显示徽标
-candidate_fixed_badge = true
-# 固定排位候选词徽标样式，可选："paperclip", "pushpin", "dot"
-candidate_fixed_badge_style = "paperclip"
 # AI 联想候选词的来源徽标样式，可选："robot"（🤖）, "whale"（🐳）
 candidate_ai_badge_style = "robot"
 # TSF 行内预编辑样式，可选："raw", "pinyin", "empty"
@@ -386,10 +390,11 @@ vim_mode_apps = []
 session_backend = "engine"
 # 输入模式，可选："chinese", "japanese"。切换模式时保留各语言上次使用的方案。
 mode = "chinese"
-# 输入方案，可选："quanpin", "shuangpin", "wubi"
+# 输入方案，可选："quanpin", "shuangpin", "wubi", "zhuyin"
 schema = "quanpin"
 # schema = "quanpin"
 # schema = "wubi"
+# schema = "zhuyin"
 # engine + shuangpin 时的 preedit 显示方式，可选："quanpin", "shuangpin"
 #   quanpin   -> 预编辑显示转换后的全拼分词
 #   shuangpin -> 预编辑显示原始双拼输入串
@@ -678,7 +683,7 @@ quick_phrase_frequency = true # 快捷短语参与调频：常越过它选别的
 # 颜文字（general.kaomoji_mixed_input）、符号（general.symbol_mixed_input）、快捷短语（quick_phrase_candidates）、
 # 日期时间（date_time_candidates）都不再混进候选，各自的开关值保留
 mixed_candidates = true
-date_time_candidates = true # 全拼/双拼下输入 rq / riqi / date、sj / shijian / time、xq / xingqi / week 时，把当前日期、时间、星期混进候选
+date_time_candidates = true # 全拼/双拼下输入 rq / riqi / date、sj / shijian / time、xq / xingqi / week / day 时，把当前日期、时间、星期混进候选；输入 rqsj / sjrq / riqishijian / shijianriqi / datetime 时，混进日期加时间
 date_time_menu = false # 日期时间混入候选时，在第三位放一个「📅日期」入口，选中后候选框换成全部日期格式（与 Shift+T 模式相同）
 radical_mode = true # Shift+U 进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
 date_time_mode = true # Shift+T 进入日期与时间快捷输入模式（全拼/双拼/五笔）
@@ -688,7 +693,7 @@ symbol_mode = true # Shift+S 进入符号快捷输入模式：输入分组码（
 jianpin_mode = true # Shift+J 进入超级简拼模式（仅双拼生效；全拼直接输入声母即为简拼，无需该模式）
 y_mode = true # Shift+Y 进入临时英文模式（中文状态下直接打英文，上屏后回到中文）
 r_mode = true # Shift+R 进入临时日语模式（中文状态下使用罗马字输入日语，上屏后回到中文）
-v_mode = true # V 模式：V 后接数字转中文（V123、V123.45）或计算算式（V1+2*3、V2**10，支持 + - * / ** 和括号）；字母选候选（a 是第一个），￥ 上屏金额大写，回车直接上屏结果；双拼和五笔用大写 V，全拼大小写均可
+v_mode = true # V 模式：V 后接数字转中文（V123、V123.45）或计算算式（V1+2*3、V2^10，支持 + - * / % ^ 和括号）；字母选候选（a 是第一个），￥ 上屏金额大写，回车直接上屏结果；双拼和五笔用大写 V，全拼大小写均可
 
 #
 # DR Dict

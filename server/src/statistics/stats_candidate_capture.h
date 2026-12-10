@@ -33,6 +33,8 @@ class Store;
 // (R-mode temporary session), English mode by the mode flag there.
 inline constexpr bool CountsTowardFirstWordSelection(const WordItem &item)
 {
+    if (item.original_input)
+        return false;
     switch (item.source)
     {
     case CandidateSource::Database:

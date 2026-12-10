@@ -2904,7 +2904,8 @@ SizeF TextBlock::MeasureText(const SizeF &availableSize)
 
         const UINT32 caretPos = static_cast<UINT32>((std::min)(caretIndex_, text_.size()));
         const bool insertSlot = showCaret_ && caretPos < text_.size();
-        std::wstring layoutText = text_;
+        // A TextBlock showing a caret is being edited: lay out exactly what the user typed.
+        std::wstring layoutText = showCaret_ ? text_ : DisplayText(text_);
         if (insertSlot)
         {
             layoutText.insert(layoutText.begin() + static_cast<std::ptrdiff_t>(caretPos), kCaretSlotChar);

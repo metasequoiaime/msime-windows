@@ -208,6 +208,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         if (tokenValue.empty() && context.model.GetString("ai_assistant.provider") == provider)
             tokenValue = Trimmed(context.model.GetString("ai_assistant.token"));
         token->SetText(Widen(tokenValue));
+        token->SetPlaceholder(AiTokenPlaceholder(provider));
     }
 
     // 出厂默认值只用于占位符：空槽位在界面上显示灰色提示，保存时仍写空串。
@@ -440,7 +441,8 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         auto description =
             MakeDescription(L"OpenAI 兼容的 Chat Completions 接口。接口地址与模型留空时使用各家的默认值；"
                             L"凭据按服务商分开保存。Ollama 连接本机服务，不需要 API Token，"
-                            L"模型用「查询模型」从已下载的模型里选。");
+                            L"模型用「查询模型」从已下载的模型里选；"
+                            L"自定义接口不需要鉴权时可以不填 API Token。");
         description->SetMargin({0.0f, -10.0f, 0.0f, 16.0f});
         column->Add(description);
 

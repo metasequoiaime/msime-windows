@@ -1246,6 +1246,12 @@ dict_japanese.dat is a Viterbi model built from the Mozc open source dictionary.
 
   Mozc open source dictionary  https://github.com/google/mozc
 
+msime-zhuyin.db, the Zhuyin dictionary, is included only in packages built with a locally built dictionary. It is built from tsi.csv and word.csv of libchewing-data (GNU Lesser General Public License version 2.1 or later), a supplement converted from McBopomofo's BPMFMappings.txt (derived from libtabe's tsi.src under the BSD 3-Clause License, with McBopomofo's modifications under the MIT License) and McBopomofo's phrase.occ (MIT License). The full terms of all three are installed beside the database as msime-libchewing_data_LICENSE.txt and are not duplicated here.
+
+  libchewing-data  LGPL-2.1+     https://github.com/chewing/libchewing-data
+  McBopomofo       MIT           https://github.com/openvanilla/McBopomofo
+  libtabe          BSD-3-Clause  https://github.com/kcwu/libtabe
+
 Sources of helpcodes/*.txt, via MSIME-HelpCode:
 
   helpcode.txt                    lantian      蓝天小雨点 helpcode scheme

@@ -341,15 +341,31 @@ inline std::atomic<unsigned> PagingHelpcodeKeys{0};
 // 不开。V 后面的数字和 . + - * / ( ) 按 engine/contracts/v_mode_input.h 的规则当编码键吃掉。
 inline std::atomic<FanyImeVModeInput::Trigger> VModeTrigger{FanyImeVModeInput::Trigger::Off};
 inline std::atomic_bool JapaneseInputModeEnabled{false};
+inline std::atomic_bool ZhuyinSchemeEnabled{false};
+inline std::atomic_bool ZhuyinCandidateListOpen{false};
 // Enabled only after a supporting Server sends the persisted setting.
 inline std::atomic_bool TrilingualCycleEnabled{false};
 inline std::atomic_bool CapsLockEnabled{false};
 
-// The punctuation the mode-following paths select; a configured lock still wins.
-inline BOOL ResolveFollowedPunctuationOpen(BOOL imeOpen)
+// The Server's English-candidates mode as last received by this client.
+inline bool EnglishCandidatesActive()
+{
+    return (::GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::EnglishCandidates) != 0;
+}
+
+// The punctuation the mode-following paths select; a configured lock still wins. englishCandidates is
+// passed explicitly where the caller knows a newer value than the one last received from the Server.
+inline BOOL ResolveFollowedPunctuationOpen(BOOL imeOpen, bool englishCandidates)
 {
     return ResolvePunctuationOpen(
-        FollowedPunctuationOpen(imeOpen != FALSE, CapsLockEnabled.load(std::memory_order_relaxed)) ? TRUE : FALSE);
+        FollowedPunctuationOpen(imeOpen != FALSE, CapsLockEnabled.load(std::memory_order_relaxed), englishCandidates)
+            ? TRUE
+            : FALSE);
+}
+
+inline BOOL ResolveFollowedPunctuationOpen(BOOL imeOpen)
+{
+    return ResolveFollowedPunctuationOpen(imeOpen, EnglishCandidatesActive());
 }
 inline std::atomic_bool TsfDiagnosticLogEnabled{false};
 // Default off, like the persisted setting: until the Server sends the switch on

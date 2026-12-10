@@ -159,6 +159,9 @@ int g_floating_toolbar_font_size = kFloatingToolbarFontSizeDefault;
 bool g_floating_toolbar_auto_hide = false;
 int g_floating_toolbar_auto_hide_delay = kFloatingToolbarAutoHideDelayDefault;
 bool g_floating_toolbar_shadow = true;
+bool g_floating_toolbar_position_valid = false;
+int g_floating_toolbar_position_x = 0;
+int g_floating_toolbar_position_y = 0;
 bool g_english_candidates_enabled = false;
 bool g_candidate_translations_enabled = false;
 std::atomic_bool g_english_candidate_translations_enabled{false};
@@ -250,13 +253,13 @@ bool g_candidate_window_single_line = false;
 bool g_candidate_window_fixed_width = false;
 double g_candidate_window_fixed_width_ratio = kCandidateWindowFixedWidthRatioDefault;
 bool g_candidate_window_fixed_height = false;
+double g_candidate_window_fixed_height_ratio = kCandidateWindowFixedHeightRatioDefault;
 std::string g_candidate_skin = "fluent";
 std::string g_candidate_window_preedit_style = "pinyin";
-bool g_candidate_fixed_badge = true;
-std::string g_candidate_fixed_badge_style = "paperclip";
 std::string g_candidate_ai_badge_style = "robot";
 std::string g_settings_window_linger = "off";
 bool g_settings_launch_animation = true;
+bool g_settings_traditional = false;
 // 发现新版本时由后台自动下载安装包并校验。出厂关闭：自动下载会占带宽和磁盘，
 // 属于要用户主动打开的行为。
 bool g_auto_download_update = false;
@@ -344,14 +347,7 @@ bool IsValidCandidateSkinId(const std::string &skin)
     });
 }
 
-// 固定排位徽标样式白名单。存枚举名而非字面 emoji：TOML/日志/diff 里不出现图形字符，
-// 日后新增样式只改这里和展示层的映射。
-bool IsValidCandidateFixedBadgeStyle(const std::string &style)
-{
-    return style == "paperclip" || style == "pushpin" || style == "dot";
-}
-
-// AI 联想徽标样式白名单，理由同上：存 "robot"/"whale" 而不是字面 emoji。
+// AI 联想徽标样式白名单：存 "robot"/"whale" 而不是字面 emoji。
 // 直接查展示层的映射表，避免两份样式列表各自维护。
 bool IsValidCandidateAiBadgeStyle(const std::string &style)
 {
@@ -667,6 +663,7 @@ bool LoadImeConfig()
         g_floating_toolbar_items.character_set = tbl["general"]["floating_toolbar_character_set"].value_or(true);
         g_floating_toolbar_items.emoji = tbl["general"]["floating_toolbar_emoji"].value_or(true);
         g_floating_toolbar_items.screen_keyboard = tbl["general"]["floating_toolbar_screen_keyboard"].value_or(false);
+        g_floating_toolbar_items.handwriting = tbl["general"]["floating_toolbar_handwriting"].value_or(false);
         g_floating_toolbar_items.settings = tbl["general"]["floating_toolbar_settings"].value_or(true);
         {
             const double scale = tbl["general"]["floating_toolbar_scale"].value_or(1.0);
@@ -686,6 +683,21 @@ bool LoadImeConfig()
                                                      ? auto_hide_delay
                                                      : kFloatingToolbarAutoHideDelayDefault;
             g_floating_toolbar_shadow = tbl["general"]["floating_toolbar_shadow"].value_or(true);
+            // [x, y] in screen pixels; anything else (the shipped [] included) means
+            // "no recorded position" and the toolbar starts in the default corner.
+            g_floating_toolbar_position_valid = false;
+            if (const toml::array *position = tbl["general"]["floating_toolbar_position"].as_array();
+                position && position->size() == 2)
+            {
+                const std::optional<int> x = (*position)[0].value<int>();
+                const std::optional<int> y = (*position)[1].value<int>();
+                if (x && y && (*position)[0].is_integer() && (*position)[1].is_integer())
+                {
+                    g_floating_toolbar_position_valid = true;
+                    g_floating_toolbar_position_x = *x;
+                    g_floating_toolbar_position_y = *y;
+                }
+            }
         }
         g_english_candidates_enabled = tbl["general"]["cn_en_mixed_input"].value_or(false);
         g_candidate_translations_enabled = tbl["general"]["candidate_translations"].value_or(false);
@@ -900,6 +912,14 @@ bool LoadImeConfig()
                     : kCandidateWindowFixedWidthRatioDefault;
         }
         g_candidate_window_fixed_height = tbl["appearance"]["candidate_window_fixed_height"].value_or(false);
+        {
+            const double ratio = tbl["appearance"]["candidate_window_fixed_height_ratio"].value_or(
+                kCandidateWindowFixedHeightRatioDefault);
+            g_candidate_window_fixed_height_ratio =
+                ratio >= kCandidateWindowFixedHeightRatioMin && ratio <= kCandidateWindowFixedHeightRatioMax
+                    ? ratio
+                    : kCandidateWindowFixedHeightRatioDefault;
+        }
         const std::string skin = tbl["appearance"]["candidate_skin"].value_or(std::string("fluent"));
         g_candidate_skin = IsValidCandidateSkinId(skin) ? skin : "fluent";
         {
@@ -909,15 +929,8 @@ bool LoadImeConfig()
         }
         g_candidate_window_preedit_shuangpin_quanpin =
             tbl["appearance"]["candidate_window_preedit_shuangpin_quanpin"].value_or(false);
-        g_candidate_fixed_badge = tbl["appearance"]["candidate_fixed_badge"].value_or(true);
         {
-            // 非法样式一律回退到默认徽标，避免手改配置后出现无法删除的畸形标记
-            const std::string badge_style =
-                tbl["appearance"]["candidate_fixed_badge_style"].value_or(std::string("paperclip"));
-            g_candidate_fixed_badge_style = IsValidCandidateFixedBadgeStyle(badge_style) ? badge_style : "paperclip";
-        }
-        {
-            // 同上：非法值回退到出厂 🤖，AI 候选不会因此失去来源标识
+            // 非法值回退到出厂 🤖，AI 候选不会因此失去来源标识
             const std::string ai_badge_style =
                 tbl["appearance"]["candidate_ai_badge_style"].value_or(std::string("robot"));
             g_candidate_ai_badge_style = IsValidCandidateAiBadgeStyle(ai_badge_style) ? ai_badge_style : "robot";
@@ -927,6 +940,7 @@ bool LoadImeConfig()
             g_settings_window_linger = IsValidSettingsWindowLinger(linger) ? linger : "off";
         }
         g_settings_launch_animation = tbl["appearance"]["settings_launch_animation"].value_or(true);
+        g_settings_traditional = tbl["appearance"]["settings_traditional"].value_or(false);
         g_auto_download_update = tbl["appearance"]["auto_download_update"].value_or(false);
         {
             const std::string theme_mode = tbl["appearance"]["theme_mode"].value_or(std::string("system"));
@@ -1353,6 +1367,10 @@ SchemeType ParseScheme(const std::string &value)
     if (value == "wubi")
     {
         return SchemeType::Wubi;
+    }
+    if (value == "zhuyin")
+    {
+        return SchemeType::Zhuyin;
     }
     return SchemeType::Shuangpin;
 }

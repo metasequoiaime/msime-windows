@@ -216,7 +216,8 @@ std::vector<std::pair<std::string, std::vector<WordItem>>> ArrivalPaths(const Sc
     paths.emplace_back("first arrival of the AI candidate", Normalized(first_arrival, placement));
 
     auto requery = FanyImeIpc::ArrangeQueriedCandidatesForPage(
-        EngineCandidates(scenario.cloud), false, [](std::vector<WordItem> items) { return items; }, placement);
+        EngineCandidates(scenario.cloud), false, [](std::vector<WordItem> items) { return items; }, placement, false,
+        [](std::vector<WordItem> items) { return items; });
     if (!rows.empty())
         requery = Normalized(Append(std::move(requery), rows), placement);
     paths.emplace_back("requery of the engine order", requery);

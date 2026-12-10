@@ -286,6 +286,26 @@ bool EngineInputSession::wubi_four_code_is_complete() const
     return session_.wubi_four_code_is_complete();
 }
 
+bool EngineInputSession::zhuyin_list_open() const
+{
+    return session_.zhuyin_list_open();
+}
+
+std::string EngineInputSession::zhuyin_converted_text() const
+{
+    return session_.zhuyin_converted_text();
+}
+
+std::string EngineInputSession::take_zhuyin_committed()
+{
+    return session_.take_zhuyin_committed();
+}
+
+bool EngineInputSession::select_zhuyin_candidate(std::size_t index)
+{
+    return session_.select_zhuyin_candidate(index);
+}
+
 bool EngineInputSession::has_active_helpcode() const
 {
     return session_.has_active_helpcode();

@@ -5,6 +5,7 @@
 #include "ai/ai_candidate_position.h"
 #include "ipc/candidate_text_policy.h"
 #include "ordinary_slot_placement_policy.h"
+#include "original_input_candidate_policy.h"
 
 #include <algorithm>
 #include <limits>
@@ -207,6 +208,32 @@ inline bool HasAiSuggestion(const std::vector<WordItem> &items)
                        [](const WordItem &item) { return item.source == CandidateSource::AiSuggestion; });
 }
 
+struct EnglishSlotLearning
+{
+    size_t english_index = 0;
+    std::optional<size_t> selected_index;
+    size_t max_slot = 0;
+};
+
+inline std::optional<EnglishSlotLearning> EnglishSlotLearningFor(const WordItem &selected, size_t absolute_index,
+                                                                 const std::vector<WordItem> &items,
+                                                                 size_t slot_maximum)
+{
+    const auto english_index = SlottedEnglishIndex(items);
+    if (!english_index || absolute_index >= items.size() || selected.original_input)
+        return std::nullopt;
+    const size_t offset = BehindOriginalRowOffset(items);
+    const size_t maximum_behind = slot_maximum > offset ? slot_maximum - offset : 0;
+    if (absolute_index == *english_index)
+        return EnglishSlotLearning{*english_index - offset, std::nullopt, maximum_behind};
+    // emoji、颜文字、符号按自己的位置排（最匹配的 emoji 就在首页末位），选它们不是嫌英文排得太前，不让英文后退。
+    if (absolute_index > *english_index && selected.source != CandidateSource::EnglishDictionary &&
+        selected.source != CandidateSource::Emoji && selected.source != CandidateSource::Kaomoji &&
+        selected.source != CandidateSource::Symbol)
+        return EnglishSlotLearning{*english_index - offset, absolute_index - offset, maximum_behind};
+    return std::nullopt;
+}
+
 // Keep asynchronous mixed-input candidates in stable priority slots regardless
 // of the order in which their workers finish. English keeps its legacy slotting
 // (promoted ahead of AI unless a cloud result forces it behind cloud+AI), and
@@ -228,8 +255,11 @@ inline bool HasAiSuggestion(const std::vector<WordItem> &items)
 // from that default afterwards, and explicit English ranking choices are
 // reapplied last.
 inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t local_prefix_slots = 1,
-                                         const EnglishPlacement &english_placement = {})
+                                         const EnglishPlacement &given_placement = {})
 {
+    std::optional<WordItem> original = TakeOutOriginalInputCandidate(items);
+    EnglishPlacement english_placement = given_placement;
+    english_placement.page_size = OrdinaryPageSizeBehindOriginalInput(given_placement.page_size, original.has_value());
     // 精确英文命中且有简拼/不完整输入时先去掉整句猜测：英文、普通词的位置都不动，只少了猜出来的那几条。
     // 完整拼音输入的整句是正常候选，隐藏由调用方按 is_all_complete_pure_pinyin 决定。
     // 英文到达前 input 为空，这里不动列表；英文回来后再归一化时生效，重复归一化不会多删。
@@ -466,6 +496,8 @@ inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t lo
     // 其余符号在首个符号之后追加：首个符号没有普通位置可占、排到末尾时，再归一化取到的首个符号还是它。
     for (auto &candidate : symbol_candidates)
         items.push_back(std::move(candidate));
+    if (original)
+        items.insert(items.begin(), std::move(*original));
 }
 
 inline std::vector<WordItem> ArrangeWithAiPlacement(std::vector<WordItem> items, const EnglishPlacement &placement)

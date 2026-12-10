@@ -22,6 +22,7 @@
 #include "FanyLog.h"
 #include "Ipc.h"
 #include "../../../engine/contracts/voice_insert_receipt.h"
+#include "../../../engine/contracts/zhuyin_key_policy.h"
 #include "CommonUtils.h"
 #include "Global/FanyDefines.h"
 #include "Utils/FanyUtils.h"
@@ -1026,7 +1027,13 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         // teardown and no queue clear (a late reply is cached by request id).
         // Every other candidate key may commit the highlighted candidate, so
         // it gets the commit reply budget and is never resent once delivered.
-        const bool navigationOnly = IsCandidateNavigationOnlyKey(code);
+        // Under Zhuyin, VK_DOWN while the candidate list is closed opens the
+        // list and waits for CompositionRestored carrying the new list state.
+        const bool zhuyinOpeningList = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                       !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+                                       code == VK_DOWN &&
+                                       !Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed);
+        const bool navigationOnly = IsCandidateNavigationOnlyKey(code) && !zhuyinOpeningList;
         FanyImeNamedpipeDataToTsf *receivedData = nullptr;
         if (navigationOnly)
         {
@@ -1060,9 +1067,14 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         {
             // For a host that draws the candidates, the reply to a paging or highlight key is the new page: without
             // it the host keeps showing page one while Space commits from the page the Server turned to.
+            auto parsedUiLess = FanyImeUiLessPage::Parse(receivedData->candidate_string);
+            if (const auto listOpen = FanyImeZhuyin::DecodePreeditListOpen(parsedUiLess.preedit))
+            {
+                Global::ZhuyinCandidateListOpen.store(*listOpen, std::memory_order_relaxed);
+            }
             CCandidateListUIPresenter *presenter = pIME->_pCandidateListUIPresenter;
             if (Global::IsUiLessMode() && presenter && !presenter->_IsAsyncCleanupPending() &&
-                presenter->_ApplyUiLessPayload(FanyImeUiLessPage::Parse(receivedData->candidate_string)))
+                presenter->_ApplyUiLessPayload(parsedUiLess))
             {
                 presenter->_NotifyUiLessHost();
             }
@@ -1216,6 +1228,14 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
     case WM_ApplyCapsLockEdge:
         pIME->_ApplyCapsLockKeyDownSideEffects((GetKeyState(VK_CAPITAL) & 0x0001) != 0);
         break;
+    case WM_SyncEnglishCandidatesPunctuation: {
+        CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
+        if (engine && pIME->_GetThreadMgr())
+        {
+            engine->SyncPunctuationWithEnglishCandidates(pIME->_GetThreadMgr(), pIME->_GetClientId(), wParam != 0);
+        }
+        break;
+    }
     case WM_SyncCapsLockPunctuation: {
         CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
         if (engine)

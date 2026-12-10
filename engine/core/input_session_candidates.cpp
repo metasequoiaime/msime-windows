@@ -39,6 +39,13 @@ std::string InputSession::position_context(bool english, bool wubi) const
             return engine_.get_request().raw_input;
         return std::string(wubi_profile_name(profile)) + ":" + engine_.get_request().raw_input;
     }
+    if (scheme() == SchemeType::Zhuyin)
+    {
+        // 注音候选的键是带调注音音节，加上 "zhuyin:" 前缀与拼音/五笔上下文隔离，防止互相串位。
+        const auto &req = engine_.get_request();
+        const std::string &key = req.normalized_input.empty() ? req.raw_input : req.normalized_input;
+        return "zhuyin:" + key;
+    }
     std::string context = get_quanpin();
     if (context.empty())
         context = get_pinyin_segmentation();
@@ -166,7 +173,8 @@ KeyResult InputSession::remove_candidate(std::size_t index)
     const bool english = selected.source == CandidateSource::EnglishDictionary;
     if (!english &&
         ((selected.source != CandidateSource::Database && selected.source != CandidateSource::UserDatabase) ||
-         scheme() == SchemeType::JapaneseRomaji || HelpcodeUtils::count_utf8_chars(selected.word) <= 1))
+         scheme() == SchemeType::JapaneseRomaji || scheme() == SchemeType::Zhuyin ||
+         HelpcodeUtils::count_utf8_chars(selected.word) <= 1))
         return {};
 
     const bool wubi = is_wubi_native_candidate(selected) && local_input_mode_ != LocalInputMode::SuperJianpin;

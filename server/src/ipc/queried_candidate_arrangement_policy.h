@@ -29,13 +29,19 @@ std::vector<WordItem> ArrangeQueriedCandidates(std::vector<WordItem> items, bool
     return items;
 }
 
-template <typename SpellingExpansion>
+/**
+ * 组页时的完整整理：ArrangeQueriedCandidates 按原样输入行占掉一格之后的每页候选数放字母词，add_original_row
+ * 放上原样输入行，最后把缓存的 AI 候选按 placement 归一化。AI 必须在原样输入行放好之后再摆，否则原样输入行
+ * 插到最前面会把排在首页末位的 AI 挤到第二页。
+ */
+template <typename SpellingExpansion, typename OriginalRow>
 std::vector<WordItem> ArrangeQueriedCandidatesForPage(std::vector<WordItem> items, bool single_letter_input,
                                                       SpellingExpansion expand_spellings,
-                                                      const EnglishPlacement &placement)
+                                                      const EnglishPlacement &placement, bool original_offered,
+                                                      OriginalRow add_original_row)
 {
-    return ArrangeWithAiPlacement(
-        ArrangeQueriedCandidates(std::move(items), single_letter_input, expand_spellings, placement.page_size),
-        placement);
+    items = ArrangeQueriedCandidates(std::move(items), single_letter_input, expand_spellings,
+                                     OrdinaryPageSizeBehindOriginalInput(placement.page_size, original_offered));
+    return ArrangeWithAiPlacement(add_original_row(std::move(items)), placement);
 }
 } // namespace FanyImeIpc
