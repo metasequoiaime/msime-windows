@@ -29,6 +29,7 @@
 #include <chrono>
 #include "../../../engine/contracts/ipc_negotiation.h"
 #include "../../../engine/contracts/mid_sentence_helpcode.h"
+#include "../../../engine/contracts/zhuyin_key_policy.h"
 #include "KeyEventSinkInternal.h"
 #include "TemporaryJapaneseKeyPolicy.h"
 
@@ -51,6 +52,7 @@ struct DeferredShadowState
     std::wstring rawInput;
     size_t caret = 0;
     bool candidateActive = false;
+    bool zhuyinListOpen = false;
     // False once a queued key's effect on the future composition is unknown.
     // The projection is then discarded and the next key re-reads reality.
     bool projectionValid = true;
@@ -77,13 +79,14 @@ bool IsBareModifierKey(UINT code)
     }
 }
 
-void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &keyState, WCHAR wch = 0)
+void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &keyState, WCHAR wch = 0, UINT code = 0)
 {
     const auto clearComposition = [&shadow]() {
         shadow.inputLength = 0;
         shadow.rawInput.clear();
         shadow.caret = 0;
         shadow.candidateActive = false;
+        shadow.zhuyinListOpen = false;
     };
 
     switch (keyState.Function)
@@ -108,6 +111,7 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         }
         shadow.inputLength = shadow.rawInput.size();
         shadow.candidateActive = false;
+        shadow.zhuyinListOpen = false;
         break;
     case FUNCTION_FINALIZE_TEXTSTORE_AND_INPUT:
     case FUNCTION_FINALIZE_CANDIDATELIST_AND_INPUT:
@@ -171,10 +175,17 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         clearComposition();
         break;
     }
-    case FUNCTION_TOGGLE_ENGLISH_CANDIDATES:
+    case FUNCTION_TOGGLE_ENGLISH_CANDIDATES: {
         shadow.temporaryJapanesePolicy = FanyImeTemporaryJapanese::ToggleEnglish(shadow.temporaryJapanesePolicy);
+        // Punctuation follows the mode, as the dispatch applies it (SyncPunctuationWithEnglishCandidates), so
+        // punctuation keys queued behind the toggle classify against the punctuation it selects.
+        shadow.punctuationOpen =
+            Global::ResolveFollowedPunctuationOpen(
+                shadow.imeOpen, (shadow.temporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0) !=
+            FALSE;
         clearComposition();
         break;
+    }
     case FUNCTION_CANCEL:
         clearComposition();
         break;
@@ -219,6 +230,81 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
     case FUNCTION_PUNCTUATION:
     case FUNCTION_DOUBLE_SINGLE_BYTE:
         clearComposition();
+        break;
+    case FUNCTION_SERVER_CANDIDATE_KEY:
+        if (Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) && !shadow.japaneseMode)
+        {
+            if (code == VK_RETURN || FanyImeZhuyin::LookupShiftPunctuationWide(wch) != L'\0')
+            {
+                clearComposition();
+            }
+            else if (code == VK_ESCAPE)
+            {
+                if (shadow.zhuyinListOpen)
+                {
+                    shadow.zhuyinListOpen = false;
+                }
+                else
+                {
+                    clearComposition();
+                }
+            }
+            else if (code == VK_BACK)
+            {
+                if (shadow.zhuyinListOpen)
+                {
+                    shadow.zhuyinListOpen = false;
+                }
+                else
+                {
+                    // The Server deletes its own unit -- a whole syllable or a
+                    // segment -- so the buffer length after this key is
+                    // Server-owned, exactly like a segment edit. Do not guess
+                    // one character: drop the projection and let the next key
+                    // classify against the real state once the restore lands.
+                    shadow.projectionValid = false;
+                }
+            }
+            else if (shadow.zhuyinListOpen)
+            {
+                // Selection closes the list while keeping composition alive; navigation keys keep it open.
+                if (code == VK_SPACE || (code >= '1' && code <= '9') || (code >= VK_NUMPAD1 && code <= VK_NUMPAD9))
+                {
+                    shadow.zhuyinListOpen = false;
+                }
+            }
+            else if (code == VK_DOWN)
+            {
+                shadow.zhuyinListOpen = true;
+            }
+            else if (code == VK_SPACE)
+            {
+                // Space after an already-toned syllable opens the candidate list; otherwise it is tone 1.
+                const bool afterTone =
+                    !shadow.rawInput.empty() && shadow.rawInput.back() <= 0x7Fu &&
+                    FanyImeZhuyin::LookupToneMark(static_cast<char>(shadow.rawInput.back())) != nullptr;
+                if (afterTone)
+                {
+                    shadow.zhuyinListOpen = true;
+                }
+                else if (shadow.rawInput.size() < MAX_PINYIN_LENGTH)
+                {
+                    shadow.rawInput.push_back(L' ');
+                    shadow.caret = shadow.rawInput.size();
+                    shadow.inputLength = shadow.rawInput.size();
+                }
+            }
+            else if (!FanyImeZhuyin::IsNumpadKey(code) &&
+                     (FanyImeZhuyin::IsAsciiLower(wch) || FanyImeZhuyin::IsDachenSymbol(wch)) &&
+                     shadow.rawInput.size() < MAX_PINYIN_LENGTH)
+            {
+                // Tone keys extend the spelling. Held keys (Shift+letter, numpad, ...) leave the
+                // composition unchanged, so they never reach this branch's push.
+                shadow.rawInput.push_back(wch);
+                shadow.caret = shadow.rawInput.size();
+                shadow.inputLength = shadow.rawInput.size();
+            }
+        }
         break;
     default:
         break;
@@ -334,9 +420,10 @@ void CMetasequoiaIME::_EnsureDeferredKeyProjection()
     // letter extends the same raw input.  Only an explicit/original candidate
     // list makes the next input a finalize-and-start-new boundary.
     _deferredProjectedCandidateActive = _candidateMode == CANDIDATE_ORIGINAL;
+    _deferredProjectedZhuyinListOpen = Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed);
 }
 
-void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keyState, WCHAR wch)
+void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keyState, WCHAR wch, UINT code)
 {
     _EnsureDeferredKeyProjection();
     DeferredShadowState shadow;
@@ -349,7 +436,12 @@ void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keySta
     shadow.rawInput = _deferredProjectedRawInput;
     shadow.caret = _deferredProjectedCaret;
     shadow.candidateActive = _deferredProjectedCandidateActive;
-    ApplyDeferredKeyState(shadow, keyState, wch);
+    shadow.zhuyinListOpen = _deferredProjectedZhuyinListOpen;
+    if (keyState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES)
+    {
+        FanyUtils::RefreshPunctuationLockFromConfig();
+    }
+    ApplyDeferredKeyState(shadow, keyState, wch, code);
     if (keyState.Function == FUNCTION_CANCEL && !GlobalIme::word_for_creating_word.empty())
     {
         // Esc inside a creating word may keep the selected word alive
@@ -369,6 +461,7 @@ void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keySta
         _deferredProjectedRawInput.clear();
         _deferredProjectedCaret = 0;
         _deferredProjectedCandidateActive = false;
+        _deferredProjectedZhuyinListOpen = false;
         return;
     }
     _deferredProjectedImeOpen = shadow.imeOpen;
@@ -379,6 +472,7 @@ void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keySta
     _deferredProjectedRawInput = std::move(shadow.rawInput);
     _deferredProjectedCaret = shadow.caret;
     _deferredProjectedCandidateActive = shadow.candidateActive;
+    _deferredProjectedZhuyinListOpen = shadow.zhuyinListOpen;
 
     if (keyState.Function == FUNCTION_BACKSPACE && shadow.inputLength == 0)
     {
@@ -408,6 +502,7 @@ void CMetasequoiaIME::_ApplyDeferredPreservedKeyProjection(REFGUID preservedKey)
         _deferredProjectedRawInput.clear();
         _deferredProjectedCaret = 0;
         _deferredProjectedCandidateActive = false;
+        _deferredProjectedZhuyinListOpen = false;
         break;
     case CCompositionProcessorEngine::PreservedKeyAction::ToggleDoubleSingleByteMode:
         _deferredProjectedDoubleSingleByteOpen = !_deferredProjectedDoubleSingleByteOpen;
@@ -515,6 +610,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         shadow.rawInput = _deferredProjectedRawInput;
         shadow.caret = _deferredProjectedCaret;
         shadow.candidateActive = _deferredProjectedCandidateActive;
+        shadow.zhuyinListOpen = _deferredProjectedZhuyinListOpen;
     }
     else
     {
@@ -534,6 +630,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         shadow.caret =
             min(static_cast<size_t>(_pCompositionProcessorEngine->GetCaretPosition()), shadow.rawInput.size());
         shadow.candidateActive = _candidateMode == CANDIDATE_ORIGINAL;
+        shadow.zhuyinListOpen = Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed);
     }
 
     // Settings can change while keys wait. Keep the projected English toggle, but
@@ -574,6 +671,41 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
             *classifiedCode, *classifiedWch, shadow.rawInput.data(), shadow.rawInput.size(), shadow.caret))
     {
         return setKeyState(CATEGORY_COMPOSING, FUNCTION_SERVER_COMPOSITION_REWRITE);
+    }
+
+    if (shadow.imeOpen && !shadow.japaneseMode && Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed))
+    {
+        const bool zhuyinComposing =
+            shadow.inputLength != 0 || shadow.candidateActive ||
+            (!_deferredKeyProjectionValid && (_IsComposing() != FALSE || _candidateMode != CANDIDATE_NONE));
+        const FanyImeZhuyin::KeyContext zhuyinCtx{
+            /*zhuyin_active=*/true, zhuyinComposing,
+            shadow.zhuyinListOpen,  (GetKeyState(VK_CAPITAL) & 0x0001) != 0,
+            capturedModifiers,
+        };
+        const auto action =
+            FanyImeZhuyin::ClassifyKey(*classifiedCode, static_cast<uint32_t>(*classifiedWch), zhuyinCtx);
+        switch (action)
+        {
+        case FanyImeZhuyin::KeyAction::Input:
+            return setKeyState(CATEGORY_COMPOSING, FUNCTION_INPUT);
+        case FanyImeZhuyin::KeyAction::ToneOrSpace:
+        case FanyImeZhuyin::KeyAction::SelectByNumber:
+        case FanyImeZhuyin::KeyAction::CommitEnter:
+        case FanyImeZhuyin::KeyAction::OpenList:
+        case FanyImeZhuyin::KeyAction::NavigateList:
+        case FanyImeZhuyin::KeyAction::Backspace:
+        case FanyImeZhuyin::KeyAction::Escape:
+        case FanyImeZhuyin::KeyAction::Hold:
+            return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
+        case FanyImeZhuyin::KeyAction::ShiftPunctuation:
+            return zhuyinComposing ? setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY)
+                                   : setKeyState(CATEGORY_COMPOSING, FUNCTION_PUNCTUATION);
+        case FanyImeZhuyin::KeyAction::PassThrough:
+        default:
+            // Unclaimed keys under Zhuyin never fall through into Pinyin/punctuation rules.
+            return false;
+        }
     }
 
     _KEYSTROKE_STATE inputState = {};
@@ -861,7 +993,8 @@ bool CMetasequoiaIME::_QueueDeferredKeyDown(_In_ ITfContext *pContext, WPARAM wP
     _deferredKeyDowns.push_back(key);
     if (key.kind == DeferredKeyDown::Kind::KeyDown)
     {
-        _ApplyDeferredKeyProjection(key.keyState, translatedWch);
+        _ApplyDeferredKeyProjection(key.keyState, translatedWch,
+                                    VKeyFromVKPacketAndWchar(static_cast<UINT>(wParam), translatedWch));
     }
     else
     {
@@ -947,6 +1080,7 @@ void CMetasequoiaIME::_ClearDeferredKeyDowns()
     _deferredProjectedRawInput.clear();
     _deferredProjectedCaret = 0;
     _deferredProjectedCandidateActive = false;
+    _deferredProjectedZhuyinListOpen = false;
     _shiftHotkeyArmed = false;
     _ctrlHotkeyArmed = false;
     _backspaceHoldArmed = false;
@@ -963,6 +1097,7 @@ void CMetasequoiaIME::_ArmEmptyDeferredProjection()
     _deferredProjectedRawInput.clear();
     _deferredProjectedCaret = 0;
     _deferredProjectedCandidateActive = false;
+    _deferredProjectedZhuyinListOpen = false;
 }
 
 void CMetasequoiaIME::_ReleaseIdleDeferredProjection()
@@ -980,6 +1115,7 @@ void CMetasequoiaIME::_ReleaseIdleDeferredProjection()
     _deferredProjectedRawInput.clear();
     _deferredProjectedCaret = 0;
     _deferredProjectedCandidateActive = false;
+    _deferredProjectedZhuyinListOpen = false;
 }
 
 void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind)
@@ -1039,6 +1175,7 @@ void CMetasequoiaIME::_CompleteDeferredKeyReplay(uint64_t replayToken)
         _deferredProjectedRawInput.clear();
         _deferredProjectedCaret = 0;
         _deferredProjectedCandidateActive = false;
+        _deferredProjectedZhuyinListOpen = false;
     }
     _deferredKeyInFlight = {};
     _hasDeferredKeyInFlight = false;
@@ -1260,6 +1397,64 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
         _InvokeKeyHandler(key.context, static_cast<UINT>(key.wParam), key.translatedWch, static_cast<DWORD>(key.lParam),
                           offlineState, FANY_IME_NO_REQUEST_ID, {}, 0, 0, 0, replayToken);
         return;
+    }
+
+    if (Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+        !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && (key.modifiersDown & 0b00000110u) == 0 &&
+        key.keyState.Function != FUNCTION_TOGGLE_CHARACTER_SET &&
+        key.keyState.Function != FUNCTION_TOGGLE_ENGLISH_CANDIDATES &&
+        key.keyState.Function != FUNCTION_CYCLE_INPUT_MODE)
+    {
+        // Re-classify against LIVE composition & candidate-list state (just updated synchronously
+        // by the previous in-flight key's reply) so fast-typed sequences like `su3` + `Space` + `1`
+        // never misroute across list-open or composition-end boundaries.
+        const UINT liveCode = VKeyFromVKPacketAndWchar(static_cast<UINT>(key.wParam), key.translatedWch);
+        const bool liveComposing =
+            _IsComposing() != FALSE || _candidateMode != CANDIDATE_NONE ||
+            (_pCompositionProcessorEngine && _pCompositionProcessorEngine->GetVirtualKeyLength() > 0);
+        const FanyImeZhuyin::KeyContext liveCtx{
+            /*zhuyin_active=*/true,
+            liveComposing,
+            Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed),
+            (GetKeyState(VK_CAPITAL) & 0x0001) != 0,
+            key.modifiersDown,
+        };
+        const auto liveAction = FanyImeZhuyin::ClassifyKey(liveCode, static_cast<uint32_t>(key.translatedWch), liveCtx);
+        switch (liveAction)
+        {
+        case FanyImeZhuyin::KeyAction::Input:
+            key.keyState.Category = CATEGORY_COMPOSING;
+            key.keyState.Function = FUNCTION_INPUT;
+            break;
+        case FanyImeZhuyin::KeyAction::ToneOrSpace:
+        case FanyImeZhuyin::KeyAction::SelectByNumber:
+        case FanyImeZhuyin::KeyAction::CommitEnter:
+        case FanyImeZhuyin::KeyAction::OpenList:
+        case FanyImeZhuyin::KeyAction::NavigateList:
+        case FanyImeZhuyin::KeyAction::Backspace:
+        case FanyImeZhuyin::KeyAction::Escape:
+        case FanyImeZhuyin::KeyAction::Hold:
+            key.keyState.Category = CATEGORY_CANDIDATE;
+            key.keyState.Function = FUNCTION_SERVER_CANDIDATE_KEY;
+            break;
+        case FanyImeZhuyin::KeyAction::ShiftPunctuation:
+            key.keyState.Category = liveComposing ? CATEGORY_CANDIDATE : CATEGORY_COMPOSING;
+            key.keyState.Function = liveComposing ? FUNCTION_SERVER_CANDIDATE_KEY : FUNCTION_PUNCTUATION;
+            break;
+        case FanyImeZhuyin::KeyAction::PassThrough:
+        default:
+            // The key was claimed when it was queued (the composition looked alive then), so the
+            // application never saw it. A printable one is typed as literal text -- the `3` after a
+            // Backspace that emptied the composition -- instead of vanishing; other keys are dropped.
+            if (!liveComposing && key.translatedWch >= 0x20 && key.translatedWch != 0x7F)
+            {
+                key.keyState.Category = CATEGORY_COMPOSING;
+                key.keyState.Function = FUNCTION_PUNCTUATION;
+                break;
+            }
+            _CompleteDeferredKeyReplay(replayToken);
+            return;
+        }
     }
 
     const KeyDownDispatchResult result =

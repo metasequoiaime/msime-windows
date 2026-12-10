@@ -96,6 +96,34 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
         return handle_local_character(character);
     }
 
+    if (scheme() == SchemeType::Zhuyin)
+    {
+        // Zhuyin claims Dachen phonetic keys, tone keys, and Taiwan Shift punctuation directly
+        // without activating pinyin local modes (U/T/K/E/M/J/Y/R).
+        const bool shift_punct = FanyImeZhuyin::LookupShiftPunctuation(character) != nullptr;
+        const bool dachen_key = FanyImeZhuyin::LookupSymbol(character) != nullptr;
+        const bool tone_key = FanyImeZhuyin::LookupToneMark(character) != nullptr && has_composition();
+        if (!shift_punct && !dachen_key && !tone_key)
+        {
+            return {};
+        }
+        const std::string previous_preedit = preedit();
+        const auto uch = static_cast<unsigned char>(character);
+        const ImeKeyCode vk = character == ' ' ? ImeKey::Space : static_cast<ImeKeyCode>(std::toupper(uch));
+        engine_.handle_key(vk, shift_only ? FanyImeZhuyin::kModShift : 0, static_cast<ImeCharacter>(uch));
+        std::string committed = engine_.take_zhuyin_committed();
+        update_mixed_candidates();
+        if (!committed.empty())
+        {
+            online_requests_.invalidate();
+            return {true, std::move(committed), std::nullopt};
+        }
+        const bool handled = preedit() != previous_preedit || has_composition();
+        if (handled)
+            online_requests_.invalidate();
+        return {handled, std::nullopt, std::nullopt};
+    }
+
     if (shift_only && character == 'U' && local_mode_options_.radical && !has_composition() &&
         (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin))
     {
@@ -1354,7 +1382,8 @@ std::optional<std::string> InputSession::learn_candidate(std::size_t index)
         return std::nullopt;
     }
     if ((selected.source != CandidateSource::Database && selected.source != CandidateSource::UserDatabase) ||
-        engine_.current_scheme_type() == SchemeType::JapaneseRomaji)
+        engine_.current_scheme_type() == SchemeType::JapaneseRomaji ||
+        engine_.current_scheme_type() == SchemeType::Zhuyin)
     {
         return std::nullopt;
     }
@@ -1372,7 +1401,7 @@ KeyResult InputSession::pin_candidate(std::size_t index)
         return {};
     if (source != CandidateSource::EnglishDictionary &&
         ((source != CandidateSource::Database && source != CandidateSource::UserDatabase) ||
-         scheme() == SchemeType::JapaneseRomaji))
+         scheme() == SchemeType::JapaneseRomaji || scheme() == SchemeType::Zhuyin))
         return {};
 
     // Manual pinning is independent of automatic learning preferences and never selects text.

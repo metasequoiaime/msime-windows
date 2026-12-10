@@ -75,8 +75,9 @@ bool PointInRoundedRect(const RectF &rect, float radius, const PointF &point)
     return (dx * dx + dy * dy) <= (clampedRadius * clampedRadius);
 }
 
-SizeF MeasureText(IDWriteFactory *factory, const std::wstring &text, float fontSize, bool bold, float maxWidth)
+SizeF MeasureText(IDWriteFactory *factory, const std::wstring &rawText, float fontSize, bool bold, float maxWidth)
 {
+    const std::wstring text = DisplayText(rawText);
     if (!factory)
     {
         return {maxWidth, std::ceil(fontSize * 1.5f)};
@@ -214,8 +215,9 @@ ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const 
         formatCache.push_back(std::move(entry));
     }
 
-    if (FAILED(factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format.Get(), width, height,
-                                         layout.GetAddressOf())))
+    const std::wstring displayText = DisplayText(text);
+    if (FAILED(factory->CreateTextLayout(displayText.c_str(), static_cast<UINT32>(displayText.size()), format.Get(),
+                                         width, height, layout.GetAddressOf())))
     {
         layout.Reset();
     }
@@ -268,7 +270,8 @@ void DrawLabel(DeviceResources &deviceResources, const std::wstring &text, float
         return;
     }
 
-    target->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()), format,
+    const std::wstring displayText = DisplayText(text);
+    target->DrawTextW(displayText.c_str(), static_cast<UINT32>(displayText.size()), format,
                       D2D1::RectF(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height), brush);
 }
 } // namespace controls_detail

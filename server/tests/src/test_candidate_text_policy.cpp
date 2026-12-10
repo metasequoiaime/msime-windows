@@ -102,6 +102,21 @@ TEST_CASE(candidate_text_policy_never_converts_japanese_candidates)
     }
 }
 
+TEST_CASE(candidate_text_policy_never_converts_zhuyin_candidates)
+{
+    for (const bool traditional : {kTraditional, kSimplified})
+    {
+        for (const bool radical : {kRadicalCandidateList, kOtherCandidateList})
+        {
+            REQUIRE(!FanyImeIpc::ShouldConvertCandidateTextToTraditional(traditional, SchemeType::Zhuyin, radical));
+            REQUIRE(!FanyImeIpc::ShouldConvertCandidateTextToTraditional(traditional, kChineseScheme, radical,
+                                                                         /*zhuyin_scheme=*/true));
+        }
+    }
+    REQUIRE(!FanyImeIpc::CandidateListFollowsCharacterSet(SchemeType::Zhuyin, kOtherCandidateList, false));
+    REQUIRE(FanyImeIpc::CandidateListFollowsCharacterSet(SchemeType::Quanpin, kOtherCandidateList, false));
+}
+
 // 切换字形后要不要换写法：只有中文方案下、不是 U 模式拆字列表、也不在英文状态时，列表才随字形变。
 TEST_CASE(candidate_text_policy_rebuilds_only_lists_that_follow_the_character_set)
 {

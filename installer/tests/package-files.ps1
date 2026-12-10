@@ -54,6 +54,9 @@ try {
     Write-Fixture 'skins/unverified/skin.toml' "schema_version = 1`nid = `"unverified`"`n[license]`nassets = `"UNVERIFIED-DEMO-ONLY`"`n"
     Write-Fixture 'server/assets/tables/pinyin.txt' 'xing'
     Write-Fixture 'MetasequoiaImeDict/out/dictionary-manifest.json' '{"manifest_version":1}'
+    # 注音词库只有本地构建的词库带；有就原样进 app_data，名单（IsShippedAppDataItem）也要跟上。
+    Write-Fixture 'MetasequoiaImeDict/out/msime-zhuyin.db' 'zhuyin'
+    Write-Fixture 'MetasequoiaImeDict/out/msime-libchewing_data_LICENSE.txt' 'license'
     # 词库以文本源进包，导出脚本要读真正的 SQLite 文件和 MSJPDT1 模型，所以这几个夹具得是真的。
     Copy-Item (Join-Path $PSScriptRoot '../../scripts/pack-dictionary-source.py') (New-Item -ItemType Directory -Force -Path (Join-Path $fixture 'scripts'))
     python -c @'
@@ -83,6 +86,7 @@ strings = "あ亜".encode()
                          'app_data/dictionary-manifest.json',
                          'app_data/dict_pinyin.dat',
                          'app_data/sentence-model.safetensors', 'app_data/chinese-ime-lm-NOTICE.md',
+                         'app_data/msime-zhuyin.db', 'app_data/msime-libchewing_data_LICENSE.txt',
                          'tsf_dll/32/MetasequoiaImeTsf.dll', 'tsf_dll/32/MetasequoiaImeTsf.pdb',
                          'tsf_dll/64/MetasequoiaImeTsf.dll', 'tsf_dll/64/MetasequoiaImeTsf.pdb',
                          'server_exe/MetasequoiaImeServer.pdb',

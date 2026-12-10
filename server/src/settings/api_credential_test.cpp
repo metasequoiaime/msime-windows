@@ -215,8 +215,13 @@ ApiCredentialTest::Result TestChatOnce(const std::string &provider, const ApiCre
             return {true, "连接成功，选择器已返回有效的候选选择。"};
         return {false, "选择器未返回有效选择，请检查地址、Token、模型名和网络。"};
     }
-    if (AiAssistant::ProviderUsesToken(provider) && !CloudTranslation::IsUsableSecret(request_token))
-        return {false, "请先填写有效的 API Key。"};
+    if (AiAssistant::ProviderRequiresToken(provider))
+    {
+        if (!CloudTranslation::IsUsableSecret(request_token))
+            return {false, "请先填写有效的 API Key。"};
+    }
+    else if (!request_token.empty() && !CloudTranslation::IsUsableSecret(request_token))
+        return {false, "Token 格式不对。"};
     if (!IsHttpEndpoint(endpoint))
         return {false, "请填写以 http:// 或 https:// 开头的完整接口地址。"};
     if (model.empty())
@@ -238,7 +243,7 @@ ApiCredentialTest::Result TestChatOnce(const std::string &provider, const ApiCre
         if (reply.candidate.empty())
             return {false, "连接成功，但回复格式不对：" + AiAssistant::detail::DescribeReplyFailure(reply)};
     }
-    return {true, "连接成功，API Key 和模型配置有效。"};
+    return {true, request_token.empty() ? "连接成功，接口与模型配置有效。" : "连接成功，API Key 和模型配置有效。"};
 }
 
 ApiCredentialTest::Result TestPolish(const ApiCredentialTest::Request &request)
@@ -298,7 +303,8 @@ ApiCredentialTest::Result TestTranslationOnce(const ApiCredentialTest::Request &
     {
         if (config.provider == "jev")
             return {false, "Jev 只能从已有候选中挑选，不能用于翻译；请在「整句与云候选」页换成生成式服务商。"};
-        return {false, "请先在「整句与云候选」页面填写有效的接口地址、Token（Ollama 不需要）和模型。"};
+        return {false,
+                "请先在「整句与云候选」页面填写有效的接口地址、Token（Ollama 不需要，自定义接口可留空）和模型。"};
     }
     std::string failure;
     const auto translated = AiTranslation::TextTranslateBatch(config, {"测试"}, "zh", "en", &failure);
@@ -482,8 +488,13 @@ ModelListResult FetchModels(const Request &request)
     const std::string provider = Value(request, "provider");
     const std::string token = AiAssistant::RequestToken(provider, Value(request, "token"));
     const std::string endpoint = Value(request, "endpoint");
-    if (AiAssistant::ProviderUsesToken(provider) && !CloudTranslation::IsUsableSecret(token))
+    const bool ai_assistant = request.service == "ai.assistant";
+    const bool key_required =
+        ai_assistant ? AiAssistant::ProviderRequiresToken(provider) : AiAssistant::ProviderUsesToken(provider);
+    if (key_required && !CloudTranslation::IsUsableSecret(token))
         return {false, "请先填写有效的 API Key。", {}};
+    if (ai_assistant && !token.empty() && !CloudTranslation::IsUsableSecret(token))
+        return {false, "Token 格式不对。", {}};
     if (!IsHttpEndpoint(endpoint))
         return {false, "请先填写以 http:// 或 https:// 开头的接口地址。", {}};
 

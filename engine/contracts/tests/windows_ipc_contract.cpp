@@ -61,6 +61,10 @@ int main()
     CHECK(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged == 36);
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
+    CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
+    CHECK(FanyImeWorkerReplyType::ZhuyinSchemeChanged == 46);
+    CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
+    CHECK(FanyImeWorkerReplyType::DateTimeModeChanged == 48);
     CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::DateTimeModeChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
@@ -273,7 +277,13 @@ int main()
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::DirectHelpcodeEndTriggerChanged == 41);
     CHECK(FanyImeWorkerReplyType::CancelComposition == 42);
+    CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
     CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
+    CHECK(FanyImeWorkerReplyType::ZhuyinSchemeChanged == 46);
+    CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
+    // 45 是已撤掉的 UiLanguageChanged，不复用；日期时间模式的同步排在注音之后。
+    CHECK(FanyImeWorkerReplyType::DateTimeModeChanged == 48);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::DateTimeModeChanged);
     // PagingHelpcodeKeysChanged 的载荷：五组翻页键各一位，一个字符 '0'..'O'。
     CHECK(FanyImePagingHelpcode::PayloadFor<wchar_t>(0) == L'0' &&
           FanyImePagingHelpcode::PayloadFor<wchar_t>(FanyImePagingHelpcode::kAllGroups) == L'O');
@@ -299,8 +309,6 @@ int main()
         CHECK(!backspace_at(L"ulpb|") && !backspace_at(L"ulpb|xyz") && !backspace_at(L"ulpbxy") &&
               !FanyImePagingHelpcode::IsHelpcodeBackspaceAt(L"ulpb|x", 6, 5));
     }
-    CHECK(FanyImeWorkerReplyType::DateTimeModeChanged == 45);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::DateTimeModeChanged);
     // EnumerationCommaKeysChanged 的载荷：\ 和 / 各一位，两个都没勾按只有 \ 发。
     CHECK(FanyImeEnumerationComma::PayloadFor(true, false) == L'1' &&
           FanyImeEnumerationComma::PayloadFor(false, true) == L'2' &&

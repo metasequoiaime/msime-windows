@@ -270,6 +270,10 @@ class InputSession
     // letters. In mixed input the appended pinyin candidates do not count; only the code's own rows
     // make it complete. See wubi_unique_four_code for the uniqueness part.
     bool wubi_four_code_is_complete() const;
+    bool zhuyin_list_open() const;
+    std::string zhuyin_converted_text() const;
+    std::string take_zhuyin_committed();
+    bool select_zhuyin_candidate(std::size_t index);
     bool has_active_helpcode() const;
 
     void set_pinyin_sequence(const std::string &pinyin_sequence);

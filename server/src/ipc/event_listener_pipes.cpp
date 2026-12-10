@@ -913,6 +913,11 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
             SendToTsfWorkerThreadClientViaNamedpipe(hello.client_id,
                                                     Global::DataFromServerMsgTypeToTsfWorkerThread::InputModeChanged,
                                                     GetActiveInputMode() == "japanese" ? L"1" : L"0");
+            SendToTsfWorkerThreadClientViaNamedpipe(
+                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::ZhuyinSchemeChanged,
+                GetConfiguredActiveInputScheme() == SchemeType::Zhuyin ? L"1" : L"0");
+            SendToTsfWorkerThreadClientViaNamedpipe(
+                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::ZhuyinCandidateListOpenChanged, L"0");
             SendToTsfWorkerThreadClientViaNamedpipe(hello.client_id,
                                                     FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged,
                                                     FanyNamedPipe::TemporaryJapanesePolicyPayload());

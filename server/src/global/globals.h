@@ -379,7 +379,8 @@ struct CandidateUiState
     bool is_num_out_of_range = false;
     // 用户开始选词后保持候选顺序，直到输入变化后重新建立候选列表。
     bool selection_started = false;
-    // 横排固定宽度时，一页实际放得下几个由界面按真实字形量出来回报（note_page_fit）。fitted_counts[i]
+    // 横排固定宽度一行放不下、或字号太大一页高过窗口上限时，一页实际放得下几个由界面按真实字形
+    // 量出来回报（note_page_fit）。fitted_counts[i]
     // 是第 i 页量出来的个数，0 表示还没量过、按 page_size 算；没有任何回报时分页与等长分页完全一样。
     // 每页起点由前面各页的个数累加，换一批候选（set_items）或版式变了（reset_page_fit）就清空。
     std::vector<int> fitted_counts;

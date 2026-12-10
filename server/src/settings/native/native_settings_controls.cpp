@@ -404,10 +404,11 @@ IDWriteTextLayout *TextLayout::Get(float maxWidth)
         return layout_.Get();
     layout_.Reset();
     width_ = width;
+    const std::wstring shown = msimeui::DisplayText(text_);
     IDWriteTextFormat *format = GetFormat(FamilyOf(style_), style_.size, style_.weight);
     IDWriteFactory *factory = DWriteFactory();
     if (!format || !factory ||
-        FAILED(factory->CreateTextLayout(text_.c_str(), static_cast<UINT32>(text_.size()), format, width, kUnbounded,
+        FAILED(factory->CreateTextLayout(shown.c_str(), static_cast<UINT32>(shown.size()), format, width, kUnbounded,
                                          layout_.GetAddressOf())))
         return nullptr;
     layout_->SetWordWrapping(style_.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -417,7 +418,7 @@ IDWriteTextLayout *TextLayout::Get(float maxWidth)
         ComPtr<IDWriteTextLayout1> layout1;
         if (SUCCEEDED(layout_.As(&layout1)))
             layout1->SetCharacterSpacing(0.0f, style_.letterSpacing, 0.0f,
-                                         DWRITE_TEXT_RANGE{0, static_cast<UINT32>(text_.size())});
+                                         DWRITE_TEXT_RANGE{0, static_cast<UINT32>(shown.size())});
     }
     // CSS `text-spacing-trim: normal` (trim-adjacent), which Chrome applies: a full-width
     // closing mark followed by another punctuation mark loses the blank half after it, and
@@ -431,16 +432,16 @@ IDWriteTextLayout *TextLayout::Get(float maxWidth)
         ComPtr<IDWriteTextLayout1> layout1;
         const float half = style_.size * 0.5f;
         const bool spacing = SUCCEEDED(layout_.As(&layout1));
-        for (size_t i = 0; spacing && i < text_.size(); ++i)
+        for (size_t i = 0; spacing && i < shown.size(); ++i)
         {
-            const wchar_t c = text_[i];
+            const wchar_t c = shown[i];
             float leading = 0.0f;
             float trailing = style_.letterSpacing;
             // Only closing brackets carry their blank on the end; 、。， already sit left.
-            if (isClosing(c) && i + 1 < text_.size() && (isClosing(text_[i + 1]) || isOpening(text_[i + 1])) &&
+            if (isClosing(c) && i + 1 < shown.size() && (isClosing(shown[i + 1]) || isOpening(shown[i + 1])) &&
                 kClosing.find(c) >= 8)
                 trailing -= half;
-            if (isOpening(c) && i > 0 && (isClosing(text_[i - 1]) || isOpening(text_[i - 1])))
+            if (isOpening(c) && i > 0 && (isClosing(shown[i - 1]) || isOpening(shown[i - 1])))
                 leading -= half;
             if (leading != 0.0f || trailing != style_.letterSpacing)
                 layout1->SetCharacterSpacing(leading, trailing, 0.0f, DWRITE_TEXT_RANGE{static_cast<UINT32>(i), 1});

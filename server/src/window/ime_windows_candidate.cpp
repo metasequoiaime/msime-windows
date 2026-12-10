@@ -636,6 +636,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const bool previous_fixed_width = GetConfiguredCandidateWindowFixedWidth();
             const double previous_fixed_width_ratio = GetConfiguredCandidateWindowFixedWidthRatio();
             const bool previous_fixed_height = GetConfiguredCandidateWindowFixedHeight();
+            const double previous_fixed_height_ratio = GetConfiguredCandidateWindowFixedHeightRatio();
             const bool previous_floating_toolbar = GetConfiguredFloatingToolbarEnabled();
             const bool previous_caret_state_indicator = GetConfiguredCaretStateIndicatorEnabled();
             const FloatingToolbarItemsConfig previous_floating_toolbar_items = GetConfiguredFloatingToolbarItems();
@@ -730,6 +731,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                      previous_fixed_width != GetConfiguredCandidateWindowFixedWidth() ||
                      previous_fixed_width_ratio != GetConfiguredCandidateWindowFixedWidthRatio() ||
                      previous_fixed_height != GetConfiguredCandidateWindowFixedHeight() ||
+                     previous_fixed_height_ratio != GetConfiguredCandidateWindowFixedHeightRatio() ||
                      previous_candidate_skin != GetConfiguredCandidateSkin() ||
                      previous_theme_mode != GetConfiguredThemeMode() ||
                      previous_theme_cand != GetConfiguredThemeCand() || previous_font != GetConfiguredCandidateFont() ||

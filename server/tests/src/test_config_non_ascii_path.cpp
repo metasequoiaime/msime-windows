@@ -4,6 +4,8 @@
 #include "config/credential_protection.h"
 #include "config/ime_config.h"
 #include "global/globals.h"
+#include "ai/ai_candidate_position.h"
+#include "ipc/candidate_selection_policy.h"
 
 #include <windows.h>
 
@@ -13,6 +15,7 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace
 {
@@ -1571,6 +1574,59 @@ TEST_CASE(statistics_retention_defaults_forever_and_round_trips)
     fs::remove_all(unique_root, ec);
 }
 
+// 竖排固定高度的屏幕比例：两份模板都带这个键（否则升级合并时用户调过的高度会被丢弃），
+// 缺键和越界回退到默认，setter 拒绝越界、按千分之一精度落盘并在重读后保持。
+TEST_CASE(candidate_window_fixed_height_ratio_defaults_validates_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path installed_path(MSIME_DEFAULT_CONFIG_PATH);
+    const fs::path working_path =
+        installed_path.parent_path().parent_path().parent_path() / "server/assets/config/config.toml";
+    for (const fs::path &path : {installed_path, working_path})
+    {
+        std::ifstream input(path, std::ios::binary);
+        REQUIRE(static_cast<bool>(input));
+        const std::string text((std::istreambuf_iterator<char>(input)), {});
+        const auto parsed = toml::parse(text);
+        REQUIRE(parsed["appearance"]["candidate_window_fixed_height_ratio"].value<double>().has_value());
+        REQUIRE(parsed["appearance"]["candidate_window_fixed_height_ratio"].value_or(0.0) ==
+                kCandidateWindowFixedHeightRatioDefault);
+    }
+
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+        InitImeConfig();
+        REQUIRE(GetConfiguredCandidateWindowFixedHeightRatio() == kCandidateWindowFixedHeightRatioDefault);
+
+        WriteText(data_dir / L"config.toml", "[appearance]\ncandidate_window_fixed_height = true\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredCandidateWindowFixedHeightRatio() == kCandidateWindowFixedHeightRatioDefault);
+
+        WriteText(data_dir / L"config.toml", "[appearance]\ncandidate_window_fixed_height_ratio = 0.9\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredCandidateWindowFixedHeightRatio() == kCandidateWindowFixedHeightRatioDefault);
+
+        const std::string before_invalid_set = ReadText(data_dir / L"config.toml");
+        REQUIRE(!SetConfiguredCandidateWindowFixedHeightRatio(0.1));
+        REQUIRE(!SetConfiguredCandidateWindowFixedHeightRatio(0.8));
+        REQUIRE_EQ(ReadText(data_dir / L"config.toml"), before_invalid_set);
+
+        // 滑块拖出来的浮点尾巴只存千分之一精度。
+        REQUIRE(SetConfiguredCandidateWindowFixedHeightRatio(0.4251));
+        REQUIRE(ReadText(data_dir / L"config.toml").find("candidate_window_fixed_height_ratio = 0.425") !=
+                std::string::npos);
+        InitImeConfig();
+        REQUIRE(GetConfiguredCandidateWindowFixedHeightRatio() == 0.425);
+    }
+    fs::remove_all(unique_root, ec);
+}
+
 // 设置窗口驻留时长：出厂模板必须带这个键（否则升级合并时用户的选择会被丢弃），
 // 缺键和非法值回退到 off（关闭即退出），合法值能落盘并在重读后保持。
 TEST_CASE(settings_window_linger_defaults_off_and_round_trips)
@@ -1624,6 +1680,46 @@ TEST_CASE(settings_window_linger_defaults_off_and_round_trips)
 }
 
 // 设置窗口启动动画：出厂模板必须带这个键（否则升级合并时用户的选择会被丢弃），
+// 设置窗口繁体显示：出厂模板里有这个键且默认关闭，打开后能落盘并在重读后保持。
+TEST_CASE(settings_traditional_defaults_off_and_round_trips)
+{
+    {
+        std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+        REQUIRE(static_cast<bool>(input));
+        const std::string installed((std::istreambuf_iterator<char>(input)), {});
+        const auto parsed = toml::parse(installed);
+        REQUIRE(parsed["appearance"]["settings_traditional"].is_boolean());
+        REQUIRE(!parsed["appearance"]["settings_traditional"].value_or(true));
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredSettingsTraditional());
+
+        REQUIRE(SetConfiguredSettingsTraditional(true));
+        REQUIRE(GetConfiguredSettingsTraditional());
+        InitImeConfig();
+        REQUIRE(GetConfiguredSettingsTraditional());
+
+        REQUIRE(SetConfiguredSettingsTraditional(false));
+        InitImeConfig();
+        REQUIRE(!GetConfiguredSettingsTraditional());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 // 缺键时默认开启，关闭后能落盘并在重读后保持。
 TEST_CASE(settings_launch_animation_defaults_on_and_round_trips)
 {
@@ -1726,6 +1822,140 @@ TEST_CASE(floating_toolbar_auto_hide_defaults_and_round_trips)
             REQUIRE(GetConfiguredFloatingToolbarAutoHide());
             REQUIRE_EQ(GetConfiguredFloatingToolbarAutoHideDelay(), seconds);
         }
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+// 悬浮工具栏位置（#1418）：两个模板都带空数组（没有记录 = 右下角默认位置），拖动后写入的
+// [x, y] 重启能读回来，负坐标（主屏左侧或上方的副屏）也照样保存；格式不对的值一律当作没有记录。
+TEST_CASE(floating_toolbar_position_defaults_empty_and_round_trips)
+{
+    {
+        std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+        REQUIRE(static_cast<bool>(input));
+        const std::string installed((std::istreambuf_iterator<char>(input)), {});
+        const auto working_path =
+            std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+            "server/assets/config/config.toml";
+        std::ifstream development(working_path, std::ios::binary);
+        REQUIRE(static_cast<bool>(development));
+        const std::string working((std::istreambuf_iterator<char>(development)), {});
+        for (const std::string *text : {&installed, &working})
+        {
+            const auto parsed = toml::parse(*text);
+            const toml::array *position = parsed["general"]["floating_toolbar_position"].as_array();
+            REQUIRE(position != nullptr);
+            REQUIRE(position->empty());
+        }
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        int x = 0;
+        int y = 0;
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarPosition(x, y));
+
+        for (const auto &[saved_x, saved_y] : {std::pair{1650, 980}, std::pair{-1720, -300}})
+        {
+            REQUIRE(SetConfiguredFloatingToolbarPosition(saved_x, saved_y));
+            InitImeConfig();
+            REQUIRE(GetConfiguredFloatingToolbarPosition(x, y));
+            REQUIRE_EQ(x, saved_x);
+            REQUIRE_EQ(y, saved_y);
+        }
+
+        for (const char *malformed :
+             {"[]", "[1]", "[1, 2, 3]", "[1, \"2\"]", "[1.5, 2]", "\"1,2\"", "[99999999999, 2]"})
+        {
+            WriteText(data_dir / L"config.toml",
+                      std::string("[general]\nfloating_toolbar_position = ") + malformed + "\n");
+            InitImeConfig();
+            REQUIRE(!GetConfiguredFloatingToolbarPosition(x, y));
+        }
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(floating_toolbar_handwriting_defaults_off_in_both_templates)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto working_path =
+        std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+        "server/assets/config/config.toml";
+    std::ifstream development(working_path, std::ios::binary);
+    REQUIRE(static_cast<bool>(development));
+    const std::string working((std::istreambuf_iterator<char>(development)), {});
+    for (const std::string *text : {&installed, &working})
+    {
+        const auto parsed = toml::parse(*text);
+        REQUIRE(!parsed["general"]["floating_toolbar_handwriting"].value_or(true));
+    }
+}
+
+TEST_CASE(floating_toolbar_handwriting_item_defaults_off_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        WriteText(data_dir / L"config.toml", "[general]\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarItems().handwriting);
+
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("screen_keyboard", true));
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("settings", false));
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("handwriting", true));
+        REQUIRE(GetConfiguredFloatingToolbarItems().handwriting);
+        REQUIRE(toml::parse(ReadText(data_dir / L"config.toml"))["general"]["floating_toolbar_handwriting"].value_or(
+            false));
+
+        InitImeConfig();
+        REQUIRE(GetConfiguredFloatingToolbarItems().handwriting);
+        REQUIRE(GetConfiguredFloatingToolbarItems().screen_keyboard);
+        REQUIRE(!GetConfiguredFloatingToolbarItems().settings);
+        REQUIRE(GetConfiguredFloatingToolbarItems().fullwidth);
+        REQUIRE(GetConfiguredFloatingToolbarItems().punctuation);
+        REQUIRE(GetConfiguredFloatingToolbarItems().character_set);
+        REQUIRE(GetConfiguredFloatingToolbarItems().emoji);
+
+        REQUIRE(SetConfiguredFloatingToolbarItemEnabled("handwriting", false));
+        REQUIRE(!toml::parse(ReadText(data_dir / L"config.toml"))["general"]["floating_toolbar_handwriting"].value_or(
+            true));
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarItems().handwriting);
+        REQUIRE(GetConfiguredFloatingToolbarItems().screen_keyboard);
+        REQUIRE(!GetConfiguredFloatingToolbarItems().settings);
+
+        WriteText(data_dir / L"config.toml", "[general]\nfloating_toolbar_handwriting = true\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredFloatingToolbarItems().handwriting);
+
+        WriteText(data_dir / L"config.toml", "[general]\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFloatingToolbarItems().handwriting);
     }
 
     fs::remove_all(unique_root, ec);
@@ -1848,6 +2078,79 @@ TEST_CASE(credentials_are_stored_encrypted_and_plaintext_is_migrated)
         WriteText(config_path, text);
         InitImeConfig();
         REQUIRE(GetConfiguredTencentTmt().secret_key.empty());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(ai_candidate_position_defaults_validates_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"ai-candidate-position";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[ai_assistant]\nenabled = true\n");
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string("page_end"));
+        for (const std::string value : {"\"bogus\"", "\"Second\"", "\"\"", "3"})
+        {
+            WriteText(config_path, "[ai_assistant]\ncandidate_position = " + value + "\n");
+            InitImeConfig();
+            REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string("page_end"));
+        }
+        const auto before_invalid_set = ReadText(config_path);
+        REQUIRE(!SetConfiguredAiAssistantString("candidate_position", "bogus"));
+        REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string("page_end"));
+        REQUIRE_EQ(ReadText(config_path), before_invalid_set);
+        for (const char *value : {"second", "page_end"})
+        {
+            REQUIRE(SetConfiguredAiAssistantString("candidate_position", value));
+            REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string(value));
+            REQUIRE_EQ(toml::parse(ReadText(config_path))["ai_assistant"]["candidate_position"].value_or(std::string()),
+                       std::string(value));
+            InitImeConfig();
+            REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string(value));
+        }
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(english_placement_takes_the_ai_position_and_page_settings_from_config)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"english-placement-settings";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        for (const std::string value : {"page_end", "second"})
+        {
+            WriteText(config_path, "[ai_assistant]\ncandidate_position = \"" + value +
+                                       "\"\n[general]\ncn_en_mixed_input_first_page_count = 2\n");
+            InitImeConfig();
+            const auto placement = FanyImeIpc::EnglishPlacementFromSettings(
+                GetConfiguredAiAssistant().candidate_position, GetConfiguredCandidatePageSize(),
+                GetConfiguredEnglishMixedInputFirstPageCount());
+            const auto expected =
+                value == "page_end" ? AiAssistant::CandidatePosition::PageEnd : AiAssistant::CandidatePosition::Second;
+            REQUIRE(placement.ai_position == expected);
+            REQUIRE_EQ(placement.first_page_count, size_t{2});
+            REQUIRE_EQ(placement.page_size,
+                       static_cast<size_t>((std::max)(GetConfiguredCandidatePageSize() - 1, 1)) + 1);
+        }
     }
 
     fs::remove_all(unique_root, ec);

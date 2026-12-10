@@ -166,6 +166,11 @@ class ExportRow : public msimeui::Container
     float minHeight_ = 62.0f;
     bool topBorder_ = true;
 };
+
+// 种子词库工具栏：控件统一高度（与 .dict-button 的 34 一致）和控件间距。
+constexpr float kSeedControlHeight = 34.0f;
+constexpr float kSeedGap = 8.0f;
+
 class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionaryManager>
 {
   public:
@@ -173,8 +178,10 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         : context_(context), entries_(std::move(entries))
     {
         Dropdown::Options options;
-        options.minWidth = 280.0f;
+        options.minWidth = 200.0f;
         options.menuAlignLeft = true;
+        options.compact = true;
+        options.checkSelected = true;
         sources_ = std::make_shared<Dropdown>(std::vector<DropdownOption>{}, options);
         sources_->SetOnChanged([this](size_t, const DropdownOption &) { SelectSource(); });
         toggle_ = std::make_shared<Button>(L"停用", ButtonKind::Neutral);
@@ -204,12 +211,20 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
             if (const auto manager = weak.lock())
                 manager->OnResponse(message);
         });
+        // 卡片本身不留内边距，和上面的内置词库卡片一样：文字与控件统一缩进 22，表格通栏。
+        // 上半是「导入」，一条分隔线下面是「管理」：选来源、启停、删除，表格的勾选与编辑。
+        // 工具栏里的下拉框、输入框和按钮一律 34 高，字号 14，间距 8。
         auto body = std::make_shared<Column>(0.0f);
-        body->Add(MakeTitle(L"种子词库", L"每次导入都形成独立词库，按来源整理、启停或删除"));
-        auto description = MakeDescription(L"支持 Rime、LibIME（fcitx5）词库。已有词条会跳过；名称留空时使用文件名。"
-                                           L"种子词库不会混入个人词库，停用后词条仍然保留");
-        description->SetMargin({0.0f, 4.0f, 0.0f, 14.0f});
-        body->Add(description);
+
+        auto intro = std::make_shared<Column>(0.0f);
+        intro->SetPadding({22.0f, 18.0f, 22.0f, 16.0f});
+        intro->Add(
+            MakeTitle(L"种子词库", L"导入其他输入法的词库，每次导入形成独立词库，可整库启停，也可逐条修改、删除"));
+        auto description =
+            MakeDescription(L"支持 Rime、LibIME（fcitx5）词库，每次导入形成一个独立的词库，与个人词库分开保存。"
+                            L"已有的词条会跳过，名称留空时使用文件名");
+        description->SetMargin({0.0f, 4.0f, 0.0f, 12.0f});
+        intro->Add(description);
 
         std::vector<DropdownOption> options;
         for (const auto &format : ForeignDictionary::Formats())
@@ -217,28 +232,39 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         Dropdown::Options settings;
         settings.minWidth = 200.0f;
         settings.menuAlignLeft = true;
-        settings.compact = true;
+        settings.checkSelected = true;
         formats_ = std::make_shared<Dropdown>(std::move(options), settings);
         formats_->SetSelectedIndex(0);
-        name_ = std::make_shared<DictInput>(kFontDefault, L"词库名称，留空使用文件名");
-        auto import = std::make_shared<Button>(L"导入", ButtonKind::Primary);
-        import->SetMinWidth(68.0f);
-        import->SetOnClick([this]() {
+        name_ = std::make_shared<DictInput>(kFontBody, L"词库名称（可选，留空使用文件名）");
+        name_->SetHeight(kSeedControlHeight);
+        const auto importFile = [this]() {
             if (entries_)
                 entries_->ImportForeign(formats_->GetValue(), Narrow(name_->GetText()));
-        });
-        auto importRow = std::make_shared<Row>(10.0f);
+        };
+        // 名称框里按 Enter 等于点导入。
+        name_->SetOnSubmit(importFile);
+        auto import = std::make_shared<Button>(L"导入", ButtonKind::Primary);
+        import->SetMinWidth(68.0f);
+        import->SetOnClick(importFile);
+        // 不换行：Row 换行时不分配 grow，输入框就撑不满。两侧定宽控件加起来不到 300，最窄的窗口也放得下。
+        auto importRow = std::make_shared<Row>(kSeedGap);
+        importRow->SetAlign(Row::Align::Stretch);
         importRow->Add(formats_);
         importRow->Add(name_, 1.0f);
         importRow->Add(import);
-        importRow->SetMargin({0.0f, 0.0f, 0.0f, 14.0f});
-        body->Add(importRow);
+        intro->Add(importRow);
+        body->Add(intro);
 
-        auto sourceRow = std::make_shared<Row>(10.0f);
+        body->Add(std::make_shared<Divider>(Divider::Kind::Option));
+
+        // .dict-toolbar 的上下留白（20 / 10）在这里收成 14 / 10：上面已经有分隔线隔开。
+        // 「删除选中」在表格上方的说明那一行（见 DictionaryPanel::AddTo），这一行只管整个词库。
+        auto sourceRow = std::make_shared<Row>(kSeedGap);
+        sourceRow->SetAlign(Row::Align::Stretch);
+        sourceRow->SetPadding({22.0f, 14.0f, 22.0f, 12.0f});
         sourceRow->Add(sources_, 1.0f);
         sourceRow->Add(toggle_);
         sourceRow->Add(remove_);
-        sourceRow->SetPadding({22.0f, 0.0f, 22.0f, 14.0f});
         body->Add(sourceRow);
         entries_->AddTo(*body);
         return body;
@@ -305,10 +331,13 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         const auto found = pending_.find(requestId);
         if (found == pending_.end())
         {
-            if (requestId.rfind("seed-", 0) == 0 && message.value("action", std::string()) == "importForeign" &&
-                message.value("ok", false))
+            // 词条面板的写操作：导入新建了来源，删改改变了条数，都要重新列来源。
+            const std::string action = message.value("action", std::string());
+            if (requestId.rfind("seed-", 0) == 0 && message.value("ok", false) &&
+                (action == "importForeign" || action == "update" || action == "delete" || action == "deleteMany"))
             {
-                name_->SetText(L"");
+                if (action == "importForeign")
+                    name_->SetText(L"");
                 RequestSources();
             }
             return;
@@ -445,8 +474,7 @@ VisualPtr BuildDictionaryPage(PageContext &context)
 
     auto seedEntries = std::make_shared<DictionaryPanel>(context, DictionaryPanel::Kind::Seed);
     auto seeds = std::make_shared<SeedDictionaryManager>(context, seedEntries);
-    auto seedCard =
-        std::make_shared<PageCard>(seeds->Build(), PageCard::Style::DictCard, Thickness{24.0f, 18.0f, 0.0f, 0.0f});
+    auto seedCard = std::make_shared<PageCard>(seeds->Build(), PageCard::Style::DictCard, Thickness{});
     struct SeedHolder : msimeui::Container
     {
         SeedHolder(VisualPtr child, std::shared_ptr<SeedDictionaryManager> manager)

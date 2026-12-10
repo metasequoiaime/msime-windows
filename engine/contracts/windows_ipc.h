@@ -531,6 +531,17 @@ constexpr std::uint32_t InsertVoiceText = CancelComposition + 1;
 // block, with FanyImePipeFlags::PagingHelpcodeRewrite and rebuilds its buffer from the CompositionRestored reply.
 // Older DLLs ignore the opcode and keep treating the letter as pinyin.
 constexpr std::uint32_t PagingHelpcodeKeysChanged = 44;
+// 45 was UiLanguageChanged, removed together with the UI language setting. Do not reuse it: a DLL built in
+// between still treats 45 as a language change.
+// Whether the active Chinese input scheme is Zhuyin (Dachen standard layout). Payload "0"/"1".
+// While "1", TSF sync and deferred classifiers apply FanyImeZhuyin::ClassifyKey rules (IDLE_SYMBOLS,
+// DACHEN_SYMBOLS, LIST_OPEN_SYMBOLS, Space as tone 1 / list open without clearing shadow composition,
+// Enter waiting for converted Traditional Chinese, and Taiwan SHIFT_PUNCTUATION).
+constexpr std::uint32_t ZhuyinSchemeChanged = 46;
+// Session-reset notification for the Zhuyin candidate selection list open state. Payload "0"/"1".
+// Per-key open/closed transitions travel synchronously inside key replies (FanyImeZhuyin::EncodePreeditListOpen);
+// this worker opcode is used on connect/scheme-switch resets so TSF never keeps a stale "1".
+constexpr std::uint32_t ZhuyinCandidateListOpenChanged = 47;
 // Whether Shift+T date-time mode is on for the active scheme: utility.date_time_mode is on and the scheme is quanpin,
 // shuangpin or wubi. Payload "0" / "1". With "1" TSF takes a '/' or ':' right after the leading T as input, and an
 // empty middle group such as T14: or T2024/, as input (FanyImeDateTimeInput::AcceptsAt with the flag set). With "0"
@@ -538,7 +549,7 @@ constexpr std::uint32_t PagingHelpcodeKeysChanged = 44;
 // they never learn the flag and keep the old rules: a leading '/' or ':' and an empty middle group stay punctuation.
 // A new Server with the mode on takes both, so until the host restarts after an upgrade the two sides can split the
 // input on those keys, the same as with VModeChanged.
-constexpr std::uint32_t DateTimeModeChanged = 45;
+constexpr std::uint32_t DateTimeModeChanged = 48;
 constexpr std::uint32_t MaxKnown = DateTimeModeChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;

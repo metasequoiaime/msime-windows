@@ -225,3 +225,18 @@ TEST_CASE(AiTranslationUsesOllamaWithoutToken)
     deepseek.endpoint = "https://api.deepseek.com/chat/completions";
     REQUIRE(!AiTranslation::IsUsableConfig(deepseek));
 }
+
+TEST_CASE(AiTranslationTreatsCustomTokenAsOptional)
+{
+    AiTranslation::Config custom{"custom", "http://127.0.0.1:1234/v1/chat/completions", "", "m"};
+    REQUIRE(AiTranslation::IsUsableConfig(custom));
+    custom.token = "<YOUR_AI_TOKEN_CUSTOM>";
+    REQUIRE(!AiTranslation::IsUsableConfig(custom));
+    custom.token = "FAKESECRET_e1f2g3h4i5j6k7l8m9n0";
+    REQUIRE(!AiTranslation::IsUsableConfig(custom));
+    custom.token = "sk-test";
+    REQUIRE(AiTranslation::IsUsableConfig(custom));
+
+    AiTranslation::Config deepseek{"deepseek", "http://127.0.0.1:1234/v1/chat/completions", "", "m"};
+    REQUIRE(!AiTranslation::IsUsableConfig(deepseek));
+}

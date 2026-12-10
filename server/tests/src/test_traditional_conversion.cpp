@@ -132,7 +132,7 @@ std::vector<std::string> WordsShownAs(const std::vector<WordItem> &items, const 
 } // namespace
 
 // 简体词库「msime.db」在 tai、li 之下也收了繁体字词条，排在「台」「里」后面。真数据下「台」「里」展开出
-// 全部写法，这些写法各只出一项、底词是「台」「里」；「臺」「颱」「裏」「裡」词条的写法全被占走，整项不出现，
+// 全部写法，这些写法各只出一项、底词是「台」「里」；「臺」「颱」「裏」「裡」词条的写法全被占走，整项挂在它前面最近的组首上、不在顶层，
 // 「哩」不在「里」的写法里，自己展开。台湾地区连写法顺序一起比，香港地区只比写法集合。
 // 「檯」词条另有一种「台」组里没有的写法，这里不对它下断言。
 TEST_CASE(traditional_conversion_keeps_every_spelling_with_tai_ahead_of_traditional_entries)
@@ -441,8 +441,8 @@ WordItem Keyed(const char *pinyin, const char *word, int weight)
 
 // 产品的同步展开用的是 OpenCC 索引加上写法记录。有记录时写法归属照旧：「复」组是 復 複、没有「覆」，记成
 // 「複」时「複」排第一；「鍾」不论先后都归首选底词「钟」；「臺」「颱」词条排在「台」后面时，写法全被「台」组
-// 占走，整项不出现；「臺」词条排在「台」前面时留下「臺」，「台」组只剩 台 檯 颱（「臺」不是简体写法，不与「台」
-// 争首选底词）。
+// 占走，整项挂在「台」组的组首上、不在顶层；「臺」词条排在「台」前面时留下「臺」，「台」组只剩 台 檯
+// 颱（「臺」不是简体写法，不与「台」 争首选底词）。
 TEST_CASE(traditional_conversion_keeps_spelling_ownership_with_spelling_records)
 {
     const auto remembered = RecordsIn({{{"fu", "复"}, "複"}});

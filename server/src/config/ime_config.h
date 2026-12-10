@@ -118,6 +118,7 @@ struct AiAssistantConfig
                                               {"ollama", ""},
                                               {"custom", ""}};
     int candidate_limit = 3;
+    std::string candidate_position = "page_end";
     // DeepSeek reasoning effort: disabled | low | high | max. Other providers ignore it.
     std::string thinking = "disabled";
     // response_format 策略：auto | force | off，见 ChatCompletions::JsonMode。AI 联想与候选词
@@ -316,6 +317,7 @@ SchemeType GetConfiguredInputScheme();
 SchemeType GetConfiguredActiveInputScheme();
 std::string GetConfiguredInputSchemeName();
 bool SetConfiguredInputScheme(const std::string &scheme);
+bool IsZhuyinDictionaryAvailable();
 const std::string &GetConfiguredInputMode();
 bool SetConfiguredInputMode(const std::string &mode);
 bool GetConfiguredTrilingualCycleEnabled();
@@ -566,6 +568,7 @@ struct FloatingToolbarItemsConfig
     bool character_set = true;
     bool emoji = true;
     bool screen_keyboard = false;
+    bool handwriting = false;
     bool settings = true;
 };
 const FloatingToolbarItemsConfig &GetConfiguredFloatingToolbarItems();
@@ -586,6 +589,11 @@ bool SetConfiguredFloatingToolbarAutoHideDelay(int seconds);
 // sit flush with a screen edge; the shadow margin may hang off the screen.
 bool GetConfiguredFloatingToolbarShadow();
 bool SetConfiguredFloatingToolbarShadow(bool enabled);
+// Where the user last dropped the toolbar: top-left of the visible bar (shadow
+// margin excluded) in physical screen pixels. Returns false when nothing is
+// recorded ([] or a malformed value), which keeps the bottom-right default.
+bool GetConfiguredFloatingToolbarPosition(int &x, int &y);
+bool SetConfiguredFloatingToolbarPosition(int x, int y);
 bool GetConfiguredEnglishCandidatesEnabled();
 bool SetConfiguredEnglishCandidatesEnabled(bool enabled);
 // 中文候选的译文（译成 tencent_tmt.target_language）。
@@ -804,14 +812,15 @@ double GetConfiguredCandidateWindowFixedWidthRatio();
 bool SetConfiguredCandidateWindowFixedWidthRatio(double ratio);
 // 横排且开了固定宽度：分页按界面量出的每页实际个数走。
 bool CandidateWindowFixedWidthActive();
-// 竖排固定高度：候选框始终保持放得下 page_size 个候选的高度。横排不受影响。
+// 竖排固定高度：候选框高度始终是当前屏幕高度的 ratio 倍，候选少时下方留空，放不下的候选挪到下一页，
+// page_size 只作每页个数的上限。横排不受影响。
+inline constexpr double kCandidateWindowFixedHeightRatioMin = 0.125;
+inline constexpr double kCandidateWindowFixedHeightRatioMax = 0.75;
+inline constexpr double kCandidateWindowFixedHeightRatioDefault = 0.375;
 bool GetConfiguredCandidateWindowFixedHeight();
 bool SetConfiguredCandidateWindowFixedHeight(bool enabled);
-// 固定排位候选词徽标：总开关 + 样式枚举（"paperclip" | "pushpin" | "dot"）。
-bool GetConfiguredCandidateFixedBadge();
-bool SetConfiguredCandidateFixedBadge(bool enabled);
-const std::string &GetConfiguredCandidateFixedBadgeStyle();
-bool SetConfiguredCandidateFixedBadgeStyle(const std::string &style);
+double GetConfiguredCandidateWindowFixedHeightRatio();
+bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio);
 // AI 联想候选词的来源徽标样式（"robot" | "whale"），出厂 "robot"（🤖）。
 const std::string &GetConfiguredCandidateAiBadgeStyle();
 bool SetConfiguredCandidateAiBadgeStyle(const std::string &style);
@@ -822,6 +831,9 @@ bool SetConfiguredSettingsWindowLinger(const std::string &linger);
 // 设置窗口的齿轮启动画面，出厂开启。
 bool GetConfiguredSettingsLaunchAnimation();
 bool SetConfiguredSettingsLaunchAnimation(bool enabled);
+// 设置窗口是否用繁体显示（只影响设置进程，下次打开设置窗口时生效）。
+bool GetConfiguredSettingsTraditional();
+bool SetConfiguredSettingsTraditional(bool enabled);
 // 发现新版本时由后台自动下载安装包并校验 SHA256，出厂关闭。
 bool GetConfiguredAutoDownloadUpdate();
 bool SetConfiguredAutoDownloadUpdate(bool enabled);

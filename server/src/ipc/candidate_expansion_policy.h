@@ -2,6 +2,7 @@
 
 #include "global/globals.h"
 #include "ipc/candidate_selection_policy.h"
+#include "ipc/traditional_variant_expansion_policy.h"
 
 #include <algorithm>
 #include <string>
@@ -12,28 +13,12 @@
 
 namespace FanyImeIpc
 {
-// 这些来源只活在界面列表里，会话扩展重建不出来。
-inline bool IsUiOnlyCandidateSource(CandidateSource source)
-{
-    switch (source)
-    {
-    case CandidateSource::CloudSuggestion:
-    case CandidateSource::AiSuggestion:
-    case CandidateSource::EnglishDictionary:
-    case CandidateSource::Emoji:
-    case CandidateSource::Kaomoji:
-    case CandidateSource::Symbol:
-    case CandidateSource::DateTime:
-        return true;
-    default:
-        return false;
-    }
-}
+// 判定界面独有来源的 IsUiOnlyCandidateSource 在 traditional_variant_expansion_policy.h，挂项时也要用。
 
 // Session expansion rebuilds local candidates; asynchronous results only live in the UI list.
 // Quick phrases are rebuilt by the caller, so carry over only asynchronous sources, deduplicating
 // against the expanded list before applying the same ordering policy as worker callbacks.
-// Returns false when the list did not change.
+// Returns false when no visible candidate was appended during selection; hung items may still change.
 inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &ui, std::vector<WordItem> expanded,
                                                      const EnglishPlacement &english_placement = {})
 {
@@ -51,11 +36,14 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
         // 异步候选扩展里重建不出来，和非选词路径一样按字挡掉与它同字的本地候选。
         // 两个底词撞写法时归属按整张列表定（见 ExpandTraditionalVariants）：整份候选里多出一个先前没显示的
         // 底词，一种已显示的写法可能改归它，例如追加批里的「著」收回「着」组的台湾写法「著」、排在「臺」词条
-        // 前面的「台」收回「臺」。已显示的项不撤，所以新项的写法已经属于列表里另一个底词时丢掉新项，
-        // 每种写法在列表里只属于一个底词。追加的项按组从 0 起重新编号（组以展开结果里 variant_rank 为 0 的项
-        // 开头），被抵掉或丢掉的项不占序号，组首是这一组剩下的第一种写法。
+        // 前面的「台」收回「臺」。已显示的项不撤，所以新项的写法已经属于列表里另一个底词时，这一项不占列表的一项，
+        // 挂到追加完之后列表最后一个组首上；每种写法在列表里只属于一个底词。被抵掉的已显示项挂着的项，同样挂到
+        // 那个组首上。挂上去时身份已在列表里（顶层或挂着的项）的不再挂。
+        // 追加的项按组从 0 起重新编号（组以展开结果里 variant_rank 为 0 的项开头），被抵掉或挂走的项不占序号，
+        // 组首是这一组剩下的第一种写法。
         // 一组通常不会前半已显示、后半是新项：已显示项的写法只看它自己的底词、来源、地区与写法记录，与列表里
-        // 还有谁无关，选词期间也不并入异步候选，所以它在追加批里多出的写法一定已显示在别的底词下，会被丢掉。
+        // 还有谁无关，选词期间也不并入异步候选，所以它在追加批里多出的写法一定已显示在别的底词下：这一项挂上去时
+        // 身份已在列表里，不再挂，等于丢掉。
         // 例外是写法记录在两批展开之间变了（选词的写入在写线程上排队，一次展开的查询预算也可能用尽）：
         // 记住的写法作为新的一组追加到列表末尾，下一次组页整份重建时恢复。
         const auto identity = [](const WordItem &item) {
@@ -77,6 +65,7 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
         const size_t size_before = ui.items.size();
         // 当前这组写法里下一个追加项的序号；展开结果里 variant_rank 为 0 的项开始新的一组。
         int next_rank_in_group = 0;
+        std::vector<WordItem> hang_candidates;
         for (auto &candidate : expanded)
         {
             if (candidate.variant_rank == 0)
@@ -85,31 +74,56 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
             if (it != shown.end() && it->second > 0)
             {
                 --it->second;
+                for (auto &hung : candidate.attached_items)
+                    hang_candidates.push_back(std::move(hung));
                 continue;
             }
             if (ui_only_words.count(candidate.word) != 0)
+            {
+                // 这一项被同字的界面独有候选挡掉，它挂着的项不能跟着丢。
+                for (auto &hung : candidate.attached_items)
+                    hang_candidates.push_back(std::move(hung));
                 continue;
+            }
             if (!candidate.output_text.empty())
             {
                 const auto owner = spelling_owners.emplace(candidate.output_text, candidate.word).first;
                 if (owner->second != candidate.word)
+                {
+                    candidate.output_text.clear();
+                    candidate.variant_rank = 0;
+                    hang_candidates.push_back(std::move(candidate));
                     continue;
+                }
             }
             candidate.variant_rank = next_rank_in_group++;
             ui.items.push_back(std::move(candidate));
         }
+        HangOnLastGroupHead(ui.items, std::move(hang_candidates));
         if (ui.items.size() == size_before)
             return false;
         ui.item_total_count = static_cast<int>(ui.items.size());
         ui.clear_page();
         return true;
     }
+    // 扩展结果里的字，连同挂着的项：挂着的本地项收拢后会放回列表，同字的界面独有候选再带过来就会重复。
+    std::unordered_set<std::string> expanded_words;
+    const auto collect_words = [&](const auto &self, const std::vector<WordItem> &items) -> void {
+        for (const auto &item : items)
+        {
+            expanded_words.insert(item.word);
+            self(self, item.attached_items);
+        }
+    };
+    collect_words(collect_words, expanded);
     for (const auto &candidate : ui.items)
     {
-        if (IsUiOnlyCandidateSource(candidate.source) &&
-            std::none_of(expanded.begin(), expanded.end(),
-                         [&](const WordItem &item) { return item.word == candidate.word; }))
-            expanded.push_back(candidate);
+        if (IsUiOnlyCandidateSource(candidate.source) && expanded_words.insert(candidate.word).second)
+        {
+            WordItem kept = candidate;
+            kept.attached_items.clear();
+            expanded.push_back(std::move(kept));
+        }
     }
     NormalizeMixedCandidateOrder(expanded, 1, english_placement);
     const int current_page = ui.page_index;

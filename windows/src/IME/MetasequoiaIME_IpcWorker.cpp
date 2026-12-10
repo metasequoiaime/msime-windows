@@ -436,6 +436,8 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::AiContextUploadChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinSchemeChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinCandidateListOpenChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged))
         {
             bool hasTerminator = false;
@@ -757,8 +759,16 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         {
             if (pIME->_workerPipeGeneration.load(std::memory_order_acquire) != workerGeneration)
                 continue;
-            pIME->_temporaryJapanesePolicy.store(FanyImeTemporaryJapanese::FromPayload(buf.data[0]),
-                                                 std::memory_order_relaxed);
+            const FanyImeTemporaryJapanese::Policy policy = FanyImeTemporaryJapanese::FromPayload(buf.data[0]);
+            pIME->_temporaryJapanesePolicy.store(policy, std::memory_order_relaxed);
+            // The mode is global and broadcast to every client, so each one keeps English punctuation
+            // while it is on, whichever application toggled it. The owner thread ignores repeats.
+            const HWND ownerWindow = pIME->_msgWndHandle;
+            if (ownerWindow && IsWindow(ownerWindow))
+            {
+                PostMessage(ownerWindow, WM_SyncEnglishCandidatesPunctuation,
+                            (policy & FanyImeTemporaryJapanese::EnglishCandidates) != 0 ? 1 : 0, 0);
+            }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged)
         {
@@ -768,6 +778,19 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             {
                 PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
             }
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinSchemeChanged)
+        {
+            const bool enabled = buf.data[0] == L'1';
+            Global::ZhuyinSchemeEnabled.store(enabled, std::memory_order_relaxed);
+            if (!enabled)
+            {
+                Global::ZhuyinCandidateListOpen.store(false, std::memory_order_relaxed);
+            }
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinCandidateListOpenChanged)
+        {
+            Global::ZhuyinCandidateListOpen.store(buf.data[0] == L'1', std::memory_order_relaxed);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged)
         {

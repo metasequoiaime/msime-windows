@@ -63,6 +63,8 @@ const DWORD WM_InsertVoiceText = WM_USER + 34;
 // receipt (low 32 bits in wParam, high in lParam) is answered "not written"
 // from the owner thread, which holds the Main pipe.
 const DWORD WM_RejectVoiceInsert = WM_USER + 35;
+// The Server's English-candidates mode changed (wParam 1 = on): re-sync the followed punctuation.
+const DWORD WM_SyncEnglishCandidatesPunctuation = WM_USER + 36;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -648,7 +650,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _HasDeferredKeyBarrier() const;
     bool _DeferredKeyQueueHasCapacity() const;
     void _EnsureDeferredKeyProjection();
-    void _ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keyState, WCHAR wch);
+    void _ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keyState, WCHAR wch, UINT code = 0);
     // 翻页键触发辅助码：按投影出的缓冲把翻页后紧跟的字母、删短末尾段的退格改成交给 Server 改写的键
     // （FUNCTION_SERVER_COMPOSITION_REWRITE），并按这颗键更新 _pagingHelpcodeHint。每颗进队列的键调一次。
     _KEYSTROKE_STATE _ResolvePagingHelpcodeKeyState(UINT code, WCHAR wch, const _KEYSTROKE_STATE &keyState);
@@ -1009,6 +1011,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     std::wstring _deferredProjectedRawInput;
     size_t _deferredProjectedCaret;
     bool _deferredProjectedCandidateActive;
+    bool _deferredProjectedZhuyinListOpen = false;
     // 翻页键触发辅助码：按进入队列的顺序，上一颗交给 Server 的键是不是生效分组里的翻页键（高亮上下移动不改它）。
     // 只是预判：紧跟的字母照它交给 Server 决定，进不进辅助码以 Server 的回复为准，所以猜多了只多一次同步往返。
     bool _pagingHelpcodeHint = false;

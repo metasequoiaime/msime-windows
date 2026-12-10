@@ -31,6 +31,7 @@ constexpr VariantChoiceScope kTraditional{/*traditional_character_set=*/true, /*
 constexpr VariantChoiceScope kSimplified{false, false, false};
 constexpr VariantChoiceScope kJapanese{true, true, false};
 constexpr VariantChoiceScope kRadical{true, false, true};
+constexpr VariantChoiceScope kZhuyin{true, false, false, true};
 
 constexpr ComposedWordSegments kSameSetSomeNotFirst{/*same_character_set=*/true, /*all_first_spellings=*/false};
 constexpr ComposedWordSegments kSameSetAllFirst{/*same_character_set=*/true, /*all_first_spellings=*/true};
@@ -75,7 +76,7 @@ void RequireChange(const std::optional<VariantChoiceChange> &actual, const Varia
 // 简体模式、日语方案、U 模式拆字列表里，同样的选择一律不碰记录（含改回默认时的删除）。
 TEST_CASE(variant_choice_selection_does_nothing_outside_traditional_candidates)
 {
-    for (const auto &scope : {kSimplified, kJapanese, kRadical})
+    for (const auto &scope : {kSimplified, kJapanese, kRadical, kZhuyin})
     {
         REQUIRE(!VariantChoiceForSelection(scope, Variant("台湾", "台灣", 1), "tai'wan", "臺灣").has_value());
         REQUIRE(!VariantChoiceForSelection(scope, Variant("台湾", "臺灣", 1), "tai'wan", "臺灣").has_value());
@@ -83,6 +84,13 @@ TEST_CASE(variant_choice_selection_does_nothing_outside_traditional_candidates)
     WordItem japanese = Variant("台湾", "台灣", 1);
     japanese.scheme = SchemeType::JapaneseRomaji;
     REQUIRE(!VariantChoiceForSelection(kTraditional, japanese, "tai'wan", "臺灣").has_value());
+
+    WordItem zhuyin = Variant("台灣", "台灣", 1, "ㄊㄞˊ ㄨㄢ");
+    zhuyin.scheme = SchemeType::Zhuyin;
+    REQUIRE(!FanyImeIpc::SelectionCanChangeVariantChoice(zhuyin));
+    REQUIRE(!VariantChoiceForSelection(kTraditional, zhuyin, "ㄊㄞˊ ㄨㄢ", "臺灣").has_value());
+    REQUIRE(!FanyImeIpc::VariantChoiceWordToForgetOnDelete(kTraditional, zhuyin).has_value());
+    REQUIRE(!FanyImeIpc::VariantChoiceWordToForgetOnDelete(kZhuyin, Variant("台湾", "台灣", 0)).has_value());
 }
 
 // 选中的是这组排第一的写法（序号 0）时不改记录：它不论是记住的写法还是地区默认写法，都已经排在第一。

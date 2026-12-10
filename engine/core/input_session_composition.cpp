@@ -427,6 +427,46 @@ std::string BuildQuanpinAutocorrectDisplay(const QueryRequest &request)
     return letters_rewritten ? cased : base;
 }
 
+std::string BuildQuanpinDisplayFromReadingSyllables(const QueryRequest &request, const std::string &cased,
+                                                    const std::vector<std::string> &syllables)
+{
+    std::vector<size_t> boundaries;
+    size_t end = 0;
+    for (const auto &syllable : syllables)
+    {
+        if (request.raw_input.compare(end, syllable.size(), syllable) != 0)
+        {
+            return {};
+        }
+        end += syllable.size();
+        boundaries.push_back(end);
+    }
+    if (end != request.raw_input.size() || boundaries.empty())
+    {
+        return {};
+    }
+    boundaries.pop_back();
+    return RebuildQuanpinDisplayAtBoundaries(cased, boundaries);
+}
+
+std::string BuildQuanpinDisplayFromWholeFuzzyHead(const QueryRequest &request, const WordItem &head)
+{
+    const std::string &cased = request.raw_input_with_cases.empty() ? request.raw_input : request.raw_input_with_cases;
+    if (!head.fuzzy || !head.corrected_from.empty() || request.raw_input.find('\'') != std::string::npos ||
+        cased.size() != request.raw_input.size())
+    {
+        return {};
+    }
+    const auto syllables = quanpin::split_segments(head.pinyin);
+    const std::string &scheme_segmentation =
+        request.normalized_segmentation.empty() ? request.segmentation : request.normalized_segmentation;
+    if (syllables == quanpin::split_segments(scheme_segmentation))
+    {
+        return {};
+    }
+    return BuildQuanpinDisplayFromReadingSyllables(request, cased, syllables);
+}
+
 // 首选是同一串字母的另一种字面切分时（yibananzhao 由 yi'ban'an'zhao 的「一般按照」领衔，
 // fangan 由 fang'an 的「方案」领衔），预编辑跟着首选分，而不是停在方案层的最少音节切分上，
 // 否则用户看着 yi'ba'nan'zhao 选「一般按照」。只认读音字母与敲的字母逐个相同、盖住整串、
@@ -448,23 +488,7 @@ std::string BuildQuanpinDisplayFromLiteralHead(const QueryRequest &request, cons
     {
         return {};
     }
-    std::vector<size_t> boundaries;
-    size_t end = 0;
-    for (const auto &syllable : syllables)
-    {
-        if (request.raw_input.compare(end, syllable.size(), syllable) != 0)
-        {
-            return {};
-        }
-        end += syllable.size();
-        boundaries.push_back(end);
-    }
-    if (end != request.raw_input.size())
-    {
-        return {};
-    }
-    boundaries.pop_back();
-    return RebuildQuanpinDisplayAtBoundaries(cased, boundaries);
+    return BuildQuanpinDisplayFromReadingSyllables(request, cased, syllables);
 }
 
 // 合法输入上的纠错领衔时（ziazheliya 出「在这里呀」、jiuzheeyang 出「就这样」），预编辑
@@ -701,10 +725,15 @@ std::string InputSession::build_pinyin_segmentation_with_cases(bool shuangpin_ra
         }
         if (!candidates().empty())
         {
-            std::string display = BuildQuanpinDisplayFromLiteralHead(request(), candidates().front());
+            const auto &head = candidates().front();
+            std::string display = BuildQuanpinDisplayFromWholeFuzzyHead(request(), head);
             if (display.empty())
             {
-                display = BuildQuanpinDisplayFromLeadingCorrection(request(), candidates().front());
+                display = BuildQuanpinDisplayFromLiteralHead(request(), head);
+            }
+            if (display.empty())
+            {
+                display = BuildQuanpinDisplayFromLeadingCorrection(request(), head);
             }
             if (!display.empty())
             {
@@ -1392,6 +1421,30 @@ bool InputSession::is_japanese() const
     return current_scheme_type() == SchemeType::JapaneseRomaji;
 }
 
+bool InputSession::zhuyin_list_open() const
+{
+    return engine_.zhuyin_list_open();
+}
+
+std::string InputSession::zhuyin_converted_text() const
+{
+    const auto *scheme = engine_.zhuyin_scheme();
+    return scheme ? scheme->converted_text() : std::string{};
+}
+
+std::string InputSession::take_zhuyin_committed()
+{
+    return engine_.take_zhuyin_committed();
+}
+
+bool InputSession::select_zhuyin_candidate(std::size_t index)
+{
+    if (!engine_.select_zhuyin_candidate(index))
+        return false;
+    update_mixed_candidates();
+    return true;
+}
+
 void InputSession::clear_pending_sequence()
 {
     pending_pinyin_sequence_.clear();
@@ -1421,6 +1474,9 @@ void InputSession::apply_pending_sequence()
         break;
     case SchemeType::JapaneseRomaji:
         engine_.replace_japanese_raw_input(raw_input, raw_input_with_cases);
+        break;
+    case SchemeType::Zhuyin:
+        engine_.replace_zhuyin_raw_input(raw_input, raw_input_with_cases);
         break;
     }
     clear_pending_sequence();

@@ -135,6 +135,14 @@ class CCompositionProcessorEngine
     // Re-applies the mode-following punctuation after a Caps Lock edge. Repeated
     // reports of the same edge are ignored so they cannot undo a manual toggle.
     void SyncPunctuationWithCapsLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, bool capsLockEnabled);
+    // Same for the Server's English-candidates mode (Ctrl+Shift+E): English punctuation while it is on.
+    // Only an edge re-syncs, so a manual toggle inside the mode survives repeated policy reports.
+    void SyncPunctuationWithEnglishCandidates(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
+                                              bool englishCandidates);
+    bool EnglishCandidatesPunctuationApplied() const
+    {
+        return _englishCandidatesPunctuationApplied;
+    }
     BOOL GetPunctuationMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void SetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL bOpen);
     BOOL GetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
@@ -329,6 +337,8 @@ class CCompositionProcessorEngine
     // The Caps Lock state punctuation was last synced for.
     bool _capsLockPunctuationKnown = false;
     bool _capsLockPunctuationApplied = false;
+    // The English-candidates state punctuation was last synced for. Starts off, like the mode itself.
+    bool _englishCandidatesPunctuationApplied = false;
     BOOL _suppressKeyboardCloseCommit;
     // After Activate applies input.default_ime_mode, Chromium (and Electron)
     // often rewrites TF_CONVERSIONMODE_* (NATIVE / SYMBOL / FULLSHAPE) while
