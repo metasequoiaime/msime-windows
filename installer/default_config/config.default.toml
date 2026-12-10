@@ -757,6 +757,8 @@ model_openrouter = ""
 model_jev = ""
 model_ollama = ""
 candidate_limit = 3
+# AI 联想候选在首页的位置。page_end 放在首页最后一个普通候选的位置（首页末格是表情时紧挨表情前面），首页没有空位时排到第二页；second 紧跟首选，有云候选时排在云候选后面，没有云候选但有英文候选时排在英文后面。
+candidate_position = "page_end"
 # DeepSeek 思考强度: disabled | low | high | max，仅 DeepSeek 生效。开启后联想明显变慢。
 thinking = "disabled"
 # 请求里是否带 response_format={"type":"json_object"}，AI 联想与候选词翻译共用。
