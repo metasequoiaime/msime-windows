@@ -594,10 +594,16 @@ void PlaceAtFirstPageEnd(std::vector<WordItem> &items, WordItem candidate, size_
     const detail::SpellingGroups placed_groups = detail::GroupSpellings(single);
     const std::vector<detail::Unit> inserted{{&placed_groups, 0, items.size()}};
 
+    const bool has_quick_phrase =
+        std::any_of(quick_phrase_anchors_before.begin(), quick_phrase_anchors_before.end(),
+                    [](const std::optional<size_t> &anchors_before) { return anchors_before.has_value(); });
     const auto splits_quick_phrases = [&](size_t position) {
         return position < stream.size() && joins_previous_quick_phrase[position];
     };
+    // 要把整张列表摆一遍，没有快捷短语时直接跳过。
     const auto pushes_a_quick_phrase_past_an_anchor = [&](size_t position) {
+        if (!has_quick_phrase)
+            return false;
         size_t anchors_laid = 0;
         bool pushed = false;
         detail::LayOut(
@@ -628,8 +634,11 @@ void PlaceAtFirstPageEnd(std::vector<WordItem> &items, WordItem candidate, size_
         std::find_if(tail_rows.begin(), tail_rows.end(), [&](const std::pair<size_t, size_t> &row) {
             return row.first >= first_allowed_position && row.second >= start_after_anchors;
         });
-    const size_t latest_position =
-        first_tail_row_after_protected == tail_rows.end() ? stream.size() : first_tail_row_after_protected->first;
+    // 插在 stream 第 slot 组之前时，前面至少摆了 slot 个候选，组首下标不小于 slot；slot 到了 page_end 就不可能
+    // 落在首页。从这里往前找，只试首页那几格，不从列表末尾一格格往回试（每试一格都要摆一遍列表，长列表上是平方级）。
+    const size_t latest_position = (std::min)(
+        first_tail_row_after_protected == tail_rows.end() ? stream.size() : first_tail_row_after_protected->first,
+        page_end - 1);
     std::optional<size_t> position;
     for (size_t slot = latest_position + 1; !position && slot-- > first_allowed_position;)
     {
