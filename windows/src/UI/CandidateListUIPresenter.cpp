@@ -83,7 +83,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         const bool hasPrefetchedServerCandidate = _TakePendingServerCandidate(&serverMsgType, &serverCandidateString);
         if (!hasPrefetchedServerCandidate)
         {
-            struct FanyImeNamedpipeDataToTsf *receivedData = nullptr;
+            struct TsfClientReply *receivedData = nullptr;
             const CommitReplyWaitStatus replyStatus =
                 TryReadCommitReplyFromServerPipe(requestId, _SessionCommitReplyWaitMs(), &receivedData);
             if (replyStatus == CommitReplyWaitStatus::NotReady)
@@ -96,7 +96,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
                 return FANY_S_COMMIT_REPLY_NOT_READY;
             }
             serverMsgType = receivedData->msg_type;
-            serverCandidateString = receivedData->candidate_string;
+            serverCandidateString = receivedData->text;
         }
 
         if (serverMsgType == Global::DataFromServerMsgType::TransportUnavailable)
@@ -1538,14 +1538,14 @@ bool CCandidateListUIPresenter::_ConsumeUiLessCompositionReply(uint64_t requestI
     {
         return false;
     }
-    struct FanyImeNamedpipeDataToTsf *receivedData =
+    struct TsfClientReply *receivedData =
         TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
     if (receivedData == nullptr || receivedData->msg_type != Global::DataFromServerMsgType::UiLessComposition)
     {
         return false;
     }
 
-    if (_ApplyUiLessPayload(FanyImeUiLessPage::Parse(receivedData->candidate_string)))
+    if (_ApplyUiLessPayload(FanyImeUiLessPage::Parse(receivedData->text)))
     {
         _NotifyUiLessHost();
     }

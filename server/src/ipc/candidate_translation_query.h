@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/common/helpcode_utils.h"
+#include "engine/contracts/quick_phrase_text.h"
 #include "engine/core/word_item.h"
 #include "english/english_ime.h"
 
@@ -17,7 +18,7 @@ namespace FanyImeIpc
 //   item.output_text, but the dictionary only knows the simplified form.
 // - english.db rows key on item.pinyin, the dictionary's own lowercase key.
 // - Other ASCII words (English mixed into Chinese input) key on their lowercased text.
-// - Emoji, kaomoji, symbols and date/time rows never get a gloss.
+// - Emoji, kaomoji, symbols, date/time rows and long quick phrases never get a gloss.
 // - Zhuyin candidates come straight from the native Traditional dictionary, so item.word is already Traditional and
 //   there is no simplified base word to key on. The caller passes to_simplified (OpenCC in the Server) and the key
 //   becomes its simplified form; the test-only overload below leaves the text unchanged.
@@ -25,7 +26,7 @@ template <typename ToSimplified>
 bool CandidateTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query, ToSimplified &&to_simplified)
 {
     const std::string &visible = item.word;
-    if (visible.empty())
+    if (visible.empty() || (item.source == CandidateSource::QuickPhrase && QuickPhraseText::NeedsLongCommit(visible)))
         return false;
     if (item.source == CandidateSource::Emoji || item.source == CandidateSource::Kaomoji ||
         item.source == CandidateSource::Symbol || item.source == CandidateSource::DateTime)

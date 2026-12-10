@@ -75,7 +75,8 @@ def generate(
     status_signature, status_body = find_body(ipc_h, "enum class CommitReplyWaitStatus")
     request_signature, request_body = find_body(ime_h, "struct AsyncKeyRequest")
 
-    types = banner
+    reply_signature, reply_body = find_body(ipc_h, "struct TsfClientReply")
+    types = banner + f"{reply_signature}\n{reply_body};\n"
     types += f"{status_signature}\n{status_body};\n"
     types += (
         find_declaration(ipc_h, "constexpr DWORD FANY_IME_COMMIT_REPLY_TIMEOUT_MS")

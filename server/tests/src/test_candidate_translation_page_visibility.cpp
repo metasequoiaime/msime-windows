@@ -41,6 +41,10 @@ TEST_CASE(candidate_translation_query_uses_canonical_keys)
     REQUIRE_EQ(query.key, std::string("iphone"));
     REQUIRE(query.direction == EnglishIme::TranslationDirection::EnglishToChinese);
 
+    REQUIRE(FanyImeIpc::CandidateTranslationQuery(WordItem("", "马上", 0, CandidateSource::QuickPhrase), query));
+    REQUIRE(!FanyImeIpc::CandidateTranslationQuery(
+        WordItem("", std::string(QuickPhraseText::MaxBytes, 'a'), 0, CandidateSource::QuickPhrase), query));
+
     // Rows that never carry a gloss.
     REQUIRE(!FanyImeIpc::CandidateTranslationQuery(WordItem("", "😀", 0, CandidateSource::Emoji), query));
     REQUIRE(!FanyImeIpc::CandidateTranslationQuery(WordItem("", "马上", 0, CandidateSource::DateTime), query));

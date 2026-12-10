@@ -170,9 +170,9 @@ struct Task
     bool session_phrase_permanent = false;
     std::shared_ptr<IInputSession> phrase_session;
     int candidate_one_based_index = 0;
-    // UiCommitCandidateAt：卷轴展开面板里点中的候选的绝对下标与显示文字。
+    // UiCommitCandidateAt carries the absolute index and painted page generation from the expanded panel.
     int candidate_absolute_index = 0;
-    std::wstring candidate_expected_text;
+    uint64_t candidate_generation = 0;
     int fixed_position = 0;
     int page_steps = 0;
     // UiCandidatePageFitted：量的是哪一版候选页、它从哪个绝对下标开始、一行放下了几个。
@@ -774,7 +774,7 @@ void WorkerThread()
             int index_in_page = task.candidate_one_based_index - 1;
             if (task.type == TaskType::UiCommitCandidateAt)
             {
-                index_in_page = MoveToExpandedCandidate(task.candidate_absolute_index, task.candidate_expected_text);
+                index_in_page = MoveToExpandedCandidate(task.candidate_absolute_index, task.candidate_generation);
                 if (index_in_page < 0)
                 {
                     break;
@@ -788,10 +788,14 @@ void WorkerThread()
                 // The worker packet is the complete edit-session-owned commit
                 // for a normal UI click. Do not also leave an unsolicited
                 // request-id-0 reply on the normal reverse pipe.
-                if (SendToTsfWorkerThreadClientViaNamedpipe(
-                        task.client_id, task.activation_epoch,
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidate,
-                        Global::candidate_ui.selected_text))
+                const auto &ui = Global::candidate_ui;
+                const bool long_phrase =
+                    ui.selected_quick_phrase && ui.selected_text.size() > FanyImePipeLimits::CandidateTextMaxLength;
+                if (long_phrase
+                        ? SendLongQuickPhrase(task.client_id, task.activation_epoch, 0, true, ui.selected_text)
+                        : SendToTsfWorkerThreadClientViaNamedpipe(
+                              task.client_id, task.activation_epoch,
+                              Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidate, ui.selected_text))
                 {
                     ClearState();
                 }
@@ -1685,9 +1689,9 @@ void EnqueueCandidateUiPaging(CandidateUiAction action, int steps)
     pipe_queueCv.notify_one();
 }
 
-void EnqueueCandidateUiCommitAt(int absolute_index, std::wstring expected_text)
+void EnqueueCandidateUiCommitAt(int absolute_index, uint64_t generation)
 {
-    if (!pipe_running || absolute_index < 0 || expected_text.empty())
+    if (!pipe_running || absolute_index < 0 || !generation)
     {
         return;
     }
@@ -1703,7 +1707,7 @@ void EnqueueCandidateUiCommitAt(int absolute_index, std::wstring expected_text)
         task.client_id = owner.client_id;
         task.activation_epoch = owner.activation_epoch;
         task.candidate_absolute_index = absolute_index;
-        task.candidate_expected_text = std::move(expected_text);
+        task.candidate_generation = generation;
         PushTaskLocked(std::move(task));
     }
     pipe_queueCv.notify_one();

@@ -1003,10 +1003,10 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         break;
 
     case WM_COMMIT_CANDIDATE_AT: {
-        std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring *>(lParam));
-        if (text)
+        std::unique_ptr<uint64_t> generation(reinterpret_cast<uint64_t *>(lParam));
+        if (generation)
         {
-            FanyNamedPipe::EnqueueCandidateUiCommitAt(static_cast<int>(wParam), std::move(*text));
+            FanyNamedPipe::EnqueueCandidateUiCommitAt(static_cast<int>(wParam), *generation);
         }
         break;
     }

@@ -121,6 +121,7 @@ class CandidatePresenter
     bool expanded_ = false;
     // 网格里显示的后续候选，取自最近一次画出来的候选页；expandedStart_ 是第一个的绝对下标。
     int expandedStart_ = 0;
+    uint64_t expandedGeneration_ = 0;
     std::vector<std::wstring> expandedWords_;
     // 上一次请求再展开时网格里有多少个候选，同一批不重复请求。
     size_t expandRequestedCount_ = 0;

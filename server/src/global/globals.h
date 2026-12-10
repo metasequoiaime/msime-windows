@@ -369,6 +369,7 @@ struct CandidateUiState
     // the queried prefix without changing the input string, so the identity
     // needs both fields.
     std::size_t page_prefix_end = 0;
+    bool selected_quick_phrase = false;
     std::wstring selected_text = L"";
     int page_size = 8;
     int page_index = 0;
@@ -477,6 +478,7 @@ struct CandidateUiState
         page_views.clear();
         page_words.clear();
         page_glosses.clear();
+        selected_quick_phrase = false;
         selected_text.clear();
         cur_page_item_cnt = 0;
         cur_page_max_word_len = 2;

@@ -1504,7 +1504,7 @@ HRESULT CMetasequoiaIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *p
 
 HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text)
 {
-    // 组合里的预编辑不是要上屏的内容：先清空并结束组合，剩下的就是普通的文档写入。
+    // Clear the preedit before ending the composition and inserting ordinary document text.
     if (_pComposition != nullptr)
     {
         ITfRange *pRangeComposition = nullptr;
@@ -1513,11 +1513,10 @@ HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfCont
             SafeRangeSetText(pRangeComposition, ec, 0, nullptr, 0);
             pRangeComposition->Release();
         }
-        _TerminateComposition(ec, pContext);
     }
+    _HandleCompleteCommitFirst(ec, pContext);
 
-    // 一次提交整段多行文本时，Chromium 系宿主（QQ、Electron 应用）会重排段落。逐行提交，
-    // 每行都是一次普通的单行插入，行间换行用文档约定的 CRLF。
+    // Chromium hosts can reorder paragraphs on a single multiline write. Insert each line and CRLF separately.
     HRESULT hr = S_OK;
     for (const std::wstring &segment : MultilineCommitSegments(text))
     {

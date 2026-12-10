@@ -153,6 +153,12 @@ add_test(NAME caret_extent COMMAND test_caret_extent)
 
 # Link the same inline key classifier used by normal and queued TSF paths.
 if(WIN32)
+    add_executable(test_quick_phrase_delivery quick_phrase_delivery.cpp ../src/IPC/ReversePipe.cpp)
+    target_include_directories(test_quick_phrase_delivery PRIVATE ../src)
+    target_compile_features(test_quick_phrase_delivery PRIVATE cxx_std_17)
+    add_test(NAME quick_phrase_delivery COMMAND test_quick_phrase_delivery)
+    set_tests_properties(quick_phrase_delivery PROPERTIES TIMEOUT 12)
+
     # Compile actual preview write/cancel bodies; the text store is in memory, with no host UI.
     set(voice_composition_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Composition/Composition.cpp")
     set(voice_key_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyHandler.cpp")

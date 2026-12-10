@@ -406,6 +406,7 @@ std::uint64_t CandidatePresenter::FillItemsFromUi()
                 // 新的一批还没请求过「再展开」。
                 expandRequestedCount_ = static_cast<size_t>(-1);
             }
+            expandedGeneration_ = page->generation;
             expandedStart_ = page->expanded_start;
             expandedWords_ = page->expanded_words;
             gridItems.reserve(expandedWords_.size());
@@ -440,14 +441,11 @@ void CandidatePresenter::CommitExpandedItem(size_t gridIndex)
     {
         return;
     }
-    // 文字随消息交给宿主窗口过程，由它释放。
-    auto *text = new (std::nothrow) std::wstring(expandedWords_[gridIndex]);
-    if (text && !PostMessageW(hwnd_, WM_COMMIT_CANDIDATE_AT,
-                              static_cast<WPARAM>(static_cast<size_t>(expandedStart_) + gridIndex),
-                              reinterpret_cast<LPARAM>(text)))
-    {
-        delete text;
-    }
+    auto *generation = new (std::nothrow) uint64_t(expandedGeneration_);
+    if (generation && !PostMessageW(hwnd_, WM_COMMIT_CANDIDATE_AT,
+                                    static_cast<WPARAM>(static_cast<size_t>(expandedStart_) + gridIndex),
+                                    reinterpret_cast<LPARAM>(generation)))
+        delete generation;
 }
 
 void CandidatePresenter::SetExpanded(bool expanded)

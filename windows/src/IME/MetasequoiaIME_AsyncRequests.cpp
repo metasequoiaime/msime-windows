@@ -670,7 +670,7 @@ void CMetasequoiaIME::_DispatchPendingCommitReplyPolls()
 }
 
 bool CMetasequoiaIME::_PollCommitReply(UINT message, UINT token, _Inout_ AsyncKeyRequest &request,
-                                       _Outptr_result_maybenull_ FanyImeNamedpipeDataToTsf **receivedData)
+                                       _Outptr_result_maybenull_ TsfClientReply **receivedData)
 {
     *receivedData = nullptr;
     if (request.commitReplyDeadlineTick == 0)
@@ -699,7 +699,7 @@ bool CMetasequoiaIME::_PollCommitReply(UINT message, UINT token, _Inout_ AsyncKe
     // longer than its window.
     if (!behindOlderCommit || GetTickCount64() >= request.commitReplyDeadlineTick)
     {
-        FanyImeNamedpipeDataToTsf *reply = nullptr;
+        TsfClientReply *reply = nullptr;
         const CommitReplyWaitStatus status =
             TryReadCommitReplySlice(request.requestId, request.commitReplyDeadlineTick, &reply);
         if (status != CommitReplyWaitStatus::NotReady)
@@ -729,7 +729,7 @@ bool CMetasequoiaIME::_PollCommitReply(UINT message, UINT token, _Inout_ AsyncKe
 
 bool CMetasequoiaIME::_FetchCommitReplyForEditSession(UINT message, UINT token, AsyncKeyRequest &request)
 {
-    FanyImeNamedpipeDataToTsf *receivedData = nullptr;
+    TsfClientReply *receivedData = nullptr;
     if (!_PollCommitReply(message, token, request, &receivedData))
     {
         return false;

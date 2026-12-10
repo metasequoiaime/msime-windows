@@ -959,7 +959,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             pIME->_FailSupersededAsyncKeyRequest(request);
             break;
         }
-        FanyImeNamedpipeDataToTsf *receivedData = nullptr;
+        TsfClientReply *receivedData = nullptr;
         if (!pIME->_PollCommitReply(WM_AsyncCycleInputMode, static_cast<UINT>(wParam), request, &receivedData))
         {
             // The request was re-queued and re-posted (or already failed): the
@@ -995,7 +995,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 keyState.Category = CATEGORY_COMPOSING;
                 keyState.Function = FUNCTION_CYCLE_INPUT_MODE;
                 pIME->_InvokeKeyHandler(context, request.code, request.wch, 0, keyState, request.requestId,
-                                        receivedData->candidate_string, 0, request.compositionEpoch, request.focusToken,
+                                        receivedData->text, 0, request.compositionEpoch, request.focusToken,
                                         request.deferredReplayToken);
                 handedOffReplay = true;
                 context->Release();
@@ -1034,7 +1034,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                                        code == VK_DOWN &&
                                        !Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed);
         const bool navigationOnly = IsCandidateNavigationOnlyKey(code) && !zhuyinOpeningList;
-        FanyImeNamedpipeDataToTsf *receivedData = nullptr;
+        TsfClientReply *receivedData = nullptr;
         if (navigationOnly)
         {
             receivedData = TryReadDataFromServerPipeWithTimeout(request.requestId, /*abortTransportOnTimeout=*/false);
@@ -1067,7 +1067,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         {
             // For a host that draws the candidates, the reply to a paging or highlight key is the new page: without
             // it the host keeps showing page one while Space commits from the page the Server turned to.
-            auto parsedUiLess = FanyImeUiLessPage::Parse(receivedData->candidate_string);
+            auto parsedUiLess = FanyImeUiLessPage::Parse(receivedData->text);
             if (const auto listOpen = FanyImeZhuyin::DecodePreeditListOpen(parsedUiLess.preedit))
             {
                 Global::ZhuyinCandidateListOpen.store(*listOpen, std::memory_order_relaxed);
@@ -1095,7 +1095,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 state.Category = CATEGORY_COMPOSING;
                 state.Function = FUNCTION_APPLY_COMPOSITION_RESTORE;
                 pIME->_InvokeKeyHandler(pContext, code, wch, 0, state, request.requestId,
-                                        std::wstring(receivedData->candidate_string), 0, request.compositionEpoch,
+                                        std::wstring(receivedData->text), 0, request.compositionEpoch,
                                         request.focusToken, request.deferredReplayToken);
                 pContext->Release();
             }
@@ -1123,9 +1123,8 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
 
         if (receivedData->msg_type == Global::DataFromServerMsgType::CommitExactText)
         {
-            pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId,
-                                       receivedData->candidate_string, request.focusToken, request.compositionEpoch,
-                                       request.deferredReplayToken);
+            pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId, receivedData->text,
+                                       request.focusToken, request.compositionEpoch, request.deferredReplayToken);
         }
         else if (receivedData->msg_type == Global::DataFromServerMsgType::Normal)
         {
@@ -1134,7 +1133,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 pIME->_CompleteDeferredKeyReplay(request.deferredReplayToken);
                 break;
             }
-            std::wstring commitText = receivedData->candidate_string;
+            std::wstring commitText = receivedData->text;
             if (code == VK_DECIMAL)
             {
                 commitText.append(L".");

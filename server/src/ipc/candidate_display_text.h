@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <algorithm>
+#include "engine/contracts/quick_phrase_text.h"
+#include "engine/contracts/ipc_protocol_limits.h"
 #include <string>
 
 namespace FanyImeIpc
@@ -9,20 +12,39 @@ namespace FanyImeIpc
 // 纯展示函数：上屏读的是 page_words 里的原文，不要拿这个结果去提交。
 inline std::string QuickPhraseDisplayText(const std::string &text)
 {
-    const auto newline = text.find('\n');
-    if (newline == std::string::npos)
-        return text;
-    return text.substr(0, newline) + " \xE2\x86\xB5";
+    const auto end = text.find('\n');
+    const std::string_view line(text.data(), (std::min)(end, text.size()));
+    constexpr auto limit = FanyImePipeLimits::CandidateTextMaxLength;
+    const size_t bytes =
+        QuickPhraseText::NeedsLongCommit(line) ? QuickPhraseText::PrefixBytes(line, limit - 1) : line.size();
+    std::string preview(line.substr(0, bytes));
+    if (bytes < line.size())
+        preview += "\xE2\x80\xA6";
+    if (end != std::string::npos)
+        preview += " \xE2\x86\xB5";
+    return preview;
+}
+
+inline std::wstring ClipPreview(std::wstring_view text, size_t budget)
+{
+    if (text.size() <= budget)
+        return std::wstring(text);
+    if (!budget)
+        return {};
+    auto prefix = budget - 1;
+    if (prefix && text[prefix - 1] >= 0xd800 && text[prefix - 1] <= 0xdbff)
+        --prefix;
+    return std::wstring(text.substr(0, prefix)) + L"\u2026";
 }
 
 inline std::wstring QuickPhraseDisplayText(const std::wstring &text)
 {
-    const auto newline = text.find(L'\n');
-    if (newline == std::wstring::npos)
-        return text;
-    return text.substr(0, newline) + L" \u21B5";
+    const auto end = text.find(L'\n');
+    auto preview = ClipPreview(std::wstring_view(text).substr(0, end), FanyImePipeLimits::CandidateTextMaxLength);
+    if (end != std::wstring::npos)
+        preview += L" \u21B5";
+    return preview;
 }
-
 // U 模式候选的读音注解。拆字表用逗号分隔一个字的前两个读音（长 = zhǎng,cháng），
 // 候选窗里换成「 / 」更易读；空串仍返回空串，调用方据此不显示注解。
 inline std::string ReadingAnnotation(const std::string &reading)

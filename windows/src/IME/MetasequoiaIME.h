@@ -558,7 +558,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Returns true with *receivedData set to the reply or to a
     // TransportUnavailable frame.
     bool _PollCommitReply(UINT message, UINT token, _Inout_ AsyncKeyRequest &request,
-                          _Outptr_result_maybenull_ FanyImeNamedpipeDataToTsf **receivedData);
+                          _Outptr_result_maybenull_ TsfClientReply **receivedData);
     // Puts a request back in the table and wakes the poll timer.
     // token == 0 means the caller never held a slot of its own (an edit session
     // handing a request back): a free slot is taken instead.
@@ -588,7 +588,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _PostServerCandidateCommit(_In_z_ const WCHAR *candidateText);
     bool _PostServerCandidateCommitAndContinue(_In_z_ const WCHAR *payload);
     bool _PostServerInsertText(_In_z_ const WCHAR *text);
-    bool _PostServerTextDelivery(UINT windowMessage, _In_z_ const WCHAR *text, uint64_t requiredFocusToken = 0);
+    bool _PostServerTextDelivery(UINT windowMessage, _In_z_ const WCHAR *text, uint64_t requiredFocusToken = 0,
+                                 uint64_t requiredEpoch = 0);
     void _PostVoiceInsertRejection(uint64_t receipt);
     bool _TakeServerCandidateCommit(UINT token, _Out_ WorkerCandidateCommit &request);
     void _ResetVoiceCompositionAssemble();

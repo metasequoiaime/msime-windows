@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/contracts/quick_phrase_text.h"
 
 #include "conversion/traditional_spelling_index.h"
 #include "engine/core/word_item.h"
@@ -510,6 +511,8 @@ inline bool IsAsciiCaseVariant(const std::string &word, const std::string &outpu
 template <typename ToOutput>
 std::string CandidateOutputTextFor(const WordItem &item, bool convert, ToOutput &&to_output)
 {
+    if (item.source == CandidateSource::QuickPhrase && QuickPhraseText::NeedsLongCommit(item.word))
+        return item.word;
     if (!convert)
         return IsAsciiCaseVariant(item.word, item.output_text) ? item.output_text : item.word;
     if (!item.output_text.empty())

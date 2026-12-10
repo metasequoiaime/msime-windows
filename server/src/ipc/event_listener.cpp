@@ -1,3 +1,4 @@
+#include "ipc/candidate_display_text.h"
 #include "event_listener.h"
 #include "engine/contracts/temporary_japanese_input.h"
 #include <Windows.h>
@@ -388,6 +389,11 @@ void NoteCandidatePagePainted(std::uint64_t generation, bool visible, int shown_
 {
     if (Pages().pages.Painted(generation, visible, shown_count))
         Global::PublishRenderedCandidatePageGeneration(generation);
+}
+
+std::optional<WordItem> ExpandedItem(uint64_t generation, int absolute_index)
+{
+    return Pages().pages.ExpandedItem(generation, absolute_index);
 }
 
 std::uint64_t PublishedCandidatePageGeneration()
@@ -1066,8 +1072,12 @@ bool SendCurrentDataToClient(uint64_t client_id, uint64_t activation_epoch, uint
     FANY_IPC_LOGF(L"[msime]: [ipc] send-current-data: msg_type={}, text={}", msg_type,
                   ::Global::candidate_ui.selected_text);
     const ULONGLONG send_started_at_ms = GetTickCount64();
-    const bool sent = SendToTsfClientViaNamedpipe(client_id, activation_epoch, msg_type, request_id,
-                                                  ::Global::candidate_ui.selected_text);
+    const auto &ui = Global::candidate_ui;
+    const bool long_phrase = ui.selected_quick_phrase && msg_type == FanyImeReplyType::Normal &&
+                             ui.selected_text.size() > FanyImePipeLimits::CandidateTextMaxLength;
+    const bool sent =
+        long_phrase ? SendLongQuickPhrase(client_id, activation_epoch, request_id, false, ui.selected_text)
+                    : SendToTsfClientViaNamedpipe(client_id, activation_epoch, msg_type, request_id, ui.selected_text);
     const ULONGLONG send_elapsed_ms = GetTickCount64() - send_started_at_ms;
     if (!sent || send_elapsed_ms >= 8)
     {
@@ -1086,16 +1096,22 @@ bool SendCurrentDataToClient(uint64_t client_id, uint64_t activation_epoch, uint
 
 namespace
 {
-std::wstring BuildUiLessPagePayload(const std::wstring &preedit)
+std::wstring BuildUiLessPagePayload(const std::wstring &preedit, const std::wstring &preedit_suffix = {})
 {
-    const std::wstring page = BuildUiLessCandidatePageW();
-    ::WriteDataToSharedMemory(page, true);
-    auto &ui = Global::candidate_ui;
+    EnsureCandidatePageReady();
+    const auto &ui = Global::candidate_ui;
     const int selection = ui.page_words.empty()
                               ? 0
                               : std::clamp(ui.selected_index_in_page, 0, static_cast<int>(ui.page_words.size()) - 1);
-    return FanyImeUiLessPage::Format(preedit, page, selection,
-                                     Global::candidate_page_generation.load(std::memory_order_acquire));
+    const auto generation = Global::candidate_page_generation.load(std::memory_order_acquire);
+    // The Zhuyin list-state suffix must survive even when the visible preedit is clipped.
+    const auto metadata = FanyImeUiLessPage::Format(preedit_suffix, {}, selection, generation).size();
+    const size_t available = FanyImePipeLimits::CandidateTextMaxLength - metadata;
+    const size_t reserved = (std::min)(available, 2 * ui.page_words.size());
+    const auto reading = FanyImeIpc::ClipPreview(preedit, available - reserved);
+    const auto page = BuildUiLessCandidatePageW(available - reading.size());
+    ::WriteDataToSharedMemory(page, true);
+    return FanyImeUiLessPage::Format(reading + preedit_suffix, page, selection, generation);
 }
 } // namespace
 
@@ -1106,12 +1122,13 @@ bool SendUiLessCompositionToClient(uint64_t client_id, uint64_t activation_epoch
     {
         preedit = GetTsfPreedit();
     }
+    std::wstring preedit_suffix;
     if (!g_english_input_mode && g_inputSession && g_inputSession->current_scheme_type() == SchemeType::Zhuyin)
     {
-        preedit = FanyImeZhuyin::EncodePreeditListOpen(std::move(preedit), g_inputSession->zhuyin_list_open());
+        preedit_suffix = FanyImeZhuyin::EncodePreeditListOpen({}, g_inputSession->zhuyin_list_open());
     }
     Global::MsgTypeToTsf = Global::DataFromServerMsgType::UiLessComposition;
-    Global::candidate_ui.selected_text = BuildUiLessPagePayload(preedit);
+    Global::candidate_ui.selected_text = BuildUiLessPagePayload(preedit, preedit_suffix);
     return SendCurrentDataToClient(client_id, activation_epoch, request_id);
 }
 

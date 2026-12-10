@@ -35,4 +35,16 @@ Copy-Item (Join-Path $server 'assets/config/config.toml') -Destination $data -Fo
 $env:METASEQUOIA_IME_DATA_DIR = $data
 ctest --test-dir (Join-Path $server $BuildDir) -C Release --output-on-failure --timeout 120
 if ($LASTEXITCODE -ne 0) { throw 'Server integration tests failed for the locked product' }
-& (Join-Path $PSScriptRoot 'probe-server.ps1') -ServerRoot $server -BuildDir $BuildDir
+# Seed only the staging copy. Both probe architectures select the same high-weight template
+# and repeat without the capability to check that the next short phrase stays reachable.
+@'
+import sqlite3, sys
+tail = "\t\n\U0001f600\u672b"
+body = "a" * (65536 - len(tail.encode("utf-8"))) + tail
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("DELETE FROM quick_parases WHERE key=?", ("msimeqptest",))
+    db.executemany("INSERT INTO quick_parases(key,value,weight) VALUES(?,?,?)",
+                   [("msimeqptest", body, 9999999), ("msimeqptest", "short", 1)])
+'@ | python - (Join-Path $data 'msime.db')
+if ($LASTEXITCODE -ne 0) { throw 'Could not seed the quick phrase pipe probe' }
+& (Join-Path $PSScriptRoot 'probe-server.ps1') -ServerRoot $server -BuildDir $BuildDir -QuickPhraseFixture

@@ -182,6 +182,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                          bool count_first_word, bool resolve_live_page)
 {
     /* 先清理一下状态 */
+    Global::candidate_ui.selected_quick_phrase = false;
     Global::MsgTypeToTsf = Global::DataFromServerMsgType::Normal;
 
     static bool isNeedUpdateWeight = false;
@@ -393,11 +394,15 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         const bool first_word_hit = is_first_page_first && prior_segments_first;
         LearnQuickPhraseOrder(curWordItem, absolute_index, selection_items, client_id, activation_epoch);
         LearnEnglishSlot(curWordItem, absolute_index, selection_items, client_id, activation_epoch);
+        Global::candidate_ui.selected_quick_phrase = curWordItem.source == CandidateSource::QuickPhrase;
         Global::candidate_ui.selected_text = selected_page_word;
         std::string curWord = curWordItem.word;
         // 这一段上屏或接进造词的文字，与候选窗上显示的一致；要在推进组合、重建候选之前取。
         const std::string curOutputText = CandidateOutputText(curWordItem);
-        const FanyImeIpc::ChosenText curChosen = FanyImeIpc::ChosenTextOf(curWord, curOutputText, FirstSpellingOfText);
+        const bool literal_template =
+            curWordItem.source == CandidateSource::QuickPhrase && QuickPhraseText::NeedsLongCommit(curWord);
+        const auto curChosen = literal_template ? FanyImeIpc::ChosenText{curWord, curOutputText, false}
+                                                : FanyImeIpc::ChosenTextOf(curWord, curOutputText, FirstSpellingOfText);
         const std::string curCharacterSet = ShownCandidateCharacterSet();
         std::string curWordPinyin = curWordItem.pinyin;
         // 日语假名可能只覆盖已完成的音节，和词典候选一起推进，保留尚未转换的后缀。

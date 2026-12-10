@@ -1912,6 +1912,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                     }
                 }
             }
+            ui.selected_quick_phrase =
+                committed_index_in_page >= 0 && committed_item.source == CandidateSource::QuickPhrase;
             if (committed_index_in_page >= 0 && !g_english_input_mode &&
                 committed_item.scheme != SchemeType::JapaneseRomaji &&
                 MsimeStats::CountsTowardFirstWordSelection(committed_item))
