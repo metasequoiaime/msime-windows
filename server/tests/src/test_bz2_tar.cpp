@@ -190,6 +190,18 @@ class Tar
         data_ += content;
         Pad(content.size());
     }
+    // 大小字段写成 GNU base-256：首字节 0x80，余下 11 字节大端。
+    void FileWithBase256Size(const std::string &name, const std::string &size_bytes, const std::string &content)
+    {
+        std::string block = Header(name, 0, '0');
+        block[124] = static_cast<char>(0x80);
+        std::fill(&block[125], &block[136], '\0');
+        std::memcpy(&block[136 - size_bytes.size()], size_bytes.data(), size_bytes.size());
+        FinishHeader(block);
+        data_ += block;
+        data_ += content;
+        Pad(content.size());
+    }
     void TruncateBeforeEndBlocks()
     {
         truncate_ = true;
@@ -717,6 +729,131 @@ void TestMissingLinkTargetFails()
     CHECK(error.find("链接") != std::string::npos);
 }
 
+void TestUnwantedWindowsHostileNamesIgnored()
+{
+    // 包里用不到的成员名在 Windows 上落不了盘（设备名、尾随点号/空格、冒号），只要没点名就不该拖垮安装；
+    // 点了名的照旧拒绝。
+    Tar tar;
+    tar.File("pkg/test_wavs/aux.wav", "wav");
+    tar.File("pkg/README.", "readme");
+    tar.File("pkg/notes ", "notes");
+    tar.File("pkg/a:b.txt", "colon");
+    tar.File("pkg/a.txt", "wanted");
+    const fs::path archive = WriteArchive("hostile-names.tar.bz2", Compress(tar.Bytes()));
+    std::string error;
+    const fs::path destination = NewDestination("hostile-names");
+    CHECK(Extract(archive, destination, Spec({"a.txt"}), error));
+    CHECK(error.empty());
+    CHECK(ReadAll(destination / "a.txt") == "wanted");
+    CHECK(!fs::exists(destination / "test_wavs"));
+
+    const fs::path wanted = NewDestination("hostile-names-wanted");
+    CHECK(!Extract(archive, wanted, Spec({"test_wavs"}), error));
+    CHECK(error.find("不安全") != std::string::npos);
+}
+
+void TestParentSegmentRejectedEvenWhenUnwanted()
+{
+    // `..` 是冲着爬出目录来的，没点名也按坏包处理。
+    Tar tar;
+    tar.File("pkg/sub/../../escape.txt", "evil");
+    tar.File("pkg/a.txt", "wanted");
+    const fs::path archive = WriteArchive("dotdot-unwanted.tar.bz2", Compress(tar.Bytes()));
+    std::string error;
+    CHECK(!Extract(archive, NewDestination("dotdot-unwanted"), Spec({"a.txt"}), error));
+    CHECK(error.find("不安全") != std::string::npos);
+    CHECK(!fs::exists(g_root / "escape.txt"));
+}
+
+void TestDotSlashMemberNames()
+{
+    // tar -C dir . 打的包：成员名带 ./ 前缀，要和 root 比得上。
+    Tar tar;
+    tar.Dir("./");
+    tar.Dir("./pkg/");
+    tar.File("./pkg/a.txt", "dot");
+    tar.File("./pkg/sub/b.txt", "slash");
+    const fs::path archive = WriteArchive("dot-slash.tar.bz2", Compress(tar.Bytes()));
+    std::string error;
+    const fs::path destination = NewDestination("dot-slash");
+    CHECK(Extract(archive, destination, Spec({"a.txt", "sub"}), error));
+    CHECK(error.empty());
+    CHECK(ReadAll(destination / "a.txt") == "dot");
+    CHECK(ReadAll(destination / "sub" / "b.txt") == "slash");
+}
+
+void TestLongReversedLinkChain()
+{
+    // 链再长也只要每轮有进展就该解完；倒序入包时每轮只能落地一条。
+    Tar tar;
+    std::vector<std::string> wanted{"real.txt"};
+    for (int index = 8; index >= 1; --index)
+    {
+        const std::string name = "l" + std::to_string(index) + ".txt";
+        const std::string target = index == 1 ? "real.txt" : "l" + std::to_string(index - 1) + ".txt";
+        tar.Symlink("pkg/" + name, target);
+        wanted.push_back(name);
+    }
+    tar.File("pkg/real.txt", "payload");
+    const fs::path archive = WriteArchive("long-chain.tar.bz2", Compress(tar.Bytes()));
+    std::string error;
+    const fs::path destination = NewDestination("long-chain");
+    CHECK(Extract(archive, destination, Spec(wanted), error));
+    CHECK(error.empty());
+    CHECK(ReadAll(destination / "l8.txt") == "payload");
+}
+
+void TestLaterEntryWins()
+{
+    {
+        // 先链接、后普通文件：以后来的普通文件为准，收尾的链接物化不能把它盖掉。
+        Tar tar;
+        tar.File("pkg/real.txt", "old");
+        tar.Symlink("pkg/t.txt", "real.txt");
+        tar.File("pkg/t.txt", "new");
+        const fs::path archive = WriteArchive("later-file.tar.bz2", Compress(tar.Bytes()));
+        std::string error;
+        const fs::path destination = NewDestination("later-file");
+        CHECK(Extract(archive, destination, Spec({"real.txt", "t.txt"}), error));
+        CHECK(ReadAll(destination / "t.txt") == "new");
+    }
+    {
+        // 先普通文件、后链接：以链接为准。
+        Tar tar;
+        tar.File("pkg/real.txt", "target");
+        tar.File("pkg/t.txt", "stale");
+        tar.Symlink("pkg/t.txt", "real.txt");
+        const fs::path archive = WriteArchive("later-link.tar.bz2", Compress(tar.Bytes()));
+        std::string error;
+        const fs::path destination = NewDestination("later-link");
+        CHECK(Extract(archive, destination, Spec({"real.txt", "t.txt"}), error));
+        CHECK(ReadAll(destination / "t.txt") == "target");
+    }
+}
+
+void TestBase256Size()
+{
+    {
+        // 合法的 base-256 大小照常读。
+        Tar tar;
+        tar.FileWithBase256Size("pkg/a.bin", std::string("\x00\x05", 2), "hello");
+        const fs::path archive = WriteArchive("base256.tar.bz2", Compress(tar.Bytes()));
+        std::string error;
+        const fs::path destination = NewDestination("base256");
+        CHECK(Extract(archive, destination, Spec({"a.bin"}), error));
+        CHECK(ReadAll(destination / "a.bin") == "hello");
+    }
+    {
+        // 超出 64 位的高位不能被静默截掉读成 5。
+        Tar tar;
+        tar.FileWithBase256Size("pkg/a.bin", std::string("\x01\x00\x00\x00\x00\x00\x00\x00\x00\x05", 10), "hello");
+        const fs::path archive = WriteArchive("base256-overflow.tar.bz2", Compress(tar.Bytes()));
+        std::string error;
+        CHECK(!Extract(archive, NewDestination("base256-overflow"), Spec({"a.bin"}), error));
+        CHECK(error.find("成员大小不可读") != std::string::npos);
+    }
+}
+
 } // namespace
 
 int main()
@@ -755,6 +892,12 @@ int main()
         TestPosixPrefixFillsName();
         TestMissingLinkTargetFails();
         TestInvalidArguments();
+        TestUnwantedWindowsHostileNamesIgnored();
+        TestParentSegmentRejectedEvenWhenUnwanted();
+        TestDotSlashMemberNames();
+        TestLongReversedLinkChain();
+        TestLaterEntryWins();
+        TestBase256Size();
     }
     catch (const std::exception &exception)
     {

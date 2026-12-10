@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <utility>
 
 namespace bz2_tar
@@ -252,7 +253,12 @@ bool Number(const char *field, std::size_t length, unsigned long long &value)
             return false;
         value = first & 0x3F;
         for (std::size_t index = 1; index < length; ++index)
+        {
+            // 12 字节的字段最多能装 94 位，超出 64 位的高位不能静默丢掉，否则一个巨大的 size 会读成小数。
+            if (value > ((std::numeric_limits<unsigned long long>::max)() >> 8))
+                return false;
             value = (value << 8) | static_cast<unsigned char>(field[index]);
+        }
         return true;
     }
     bool started = false;
@@ -366,6 +372,42 @@ bool Utf8ToWide(const std::string &text, std::wstring &wide)
                                length) == length;
 }
 
+// tar -C dir . 打的包会把成员名写成 ./pkg/x，GNU tar 解包时也会去掉开头的 /：成员名与硬链接目标共用这一步，
+// 两处归一化不许分叉。
+std::string NormalizeMemberName(std::string name)
+{
+    for (;;)
+    {
+        if (!name.empty() && name.front() == '/')
+        {
+            name.erase(0, 1);
+            continue;
+        }
+        if (name.compare(0, 2, "./") == 0)
+        {
+            name.erase(0, 2);
+            continue;
+        }
+        return name;
+    }
+}
+
+// 路径里有 `..` 段就是冲着爬出目录来的，不管点没点名都按坏包处理。
+bool HasParentSegment(const std::string &path)
+{
+    std::size_t start = 0;
+    while (start <= path.size())
+    {
+        const std::size_t end = path.find('/', start);
+        if (path.compare(start, end == std::string::npos ? std::string::npos : end - start, "..") == 0)
+            return true;
+        if (end == std::string::npos)
+            return false;
+        start = end + 1;
+    }
+    return false;
+}
+
 void AppendSegment(std::string &path, const std::string &segment)
 {
     if (!path.empty())
@@ -465,9 +507,11 @@ class Extractor
 
     // 成员名 → root 之后的相对路径。包外的成员（打包工具夹带的 pax_global_header、__MACOSX/、
     // 同级 LICENSE）直接跳过：root 对不上时一个文件也解不出来，交给调用方逐文件报缺，比一句“结构不符”清楚。
+    // 只有爬出目录的 `..` 在这里判坏；尾随点号、设备名之类 Windows 落不了盘的名字留到确定要解出时再查，
+    // 免得包里一个用不到的 test_wavs/aux.wav 拖垮整次安装。
     bool RelativeUnderRoot(const std::string &member, std::string &relative)
     {
-        std::string trimmed = member;
+        std::string trimmed = NormalizeMemberName(member);
         while (!trimmed.empty() && trimmed.back() == '/')
             trimmed.pop_back();
         if (trimmed == spec_.root)
@@ -482,7 +526,7 @@ class Extractor
             return true;
         }
         relative = trimmed.substr(prefix.size());
-        if (!archive_path::IsSafeArchivePath(relative))
+        if (HasParentSegment(relative))
             return Fail("压缩包里的路径不安全：" + member);
         return true;
     }
@@ -577,7 +621,18 @@ class Extractor
             left -= chunk;
             Report(reader_.Consumed());
         }
+        // 最后一段缓冲在关闭时才真正落盘；交给析构就没人看它成没成，截断的模型会被当成装好了。
+        out.close();
+        if (!out)
+            return Fail("无法写入模型文件，请检查磁盘空间与权限");
         return SkipPadding(size);
+    }
+
+    void DropPendingLink(const std::string &landing)
+    {
+        pending_.erase(std::remove_if(pending_.begin(), pending_.end(),
+                                      [&landing](const PendingLink &link) { return link.destination == landing; }),
+                       pending_.end());
     }
 
     bool Walk()
@@ -674,10 +729,16 @@ class Extractor
                     return false;
                 continue;
             }
+            // 要落盘的成员才按 Windows 的文件名规则查：尾随空格/点号、设备名、冒号一律拒绝。
+            if (!archive_path::IsSafeArchivePath(relative))
+                return Fail("压缩包里的路径不安全：" + name);
             fs::path destination;
             if (!DestinationFor(landing, destination))
                 return false;
 
+            // 同名成员以包里靠后的为准（与 tar 一致）：链接要等到最后才物化，先出现的同名链接得在这里作废，
+            // 不然它会在收尾时把后来的普通文件盖掉。
+            DropPendingLink(landing);
             if (type == '5')
             {
                 if (!CreateDirectories(destination, landing) || !SkipEntry(size))
@@ -709,8 +770,9 @@ class Extractor
     {
         std::vector<PendingLink> pending = std::move(pending_);
         pending_.clear();
-        // 链接可以串成 A→B→C：一轮只做这轮能落地的，几轮下来还解析不了才算坏包。
-        for (int round = 0; round < 4 && !pending.empty(); ++round)
+        // 链接可以串成 A→B→C：一轮只做这轮能落地的，只要每轮都有进展就接着跑（链再长也最多 N 轮），
+        // 哪一轮一个也落不了地才算坏包。
+        while (!pending.empty())
         {
             std::vector<PendingLink> left;
             for (const PendingLink &link : pending)
@@ -748,22 +810,7 @@ class Extractor
         else
         {
             // 硬链接的目标是包内成员全名，带 root 前缀。
-            std::string trimmed = pending.target;
-            // tar -C dir . 打的包会把成员名写成 ./pkg/x，先归一化再比前缀。
-            for (;;)
-            {
-                if (!trimmed.empty() && trimmed.front() == '/')
-                {
-                    trimmed.erase(0, 1);
-                    continue;
-                }
-                if (trimmed.compare(0, 2, "./") == 0)
-                {
-                    trimmed.erase(0, 2);
-                    continue;
-                }
-                break;
-            }
+            const std::string trimmed = NormalizeMemberName(pending.target);
             const std::string prefix = spec_.root + "/";
             if (trimmed.size() <= prefix.size() || trimmed.compare(0, prefix.size(), prefix) != 0)
                 return Fail("压缩包里的链接指向模型外的位置：" + pending.destination);
