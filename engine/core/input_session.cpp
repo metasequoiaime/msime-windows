@@ -1015,8 +1015,9 @@ KeyResult InputSession::handle_local_character(char character)
     }
     if (local_input_mode_ == LocalInputMode::DateTime)
     {
-        // 唤醒词只收小写字母（双拼的整拼还收 ing 韵母 ;，微软 xingqi 打成 x;qi）；数字开头的指定日期时间
-        // 收数字、/ 和 :，形状与 TSF、Server 共用 contracts/date_time_input.h。
+        // 唤醒词只收小写字母（双拼的整拼还收 ing 韵母 ;，微软 xingqi 打成 x;qi）；数字、/ 和 : 开头的指定日期时间
+        // 收数字、/ 和 :，形状与 TSF、Server 共用 contracts/date_time_input.h。引擎的日期时间模式只由 Shift+T 进入，
+        // 进了这里就表示模式是开着的，所以开头的 / 和 : 直接按开着算。
         const bool keyword_so_far = std::all_of(local_preedit_.begin() + 1, local_preedit_.end(),
                                                 [](char ch) { return (ch >= 'a' && ch <= 'z') || ch == ';'; });
         const bool keyword_key =
@@ -1024,7 +1025,7 @@ KeyResult InputSession::handle_local_character(char character)
             ((character >= 'a' && character <= 'z') ||
              (character == ';' && accepts_local_mode_semicolon_at(local_preedit_, local_preedit_.size())));
         if (!keyword_key && !FanyImeDateTimeInput::AcceptsAt(local_preedit_.data(), local_preedit_.size(),
-                                                             local_preedit_.size(), character))
+                                                             local_preedit_.size(), character, true))
         {
             return {true, std::nullopt, std::nullopt};
         }

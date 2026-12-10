@@ -3892,9 +3892,10 @@ int run_test()
                 date_time_session.preedit() == "T" && date_time_session.candidates().empty(),
             "Shift+T did not enter an empty date/time composition.");
     type(date_time_session, "rq");
-    require(date_time_session.preedit() == "Trq" && date_time_session.candidates().size() == 17 &&
+    // 周数排在日期组末尾，rq 的候选从 17 条变成 18 条，这是有意的。
+    require(date_time_session.preedit() == "Trq" && date_time_session.candidates().size() == 18 &&
                 date_time_session.candidates().front().word == "2026年8月9日" &&
-                date_time_session.candidates().back().word == "丙午年六月二十七日",
+                date_time_session.candidates().back().word == "2026年第32周 星期日",
             "Date/time mode did not expose deterministic date candidates.");
     const auto date_commit = date_time_session.select_candidate(0);
     require(date_commit.handled && date_commit.commit == "2026年8月9日" &&
@@ -3935,7 +3936,7 @@ int run_test()
     // 指定的日期时间：数字、/ 和 : 接得上形状才收，接不上的吞掉，预编辑保持原样。
     require(date_time_session.handle_character('T', true).handled, "Date/time mode could not be re-entered.");
     type(date_time_session, "2024/12/25");
-    require(date_time_session.preedit() == "T2024/12/25" && date_time_session.candidates().size() == 15 &&
+    require(date_time_session.preedit() == "T2024/12/25" && date_time_session.candidates().size() == 16 &&
                 date_time_session.candidates().front().word == "2024年12月25日",
             "A specific date did not produce candidates for that day.");
     require(date_time_session.handle_character('1').handled && date_time_session.handle_character(':').handled &&

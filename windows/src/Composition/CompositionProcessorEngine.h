@@ -58,8 +58,9 @@ class CCompositionProcessorEngine
     // engine/contracts/direct_helpcode.h。
     static bool IsDirectHelpcodeEndTriggerRewriteKey(UINT uCode, WCHAR wch, _In_reads_opt_(length) const WCHAR *buffer,
                                                      DWORD_PTR length, DWORD_PTR caret);
-    // Shift+T 指定日期时间收的编码键：buffer 以 T 开头、插入后还能接成某种日期时间形状的数字、/ 和 :。
-    // 规则见 engine/contracts/date_time_input.h。接不上的数字仍是选词键，Shift+数字始终选词。
+    // Shift+T 指定日期时间收的编码键：buffer 以 T 开头、插入后还能接成某种日期时间形状的数字、/ 和 :。开头的 / 和 :
+    // 与中间留空的段还要看 DateTimeModeChanged 开没开（Global::DateTimeModeEnabled），关着时都不收。规则见
+    // engine/contracts/date_time_input.h。接不上的数字仍是选词键，Shift+数字始终选词。
     static bool IsDateTimeInputKey(UINT uCode, WCHAR wch, _In_reads_opt_(length) const WCHAR *buffer, DWORD_PTR length,
                                    DWORD_PTR caret);
     // V 模式（数字转中文、算式计算）收的编码键：V 后面的数字和 . + - * / ( )。规则见
