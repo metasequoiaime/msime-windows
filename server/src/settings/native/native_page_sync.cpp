@@ -397,11 +397,8 @@ VisualPtr BuildSyncPage(PageContext &context)
         auto rows = std::make_shared<Column>(0.0f);
         rows->Add(MakeRow(L"启用同步", L"关闭后不再上传，也不影响已经上传的快照", BindToggle(context, "sync.enabled")));
         rows->Add(std::make_shared<Divider>());
-        Dropdown::Options keep;
-        keep.minWidth = 110.0f;
-        rows->Add(
-            MakeRow(L"保留快照份数", L"每台设备在云端保留最近几份，旧的自动删除",
-                    BindDropdown(context, "sync.keep_snapshots", NumberOptions(1, 20), keep, ValueKind::Integer)));
+        rows->Add(MakeRow(L"保留快照份数", L"每台设备在云端保留最近几份，旧的自动删除",
+                          BindStepper(context, "sync.keep_snapshots", 1, 20)));
         rows->Add(std::make_shared<Divider>());
         rows->Add(MakeRow(L"包含已下载模型",
                           L"勾选时把数据目录 models/ 下的模型一起打包。模型动辄几百 MB，通常不必同步。",

@@ -146,10 +146,7 @@ VisualPtr BuildToolsPage(PageContext &context)
         auto quickFrequency = BindToggle(context, "utility.quick_phrase_frequency");
         auto dateTime = BindToggle(context, "utility.date_time_candidates");
         auto dateMenu = BindToggle(context, "utility.date_time_menu");
-        Dropdown::Options frequency;
-        frequency.minWidth = 110.0f;
-        auto trigger = BindDropdown(context, "general.cn_en_mixed_input_min_chars", NumberOptions(1, 8), frequency,
-                                    ValueKind::Integer);
+        auto trigger = BindStepper(context, "general.cn_en_mixed_input_min_chars", 1, 8);
         std::vector<std::shared_ptr<ToggleSwitch>> subs = {zhEn,           emoji,    kaomoji, symbol, quickCandidates,
                                                            quickFrequency, dateTime, dateMenu};
         std::shared_ptr<Hideable> hint;

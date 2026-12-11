@@ -219,15 +219,7 @@ VisualPtr BuildFloatingToolbarPage(PageContext &context)
                                    Options({{"0.75", L"75%"}, {"1", L"100%"}, {"1.25", L"125%"}, {"1.5", L"150%"}}),
                                    compact, ValueKind::Number)));
     appearanceRows.push_back(AppearanceRow(L"图标尺寸", L"图标基准大小（像素），再乘以上方缩放",
-                                           BindDropdown(context, "general.floating_toolbar_font_size",
-                                                        Options({{"16", L"16"},
-                                                                 {"18", L"18"},
-                                                                 {"20", L"20"},
-                                                                 {"22", L"22"},
-                                                                 {"24", L"24"},
-                                                                 {"26", L"26"},
-                                                                 {"28", L"28"}}),
-                                                        compact, ValueKind::Integer)));
+                                           BindStepper(context, "general.floating_toolbar_font_size", 16, 28, 2)));
     page.AddSection(MakeRows(appearanceRows));
 
     // ---- Components ---------------------------------------------------------------

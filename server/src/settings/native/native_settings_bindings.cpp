@@ -202,14 +202,6 @@ std::vector<DropdownOption> Options(std::initializer_list<std::pair<const char *
     return options;
 }
 
-std::vector<DropdownOption> NumberOptions(int first, int last, const wchar_t *suffix)
-{
-    std::vector<DropdownOption> options;
-    for (int value = first; value <= last; ++value)
-        options.push_back({std::to_wstring(value) + suffix, std::to_string(value), false, {}});
-    return options;
-}
-
 std::wstring Widen(const std::string &text)
 {
     return string_to_wstring(text);

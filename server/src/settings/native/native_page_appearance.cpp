@@ -805,12 +805,9 @@ VisualPtr BuildAppearancePage(PageContext &context)
         auto fallback = std::make_shared<FallbackFontEditor>(context.model, context.host);
         rows->Add(fallback->Panel());
 
-        addRow(MakeRow(L"候选窗字号", L"",
-                       BindDropdown(context, "appearance.font_size", NumberOptions(12, 72), Dropdown::Options{true},
-                                    ValueKind::Integer)));
+        addRow(MakeRow(L"候选窗字号", L"", BindStepper(context, "appearance.font_size", 12, 72)));
         addRow(MakeRow(L"候选窗预编辑字号", L"",
-                       BindDropdown(context, "appearance.candidate_window_preedit_font_size", NumberOptions(12, 72),
-                                    Dropdown::Options{true}, ValueKind::Integer)));
+                       BindStepper(context, "appearance.candidate_window_preedit_font_size", 12, 72)));
 
         // 候选译文字体与字号：只在候选词翻译（中文或英文候选）开着时生效，关着时置灰。
         auto translationFontDropdown = BindDropdown(context, "appearance.translation_font", {}, fontOptions);
@@ -867,9 +864,7 @@ VisualPtr BuildAppearancePage(PageContext &context)
         auto pageSizeTitle = MakeTitle(L"每页候选项数量");
         auto pageSizeTitleBlock = std::make_shared<Column>(0.0f);
         pageSizeTitleBlock->Add(pageSizeTitle);
-        addRow(std::make_shared<SettingRow>(pageSizeTitleBlock,
-                                            BindDropdown(context, "appearance.page_size", NumberOptions(3, 9),
-                                                         Dropdown::Options{true}, ValueKind::Integer)));
+        addRow(std::make_shared<SettingRow>(pageSizeTitleBlock, BindStepper(context, "appearance.page_size", 3, 9)));
         context.OnConfig([model, weakTitle = std::weak_ptr<Label>(pageSizeTitle)]() {
             auto title = weakTitle.lock();
             if (!title)

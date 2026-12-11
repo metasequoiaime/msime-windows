@@ -1685,14 +1685,12 @@ VisualPtr BuildInputPage(PageContext &context)
         auto trigger = std::make_shared<Hideable>(
             Col({std::make_shared<Divider>(Divider::Kind::Option),
                  FrequencyRow(MakeSubTitle(L"触发频次(第几次上屏触发)"),
-                              BindDropdown(context, "frequency_adjustment.trigger_count", NumberOptions(1, 6),
-                                           frequency, ValueKind::Integer))}),
+                              BindStepper(context, "frequency_adjustment.trigger_count", 1, 6))}),
             false);
         auto step = std::make_shared<Hideable>(
             Col({std::make_shared<Divider>(Divider::Kind::Option),
                  FrequencyRow(MakeSubTitle(L"线性调频步长"),
-                              BindDropdown(context, "frequency_adjustment.linear_step", NumberOptions(1, 6), frequency,
-                                           ValueKind::Integer))}),
+                              BindStepper(context, "frequency_adjustment.linear_step", 1, 6))}),
             false);
         const auto sync = [weakTrigger = std::weak_ptr<Hideable>(trigger),
                            weakStep = std::weak_ptr<Hideable>(step)](const std::string &mode) {
