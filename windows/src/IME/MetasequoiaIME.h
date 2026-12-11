@@ -1,5 +1,6 @@
 #pragma once
 
+#include "InlinePreview.h"
 #include "KeyHandlerEditSession.h"
 #include "MetasequoiaIMEBaseStructure.h"
 #include "Ipc.h"
@@ -279,7 +280,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _SetComposition(_In_ ITfComposition *pComposition);
     // A result output requests strict cycle handling: retain a refused composition
     // for the existing failure reset instead of relinquishing its ownership.
-    void _TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate = FALSE,
+    void _TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL discardPreview = FALSE,
                                _Out_opt_ HRESULT *endResult = nullptr);
     void _SaveCompositionContext(_In_ ITfContext *pContext);
     // Reads the committed text of a terminating composition and queues one
@@ -718,7 +719,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     BOOL _IsKeyboardDisabled();
 
     HRESULT _AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString,
-                                 bool voicePreview = false);
+                                 InlinePreview preview = InlinePreview::None);
     HRESULT _AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString,
                                 bool requireSelection = false);
     HRESULT _InsertTextToComposition(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString);
@@ -972,7 +973,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     UINT _voiceCompositionAssembleMsg = 0;
     wchar_t _voiceCompositionAssembleGeneration = 0;
     bool _voiceCompositionAssembleActive = false;
-    bool _voiceCompositionActive = false;
+    InlinePreview _inlinePreview = InlinePreview::None;
     std::atomic<bool> _localSessionResetPending;
     std::atomic<UINT> _localSessionResetToken;
     bool _localResetEditSessionQueued;

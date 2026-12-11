@@ -1,4 +1,5 @@
 // Production write/cancel bodies run with an in-memory text store. No windows or installed TIP.
+#include "../src/Composition/InlinePreview.h"
 #include <windows.h>
 #include <msctf.h>
 #include <functional>
@@ -112,11 +113,11 @@ class CMetasequoiaIME
     TestEngine *_pCompositionProcessorEngine = &engine;
     TestComposition composition{nullptr};
     TestComposition *_pComposition = nullptr;
-    bool _voiceCompositionActive = false;
+    InlinePreview _inlinePreview = InlinePreview::None;
     int _gaDisplayAttributeInput = 0;
     int cancels = 0;
     int commits = 0;
-    HRESULT _AddComposingAndChar(TfEditCookie, TestContext *, CStringRange *, bool = false);
+    HRESULT _AddComposingAndChar(TfEditCookie, TestContext *, CStringRange *, InlinePreview = InlinePreview::None);
     HRESULT _AddCharAndFinalize(TfEditCookie, TestContext *, CStringRange *, bool = false);
     HRESULT _InsertTextToComposition(TfEditCookie, TestContext *, CStringRange *);
     HRESULT _SetCompositionTextAndSelection(TfEditCookie, TestContext *, CStringRange *);
@@ -172,17 +173,17 @@ int main()
     {
         CMetasequoiaIME service;
         TestContext context;
-        check(service._HandleUpdateVoiceComposition(0, &context, L"voice") == S_OK && service._voiceCompositionActive &&
-                  context.range.text == L"voice",
+        check(service._HandleUpdateVoiceComposition(0, &context, L"voice") == S_OK &&
+                  service._inlinePreview == InlinePreview::Voice && context.range.text == L"voice",
               "voice update owns the preview");
         bool voiceMarkerDuringWrite = true;
-        context.range.duringWrite = [&] { voiceMarkerDuringWrite = service._voiceCompositionActive; };
+        context.range.duringWrite = [&] { voiceMarkerDuringWrite = service._inlinePreview == InlinePreview::Voice; };
         CStringRange keyboard{L"keyboard"};
         HRESULT hr = entry == 0   ? service._AddComposingAndChar(0, &context, &keyboard)
                      : entry == 1 ? service._AddCharAndFinalize(0, &context, &keyboard)
                      : entry == 2 ? service._InsertTextToComposition(0, &context, &keyboard)
                                   : service._SetCompositionTextAndSelection(0, &context, &keyboard);
-        check(hr == S_OK && !voiceMarkerDuringWrite && !service._voiceCompositionActive,
+        check(hr == S_OK && !voiceMarkerDuringWrite && service._inlinePreview != InlinePreview::Voice,
               "ordinary write releases voice ownership before reentrant host callbacks");
         int purges = service.engine.purges;
         check(service._HandleCancelVoiceComposition(0, &context) == S_OK && service.cancels == 0 &&
@@ -191,7 +192,7 @@ int main()
         GlobalIme::word_for_creating_word = L"keyboard word";
         GlobalIme::pending_create_word_preedit = L"keyboard pending";
         check(service._HandleUpdateVoiceComposition(0, &context, L"late preview") == S_OK &&
-                  !service._voiceCompositionActive && context.range.text == L"keyboard" &&
+                  service._inlinePreview != InlinePreview::Voice && context.range.text == L"keyboard" &&
                   service.engine.purges == purges,
               "late voice update cannot reclaim keyboard composition");
         for (const std::wstring text : {std::wstring(), std::wstring(L"late result")})
@@ -203,21 +204,37 @@ int main()
                   "late voice commit preserves keyboard text and pending word state");
         }
     }
+    CMetasequoiaIME typing;
+    TestContext editor;
+    typing._StartComposition(&editor);
+    CStringRange spelling;
+    spelling.Set(L"dazi", 4);
+    InlinePreview duringWrite = InlinePreview::None;
+    editor.range.duringWrite = [&] { duringWrite = typing._inlinePreview; };
+    typing._AddComposingAndChar(0, &editor, &spelling, InlinePreview::Spelling);
+    check(duringWrite == InlinePreview::Spelling, "a host ending an unselected spelling sees a disposable preview");
+    CStringRange candidate;
+    candidate.Set(L"打字", 2);
+    typing._InsertTextToComposition(0, &editor, &candidate);
+    check(duringWrite == InlinePreview::None && editor.range.text == L"打字",
+          "a host ending the candidate write sees committed text");
+
     CMetasequoiaIME service;
     TestContext context;
     service._HandleUpdateVoiceComposition(0, &context, L"first");
     bool voiceMarkerDuringWrite = false;
-    context.range.duringWrite = [&] { voiceMarkerDuringWrite = service._voiceCompositionActive; };
+    context.range.duringWrite = [&] { voiceMarkerDuringWrite = service._inlinePreview == InlinePreview::Voice; };
     service._HandleUpdateVoiceComposition(0, &context, L"second");
     check(voiceMarkerDuringWrite && context.range.text == L"second", "streaming update retains voice ownership");
     service._HandleCancelVoiceComposition(0, &context);
-    check(service.cancels == 1 && context.range.text.empty() && !service._voiceCompositionActive,
+    check(service.cancels == 1 && context.range.text.empty() && service._inlinePreview != InlinePreview::Voice,
           "voice cancellation still removes its own preview");
     service._HandleCancelVoiceComposition(0, &context);
     check(service.cancels == 1, "duplicate cancellation is harmless");
     service._HandleUpdateVoiceComposition(0, &context, L"new voice");
     service._HandleCommitVoiceComposition(0, &context, L"final voice");
-    check(service.commits == 1 && !service._voiceCompositionActive && context.range.text == L"final voice",
+    check(service.commits == 1 && service._inlinePreview != InlinePreview::Voice &&
+              context.range.text == L"final voice",
           "a live voice composition still commits normally");
     return failures ? 1 : 0;
 }
