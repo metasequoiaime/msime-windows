@@ -178,7 +178,12 @@ float CandidateList::UniformRowHeight() const
     // 参照串只含汉字与拉丁字母：行高跟字体走，不跟某个候选里的 emoji 或冷僻字回落字体走。
     const float text = MeasureTextHeight(L"国Ag", appearance_.fontSize, 4096.0f);
     const float annotation = MeasureTextHeight(L"Ag", appearance_.annotationFontSize, 4096.0f);
-    return std::max({appearance_.itemHeight, text, annotation});
+    // 默认的翻译字号比正文小，不影响行高；单独设了字号才把它算进来，免得大字号的翻译被裁掉。
+    const float translation =
+        appearance_.translationFontSize > 0.0f
+            ? MeasureTextHeight(L"国Ag", appearance_.translationFontSize, 4096.0f, ResolvedTranslationFontFamily())
+            : 0.0f;
+    return std::max({appearance_.itemHeight, text, annotation, translation});
 }
 
 size_t CandidateList::CountItemsOnFirstLine() const
@@ -237,15 +242,27 @@ const std::wstring &CandidateList::ResolvedFontFamily() const
     return appearance_.fontFamily.empty() ? theme.textInputFontFamily : appearance_.fontFamily;
 }
 
+const std::wstring &CandidateList::ResolvedTranslationFontFamily() const
+{
+    return appearance_.translationFontFamily.empty() ? ResolvedFontFamily() : appearance_.translationFontFamily;
+}
+
+float CandidateList::TranslationFontSize() const
+{
+    return appearance_.translationFontSize > 0.0f ? appearance_.translationFontSize : appearance_.fontSize * 0.78f;
+}
+
 namespace
 {
 // The exact bits of every number go into the key, so only an identical
-// measurement shares an entry.
-std::wstring TextCacheKey(wchar_t kind, const std::wstring &text, std::initializer_list<float> numbers)
+// measurement shares an entry. The family ends with a NUL so it cannot run
+// into the text.
+std::wstring TextCacheKey(wchar_t kind, const std::wstring &fontFamily, const std::wstring &text,
+                          std::initializer_list<float> numbers)
 {
     static_assert(sizeof(float) == sizeof(uint32_t));
     std::wstring key;
-    key.reserve(text.size() + 1 + numbers.size() * 2);
+    key.reserve(fontFamily.size() + text.size() + 2 + numbers.size() * 2);
     key.push_back(kind);
     for (const float number : numbers)
     {
@@ -254,6 +271,8 @@ std::wstring TextCacheKey(wchar_t kind, const std::wstring &text, std::initializ
         key.push_back(static_cast<wchar_t>(bits & 0xFFFF));
         key.push_back(static_cast<wchar_t>(bits >> 16));
     }
+    key.append(fontFamily);
+    key.push_back(L'\0');
     key.append(text);
     return key;
 }
@@ -265,17 +284,10 @@ constexpr size_t kMaxTextMetricEntries = 2048;
 constexpr size_t kMaxTextLayoutEntries = 256;
 } // namespace
 
-bool CandidateList::LookupTextMetric(wchar_t kind, const std::wstring &text, float fontSize, float width,
-                                     float &value) const
+bool CandidateList::LookupTextMetric(wchar_t kind, const std::wstring &fontFamily, const std::wstring &text,
+                                     float fontSize, float width, float &value) const
 {
-    const std::wstring &family = ResolvedFontFamily();
-    if (textMetricFamily_ != family)
-    {
-        textMetricCache_.clear();
-        textMetricFamily_ = family;
-        return false;
-    }
-    const auto found = textMetricCache_.find(TextCacheKey(kind, text, {fontSize, width}));
+    const auto found = textMetricCache_.find(TextCacheKey(kind, fontFamily, text, {fontSize, width}));
     if (found == textMetricCache_.end())
     {
         return false;
@@ -284,14 +296,14 @@ bool CandidateList::LookupTextMetric(wchar_t kind, const std::wstring &text, flo
     return true;
 }
 
-void CandidateList::StoreTextMetric(wchar_t kind, const std::wstring &text, float fontSize, float width,
-                                    float value) const
+void CandidateList::StoreTextMetric(wchar_t kind, const std::wstring &fontFamily, const std::wstring &text,
+                                    float fontSize, float width, float value) const
 {
     if (textMetricCache_.size() >= kMaxTextMetricEntries)
     {
         textMetricCache_.clear();
     }
-    textMetricCache_[TextCacheKey(kind, text, {fontSize, width})] = value;
+    textMetricCache_[TextCacheKey(kind, fontFamily, text, {fontSize, width})] = value;
 }
 
 ComPtr<IDWriteTextLayout> CandidateList::TextLayoutFor(IDWriteFactory *factory, const std::wstring &fontFamily,
@@ -301,14 +313,9 @@ ComPtr<IDWriteTextLayout> CandidateList::TextLayoutFor(IDWriteFactory *factory, 
     {
         return {};
     }
-    if (textLayoutFamily_ != fontFamily)
-    {
-        textLayoutCache_.clear();
-        textLayoutFamily_ = fontFamily;
-    }
     const float width = std::max(box.width, 1.0f);
     const float height = std::max(box.height, 1.0f);
-    std::wstring key = TextCacheKey(L'l', text, {fontSize, width, height});
+    std::wstring key = TextCacheKey(L'l', fontFamily, text, {fontSize, width, height});
     if (const auto found = textLayoutCache_.find(key); found != textLayoutCache_.end())
     {
         return found->second;
@@ -354,19 +361,23 @@ void CandidateList::SetHoverEnabled(bool enabled)
 
 float CandidateList::EstimateTextWidth(const std::wstring &text, float fontSize) const
 {
+    return EstimateTextWidth(text, fontSize, ResolvedFontFamily());
+}
+
+float CandidateList::EstimateTextWidth(const std::wstring &text, float fontSize, const std::wstring &fontFamily) const
+{
     if (text.empty())
     {
         return 0.0f;
     }
 
     float cached = 0.0f;
-    if (LookupTextMetric(L'w', text, fontSize, 0.0f, cached))
+    if (LookupTextMetric(L'w', fontFamily, text, fontSize, 0.0f, cached))
     {
         return cached;
     }
 
     IDWriteFactory *factory = GetSharedDWriteFactory();
-    const std::wstring &fontFamily = ResolvedFontFamily();
     ComPtr<IDWriteTextLayout> layout = CreateCachedTextLayout(
         factory, fontFamily, text, fontSize, DWRITE_FONT_WEIGHT_NORMAL, 4096.0f, std::max(fontSize * 2.0f, 1.0f),
         DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
@@ -386,29 +397,35 @@ float CandidateList::EstimateTextWidth(const std::wstring &text, float fontSize)
     DWRITE_OVERHANG_METRICS overhang = {};
     layout->GetOverhangMetrics(&overhang);
     const float width = std::ceil(metrics.widthIncludingTrailingWhitespace + std::max(overhang.right, 0.0f) + 1.0f);
-    StoreTextMetric(L'w', text, fontSize, 0.0f, width);
+    StoreTextMetric(L'w', fontFamily, text, fontSize, 0.0f, width);
     return width;
 }
 
 float CandidateList::MeasureTextHeight(const std::wstring &text, float fontSize, float width) const
 {
+    return MeasureTextHeight(text, fontSize, width, ResolvedFontFamily());
+}
+
+float CandidateList::MeasureTextHeight(const std::wstring &text, float fontSize, float width,
+                                       const std::wstring &fontFamily) const
+{
     if (text.empty())
         return 0.0f;
     float cached = 0.0f;
-    if (LookupTextMetric(L'h', text, fontSize, width, cached))
+    if (LookupTextMetric(L'h', fontFamily, text, fontSize, width, cached))
         return cached;
-    const auto layout = CreateCachedTextLayout(GetSharedDWriteFactory(), ResolvedFontFamily(), text, fontSize,
-                                               DWRITE_FONT_WEIGHT_NORMAL, width, 65536.0f,
-                                               DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
-                                               DWRITE_WORD_WRAPPING_WRAP, appearance_.fallbackFontFamilies);
+    const auto layout =
+        CreateCachedTextLayout(GetSharedDWriteFactory(), fontFamily, text, fontSize, DWRITE_FONT_WEIGHT_NORMAL, width,
+                               65536.0f, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+                               DWRITE_WORD_WRAPPING_WRAP, appearance_.fallbackFontFamilies);
     DWRITE_TEXT_METRICS metrics{};
     if (layout && SUCCEEDED(layout->GetMetrics(&metrics)))
     {
         const float height = std::ceil(metrics.height);
-        StoreTextMetric(L'h', text, fontSize, width, height);
+        StoreTextMetric(L'h', fontFamily, text, fontSize, width, height);
         return height;
     }
-    return std::ceil(EstimateTextWidth(text, fontSize) / width) * fontSize * 1.25f;
+    return std::ceil(EstimateTextWidth(text, fontSize, fontFamily) / width) * fontSize * 1.25f;
 }
 
 CandidateList::ItemGeometry CandidateList::MeasureItem(size_t index, float width) const
@@ -436,10 +453,11 @@ CandidateList::ItemGeometry CandidateList::MeasureItem(size_t index, float width
         }
         if (!item.translation.empty())
         {
-            const float fontSize = appearance_.fontSize * 0.78f;
+            const float fontSize = TranslationFontSize();
             const float gap = appearance_.fontSize * 0.65f;
             const float translationW =
-                std::min(EstimateTextWidth(item.translation, fontSize), std::max(contentWidth - lineEnd - gap, 0.0f));
+                std::min(EstimateTextWidth(item.translation, fontSize, ResolvedTranslationFontFamily()),
+                         std::max(contentWidth - lineEnd - gap, 0.0f));
             geometry.translation = {textX + lineEnd + gap, 0.0f, translationW, rowH};
         }
         geometry.bounds = {0.0f, 0.0f, width, rowH};
@@ -474,18 +492,19 @@ CandidateList::ItemGeometry CandidateList::MeasureItem(size_t index, float width
     }
     if (!item.translation.empty())
     {
-        const float fontSize = appearance_.fontSize * 0.78f;
+        const float fontSize = TranslationFontSize();
+        const std::wstring &family = ResolvedTranslationFontFamily();
         const float gap = appearance_.fontSize * 0.65f;
-        const float naturalTranslationWidth = EstimateTextWidth(item.translation, fontSize);
+        const float naturalTranslationWidth = EstimateTextWidth(item.translation, fontSize, family);
         const float translationW = std::min(naturalTranslationWidth, contentWidth);
         const bool inlineTranslation = orientation_ == Orientation::Vertical && geometry.annotation.y == 0.0f &&
                                        lineEnd + gap + translationW <= contentWidth;
         const float translationH =
-            inlineTranslation
-                ? textH
-                : (naturalTranslationWidth <= contentWidth
-                       ? fontSize * 1.25f
-                       : std::max(fontSize * 1.25f, MeasureTextHeight(item.translation, fontSize, translationW)));
+            inlineTranslation ? std::max(textH, MeasureTextHeight(item.translation, fontSize, translationW, family))
+                              : (naturalTranslationWidth <= contentWidth
+                                     ? fontSize * 1.25f
+                                     : std::max(fontSize * 1.25f,
+                                                MeasureTextHeight(item.translation, fontSize, translationW, family)));
         geometry.translation = {textX + (inlineTranslation ? lineEnd + gap : 0.0f),
                                 inlineTranslation ? 0.0f : height - padBelow, translationW, translationH};
         height = std::max(height, geometry.translation.y + translationH + (inlineTranslation ? 0.0f : padBelow));
@@ -564,7 +583,8 @@ SizeF CandidateList::Measure(const SizeF &availableSize)
         const float textSlack = !appearance_.fitContent ? 6.0f : (item.annotation.empty() ? 0.0f : 4.0f);
         const float textWidth = EstimateTextWidth(item.text, appearance_.fontSize) + textSlack +
                                 EstimateTextWidth(item.annotation, appearance_.annotationFontSize);
-        const float translationWidth = EstimateTextWidth(item.translation, appearance_.fontSize * 0.78f);
+        const float translationWidth =
+            EstimateTextWidth(item.translation, TranslationFontSize(), ResolvedTranslationFontFamily());
         const float contentWidth =
             horizontal
                 ? std::max(textWidth, translationWidth)
@@ -634,6 +654,8 @@ void CandidateList::Render(DeviceResources &deviceResources)
     }
 
     const std::wstring &fontFamily = ResolvedFontFamily();
+    const std::wstring &translationFontFamily = ResolvedTranslationFontFamily();
+    const float translationFontSize = TranslationFontSize();
 
     // The list's corners in list coordinates: its arranged width (the list is
     // stretched to its container) and the bottom of the last row of items.
@@ -693,7 +715,6 @@ void CandidateList::Render(DeviceResources &deviceResources)
             }
         }
 
-        const float translationFontSize = appearance_.fontSize * 0.78f;
         const auto &geometry = itemGeometry_[index];
         const auto absolute = [&](RectF rect) {
             rect.x += itemRect.x;
@@ -713,7 +734,7 @@ void CandidateList::Render(DeviceResources &deviceResources)
         const ComPtr<IDWriteTextLayout> annotationLayout =
             TextLayoutFor(factory, fontFamily, item.annotation, appearance_.annotationFontSize, annotationRect);
         const ComPtr<IDWriteTextLayout> translationLayout =
-            TextLayoutFor(factory, fontFamily, item.translation, translationFontSize, translationRect);
+            TextLayoutFor(factory, translationFontFamily, item.translation, translationFontSize, translationRect);
 
         const bool highlighted = selected || pressed;
         const D2D1_COLOR_F &labelColor = highlighted && appearance_.rowLabelSelected.a > 0.001f

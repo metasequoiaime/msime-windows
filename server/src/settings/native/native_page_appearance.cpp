@@ -817,6 +817,29 @@ VisualPtr BuildAppearancePage(PageContext &context)
                        BindDropdown(context, "appearance.candidate_window_preedit_font_size", NumberOptions(12, 72),
                                     Dropdown::Options{true}, ValueKind::Integer)));
 
+        // 候选译文字体与字号：只在候选词翻译（中文或英文候选）开着时生效，关着时置灰。
+        auto translationFontDropdown = BindDropdown(context, "appearance.translation_font", {}, fontOptions);
+        auto translationFontRow = std::make_shared<Dimmable>(MakeRow(
+            L"候选译文字体", L"候选词翻译与音标使用的字体，跟随主字体时与候选文字一致", translationFontDropdown));
+        addRow(translationFontRow);
+        std::vector<DropdownOption> translationSizeOptions = {{L"自动", "0"}};
+        for (auto &option : NumberOptions(8, 72))
+            translationSizeOptions.push_back(std::move(option));
+        auto translationSizeRow = std::make_shared<Dimmable>(
+            MakeRow(L"候选译文字号", L"自动为候选窗字号的 78%",
+                    BindDropdown(context, "appearance.translation_font_size", std::move(translationSizeOptions),
+                                 Dropdown::Options{true}, ValueKind::Integer)));
+        addRow(translationSizeRow);
+        context.OnConfig([model, weakFontRow = std::weak_ptr<Dimmable>(translationFontRow),
+                          weakSizeRow = std::weak_ptr<Dimmable>(translationSizeRow)]() {
+            const bool enabled = model->GetBool("general.candidate_translations", false) ||
+                                 model->GetBool("general.english_candidate_translations", false);
+            if (auto row = weakFontRow.lock())
+                row->SetDisabled(!enabled);
+            if (auto row = weakSizeRow.lock())
+                row->SetDisabled(!enabled);
+        });
+
         // 候选文字颜色
         auto swatch = std::make_shared<ColorSwatch>();
         auto reset = std::make_shared<Button>(L"跟随主题", ButtonKind::Soft);
@@ -866,9 +889,10 @@ VisualPtr BuildAppearancePage(PageContext &context)
         page.AddSection(rows);
 
         std::weak_ptr<Dropdown> weakFont = fontDropdown;
+        std::weak_ptr<Dropdown> weakTranslationFont = translationFontDropdown;
         std::weak_ptr<ColorSwatch> weakSwatch = swatch;
         std::weak_ptr<Button> weakReset = reset;
-        context.OnConfig([model, weakFont, weakSwatch, weakReset, fallback]() {
+        context.OnConfig([model, weakFont, weakTranslationFont, weakSwatch, weakReset, fallback]() {
             std::vector<std::wstring> fontList = StringArray(model->Find("appearance.system_fonts"));
             if (fontList.empty())
                 fontList = DefaultFontList();
@@ -884,6 +908,18 @@ VisualPtr BuildAppearancePage(PageContext &context)
                 for (const auto &name : fontList)
                     options.push_back(
                         {name, Narrow(name), false, name == selected && !selectedCss.empty() ? selectedCss : name});
+                if (options.size() != font->GetOptions().size())
+                    font->SetOptions(std::move(options));
+                font->SetValue(Narrow(selected));
+            }
+            if (auto font = weakTranslationFont.lock())
+            {
+                const std::wstring selected = Widen(model->GetString("appearance.translation_font", ""));
+                std::vector<DropdownOption> options = {{L"跟随主字体", ""}};
+                if (!selected.empty() && std::find(fontList.begin(), fontList.end(), selected) == fontList.end())
+                    options.push_back({selected, Narrow(selected), false, selected});
+                for (const auto &name : fontList)
+                    options.push_back({name, Narrow(name), false, name});
                 if (options.size() != font->GetOptions().size())
                     font->SetOptions(std::move(options));
                 font->SetValue(Narrow(selected));
