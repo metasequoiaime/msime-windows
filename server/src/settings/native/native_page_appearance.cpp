@@ -726,11 +726,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
     SettingsModel *model = &context.model;
     HostServices *host = &context.host;
 
-    page.AddSection(MakeRow(L"设置窗口繁体显示",
-                            L"用 OpenCC 把设置窗口里的文字转成繁体（台湾字形）显示，只影响设置窗口。"
-                            L"重新打开设置窗口后生效。",
-                            BindToggle(context, "appearance.settings_traditional")));
-
     // 候选窗口预览: the same preview the skin page uses, so the current skin, theme,
     // fonts, colors and page size show exactly as there.
     {
@@ -1079,6 +1074,11 @@ VisualPtr BuildAppearancePage(PageContext &context)
         MakeRow(L"双拼显示转换后的全拼", L"双拼方案下，候选窗预编辑显示带分词符号的全拼",
                 BindToggle(context, "appearance.candidate_window_preedit_shuangpin_quanpin")),
     }));
+
+    page.AddSection(MakeRow(L"设置窗口繁体显示",
+                            L"用 OpenCC 把设置窗口里的文字转成繁体（台湾字形）显示，只影响设置窗口。"
+                            L"重新打开设置窗口后生效。",
+                            BindToggle(context, "appearance.settings_traditional")));
 
     return page.Build();
 }
