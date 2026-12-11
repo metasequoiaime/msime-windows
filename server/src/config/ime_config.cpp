@@ -74,6 +74,8 @@ std::string g_candidate_default_font = "Microsoft YaHei";
 std::vector<std::string> g_candidate_fallback_fonts = {"Noto Sans SC", "Microsoft YaHei"};
 int g_candidate_font_size = 16;
 int g_candidate_window_preedit_font_size = 16;
+std::string g_candidate_translation_font;
+int g_candidate_translation_font_size = 0;
 std::atomic_bool g_diagnostic_log_enabled{false};
 std::atomic_bool g_tsf_diagnostic_log_enabled{false};
 // 本机输入统计，默认关闭。关闭是整个统计链路的门控：线程收到帧也只丢弃，
@@ -522,6 +524,13 @@ bool LoadImeConfig()
             g_candidate_window_preedit_font_size =
                 font_size >= kCandidateFontSizeMin && font_size <= kCandidateFontSizeMax ? font_size
                                                                                          : g_candidate_font_size;
+        }
+        {
+            const std::string font = tbl["appearance"]["translation_font"].value_or(std::string());
+            g_candidate_translation_font = font.size() <= 64 ? font : std::string();
+            const int font_size = tbl["appearance"]["translation_font_size"].value_or(0);
+            g_candidate_translation_font_size =
+                font_size >= kCandidateTranslationFontSizeMin && font_size <= kCandidateFontSizeMax ? font_size : 0;
         }
         {
             const std::string color = tbl["appearance"]["cand_text_color"].value_or(std::string("auto"));

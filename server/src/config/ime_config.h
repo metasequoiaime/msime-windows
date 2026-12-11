@@ -294,6 +294,11 @@ int GetConfiguredCandidateFontSize();
 bool SetConfiguredCandidateFontSize(int font_size);
 int GetConfiguredCandidateWindowPreeditFontSize();
 bool SetConfiguredCandidateWindowPreeditFontSize(int font_size);
+// 候选译文（含音标）的字体与字号。字体为空跟随候选窗主字体；字号 0 为自动（候选字号的 78%）。
+const std::string &GetConfiguredCandidateTranslationFont();
+bool SetConfiguredCandidateTranslationFont(const std::string &font);
+int GetConfiguredCandidateTranslationFontSize();
+bool SetConfiguredCandidateTranslationFontSize(int font_size);
 bool GetConfiguredDiagnosticLogEnabled();
 bool SetConfiguredDiagnosticLogEnabled(bool enabled);
 bool GetConfiguredTsfDiagnosticLogEnabled();

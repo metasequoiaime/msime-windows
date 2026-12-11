@@ -137,6 +137,38 @@ bool SetConfiguredCandidateWindowPreeditFontSize(int font_size)
     return true;
 }
 
+const std::string &GetConfiguredCandidateTranslationFont()
+{
+    return g_candidate_translation_font;
+}
+
+bool SetConfiguredCandidateTranslationFont(const std::string &font)
+{
+    // 空串表示跟随候选窗主字体。
+    if (font.size() > 64)
+        return false;
+    if (!WriteConfiguredValue("appearance", "translation_font", EscapeTomlBasicString(font)))
+        return false;
+    g_candidate_translation_font = font;
+    return true;
+}
+
+int GetConfiguredCandidateTranslationFontSize()
+{
+    return g_candidate_translation_font_size;
+}
+
+bool SetConfiguredCandidateTranslationFontSize(int font_size)
+{
+    // 0 表示自动。
+    if (font_size != 0 && (font_size < kCandidateTranslationFontSizeMin || font_size > kCandidateFontSizeMax))
+        return false;
+    if (!WriteConfiguredValue("appearance", "translation_font_size", std::to_string(font_size)))
+        return false;
+    g_candidate_translation_font_size = font_size;
+    return true;
+}
+
 namespace
 {
 bool IsValidCandidateTextColor(const std::string &color)

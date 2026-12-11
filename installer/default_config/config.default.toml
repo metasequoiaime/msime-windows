@@ -290,6 +290,10 @@ fallback_fonts = ["Noto Sans SC", "Microsoft YaHei"]
 font_size = 18
 # 候选窗口顶部预编辑字号（px），可选：12–72
 candidate_window_preedit_font_size = 15
+# 候选译文（含音标）的字体，"" 表示跟随 english_font；仅在开启候选词翻译时生效
+translation_font = ""
+# 候选译文字号（px），0 表示自动（候选字号的 78%），可选：0 或 8–72；仅在开启候选词翻译时生效
+translation_font_size = 0
 # 候选文字颜色，"auto" 跟随主题，或 #RRGGBB
 cand_text_color = "auto"
 # 每页候选词数量，可选：3, 4, 5, 6, 7, 8, 9

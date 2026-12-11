@@ -637,6 +637,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"default_font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateDefaultFont())},
             {"font_size", GetConfiguredCandidateFontSize()},
             {"candidate_window_preedit_font_size", GetConfiguredCandidateWindowPreeditFontSize()},
+            {"translation_font", GetConfiguredCandidateTranslationFont()},
+            {"translation_font_size", GetConfiguredCandidateTranslationFontSize()},
             {"cand_text_color", GetConfiguredCandidateTextColor()},
             {"system_fonts", GetSystemFontFamilies()},
             {"external_candidate_skins", std::move(external_skins)},
@@ -967,6 +969,10 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCandidateFontSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.candidate_window_preedit_font_size")
         return SetConfiguredCandidateWindowPreeditFontSize(static_cast<int>(data.at("value").as_int64()));
+    if (path == "appearance.translation_font")
+        return SetConfiguredCandidateTranslationFont(json::value_to<std::string>(data.at("value")));
+    if (path == "appearance.translation_font_size")
+        return SetConfiguredCandidateTranslationFontSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.cand_text_color")
         return SetConfiguredCandidateTextColor(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.theme_mode")
