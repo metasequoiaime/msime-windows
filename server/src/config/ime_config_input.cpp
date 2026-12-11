@@ -98,7 +98,13 @@ bool SetConfiguredJapaneseShortcutEnabled(bool enabled)
 {
     if (!WriteConfiguredValue("keybindings", "toggle_japanese_ctrl_shift_r", enabled ? "true" : "false"))
         return false;
-    g_japanese_shortcut_enabled = enabled;
+    // Without the shortcut or the cycle nothing can switch back, so drop the runtime language.
+    if (g_japanese_shortcut_enabled.exchange(enabled) && !enabled &&
+        !g_trilingual_cycle_enabled.load(std::memory_order_relaxed))
+    {
+        g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
+        RefreshEffectiveTsfPreeditStyle();
+    }
     return true;
 }
 

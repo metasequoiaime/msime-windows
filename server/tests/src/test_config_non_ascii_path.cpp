@@ -521,6 +521,31 @@ TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_conf
         REQUIRE_EQ(GlobalSettings::getTsfPreeditStyle(), std::string("raw"));
         REQUIRE(SetActiveInputMode("chinese"));
         REQUIRE_EQ(GlobalSettings::getTsfPreeditStyle(), std::string("pinyin"));
+
+        // With the cycle off, Ctrl+Shift+R is the only way back: turning it off,
+        // here or in the settings process, drops its runtime language.
+        REQUIRE(SetConfiguredTrilingualCycleEnabled(false));
+        REQUIRE(SetConfiguredJapaneseShortcutEnabled(true));
+        REQUIRE(SetActiveInputMode("japanese", true));
+        REQUIRE(SetConfiguredCandidateFontSize(17));
+        InvalidateImeConfigWriteTime();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE_EQ(GetActiveInputMode(), std::string("japanese"));
+        REQUIRE(SetConfiguredJapaneseShortcutEnabled(false));
+        REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
+
+        REQUIRE(SetConfiguredJapaneseShortcutEnabled(true));
+        REQUIRE(SetActiveInputMode("japanese", true));
+        external_config = ReadText(config_path);
+        const auto shortcut_position = external_config.find("toggle_japanese_ctrl_shift_r = true");
+        REQUIRE(shortcut_position != std::string::npos);
+        external_config.replace(shortcut_position, std::string("toggle_japanese_ctrl_shift_r = true").size(),
+                                "toggle_japanese_ctrl_shift_r = false");
+        WriteText(config_path, external_config);
+        InvalidateImeConfigWriteTime();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(!GetConfiguredJapaneseShortcutEnabled());
+        REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
     }
 
     fs::remove_all(unique_root, ec);

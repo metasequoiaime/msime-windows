@@ -406,7 +406,8 @@ json::object ExportUserDictionary(const std::string &dictionary)
     if (!db)
         return Result(false, "打开用户词库失败：" + error);
 
-    const std::string export_filter = (dictionary == "quanpin" || dictionary == "japanese")
+    // Japanese learning writes ranking rows with user_inserted=0; only words the user added are exported.
+    const std::string export_filter = dictionary == "quanpin"
                                           ? "WHERE dictionary=?1 AND operation='upsert' "
                                           : "WHERE dictionary=?1 AND operation='upsert' AND user_inserted=1 ";
     Stmt stmt = Prepare(db.get(),
@@ -2776,8 +2777,6 @@ json::object HandleQuickPhrase(const json::object &request)
 
 namespace
 {
-// 批量删除：每一条都走目标词库自己的删除路径（日志、内置词不能删之类的规则都在那里），
-// 只把 action 换成 delete 再按原请求分发一遍。
 json::object HandleJapanese(const json::object &request)
 {
     const auto action = StringValue(request, "action");
@@ -2793,7 +2792,9 @@ json::object HandleJapanese(const json::object &request)
     {
         if (!raw.empty() && code.empty())
             return Result(false, "请输入日语假名或罗马字");
-        std::string from = "FROM user_dictionary_operations WHERE dictionary='japanese' AND operation='upsert'";
+        // Rows written by frequency learning (user_inserted=0) are ranking state, not user words.
+        std::string from = "FROM user_dictionary_operations WHERE dictionary='japanese' AND operation='upsert' "
+                           "AND user_inserted=1";
         std::vector<std::string> binds;
         if (!code.empty())
         {
@@ -2820,7 +2821,7 @@ json::object HandleJapanese(const json::object &request)
         "INSERT INTO user_dictionary_operations(dictionary,key,value,operation,weight,user_inserted,weight_edited) "
         "VALUES('japanese',?1,?2,'upsert',?3,1,1) ON CONFLICT(dictionary,key,value) DO UPDATE SET "
         "operation='upsert',weight=excluded.weight,user_inserted=1,weight_edited=1,updated_at=unixepoch() "
-        "WHERE operation='delete'",
+        "WHERE operation='delete' OR user_inserted=0",
         error);
     if (!write || sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK)
         return Result(false, "日语词库暂时无法写入");
@@ -2874,7 +2875,8 @@ json::object HandleJapanese(const json::object &request)
             auto erase =
                 Prepare(db.get(),
                         "UPDATE user_dictionary_operations SET operation='delete',weight=0,updated_at=unixepoch() "
-                        "WHERE dictionary='japanese' AND key=?1 AND value=?2 AND operation='upsert'",
+                        "WHERE dictionary='japanese' AND key=?1 AND value=?2 AND operation='upsert' "
+                        "AND user_inserted=1",
                         error);
             if (!erase || !BindText(erase.get(), 1, old_key.empty() ? code : old_key) ||
                 !BindText(erase.get(), 2, old_word.empty() ? word : old_word) ||
@@ -2894,6 +2896,8 @@ json::object HandleJapanese(const json::object &request)
     return Result(true, "日语词库已更新");
 }
 
+// 批量删除：每一条都走目标词库自己的删除路径（日志、内置词不能删之类的规则都在那里），
+// 只把 action 换成 delete 再按原请求分发一遍。
 json::object DeleteMany(const json::object &request)
 {
     const auto *entries = request.if_contains("entries");

@@ -60,7 +60,7 @@ std::string g_ime_mode_scope = "app";
 bool g_switch_language_shift_enabled = true;
 bool g_switch_language_ctrl_enabled = false;
 bool g_switch_language_ctrl_alt_space_enabled = true;
-std::atomic<bool> g_japanese_shortcut_enabled{true};
+std::atomic<bool> g_japanese_shortcut_enabled{false};
 bool g_character_set_shortcut_enabled = true;
 bool g_commit_pinyin_shift_enter_enabled = true;
 InputStateShortcutValues g_input_state_shortcuts = [] {
@@ -541,9 +541,12 @@ bool LoadImeConfig()
             const std::string mode = tbl["input"]["mode"].value_or(std::string("chinese"));
             const std::string configured_mode = mode == "japanese" ? "japanese" : "chinese";
             const bool trilingual_cycle = tbl["keybindings"]["trilingual_cycle"].value_or(false);
+            const bool japanese_shortcut = tbl["keybindings"]["toggle_japanese_ctrl_shift_r"].value_or(false);
             // An unrelated settings reload must not undo a runtime language cycle.
-            // Explicit language/cycle preference changes start from the saved mode.
-            if (trilingual_cycle != g_trilingual_cycle_enabled.load(std::memory_order_relaxed) ||
+            // Explicit language/cycle preference changes start from the saved mode,
+            // and with no runtime switch left there is no way back from another one.
+            if ((!trilingual_cycle && !japanese_shortcut) ||
+                trilingual_cycle != g_trilingual_cycle_enabled.load(std::memory_order_relaxed) ||
                 configured_mode != g_input_mode)
                 g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
             g_input_mode = configured_mode;
@@ -871,7 +874,7 @@ bool LoadImeConfig()
             g_switch_language_ctrl_enabled = tbl["keybindings"]["switch_language_ctrl"].value_or(false);
             g_switch_language_ctrl_alt_space_enabled =
                 tbl["keybindings"]["switch_language_ctrl_alt_space"].value_or(legacy_ctrl_alt_space);
-            g_japanese_shortcut_enabled = tbl["keybindings"]["toggle_japanese_ctrl_shift_r"].value_or(true);
+            g_japanese_shortcut_enabled = tbl["keybindings"]["toggle_japanese_ctrl_shift_r"].value_or(false);
             g_character_set_shortcut_enabled = tbl["keybindings"]["toggle_character_set_ctrl_shift_f"].value_or(true);
             g_commit_pinyin_shift_enter_enabled = tbl["keybindings"]["commit_pinyin_shift_enter"].value_or(true);
             for (std::size_t i = 0; i < g_input_state_shortcuts.size(); ++i)

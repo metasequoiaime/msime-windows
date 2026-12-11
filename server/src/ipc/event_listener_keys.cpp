@@ -1240,8 +1240,12 @@ void HandleTrilingualCycleKey(uint64_t client_id, uint64_t activation_epoch, uin
 
     if (direct)
     {
-        const bool japanese = GetActiveInputMode() == "japanese";
-        destination = (GetConfiguredJapaneseShortcutEnabled() ? !japanese : japanese) ? Mode::Japanese : Mode::Chinese;
+        // Toggle from the requester's own language, like the cycle above: TSF
+        // projects the following keys from that state, not from the Server's.
+        // A shortcut disabled while queued keeps the active language.
+        const bool japanese =
+            GetConfiguredJapaneseShortcutEnabled() ? !requester_japanese : GetActiveInputMode() == "japanese";
+        destination = japanese ? Mode::Japanese : Mode::Chinese;
     }
     // Match the existing language toggle: retain an already selected word
     // prefix, then commit the remaining raw spelling without choosing or
@@ -1332,9 +1336,12 @@ static void HandleJapaneseKanaEdit(uint64_t client_id, uint64_t activation_epoch
         Global::MsgTypeToTsf = type;
         SendCurrentDataToClient(client_id, activation_epoch, request_id);
     };
+    // CommitExactText replaces the whole composition, so an already selected
+    // segment must be committed along with the remaining kana.
+    const std::wstring prefix = string_to_wstring(state.creating_word.prefix_text);
     if (Global::Keycode == VK_RETURN)
     {
-        Global::candidate_ui.selected_text = JapaneseScriptText(raw, VK_F6);
+        Global::candidate_ui.selected_text = prefix + JapaneseScriptText(raw, VK_F6);
         respond(Global::DataFromServerMsgType::CommitExactText);
         return;
     }
@@ -1354,7 +1361,7 @@ static void HandleJapaneseKanaEdit(uint64_t client_id, uint64_t activation_epoch
         else if (const auto literal = japanese::EditJisKana(raw, caret, Global::Keycode, Global::Wch))
         {
             // A voicing mark without a compatible preceding kana is literal.
-            Global::candidate_ui.selected_text = JapaneseScriptText(raw, VK_F6) + literal;
+            Global::candidate_ui.selected_text = prefix + JapaneseScriptText(raw, VK_F6) + literal;
             respond(Global::DataFromServerMsgType::CommitExactText);
             return;
         }
@@ -1445,6 +1452,10 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             GetActiveInputMode() == "japanese", g_key_temporary_japanese_policy, previous_raw.data(),
             previous_raw.size(), Global::Keycode, Global::Wch, Global::ModifiersDown);
     Global::ModifiersDown &= ~FanyImePipeFlags::JapaneseMarkRequest;
+    // The requester's punctuation compartment (bit 0 of its StatusSnapshot). Japanese
+    // marks follow the same half-width/full-width switch as Chinese punctuation.
+    const int requester_status = RecallClientStatusSnapshot(client_id);
+    const bool halfwidth_punctuation = requester_status >= 0 && (requester_status & 1) == 0;
     const bool sensitive_field = (Global::ModifiersDown & FanyImePipeFlags::SensitiveField) != 0;
     Global::ModifiersDown &= ~FanyImePipeFlags::SensitiveField;
     NoteAiContextKeySource(client_id, activation_epoch, sensitive_field);
@@ -1474,8 +1485,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     if (cycle_request && FanyImeProtocol::IsJapaneseModeShortcut(Global::Keycode, Global::ModifiersDown) &&
         ClientNegotiatedJapaneseModeShortcut(client_id))
     {
-        HandleTrilingualCycleKey(client_id, activation_epoch, request_id, true, GetActiveInputMode() == "japanese",
-                                 true);
+        HandleTrilingualCycleKey(client_id, activation_epoch, request_id, true,
+                                 FanyImeTrilingualInput::CycleRequestJapanese(cycle_request), true);
         return;
     }
     if (FanyImeTrilingualInput::IsCycleRequest(Global::Keycode, Global::ModifiersDown | cycle_request) &&
@@ -1608,7 +1619,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     }
     if (standalone_mark)
     {
-        Global::candidate_ui.selected_text.assign(1, FanyImeTemporaryJapanese::JapaneseMark(Global::Wch));
+        Global::candidate_ui.selected_text.assign(
+            1, halfwidth_punctuation ? Global::Wch : FanyImeTemporaryJapanese::JapaneseMark(Global::Wch));
         Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
         SendCurrentDataToClient(client_id, activation_epoch, request_id);
         return;
@@ -1628,7 +1640,10 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
             return;
         }
-        const WCHAR punctuation = FanyImeTemporaryJapanese::CandidatePunctuation(Global::Keycode, Global::Wch);
+        WCHAR punctuation = FanyImeTemporaryJapanese::CandidatePunctuation(Global::Keycode, Global::Wch);
+        // Half-width punctuation keeps the typed ASCII character, as in Chinese mode.
+        if (punctuation && halfwidth_punctuation && Global::Wch >= 0x21 && Global::Wch <= 0x7e)
+            punctuation = Global::Wch;
         if (g_route_japanese_candidate_key && punctuation && !JapaneseKeyTurnsPage(Global::Keycode))
         {
             auto &ui = Global::candidate_ui;
@@ -1647,7 +1662,9 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                          raw.compare(0, selected.pinyin.size(), selected.pinyin) == 0)
                     body += JapaneseScriptText(std::string_view(raw).substr(selected.pinyin.size()), VK_F6);
                 Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
-                ui.selected_text = body + punctuation;
+                // CommitExactText replaces the whole composition, including a segment selected earlier.
+                ui.selected_text =
+                    string_to_wstring(GlobalIme::composition.creating_word.prefix_text) + body + punctuation;
             }
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
             return;
