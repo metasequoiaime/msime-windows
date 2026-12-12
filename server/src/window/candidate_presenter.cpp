@@ -251,7 +251,8 @@ void CandidatePresenter::ApplySkin()
     fingerprint << skinId << '|' << GetConfiguredThemeCand() << '|' << (candLight ? 'L' : 'D') << '|'
                 << GetConfiguredCandidateFont() << '|' << GetConfiguredCandidateFontSize() << '|'
                 << GetConfiguredCandidateWindowPreeditFontSize() << '|' << GetConfiguredCandidateWindowLayout() << '|'
-                << GetConfiguredCandidateTextColor() << '|' << GetConfiguredCandidateWindowPreeditStyle();
+                << GetConfiguredCandidateTextColor() << '|' << GetConfiguredFirstCandidateTextColor() << '|'
+                << GetConfiguredFirstCandidateBackground() << '|' << GetConfiguredCandidateWindowPreeditStyle();
     fingerprint << '|' << GetConfiguredCandidateEnglishFont() << '|' << GetConfiguredCandidateWindowFitContent();
     // 译文字体只在候选词翻译开着时生效，开关本身也要进指纹。
     const bool translationFontActive =
@@ -299,6 +300,8 @@ void CandidatePresenter::ApplySkin()
         settings.translationFontSize = static_cast<float>(GetConfiguredCandidateTranslationFontSize());
     }
     settings.textColor = GetConfiguredCandidateTextColor();
+    settings.firstTextColor = GetConfiguredFirstCandidateTextColor();
+    settings.firstBackground = GetConfiguredFirstCandidateBackground();
     settings.preeditHidden = GetConfiguredCandidateWindowPreeditStyle() == "empty";
     settings.fitContent = GetConfiguredCandidateWindowFitContent();
     settings.pageSize = GetConfiguredCandidatePageSize();

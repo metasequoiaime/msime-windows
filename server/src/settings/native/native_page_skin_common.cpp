@@ -486,6 +486,8 @@ void CandidatePreview::Set(const SettingsModel &model, const std::string &skinId
     settings.fontFamily = font.primary;
     settings.fallbackFontFamilies = font.fallbacks;
     settings.textColor = options.textColor;
+    settings.firstTextColor = options.firstTextColor;
+    settings.firstBackground = options.firstBackground;
     settings.preeditHidden = !options.preedit;
     settings.fitContent = options.fitContent;
     settings.pageSize = static_cast<int>(options.pageSize);

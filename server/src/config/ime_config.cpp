@@ -84,6 +84,8 @@ std::atomic_bool g_statistics_enabled{false};
 // 统计保留策略（forever|30d|90d|180d|365d），默认永久保留。
 std::string g_statistics_retention = "forever";
 std::string g_candidate_text_color = "auto";
+std::string g_first_candidate_text_color = "auto";
+bool g_first_candidate_background = true;
 std::string g_shuangpin_schema = "xiaohe";
 std::string g_wubi_schema = "wubi86";
 // 五笔拼音混输是独立开关：同一串字母同时给五笔码表和全拼，五笔候选在前。与 z 键角色无关。
@@ -535,6 +537,9 @@ bool LoadImeConfig()
         {
             const std::string color = tbl["appearance"]["cand_text_color"].value_or(std::string("auto"));
             g_candidate_text_color = color.empty() ? "auto" : color;
+            g_first_candidate_text_color =
+                tbl["appearance"]["first_candidate_text_color"].value_or(std::string("auto"));
+            g_first_candidate_background = tbl["appearance"]["first_candidate_background"].value_or(true);
         }
         g_session_backend = tbl["input"]["session_backend"].value_or(std::string("legacy"));
         g_input_scheme = ParseScheme(tbl["input"]["schema"].value_or(std::string("shuangpin")));

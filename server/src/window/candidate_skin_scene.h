@@ -141,6 +141,8 @@ class CandidateSkinScene
         float translationFontSize = 0.0f;
         // 设置里的候选文字色（auto 不覆盖）。
         std::string textColor = "auto";
+        std::string firstTextColor = "auto";
+        bool firstBackground = true;
         // 预编辑行隐藏（preedit_style = empty）。
         bool preeditHidden = false;
         // 设置里强制收紧宽度；皮肤自己也可以开。

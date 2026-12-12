@@ -676,7 +676,8 @@ void CandidateList::Render(DeviceResources &deviceResources)
         const bool hovered = hoverEnabled_ && index == hoveredIndex_;
         const bool pressed = pressed_ && index == pressedIndex_;
 
-        if (selected || pressed || (hovered && !selected))
+        const bool drawHighlight = index != 0 || appearance_.firstBackground;
+        if (drawHighlight && (selected || pressed || hovered))
         {
             const D2D1_COLOR_F fill = pressed ? appearance_.rowFillPressed
                                               : (selected ? appearance_.rowFillSelected : appearance_.rowFillHover);
@@ -736,16 +737,20 @@ void CandidateList::Render(DeviceResources &deviceResources)
         const ComPtr<IDWriteTextLayout> translationLayout =
             TextLayoutFor(factory, translationFontFamily, item.translation, translationFontSize, translationRect);
 
-        const bool highlighted = selected || pressed;
-        const D2D1_COLOR_F &labelColor = highlighted && appearance_.rowLabelSelected.a > 0.001f
-                                             ? appearance_.rowLabelSelected
-                                             : appearance_.labelColor;
+        const bool highlighted = drawHighlight && (selected || pressed);
+        D2D1_COLOR_F labelColor = highlighted && appearance_.rowLabelSelected.a > 0.001f ? appearance_.rowLabelSelected
+                                                                                         : appearance_.labelColor;
         D2D1_COLOR_F textColor =
             item.pinned && appearance_.pinnedTextColor.a > 0.001f ? appearance_.pinnedTextColor : appearance_.textColor;
         if (highlighted && item.pinned && appearance_.rowPinnedTextSelected.a > 0.001f)
             textColor = appearance_.rowPinnedTextSelected;
         else if (highlighted && appearance_.rowTextSelected.a > 0.001f)
             textColor = appearance_.rowTextSelected;
+        if (index == 0 && appearance_.firstTextColor.a > 0.001f)
+        {
+            labelColor = appearance_.firstTextColor;
+            textColor = appearance_.firstTextColor;
+        }
         ID2D1SolidColorBrush *labelBrush = deviceResources.GetSolidColorBrush(labelColor);
         ID2D1SolidColorBrush *textBrush = deviceResources.GetSolidColorBrush(textColor);
         // 辅助码与翻译在 CSS 里都是 .text 的子节点（.cand-content / .cand-translation），

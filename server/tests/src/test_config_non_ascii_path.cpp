@@ -93,6 +93,28 @@ std::string ReadText(const std::filesystem::path &path)
 }
 } // namespace
 
+TEST_CASE(first_candidate_appearance_round_trips_independently)
+{
+    const auto profile = MakeProfileRoot() / L"首候选外观";
+    const auto data = profile / L"metasequoiaime";
+    SeedTemplate(data);
+    ScopedConfigLocation config(profile);
+    InitImeConfig();
+    REQUIRE_EQ(GetConfiguredFirstCandidateTextColor(), std::string("auto"));
+    REQUIRE(GetConfiguredFirstCandidateBackground());
+    REQUIRE(SetConfiguredCandidateTextColor("#007AFF"));
+    REQUIRE(SetConfiguredFirstCandidateTextColor("#FF3300"));
+    REQUIRE(!SetConfiguredFirstCandidateTextColor("#FF33"));
+    REQUIRE(SetConfiguredFirstCandidateBackground(false));
+    InitImeConfig();
+    REQUIRE_EQ(GetConfiguredCandidateTextColor(), std::string("#007AFF"));
+    REQUIRE_EQ(GetConfiguredFirstCandidateTextColor(), std::string("#FF3300"));
+    REQUIRE(!GetConfiguredFirstCandidateBackground());
+    REQUIRE(SetConfiguredFirstCandidateTextColor("auto"));
+    REQUIRE(SetConfiguredFirstCandidateBackground(true));
+    REQUIRE(SetConfiguredCandidateTextColor("auto"));
+}
+
 // 五笔调频（frequency_adjustment.wubi_mode）独立于拼音调频，出厂关闭。这个键必须写在出厂模板里：
 // 升级时按模板重建配置，模板里没有的键会被丢掉，用户改过的值就静默回到默认。
 TEST_CASE(wubi_frequency_mode_is_separate_from_pinyin_and_off_by_default)
