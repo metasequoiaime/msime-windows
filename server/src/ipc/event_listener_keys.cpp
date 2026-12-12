@@ -1336,12 +1336,9 @@ static void HandleJapaneseKanaEdit(uint64_t client_id, uint64_t activation_epoch
         Global::MsgTypeToTsf = type;
         SendCurrentDataToClient(client_id, activation_epoch, request_id);
     };
-    // CommitExactText replaces the whole composition, so an already selected
-    // segment must be committed along with the remaining kana.
-    const std::wstring prefix = string_to_wstring(state.creating_word.prefix_text);
     if (Global::Keycode == VK_RETURN)
     {
-        Global::candidate_ui.selected_text = prefix + JapaneseScriptText(raw, VK_F6);
+        Global::candidate_ui.selected_text = JapaneseScriptText(raw, VK_F6);
         respond(Global::DataFromServerMsgType::CommitExactText);
         return;
     }
@@ -1361,7 +1358,7 @@ static void HandleJapaneseKanaEdit(uint64_t client_id, uint64_t activation_epoch
         else if (const auto literal = japanese::EditJisKana(raw, caret, Global::Keycode, Global::Wch))
         {
             // A voicing mark without a compatible preceding kana is literal.
-            Global::candidate_ui.selected_text = prefix + JapaneseScriptText(raw, VK_F6) + literal;
+            Global::candidate_ui.selected_text = JapaneseScriptText(raw, VK_F6) + literal;
             respond(Global::DataFromServerMsgType::CommitExactText);
             return;
         }
@@ -1662,9 +1659,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                          raw.compare(0, selected.pinyin.size(), selected.pinyin) == 0)
                     body += JapaneseScriptText(std::string_view(raw).substr(selected.pinyin.size()), VK_F6);
                 Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
-                // CommitExactText replaces the whole composition, including a segment selected earlier.
-                ui.selected_text =
-                    string_to_wstring(GlobalIme::composition.creating_word.prefix_text) + body + punctuation;
+                ui.selected_text = body + punctuation;
             }
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
             return;
