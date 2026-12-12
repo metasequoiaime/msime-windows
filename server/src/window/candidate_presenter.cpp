@@ -1028,25 +1028,14 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
     }
     // A composition can start before the host reports a usable text extent
     // (first focus, or resuming after a long idle). The caret then arrives as
-    // (0, INVALID_Y), which placement would clamp into the monitor's work area.
-    // Hide even an already-visible host until a real anchor arrives. Preserve
-    // the show request so MoveCandidate / the settle timer can place it later.
+    // (0, INVALID_Y). Instead of hiding the window forever, fall back to the
+    // primary monitor's top-left corner so the user always sees candidates.
+    // The real caret will reposition the window when it arrives.
     if (caret.y == Global::INVALID_Y)
     {
-        DrDictDock::Hide();
-        CloseContextMenu(false);
-        StopAnimationFrames();
-        SetCandidateHostCloaked(true);
-        ::is_global_wnd_cand_shown = true;
-        FanyNamedPipe::NoteCandidatePageVisibility(true);
-        CAND_DIAG_LOGF(L"candidate-d2d show deferred: no usable caret anchor ({},{})", caret.x, caret.y);
-        // Retry after a short delay: the caret may arrive via the fallback
-        // mechanism (TSF response or screen corner pin) and re-trigger show.
-        if (hwnd_ && !SetTimer(hwnd_, TIMER_ID_CANDIDATE_SHOW_RETRY, 200, nullptr))
-        {
-            CAND_DIAG_LOGF(L"candidate-d2d show retry timer failed gle={}", GetLastError());
-        }
-        return;
+        CAND_DIAG_LOGF(L"candidate-d2d show using fallback corner: no usable caret anchor ({},{})", caret.x, caret.y);
+        caret.x = 2;
+        caret.y = 2;
     }
     CloseContextMenu(false);
     ApplySkin();
