@@ -28,6 +28,7 @@ floating_toolbar_punctuation = true
 floating_toolbar_character_set = true
 floating_toolbar_emoji = true
 floating_toolbar_screen_keyboard = false
+floating_toolbar_handwriting = false
 floating_toolbar_settings = true
 # 悬浮工具栏用户缩放（相对系统 DPI），可选：0.75 / 1.0 / 1.25 / 1.5
 floating_toolbar_scale = 1.0
@@ -39,6 +40,8 @@ floating_toolbar_auto_hide = false
 floating_toolbar_auto_hide_delay = 5
 # 悬浮工具栏阴影（与候选窗一致的柔和阴影）
 floating_toolbar_shadow = true
+# 悬浮工具栏上次拖到的位置（屏幕像素，工具栏左上角），拖动后自动记录；[] 表示放在默认的右下角
+floating_toolbar_position = []
 # Emoji
 enable_emoji = true
 # 翻页方式
@@ -284,10 +287,14 @@ english_font = "Segoe UI"
 default_font = "Microsoft YaHei"
 # 主字体缺字时依次使用这些补充字体，最后回落到系统字体；[] 表示仅使用系统回落。
 fallback_fonts = ["Noto Sans SC", "Microsoft YaHei"]
-# 字体大小（px），可选：12–32
+# 字体大小（px），可选：12–72
 font_size = 16
-# 候选窗口顶部预编辑字号（px），可选：12–32
+# 候选窗口顶部预编辑字号（px），可选：12–72
 candidate_window_preedit_font_size = 16
+# 候选译文（含音标）的字体，"" 表示跟随 english_font；仅在开启候选词翻译时生效
+translation_font = ""
+# 候选译文字号（px），0 表示自动（候选字号的 78%），可选：0 或 8–72；仅在开启候选词翻译时生效
+translation_font_size = 0
 # 候选文字颜色，"auto" 跟随主题，或 #RRGGBB
 cand_text_color = "auto"
 # 每页候选词数量，可选：3, 4, 5, 6, 7, 8, 9
@@ -305,8 +312,11 @@ candidate_window_single_line = false
 candidate_window_fixed_width = false
 # 固定宽度占当前屏幕宽度的比例，可选：0.125–0.75
 candidate_window_fixed_width_ratio = 0.25
-# 纵向排列时固定高度：候选窗口始终保持放得下 page_size 个候选的高度
+# 纵向排列时固定高度：候选窗口高度始终为屏幕高度的 candidate_window_fixed_height_ratio，
+# 候选少时下方留空，放不下的候选移到下一页，page_size 变为每页候选数量上限
 candidate_window_fixed_height = false
+# 固定高度占当前屏幕高度的比例，可选：0.125–0.75
+candidate_window_fixed_height_ratio = 0.375
 # 候选窗口与悬浮工具栏皮肤，可选："fluent", "wechat", "wechat_scroll", "graphite", "willow_green", "autumn_osmanthus", "microsoft"，或外部皮肤的 id
 candidate_skin = "fluent"
 # 候选窗口顶部预编辑，可选："pinyin", "empty"
@@ -315,10 +325,6 @@ candidate_skin = "fluent"
 candidate_window_preedit_style = "pinyin"
 # 双拼方案下候选窗预编辑显示转换后的全拼分词（ni'hao），关闭时显示双拼原串
 candidate_window_preedit_shuangpin_quanpin = false
-# 固定排位候选词是否显示徽标
-candidate_fixed_badge = true
-# 固定排位候选词徽标样式，可选："paperclip", "pushpin", "dot"
-candidate_fixed_badge_style = "paperclip"
 # AI 联想候选词的来源徽标样式，可选："robot"（🤖）, "whale"（🐳）
 candidate_ai_badge_style = "robot"
 # TSF 行内预编辑样式，可选："raw", "pinyin", "empty"
@@ -696,7 +702,7 @@ symbol_mode = true # Shift+S 进入符号快捷输入模式：输入分组码（
 jianpin_mode = true # Shift+J 进入超级简拼模式（仅双拼生效；全拼直接输入声母即为简拼，无需该模式）
 y_mode = true # Shift+Y 进入临时英文模式（中文状态下直接打英文，上屏后回到中文）
 r_mode = true # Shift+R 在中文与日语之间临时切换，日语模式下使用全拼输入中文
-v_mode = true # V 模式：V 后接数字转中文（V123、V123.45）或计算算式（V1+2*3、V2**10，支持 + - * / ** 和括号）；字母选候选（a 是第一个），￥ 上屏金额大写，回车直接上屏结果；双拼和五笔用大写 V，全拼大小写均可
+v_mode = true # V 模式：V 后接数字转中文（V123、V123.45）或计算算式（V1+2*3、V2^10，支持 + - * / % ^ 和括号）；字母选候选（a 是第一个），￥ 上屏金额大写，回车直接上屏结果；双拼和五笔用大写 V，全拼大小写均可
 
 #
 # DR Dict
@@ -759,6 +765,8 @@ model_openrouter = ""
 model_jev = ""
 model_ollama = ""
 candidate_limit = 3
+# AI 联想候选在首页的位置。page_end 放在首页最后一个普通候选的位置（首页末格是表情时紧挨表情前面），首页没有空位时排到第二页；second 紧跟首选，有云候选时排在云候选后面，没有云候选但有英文候选时排在英文后面。
+candidate_position = "page_end"
 # DeepSeek 思考强度: disabled | low | high | max，仅 DeepSeek 生效。开启后联想明显变慢。
 thinking = "disabled"
 # 请求里是否带 response_format={"type":"json_object"}，AI 联想与候选词翻译共用。

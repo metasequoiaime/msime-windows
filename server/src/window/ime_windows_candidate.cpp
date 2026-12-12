@@ -639,6 +639,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const bool previous_fixed_width = GetConfiguredCandidateWindowFixedWidth();
             const double previous_fixed_width_ratio = GetConfiguredCandidateWindowFixedWidthRatio();
             const bool previous_fixed_height = GetConfiguredCandidateWindowFixedHeight();
+            const double previous_fixed_height_ratio = GetConfiguredCandidateWindowFixedHeightRatio();
             const bool previous_floating_toolbar = GetConfiguredFloatingToolbarEnabled();
             const bool previous_caret_state_indicator = GetConfiguredCaretStateIndicatorEnabled();
             const FloatingToolbarItemsConfig previous_floating_toolbar_items = GetConfiguredFloatingToolbarItems();
@@ -669,6 +670,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const std::wstring previous_direct_helpcode_end_trigger = FormatDirectHelpcodeEndTriggerWorkerPayload();
             const std::wstring previous_paging_helpcode = FormatPagingHelpcodeWorkerPayload();
             const std::wstring previous_v_mode = FormatVModeWorkerPayload();
+            const std::wstring previous_date_time_mode = FormatDateTimeModeWorkerPayload();
             const std::wstring previous_mid_sentence_helpcode_uppercase =
                 FormatMidSentenceHelpcodeUppercaseWorkerPayload();
             const std::wstring previous_end_helpcode_triggers = FormatEndHelpcodeTriggersWorkerPayload();
@@ -682,6 +684,8 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const std::string previous_default_font = GetConfiguredCandidateDefaultFont();
             const int previous_font_size = GetConfiguredCandidateFontSize();
             const int previous_preedit_font_size = GetConfiguredCandidateWindowPreeditFontSize();
+            const std::string previous_translation_font = GetConfiguredCandidateTranslationFont();
+            const int previous_translation_font_size = GetConfiguredCandidateTranslationFontSize();
             const std::string previous_cand_text_color = GetConfiguredCandidateTextColor();
             const auto previous_japanese_candidate_style = GetConfiguredJapanesePreeditStyle(true);
             const auto previous_temporary_japanese_policy = FanyNamedPipe::TemporaryJapanesePolicy();
@@ -734,11 +738,14 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                      previous_fixed_width != GetConfiguredCandidateWindowFixedWidth() ||
                      previous_fixed_width_ratio != GetConfiguredCandidateWindowFixedWidthRatio() ||
                      previous_fixed_height != GetConfiguredCandidateWindowFixedHeight() ||
+                     previous_fixed_height_ratio != GetConfiguredCandidateWindowFixedHeightRatio() ||
                      previous_candidate_skin != GetConfiguredCandidateSkin() ||
                      previous_theme_mode != GetConfiguredThemeMode() ||
                      previous_theme_cand != GetConfiguredThemeCand() || previous_font != GetConfiguredCandidateFont() ||
                      previous_font_size != GetConfiguredCandidateFontSize() ||
                      previous_preedit_font_size != GetConfiguredCandidateWindowPreeditFontSize() ||
+                     previous_translation_font != GetConfiguredCandidateTranslationFont() ||
+                     previous_translation_font_size != GetConfiguredCandidateTranslationFontSize() ||
                      previous_cand_text_color != GetConfiguredCandidateTextColor()))
                 {
                     if (CandidatePresenter::Instance().IsBound())
@@ -897,6 +904,12 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 {
                     BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::VModeChanged,
                                                            FormatVModeWorkerPayload());
+                }
+                if (previous_date_time_mode != FormatDateTimeModeWorkerPayload())
+                {
+                    BroadcastToTsfWorkerThreadViaNamedpipe(
+                        Global::DataFromServerMsgTypeToTsfWorkerThread::DateTimeModeChanged,
+                        FormatDateTimeModeWorkerPayload());
                 }
                 if (previous_mid_sentence_helpcode_uppercase != FormatMidSentenceHelpcodeUppercaseWorkerPayload())
                 {

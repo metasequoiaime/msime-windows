@@ -38,6 +38,10 @@ struct CandidateColors
     // 而没写这两项时跟随 selected_translation。
     std::string selectedTranslationPos;
     std::string selectedTranslationSeparator;
+    // 固定候选的字色，只管候选字，辅助码和翻译不变。pinned_text 不写就用 accent；
+    // selected_pinned_text 是选中行的，不写先用选中行字色，再没有就用 pinned_text。
+    std::string pinnedText;
+    std::string selectedPinnedText;
     std::string selectedBar;
     std::string preeditBackground;
     std::string preeditDivider;
@@ -405,7 +409,7 @@ bool IsCanvasBase(const std::string &base);
 // v2 图片（border_image.source、decorations.image）允许的扩展名：.png、.apng、.gif、.webp，不分大小写。
 bool IsAnimatableImagePath(const std::string &path);
 
-// 悬浮工具栏按钮键（status、fullwidth、punctuation、character_set、emoji、screen_keyboard、settings）的
+// 悬浮工具栏按钮键（status、fullwidth、punctuation、character_set、emoji、screen_keyboard、handwriting、settings）的
 // 状态名，即 images 表的键；无状态的按钮是空表。不是按钮键时返回 nullptr。
 //   status: cn / en / ja / caps / en-candidate；fullwidth: full / half；punctuation: cn / en；
 //   character_set: simplified / traditional

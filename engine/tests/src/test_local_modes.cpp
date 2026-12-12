@@ -84,7 +84,8 @@ void require_words(const std::vector<WordItem> &actual, const std::array<const c
 int run_test()
 {
     const LocalDateTime now = sample_time();
-    const std::array<const char *, 17> expected_dates = {
+    // 周数（date:iso_week）排在日期组末尾，rq 的候选从 17 条变成 18 条，这是有意的。
+    const std::array<const char *, 18> expected_dates = {
         "2026年8月9日",
         "2026-08-09",
         "2026/08/09",
@@ -102,6 +103,7 @@ int run_test()
         "二〇二六年八月九日",
         "贰零贰陆年捌月零玖日",
         "丙午年六月二十七日",
+        "2026年第32周 星期日",
     };
     for (const char *keyword : std::array<const char *, 3>{"rq", "riqi", "date"})
     {
@@ -153,7 +155,7 @@ int run_test()
             "Date/time query limit or unknown-keyword handling was incorrect.");
 
     // 指定的日期：星期按那一天算，不带此刻的时分。
-    const std::array<const char *, 15> expected_christmas = {
+    const std::array<const char *, 16> expected_christmas = {
         "2024年12月25日",
         "2024-12-25",
         "2024/12/25",
@@ -169,6 +171,7 @@ int run_test()
         "二〇二四年十二月二十五日",
         "贰零贰肆年壹贰月贰伍日",
         "甲辰年十一月二十五日",
+        "2024年第52周 星期三",
     };
     for (const char *input : std::array<const char *, 2>{"20241225", "2024/12/25"})
     {
@@ -222,10 +225,12 @@ int run_test()
     const std::array<const char *, 4> expected_v_integer = {"壹佰贰拾叁", "一百二十三", "壹佰贰拾叁元整", "CXXIII"};
     require_words(metasequoia::local_modes::query_v_mode("123"), expected_v_integer,
                   "V mode did not convert an integer to Chinese in the fixed order.");
-    const std::array<const char *, 3> expected_v_money = {"壹佰贰拾叁元肆角伍分", "壹佰贰拾叁点肆伍",
-                                                          "一百二十三点四五"};
-    require_words(metasequoia::local_modes::query_v_mode("123.45"), expected_v_money,
-                  "V mode did not put the money form first for a decimal.");
+    // 小数与整数同序：大写读法、小写读法、金额。
+    // PR #1692 审核意见：同一个字母键在整数和小数上选到同一类候选。
+    const std::array<const char *, 3> expected_v_decimal = {"壹佰贰拾叁点肆伍", "一百二十三点四五",
+                                                            "壹佰贰拾叁元肆角伍分"};
+    require_words(metasequoia::local_modes::query_v_mode("123.45"), expected_v_decimal,
+                  "V mode did not convert a decimal to Chinese in the same order as an integer.");
     const std::array<const char *, 4> expected_v_thousands = {"壹万贰仟叁佰肆拾伍", "一万二千三百四十五",
                                                               "壹万贰仟叁佰肆拾伍元整", "12,345"};
     require_words(metasequoia::local_modes::query_v_mode("12345"), expected_v_thousands,
@@ -267,16 +272,19 @@ int run_test()
     const std::array<const char *, 5> expected_v_expression = {"7", "1+2*3=7", "柒", "七", "柒元整"};
     require_words(metasequoia::local_modes::query_v_mode("1+2*3"), expected_v_expression,
                   "V mode did not evaluate an arithmetic expression.");
-    const std::array<std::array<const char *, 2>, 9> expressions = {{
+    const std::array<std::array<const char *, 2>, 12> expressions = {{
         {"(1+2)*3", "9"},
         {"10/4", "2.5"},
         {"0.1+0.2", "0.3"},
-        {"1/3", "0.3333333333"},
+        {"1/3", "0.333333333333333"},
         {"2*-3", "-6"},
         {"-(2-5)", "3"},
         {"7-7", "0"},
-        {"2**10", "1024"},
-        {"2**3**2", "512"},
+        {"2^10", "1024"},
+        {"7%3", "1"},
+        {"2*6%4", "0"},
+        {"2+3*4^2", "50"},
+        {"10^20", "1e20"},
     }};
     for (const auto &expression : expressions)
     {
@@ -284,11 +292,27 @@ int run_test()
         require(metasequoia::local_modes::evaluate_v_mode_expression(expression[0], result) && result == expression[1],
                 "An arithmetic expression evaluated to the wrong result.");
     }
+    // 链式乘方和乘方前的负号有歧义，不出候选；加括号才能算。
+    const std::array<std::array<const char *, 2>, 6> unambiguous_powers = {{
+        {"2^(3^2)", "512"},
+        {"(2^3)^2", "64"},
+        {"(-2)^2", "4"},
+        {"-(2^2)", "-4"},
+        {"2^-2", "0.25"},
+        {"-2*3", "-6"},
+    }};
+    for (const auto &expression : unambiguous_powers)
+    {
+        std::string result;
+        require(metasequoia::local_modes::evaluate_v_mode_expression(expression[0], result) && result == expression[1],
+                "A parenthesised power evaluated to the wrong result.");
+    }
     for (const char *input :
-         std::array<const char *, 10>{"1/0", "1+", "(1+2", "1+2)", "1..2", "1.", "1.2.3", "12a", "2(3)", "2**"})
+         std::array<const char *, 17>{"1/0", "1+", "(1+2", "1+2)", "1..2", "1.", "1.2.3", "12a", "2(3)", "2**", "2**10",
+                                      "2^3^2", "-2^2", "3*-2^2", "-(1+1)^2", "2^-3^2", "2026.10.1"})
     {
         require(metasequoia::local_modes::query_v_mode(input).empty(),
-                "An incomplete or invalid V-mode input produced candidates.");
+                "An incomplete, invalid or disputed V-mode input produced candidates.");
     }
     // 选词键是字母，a/A 是第一个；￥ 是上屏金额的键。
     require(FanyImeVModeInput::IsSelectionLetter('a') && FanyImeVModeInput::IsSelectionLetter('Z') &&

@@ -284,6 +284,25 @@ TEST_CASE(shipped_tsf_diagnostic_log_survives_template_upgrade)
     REQUIRE(!toml::parse(installed)["general"]["tsf_diagnostic_log"].value_or(true));
 }
 
+// 记住的悬浮工具栏位置不在模板默认值里（模板是 []），升级重建配置时必须原样保留。
+TEST_CASE(shipped_floating_toolbar_position_survives_template_upgrade)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const std::string configured = "[general]\nfloating_toolbar_position = [-1720, 300]\n";
+
+    for (const auto &baseline : {std::string(), installed})
+    {
+        const auto merged = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
+        const toml::array *position = merged["general"]["floating_toolbar_position"].as_array();
+        REQUIRE(position != nullptr);
+        REQUIRE_EQ(position->size(), static_cast<size_t>(2));
+        REQUIRE_EQ((*position)[0].value_or(0), -1720);
+        REQUIRE_EQ((*position)[1].value_or(0), 300);
+    }
+}
+
 TEST_CASE(shipped_shuangpin_helpcode_triggers_default_and_survive_template_upgrade)
 {
     std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
@@ -676,5 +695,32 @@ TEST_CASE(shipped_credentials_survive_template_upgrade)
         REQUIRE_EQ(merged["voice_input"]["polish_token_deepseek"].value_or(std::string()), std::string("real-polish"));
         REQUIRE_EQ(merged["ai_assistant"]["token"].value_or(std::string()), std::string("real-ai"));
         REQUIRE_EQ(merged["ai_assistant"]["token_openai"].value_or(std::string()), std::string("real-ai-openai"));
+    }
+}
+
+TEST_CASE(shipped_ai_candidate_position_defaults_and_upgrade_preserve_user_choice)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto working_path =
+        std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+        "server/assets/config/config.toml";
+    std::ifstream development(working_path, std::ios::binary);
+    REQUIRE(static_cast<bool>(development));
+    const std::string working((std::istreambuf_iterator<char>(development)), {});
+    REQUIRE_EQ(toml::parse(installed)["ai_assistant"]["candidate_position"].value_or(std::string()),
+               std::string("page_end"));
+    REQUIRE_EQ(toml::parse(working)["ai_assistant"]["candidate_position"].value_or(std::string()),
+               std::string("page_end"));
+
+    const std::string old_template = "[ai_assistant]\nenabled = true\n";
+    const auto upgraded = toml::parse(MergeConfigIntoTemplate(installed, old_template, old_template));
+    REQUIRE_EQ(upgraded["ai_assistant"]["candidate_position"].value_or(std::string()), std::string("page_end"));
+    const std::string configured = old_template + "candidate_position = \"second\"\n";
+    for (const auto &baseline : {std::string(), old_template, installed})
+    {
+        const auto preserved = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
+        REQUIRE_EQ(preserved["ai_assistant"]["candidate_position"].value_or(std::string()), std::string("second"));
     }
 }

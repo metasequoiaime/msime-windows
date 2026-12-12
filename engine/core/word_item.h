@@ -4,6 +4,7 @@
 #include <string>
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 enum class CandidateSource
 {
@@ -95,6 +96,13 @@ struct WordItem
     // 同一个底词展开出的第几项：0 是这个底词在列表里留下的第一项，大于 0 是紧跟在它后面的其余写法。
     // 由同一处展开填，槽位计数、异步候选插入位置与调频前的过滤据此把一组写法当成一个候选。
     int variant_rank = 0;
+    // 大写字母开头时放在首位的原样输入那一行。只有它置位；排位、写法展开、调频与首词统计据此把它排除在外。
+    bool original_input = false;
+    // 繁体模式下展开时因写法全归列表里别的底词而没出现的候选，挂在它前面、离它最近的组首上（它前面没有组首时，
+    // 挂在它第一种写法的归属底词的组首上）。只有组首（variant_rank 为 0）带挂着的项，挂着的项 output_text 为空、
+    // variant_rank 为 0。由 server 的展开填（server/src/ipc/traditional_variant_expansion_policy.h），收拢时放回
+    // 组首后面。引擎不填也不读；默认为空，不走繁体的路径不产生分配。
+    std::vector<WordItem> attached_items;
 
     WordItem() = default;
     WordItem(std::string pinyin_value, std::string word_value, std::int64_t weight_value,

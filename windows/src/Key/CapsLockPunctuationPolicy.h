@@ -8,6 +8,13 @@ inline bool FollowedPunctuationOpen(bool imeOpen, bool capsLockEnabled)
     return imeOpen && !capsLockEnabled;
 }
 
+// English candidates (Ctrl+Shift+E) type English words, so while the mode is on the followed punctuation is
+// English as well. The mode is Server-global; every TSF client re-syncs on its edges, so all of them agree.
+inline bool FollowedPunctuationOpen(bool imeOpen, bool capsLockEnabled, bool englishCandidates)
+{
+    return FollowedPunctuationOpen(imeOpen && !englishCandidates, capsLockEnabled);
+}
+
 // Caps Lock re-syncs punctuation only on a real edge. The key sink and the Server broadcast both
 // report the same press; repeating it must not undo a manual toggle made after the first report.
 inline bool ShouldResyncPunctuationForCapsLock(bool known, bool lastApplied, bool capsLockEnabled)

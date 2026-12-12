@@ -193,6 +193,8 @@ Windows 11 的默认值可以作参考：亚克力深色 `#2c2c2c` / `0.15` / `0
 | `selected_translation` | 选中候选的翻译 | `base` 的选中行翻译色（微信、杨柳青、秋桂铺实色高亮，各有一组）；`base` 没有时用 `translation`，再不写则取选中文字色的 62% 不透明度 |
 | `selected_translation_pos` | 选中候选翻译里的词性 | 写了 `selected_translation` 时与它同色；否则 `base` 的选中行词性色，再回落到 `translation_pos` |
 | `selected_translation_separator` | 选中候选翻译里的分隔符 | 写了 `selected_translation` 时与它同色；否则 `base` 的选中行分隔符色，再回落到 `translation_separator` |
+| `pinned_text` | 固定候选的字色，只管候选字，辅助码和翻译不变 | `accent` |
+| `selected_pinned_text` | 选中的固定候选的字色 | 选中行字色（`selected_text` 或 `base` 的），都没有就用 `pinned_text` |
 | `selected_bar` | 选中项左侧竖条 | `accent` |
 | `preedit_background` | 预编辑行底色，圆角同高亮圆角 | 透明 |
 | `preedit_divider` | 预编辑行下方 1px 分隔线 | 无 |
@@ -285,6 +287,7 @@ gap_dip = 2
 | `character_set` | 简 / 繁 | `simplified`、`traditional` |
 | `emoji` | 表情面板 | 无 |
 | `screen_keyboard` | 屏幕键盘 | 无 |
+| `handwriting` | 手写识别板 | 无 |
 | `settings` | 设置 | 无 |
 
 - 设置页「悬浮工具栏」里的缩放会同时放大背景图、按钮位置和尺寸。

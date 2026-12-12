@@ -12,7 +12,8 @@
 #include "ipc/candidate_translation_policy.h"
 #include "ipc/candidate_commit_guard_policy.h"
 #include "ipc/input_key_policy.h"
-#include "engine/contracts/date_time_input.h"
+#include "ipc/date_time_input_key.h"
+#include "ipc/original_input_candidate_policy.h"
 #include "engine/contracts/dictionary_lookup_keys.h"
 #include "engine/local_modes/v_mode_query.h"
 #include "engine/contracts/direct_helpcode.h"
@@ -237,9 +238,9 @@ bool IsDirectHelpcodeSlashKey(UINT keycode, WCHAR wch, const std::string &raw_in
 }
 
 // Shift+T 指定日期时间的数字、/ 和 :：插入后 T 后面那一串还能接成某种日期时间形状时它是编码键，否则数字
-// 仍是选词键、/ 和 : 仍是标点；Shift+数字的字符不是数字，始终选词。TSF 看不到配置，只按开头的 T 和同一条
-// 形状规则（FanyImeDateTimeInput::AcceptsAt）预判吃键，所以这里也不看 T 模式开没开，两边的输入串才不会
-// 分叉。小键盘数字到这里时已经归一成主键盘数字（NormalizeNumpadDigitKey），TSF 同样收它。光标按
+// 仍是选词键、/ 和 : 仍是标点；Shift+数字的字符不是数字，始终选词。日期时间模式关着时，开头的 / 和 : 与中间留空的段
+// 都仍是标点，规则见 IsDateTimeInputCharAt。TSF 按同一个值（DateTimeModeChanged）预判吃键，两边的输入串才不会分叉。
+// 小键盘数字到这里时已经归一成主键盘数字（NormalizeNumpadDigitKey），TSF 同样收它。光标按
 // IsDirectHelpcodeSlashKey 同样的方式算。
 bool IsDateTimeInputKey(UINT keycode, WCHAR wch, const std::string &raw_input)
 {
@@ -254,7 +255,7 @@ bool IsDateTimeInputKey(UINT keycode, WCHAR wch, const std::string &raw_input)
     const size_t caret = composition.raw_input_with_cases != raw_input && composition.caret_position == 0
                              ? raw_input.size()
                              : (std::min)(composition.caret_position, raw_input.size());
-    return FanyImeDateTimeInput::AcceptsAt(raw_input.data(), raw_input.size(), caret, static_cast<char>(wch));
+    return IsDateTimeInputCharAt(raw_input, caret, wch);
 }
 
 // V 模式的数字和 . + - * / ( )：插入后仍是一段 V 模式输入时是编码键，不再选词、翻页或当标点。只看字符不看
@@ -2184,8 +2185,11 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                 // 造词途中按标点收尾时，前面各段也要都是首位才算命中（同 ProcessSelectionKey）。
                 const auto &creating_word = GlobalIme::composition.creating_word;
                 const bool prior_segments_first = !creating_word.active || creating_word.all_segments_first;
-                MsimeStats::RecordCandidateSelection(prior_segments_first && ui.page_index == 0 &&
-                                                     committed_index_in_page == 0);
+                const bool original_row_first =
+                    !ui.items.empty() && FanyImeIpc::IsOriginalInputCandidate(ui.items.front());
+                MsimeStats::RecordCandidateSelection(prior_segments_first &&
+                                                     FanyImeIpc::IsFirstPageFirstBehindOriginalRow(
+                                                         original_row_first, ui.page_index, committed_index_in_page));
             }
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
         }

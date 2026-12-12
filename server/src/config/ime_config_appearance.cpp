@@ -1,5 +1,5 @@
 // 候选窗外观配置：每页候选数、字体与字号、文字颜色、布局与跟随光标、
-// 皮肤、预编辑样式、固定徽标和设置窗口保留时长。
+// 皮肤、预编辑样式和设置窗口保留时长。
 #include "config/ime_config_internal.h"
 #include <algorithm>
 #include <cctype>
@@ -137,6 +137,38 @@ bool SetConfiguredCandidateWindowPreeditFontSize(int font_size)
     return true;
 }
 
+const std::string &GetConfiguredCandidateTranslationFont()
+{
+    return g_candidate_translation_font;
+}
+
+bool SetConfiguredCandidateTranslationFont(const std::string &font)
+{
+    // 空串表示跟随候选窗主字体。
+    if (font.size() > 64)
+        return false;
+    if (!WriteConfiguredValue("appearance", "translation_font", EscapeTomlBasicString(font)))
+        return false;
+    g_candidate_translation_font = font;
+    return true;
+}
+
+int GetConfiguredCandidateTranslationFontSize()
+{
+    return g_candidate_translation_font_size;
+}
+
+bool SetConfiguredCandidateTranslationFontSize(int font_size)
+{
+    // 0 表示自动。
+    if (font_size != 0 && (font_size < kCandidateTranslationFontSizeMin || font_size > kCandidateFontSizeMax))
+        return false;
+    if (!WriteConfiguredValue("appearance", "translation_font_size", std::to_string(font_size)))
+        return false;
+    g_candidate_translation_font_size = font_size;
+    return true;
+}
+
 namespace
 {
 bool IsValidCandidateTextColor(const std::string &color)
@@ -256,24 +288,29 @@ double GetConfiguredCandidateWindowFixedWidthRatio()
     return g_candidate_window_fixed_width_ratio;
 }
 
+namespace
+{
+// 屏幕比例存千分之一精度，滑块拖出来的浮点尾巴不进配置文件。写成功后 stored 是存进去的那个值。
+bool WriteScreenRatio(const char *key, double ratio, double &stored)
+{
+    const int permille = static_cast<int>(ratio * 1000.0 + 0.5);
+    std::string text = std::to_string(permille / 1000) + "." + std::to_string(1000 + permille % 1000).substr(1);
+    while (text.size() > 3 && text.back() == '0')
+        text.pop_back();
+    if (!WriteConfiguredValue("appearance", key, text))
+        return false;
+    stored = permille / 1000.0;
+    return true;
+}
+} // namespace
+
 bool SetConfiguredCandidateWindowFixedWidthRatio(double ratio)
 {
     if (!(ratio >= kCandidateWindowFixedWidthRatioMin && ratio <= kCandidateWindowFixedWidthRatioMax))
     {
         return false;
     }
-    // 存千分之一精度，滑块拖出来的浮点尾巴不进配置文件。
-    const int permille = static_cast<int>(ratio * 1000.0 + 0.5);
-    ratio = permille / 1000.0;
-    std::string text = std::to_string(permille / 1000) + "." + std::to_string(1000 + permille % 1000).substr(1);
-    while (text.size() > 3 && text.back() == '0')
-        text.pop_back();
-    if (!WriteConfiguredValue("appearance", "candidate_window_fixed_width_ratio", text))
-    {
-        return false;
-    }
-    g_candidate_window_fixed_width_ratio = ratio;
-    return true;
+    return WriteScreenRatio("candidate_window_fixed_width_ratio", ratio, g_candidate_window_fixed_width_ratio);
 }
 
 bool CandidateWindowFixedWidthActive()
@@ -294,6 +331,20 @@ bool SetConfiguredCandidateWindowFixedHeight(bool enabled)
     }
     g_candidate_window_fixed_height = enabled;
     return true;
+}
+
+double GetConfiguredCandidateWindowFixedHeightRatio()
+{
+    return g_candidate_window_fixed_height_ratio;
+}
+
+bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio)
+{
+    if (!(ratio >= kCandidateWindowFixedHeightRatioMin && ratio <= kCandidateWindowFixedHeightRatioMax))
+    {
+        return false;
+    }
+    return WriteScreenRatio("candidate_window_fixed_height_ratio", ratio, g_candidate_window_fixed_height_ratio);
 }
 
 const std::string &GetConfiguredCandidateSkin()
@@ -346,40 +397,6 @@ bool SetConfiguredCandidateWindowPreeditShuangpinQuanpin(bool enabled)
         return false;
     }
     g_candidate_window_preedit_shuangpin_quanpin = enabled;
-    return true;
-}
-
-bool GetConfiguredCandidateFixedBadge()
-{
-    return g_candidate_fixed_badge;
-}
-
-bool SetConfiguredCandidateFixedBadge(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_fixed_badge", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_fixed_badge = enabled;
-    return true;
-}
-
-const std::string &GetConfiguredCandidateFixedBadgeStyle()
-{
-    return g_candidate_fixed_badge_style;
-}
-
-bool SetConfiguredCandidateFixedBadgeStyle(const std::string &style)
-{
-    if (!IsValidCandidateFixedBadgeStyle(style))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "candidate_fixed_badge_style", EscapeTomlBasicString(style)))
-    {
-        return false;
-    }
-    g_candidate_fixed_badge_style = style;
     return true;
 }
 

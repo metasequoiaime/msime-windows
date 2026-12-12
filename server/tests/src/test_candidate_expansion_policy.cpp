@@ -275,7 +275,7 @@ size_t CountShownAs(const std::vector<WordItem> &items, const std::string &text)
 } // namespace
 
 // 台湾地区「着」组是 著 着，被收回的「著」是组首：第一批只有「着」，「着」组显示「著」；整份候选里底词「著」在后面，
-// 重新展开后「著」改归底词「著」。已显示的项不撤，追加批里同写法、不同底词的项丢掉，列表里只有一个「著」。
+// 重新展开后「著」改归底词「著」。已显示的项不撤，追加批里同写法、不同底词的项挂到列表最后一个组首上，列表里只有一个「著」。
 TEST_CASE(candidate_expansion_after_selection_keeps_each_spelling_with_the_word_already_shown)
 {
     constexpr size_t kInitialCount = 24;
@@ -303,14 +303,14 @@ TEST_CASE(candidate_expansion_after_selection_keeps_each_spelling_with_the_word_
         REQUIRE_EQ(ui.items[index].word, shown[index].word);
         REQUIRE_EQ(ui.items[index].output_text, shown[index].output_text);
     }
-    // 追加的是没显示过的 字23 … 字39；底词「著」唯一的写法已经在列表里，它不出现。
+    // 追加的是没显示过的 字23 … 字39；底词「著」唯一的写法已经在列表里，它不占列表的一项，挂在最后一个组首上。
     REQUIRE_EQ(ui.item_total_count, static_cast<int>(shown.size() + (kFullFillerCount - (kInitialCount - 1))));
     REQUIRE_EQ(ui.items.back().output_text, std::string("字39"));
     REQUIRE(std::none_of(ui.items.begin(), ui.items.end(), [](const WordItem &item) { return item.word == "著"; }));
 }
 
 // 香港地区「着」组是 着 著，被追加批收回的「著」在已显示组里排第 2、是组尾：已显示的每一种写法都算已占，
-// 不只组首。追加批的底词「著」照样丢掉，列表里只有一个「著」，「着」组原样不动。
+// 不只组首。追加批的底词「著」挂在最后一个组首上，列表里只有一个「著」，「着」组原样不动。
 TEST_CASE(candidate_expansion_after_selection_keeps_a_shown_spelling_that_is_not_first_in_its_group)
 {
     const test::FakeTraditionalSpellingIndex hong_kong_order({{"着", {"着", "著"}}, {"著", {"著"}}});
@@ -474,4 +474,99 @@ TEST_CASE(candidate_expansion_after_selection_appends_the_same_spelling_of_the_s
     REQUIRE_EQ(ui.item_total_count, 2);
     REQUIRE_EQ(ui.items[1].pinyin, std::string("xing"));
     REQUIRE_EQ(ui.items[1].output_text, std::string("行"));
+}
+
+namespace
+{
+const test::FakeTraditionalSpellingIndex &HangingIndex()
+{
+    static const test::FakeTraditionalSpellingIndex index(
+        {{"甲", {"丙"}}, {"乙", {"丙", "丁"}}, {"戊", {"丙", "己"}}, {"辛", {"丑", "寅"}}});
+    return index;
+}
+
+std::vector<WordItem> ExpandHanging(std::vector<WordItem> items)
+{
+    return FanyImeIpc::ExpandTraditionalVariants(
+        std::move(items), HangingIndex(), FanyImeIpc::TraditionalRegion::Taiwan, FanyImeIpc::NoRememberedSpellings());
+}
+
+std::vector<std::string> WordsOf(const std::vector<WordItem> &items)
+{
+    std::vector<std::string> words;
+    for (const auto &item : items)
+        words.push_back(item.word);
+    return words;
+}
+} // namespace
+
+// C7 选词中分支：追加循环里因写法已归列表中别的底词而丢掉的新项，挂到追加完之后列表最后一个组首上。
+TEST_CASE(candidate_expansion_after_selection_hangs_a_dropped_new_item_on_the_last_group_head)
+{
+    Global::CandidateUiState ui;
+    ui.page_size = 8;
+    ui.set_items(ExpandHanging({WordItem("jia", "甲", 9)}));
+    ui.begin_selection();
+
+    const auto expanded = ExpandHanging({WordItem("wu", "戊", 6, CandidateSource::Generated), WordItem("yi", "乙", 8)});
+    REQUIRE(FanyImeIpc::SetExpandedCandidatesKeepingPagePosition(ui, expanded));
+    REQUIRE_EQ(WordsOf(ui.items), (std::vector<std::string>{"甲", "乙"}));
+    REQUIRE_EQ(ui.item_total_count, 2);
+    REQUIRE(ui.items[0].attached_items.empty());
+    REQUIRE_EQ(ui.items[1].attached_items.size(), size_t{1});
+    REQUIRE_EQ(ui.items[1].attached_items[0].word, std::string("戊"));
+    REQUIRE_EQ(ui.items[1].attached_items[0].pinyin, std::string("wu"));
+    REQUIRE(ui.items[1].attached_items[0].output_text.empty());
+}
+
+// C7 非选词分支：从旧列表带过来的界面独有候选先清掉挂着的项，新展开的本地候选已经重新挂过。
+TEST_CASE(candidate_expansion_outside_selection_clears_hung_items_of_the_ui_only_candidates_it_keeps)
+{
+    Global::CandidateUiState ui;
+    ui.page_size = 8;
+    WordItem cloud("qun", "群众", 0, CandidateSource::CloudSuggestion);
+    cloud.attached_items.push_back(WordItem("wu", "戊", 6, CandidateSource::Generated));
+    ui.set_items({cloud});
+
+    REQUIRE(FanyImeIpc::SetExpandedCandidatesKeepingPagePosition(ui, ExpandHanging({WordItem("jia", "甲", 9)})));
+    const auto kept =
+        std::find_if(ui.items.begin(), ui.items.end(), [](const WordItem &item) { return item.word == "群众"; });
+    REQUIRE(kept != ui.items.end());
+    REQUIRE(kept->attached_items.empty());
+}
+
+// 选词中分支：追加批的组首「乙」与云候选同字被挡掉时，它挂着的「戊」转挂到列表最后一个本地组首「甲」上，
+// 不挂到排在最后的云行上，也不随被挡掉的组首丢掉。
+TEST_CASE(candidate_expansion_after_selection_keeps_the_hung_items_of_a_head_blocked_by_a_ui_only_row)
+{
+    Global::CandidateUiState ui;
+    ui.page_size = 8;
+    auto items = ExpandHanging({WordItem("jia", "甲", 9)});
+    items.push_back(WordItem("yi", "乙", 0, CandidateSource::CloudSuggestion));
+    ui.set_items(items);
+    ui.begin_selection();
+
+    const auto expanded = ExpandHanging({WordItem("yi", "乙", 8), WordItem("wu", "戊", 6, CandidateSource::Generated)});
+    REQUIRE_EQ(WordsOf(expanded[0].attached_items), (std::vector<std::string>{"戊"}));
+    REQUIRE(!FanyImeIpc::SetExpandedCandidatesKeepingPagePosition(ui, expanded));
+    REQUIRE_EQ(WordsOf(ui.items), (std::vector<std::string>{"甲", "乙"}));
+    REQUIRE(ui.items[1].attached_items.empty());
+    REQUIRE_EQ(WordsOf(ui.items[0].attached_items), (std::vector<std::string>{"戊"}));
+}
+
+// 非选词分支：本地候选「戊」挂在「甲」上时，同字的云候选「戊」不再带过来，收拢后「戊」只出现一次。
+TEST_CASE(candidate_expansion_outside_selection_drops_a_ui_only_row_whose_word_is_hung)
+{
+    Global::CandidateUiState ui;
+    ui.page_size = 8;
+    ui.set_items({WordItem("wu", "戊", 0, CandidateSource::CloudSuggestion)});
+
+    const auto expanded =
+        ExpandHanging({WordItem("jia", "甲", 9), WordItem("wu", "戊", 6, CandidateSource::Generated)});
+    REQUIRE_EQ(WordsOf(expanded[0].attached_items), (std::vector<std::string>{"戊"}));
+    REQUIRE(FanyImeIpc::SetExpandedCandidatesKeepingPagePosition(ui, expanded));
+    const auto collapsed = FanyImeIpc::CollapseTraditionalVariants(ui.items);
+    REQUIRE_EQ(
+        std::count_if(collapsed.begin(), collapsed.end(), [](const WordItem &item) { return item.word == "戊"; }),
+        std::ptrdiff_t{1});
 }

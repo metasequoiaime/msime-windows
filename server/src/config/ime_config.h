@@ -119,6 +119,7 @@ struct AiAssistantConfig
                                               {"ollama", ""},
                                               {"custom", ""}};
     int candidate_limit = 3;
+    std::string candidate_position = "page_end";
     // DeepSeek reasoning effort: disabled | low | high | max. Other providers ignore it.
     std::string thinking = "disabled";
     // response_format 策略：auto | force | off，见 ChatCompletions::JsonMode。AI 联想与候选词
@@ -295,6 +296,11 @@ int GetConfiguredCandidateFontSize();
 bool SetConfiguredCandidateFontSize(int font_size);
 int GetConfiguredCandidateWindowPreeditFontSize();
 bool SetConfiguredCandidateWindowPreeditFontSize(int font_size);
+// 候选译文（含音标）的字体与字号。字体为空跟随候选窗主字体；字号 0 为自动（候选字号的 78%）。
+const std::string &GetConfiguredCandidateTranslationFont();
+bool SetConfiguredCandidateTranslationFont(const std::string &font);
+int GetConfiguredCandidateTranslationFontSize();
+bool SetConfiguredCandidateTranslationFontSize(int font_size);
 bool GetConfiguredDiagnosticLogEnabled();
 bool SetConfiguredDiagnosticLogEnabled(bool enabled);
 bool GetConfiguredTsfDiagnosticLogEnabled();
@@ -575,6 +581,7 @@ struct FloatingToolbarItemsConfig
     bool character_set = true;
     bool emoji = true;
     bool screen_keyboard = false;
+    bool handwriting = false;
     bool settings = true;
 };
 const FloatingToolbarItemsConfig &GetConfiguredFloatingToolbarItems();
@@ -595,6 +602,11 @@ bool SetConfiguredFloatingToolbarAutoHideDelay(int seconds);
 // sit flush with a screen edge; the shadow margin may hang off the screen.
 bool GetConfiguredFloatingToolbarShadow();
 bool SetConfiguredFloatingToolbarShadow(bool enabled);
+// Where the user last dropped the toolbar: top-left of the visible bar (shadow
+// margin excluded) in physical screen pixels. Returns false when nothing is
+// recorded ([] or a malformed value), which keeps the bottom-right default.
+bool GetConfiguredFloatingToolbarPosition(int &x, int &y);
+bool SetConfiguredFloatingToolbarPosition(int x, int y);
 bool GetConfiguredEnglishCandidatesEnabled();
 bool SetConfiguredEnglishCandidatesEnabled(bool enabled);
 // 中文候选的译文（译成 tencent_tmt.target_language）。
@@ -707,6 +719,11 @@ bool SetConfiguredVModeEnabled(bool enabled);
 // VModeChanged 的载荷："0" 关着或不是全拼/双拼/五笔，"1" 双拼或五笔（只认大写 V），
 // "2" 全拼（V、v 都认）。
 std::wstring FormatVModeWorkerPayload();
+// 日期时间模式此刻是否开着：开关开着，且当前方案是全拼、双拼或五笔（日语模式不算）。Server 判断指定日期时间的
+// 编码键与发给 TSF 的 DateTimeModeChanged 都用它，两边不会分叉。
+bool IsDateTimeModeActive();
+// DateTimeModeChanged 的载荷：IsDateTimeModeActive() 为真时是 "1"，否则 "0"。
+std::wstring FormatDateTimeModeWorkerPayload();
 bool GetConfiguredClipboardHistoryEnabled();
 bool SetConfiguredClipboardHistoryEnabled(bool enabled);
 bool GetConfiguredLanguageBarEnabled();
@@ -808,14 +825,15 @@ double GetConfiguredCandidateWindowFixedWidthRatio();
 bool SetConfiguredCandidateWindowFixedWidthRatio(double ratio);
 // 横排且开了固定宽度：分页按界面量出的每页实际个数走。
 bool CandidateWindowFixedWidthActive();
-// 竖排固定高度：候选框始终保持放得下 page_size 个候选的高度。横排不受影响。
+// 竖排固定高度：候选框高度始终是当前屏幕高度的 ratio 倍，候选少时下方留空，放不下的候选挪到下一页，
+// page_size 只作每页个数的上限。横排不受影响。
+inline constexpr double kCandidateWindowFixedHeightRatioMin = 0.125;
+inline constexpr double kCandidateWindowFixedHeightRatioMax = 0.75;
+inline constexpr double kCandidateWindowFixedHeightRatioDefault = 0.375;
 bool GetConfiguredCandidateWindowFixedHeight();
 bool SetConfiguredCandidateWindowFixedHeight(bool enabled);
-// 固定排位候选词徽标：总开关 + 样式枚举（"paperclip" | "pushpin" | "dot"）。
-bool GetConfiguredCandidateFixedBadge();
-bool SetConfiguredCandidateFixedBadge(bool enabled);
-const std::string &GetConfiguredCandidateFixedBadgeStyle();
-bool SetConfiguredCandidateFixedBadgeStyle(const std::string &style);
+double GetConfiguredCandidateWindowFixedHeightRatio();
+bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio);
 // AI 联想候选词的来源徽标样式（"robot" | "whale"），出厂 "robot"（🤖）。
 const std::string &GetConfiguredCandidateAiBadgeStyle();
 bool SetConfiguredCandidateAiBadgeStyle(const std::string &style);

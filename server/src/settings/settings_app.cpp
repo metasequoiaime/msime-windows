@@ -481,6 +481,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"floating_toolbar_character_set", toolbar.character_set},
             {"floating_toolbar_emoji", toolbar.emoji},
             {"floating_toolbar_screen_keyboard", toolbar.screen_keyboard},
+            {"floating_toolbar_handwriting", toolbar.handwriting},
             {"floating_toolbar_settings", toolbar.settings},
             {"floating_toolbar_scale", GetConfiguredFloatingToolbarScale()},
             {"floating_toolbar_font_size", GetConfiguredFloatingToolbarFontSize()},
@@ -614,11 +615,10 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"candidate_window_fixed_width", GetConfiguredCandidateWindowFixedWidth()},
             {"candidate_window_fixed_width_ratio", GetConfiguredCandidateWindowFixedWidthRatio()},
             {"candidate_window_fixed_height", GetConfiguredCandidateWindowFixedHeight()},
+            {"candidate_window_fixed_height_ratio", GetConfiguredCandidateWindowFixedHeightRatio()},
             {"candidate_skin", GetConfiguredCandidateSkin()},
             {"candidate_window_preedit_style", GetConfiguredCandidateWindowPreeditStyle()},
             {"candidate_window_preedit_shuangpin_quanpin", GetConfiguredCandidateWindowPreeditShuangpinQuanpin()},
-            {"candidate_fixed_badge", GetConfiguredCandidateFixedBadge()},
-            {"candidate_fixed_badge_style", GetConfiguredCandidateFixedBadgeStyle()},
             {"candidate_ai_badge_style", GetConfiguredCandidateAiBadgeStyle()},
             {"tsf_preedit_style", GetConfiguredTsfPreeditStyle()},
             {"tsf_preedit_shuangpin_quanpin", GetConfiguredTsfPreeditShuangpinQuanpin()},
@@ -642,6 +642,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"default_font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateDefaultFont())},
             {"font_size", GetConfiguredCandidateFontSize()},
             {"candidate_window_preedit_font_size", GetConfiguredCandidateWindowPreeditFontSize()},
+            {"translation_font", GetConfiguredCandidateTranslationFont()},
+            {"translation_font_size", GetConfiguredCandidateTranslationFontSize()},
             {"cand_text_color", GetConfiguredCandidateTextColor()},
             {"system_fonts", GetSystemFontFamilies()},
             {"external_candidate_skins", std::move(external_skins)},
@@ -728,6 +730,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"models", ai.models},
             {"providers", ProviderEntriesJson(ai)},
             {"candidate_limit", ai.candidate_limit},
+            {"candidate_position", ai.candidate_position},
             {"thinking", ai.thinking},
             {"json_mode", ai.json_mode},
             {"prompt", ai.prompt},
@@ -949,16 +952,18 @@ bool ApplyConfigUpdate(const json::object &data)
     }
     if (path == "appearance.candidate_window_fixed_height")
         return SetConfiguredCandidateWindowFixedHeight(json::value_to<bool>(data.at("value")));
+    if (path == "appearance.candidate_window_fixed_height_ratio")
+    {
+        const json::value &value = data.at("value");
+        const double ratio = value.is_double() ? value.as_double() : static_cast<double>(value.as_int64());
+        return SetConfiguredCandidateWindowFixedHeightRatio(ratio);
+    }
     if (path == "appearance.candidate_skin")
         return SetConfiguredCandidateSkin(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.candidate_window_preedit_style")
         return SetConfiguredCandidateWindowPreeditStyle(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.candidate_window_preedit_shuangpin_quanpin")
         return SetConfiguredCandidateWindowPreeditShuangpinQuanpin(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.candidate_fixed_badge")
-        return SetConfiguredCandidateFixedBadge(json::value_to<bool>(data.at("value")));
-    if (path == "appearance.candidate_fixed_badge_style")
-        return SetConfiguredCandidateFixedBadgeStyle(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.candidate_ai_badge_style")
         return SetConfiguredCandidateAiBadgeStyle(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.page_size")
@@ -974,6 +979,10 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCandidateFontSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.candidate_window_preedit_font_size")
         return SetConfiguredCandidateWindowPreeditFontSize(static_cast<int>(data.at("value").as_int64()));
+    if (path == "appearance.translation_font")
+        return SetConfiguredCandidateTranslationFont(json::value_to<std::string>(data.at("value")));
+    if (path == "appearance.translation_font_size")
+        return SetConfiguredCandidateTranslationFontSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.cand_text_color")
         return SetConfiguredCandidateTextColor(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.theme_mode")

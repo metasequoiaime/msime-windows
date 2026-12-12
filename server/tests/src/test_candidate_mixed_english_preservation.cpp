@@ -85,3 +85,23 @@ TEST_CASE(mixed_rows_preservation_keeps_rows_merged_for_same_input)
     REQUIRE(FanyImeIpc::PreservedMixedRows(current, "d", "du", keep_all).empty());
     REQUIRE(FanyImeIpc::PreservedMixedRows(current, "", "", keep_all).empty());
 }
+
+TEST_CASE(mixed_rows_and_english_preservation_carry_no_hung_items_of_the_rows_they_keep)
+{
+    WordItem hung_yu = ChineseWord("馀");
+    hung_yu.pinyin = "yu";
+    WordItem yummy = EnglishWord("yummy");
+    yummy.attached_items.push_back(hung_yu);
+    const std::vector<WordItem> english_current{ChineseWord("于"), yummy};
+    const auto english = FanyImeIpc::PreservedMixedEnglish(english_current, "yum");
+    REQUIRE_EQ(Words(english), (std::vector<std::string>{"yummy"}));
+    REQUIRE(english[0].attached_items.empty());
+
+    WordItem emoji = ChineseWord("🙂");
+    emoji.source = CandidateSource::Emoji;
+    emoji.attached_items.push_back(hung_yu);
+    const std::vector<WordItem> rows_current{ChineseWord("度"), emoji};
+    const auto rows = FanyImeIpc::PreservedMixedRows(rows_current, "du", "du", [](CandidateSource) { return true; });
+    REQUIRE_EQ(Words(rows), (std::vector<std::string>{"🙂"}));
+    REQUIRE(rows[0].attached_items.empty());
+}

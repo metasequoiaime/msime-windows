@@ -1,6 +1,7 @@
 #include "v_mode_query.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +20,9 @@ constexpr const char *kGroupUnits[] = {"", "万", "亿", "万亿"};
 constexpr std::size_t kMaxIntegerDigits = 16;
 // 括号嵌套的上限，防止病态输入把递归下降打爆栈。
 constexpr int kMaxExpressionDepth = 64;
+// 结果保留 15 位有效数字；整数部分小于 2^53 的不用舍入，双精度本来就精确。
+constexpr int kSignificantDigits = 15;
+constexpr double kExactIntegerLimit = 9007199254740992.0;
 
 bool all_digits(const std::string &text)
 {
@@ -26,10 +30,24 @@ bool all_digits(const std::string &text)
            std::all_of(text.begin(), text.end(), [](unsigned char ch) { return ch >= '0' && ch <= '9'; });
 }
 
+bool is_digit(char ch)
+{
+    return ch >= '0' && ch <= '9';
+}
+
 std::string strip_leading_zeros(const std::string &digits)
 {
     const std::size_t first = digits.find_first_not_of('0');
     return first == std::string::npos ? std::string{} : digits.substr(first);
+}
+
+// 去掉前导零后是否不小于 limit（同为十进制数字串）。
+bool digits_at_least(const std::string &digits, const char *limit)
+{
+    const std::string trimmed = strip_leading_zeros(digits);
+    if (trimmed.empty())
+        return false;
+    return trimmed.size() > std::strlen(limit) || (trimmed.size() == std::strlen(limit) && trimmed >= limit);
 }
 
 // 四位以内的一节，节内的零按「中间有零读一个零，末尾的零不读」处理。
@@ -147,9 +165,17 @@ std::string roman_numeral(const std::string &digits)
     return text;
 }
 
+// 整数部分不小于 10^15：没有通用的读法，也不出金额。
+bool integer_part_too_large(const std::string &integer)
+{
+    return digits_at_least(integer, "1000000000000000");
+}
+
 // 金额：恰好两位小数时按分读；超过两位（算式结果常常是 3.333333）先四舍五入到分。
 std::string money_for_parts(const std::string &integer, const std::string &fraction)
 {
+    if (integer_part_too_large(integer))
+        return {};
     if (fraction.size() <= 2)
         return chinese_money(integer, fraction);
     const double value = std::strtod((integer + "." + fraction).c_str(), nullptr);
@@ -162,9 +188,11 @@ std::string money_for_parts(const std::string &integer, const std::string &fract
 }
 
 // 候选顺序固定（issue #639）：大写读法、小写读法、货币、罗马数字、千分位。不调频，也不随使用次数
-// 改序——这批候选不进词库，顺序只由输入决定。
+// 改序——这批候选不进词库，顺序只由输入决定。整数部分不小于 10^15 时整串没有候选。
 std::vector<std::string> number_candidates(const std::string &integer, const std::string &fraction)
 {
+    if (integer_part_too_large(integer))
+        return {};
     std::vector<std::string> texts;
     const std::string financial = integer_text(integer, true);
     const std::string reading = integer_text(integer, false);
@@ -180,18 +208,19 @@ std::vector<std::string> number_candidates(const std::string &integer, const std
     }
     else
     {
-        // 带小数时多半是金额，金额排第一；两种读法按位读小数。
-        texts.push_back(money_for_parts(integer, fraction));
+        // 小数与整数同序，同一个字母键在整数和小数上选到同一类候选（a 大写、b 小写、c 金额）；
+        // 金额超过两位小数先四舍五入到分。
         if (!financial.empty())
             texts.push_back(financial + "点" + spelled_digits(fraction, kFinancialDigits));
         if (!reading.empty())
             texts.push_back(reading + "点" + spelled_digits(fraction, kReadingDigits));
+        texts.push_back(money_for_parts(integer, fraction));
     }
     return texts;
 }
 
 // 算式候选顺序固定：阿拉伯结果、算式=结果、大写读法、小写读法、货币。负结果读作「负…」，
-// 不出金额。
+// 不出金额。结果的整数部分不小于 10^15 时只剩前两行。
 std::vector<std::string> expression_candidates(const std::string &input, const std::string &result)
 {
     std::vector<std::string> texts{result, input + "=" + result};
@@ -199,6 +228,8 @@ std::vector<std::string> expression_candidates(const std::string &input, const s
     std::string integer;
     std::string fraction;
     if (!split_number(negative ? result.substr(1) : result, integer, fraction))
+        return texts;
+    if (integer_part_too_large(integer))
         return texts;
     const std::string sign = negative ? std::string("负") : std::string{};
     const std::string financial = integer_text(integer, true);
@@ -216,7 +247,64 @@ std::vector<std::string> expression_candidates(const std::string &input, const s
     return texts;
 }
 
-// + - 一层、* / 一层、乘方 ** 右结合、一元正负号和括号，按通常的优先级求值。
+// 链式乘方和乘方前的负号有歧义（2^3^2 是 2^(3^2) 还是 (2^3)^2？-2^2 是 -4 还是 4？），这两种写法不出候选，
+// 用户加括号消歧后才能算。判定在求值之前，候选、￥ 上屏与 evaluate_v_mode_expression 走同一条。
+bool power_is_disputed(const std::string &code)
+{
+    // 从 index 起跳过一个操作数（可带正负号），返回停下来处的位置：先跳符号，再跳数字（可带小数点）或整个括号组。
+    const auto operand_end = [&](std::size_t index) {
+        while (index < code.size() && (code[index] == '+' || code[index] == '-'))
+            ++index;
+        if (index < code.size() && code[index] == '(')
+        {
+            int depth = 1;
+            ++index;
+            while (index < code.size())
+            {
+                if (code[index] == ')')
+                {
+                    --depth;
+                    if (depth == 0)
+                    {
+                        ++index;
+                        break;
+                    }
+                }
+                else if (code[index] == '(')
+                {
+                    ++depth;
+                }
+                ++index;
+            }
+        }
+        else
+        {
+            while (index < code.size() && (is_digit(code[index]) || code[index] == '.'))
+                ++index;
+        }
+        return index;
+    };
+    const auto is_operand_start_sign = [&](std::size_t index) {
+        return code[index] == '-' &&
+               (index == 0 || code[index - 1] == '+' || code[index - 1] == '-' || code[index - 1] == '*' ||
+                code[index - 1] == '/' || code[index - 1] == '%' || code[index - 1] == '^' || code[index - 1] == '(');
+    };
+    for (std::size_t index = 0; index < code.size(); ++index)
+    {
+        const bool sign = is_operand_start_sign(index);
+        if (code[index] == '^' || sign)
+        {
+            const std::size_t end = operand_end(index + 1);
+            if (end < code.size() && code[end] == '^')
+                return true;
+        }
+    }
+    return false;
+}
+
+// 优先级从低到高：sum（+ -）→ term（* / %）→ power（^）→ unary（一元正负号）→ primary（括号、数字），同级
+// 左结合（2*6%4 是 (2*6)%4），一元正负号比所有二元运算符都紧。** 不是乘方：* 后面紧跟 * 解析失败，V2**10
+// 没有候选。
 class ExpressionParser
 {
   public:
@@ -226,11 +314,11 @@ class ExpressionParser
 
     bool parse(double &value)
     {
-        return expression(value, 0) && position_ == text_.size();
+        return sum(value, 0) && position_ == text_.size();
     }
 
   private:
-    bool expression(double &value, int depth)
+    bool sum(double &value, int depth)
     {
         if (!term(value, depth))
             return false;
@@ -247,17 +335,37 @@ class ExpressionParser
 
     bool term(double &value, int depth)
     {
-        if (!unary(value, depth))
+        if (!power(value, depth))
             return false;
-        while (position_ < text_.size() && (text_[position_] == '*' || text_[position_] == '/'))
+        while (position_ < text_.size() &&
+               (text_[position_] == '*' || text_[position_] == '/' || text_[position_] == '%'))
         {
             const char op = text_[position_++];
             double right = 0;
-            if (!unary(right, depth))
+            if (!power(right, depth))
                 return false;
-            if (op == '/' && right == 0)
+            if (op == '*')
+                value = value * right;
+            else if (op == '/')
+                value = value / right;
+            else
+                value = std::fmod(value, right);
+        }
+        return true;
+    }
+
+    // ^ 左结合，2^3^2 在这一层按 (2^3)^2 算；链式乘方不出候选，靠上面的 power_is_disputed 在求值之前拦下。
+    bool power(double &value, int depth)
+    {
+        if (!unary(value, depth))
+            return false;
+        while (position_ < text_.size() && text_[position_] == '^')
+        {
+            ++position_;
+            double exponent = 0;
+            if (!unary(exponent, depth + 1))
                 return false;
-            value = op == '*' ? value * right : value / right;
+            value = std::pow(value, exponent);
         }
         return true;
     }
@@ -275,24 +383,7 @@ class ExpressionParser
             value = ch == '-' ? -value : value;
             return true;
         }
-        return power(value, depth);
-    }
-
-    // ** 右结合：2**3**2 = 2**(3**2)。溢出留空。
-    bool power(double &value, int depth)
-    {
-        if (!primary(value, depth))
-            return false;
-        if (position_ + 1 < text_.size() && text_[position_] == '*' && text_[position_ + 1] == '*')
-        {
-            position_ += 2;
-            double exponent = 0;
-            if (!unary(exponent, depth + 1))
-                return false;
-            value = std::pow(value, exponent);
-            return std::isfinite(value);
-        }
-        return true;
+        return primary(value, depth);
     }
 
     bool primary(double &value, int depth)
@@ -302,7 +393,7 @@ class ExpressionParser
         if (text_[position_] == '(')
         {
             ++position_;
-            if (!expression(value, depth + 1) || position_ >= text_.size() || text_[position_] != ')')
+            if (!sum(value, depth + 1) || position_ >= text_.size() || text_[position_] != ')')
                 return false;
             ++position_;
             return true;
@@ -314,17 +405,17 @@ class ExpressionParser
     bool number(double &value)
     {
         const std::size_t start = position_;
-        while (position_ < text_.size() && text_[position_] >= '0' && text_[position_] <= '9')
+        while (position_ < text_.size() && is_digit(text_[position_]))
             ++position_;
         if (position_ == start)
             return false;
         if (position_ < text_.size() && text_[position_] == '.')
         {
-            const std::size_t fraction_start = ++position_;
-            while (position_ < text_.size() && text_[position_] >= '0' && text_[position_] <= '9')
-                ++position_;
-            if (position_ == fraction_start)
+            ++position_;
+            if (position_ >= text_.size() || !is_digit(text_[position_]))
                 return false;
+            while (position_ < text_.size() && is_digit(text_[position_]))
+                ++position_;
         }
         value = std::strtod(text_.substr(start, position_ - start).c_str(), nullptr);
         return true;
@@ -334,28 +425,61 @@ class ExpressionParser
     std::size_t position_ = 0;
 };
 
-// 至多十位小数，去掉末尾的零：0.1+0.2 给 0.3，1/3 给 0.3333333333。太大的数用有效数字表示。
-std::string format_result(double value)
+// 指数写法不带 + 号，指数不补零：1e+20 写成 1e20，1e-07 写成 1e-7。
+std::string trim_exponent(std::string text)
+{
+    const std::size_t e = text.find('e');
+    if (e == std::string::npos)
+        return text;
+    std::string mantissa = text.substr(0, e);
+    std::string exponent = text.substr(e + 1);
+    bool negative = false;
+    if (!exponent.empty() && (exponent.front() == '+' || exponent.front() == '-'))
+    {
+        negative = exponent.front() == '-';
+        exponent.erase(0, 1);
+    }
+    const std::size_t first = exponent.find_first_not_of('0');
+    exponent = first == std::string::npos ? std::string("0") : exponent.substr(first);
+    return mantissa + "e" + (negative ? "-" : "") + exponent;
+}
+
+std::optional<std::string> format_number(double value)
 {
     if (!std::isfinite(value))
-        return {};
-    char buffer[64] = {};
-    if (std::fabs(value) >= 1e15)
+        return std::nullopt;
+    double rounded = value;
+    if (!(std::fmod(value, 1.0) == 0.0 && std::fabs(value) < kExactIntegerLimit))
     {
-        std::snprintf(buffer, sizeof(buffer), "%.15g", value);
-        return buffer;
+        char buffer[64] = {};
+        std::snprintf(buffer, sizeof(buffer), "%.*e", kSignificantDigits - 1, value);
+        const std::string text = trim_exponent(buffer);
+        rounded = std::strtod(text.c_str(), nullptr);
+        if (!std::isfinite(rounded))
+            return text;
     }
-    std::snprintf(buffer, sizeof(buffer), "%.10f", value);
-    std::string text = buffer;
-    text.erase(text.find_last_not_of('0') + 1);
-    if (!text.empty() && text.back() == '.')
-        text.pop_back();
-    return text == "-0" ? "0" : text;
+    if (rounded == 0.0)
+        rounded = 0.0;
+    const double magnitude = std::fabs(rounded);
+    char buffer[64] = {};
+    if (magnitude != 0.0 && !(magnitude >= 1e-6 && magnitude < 1e16))
+    {
+        const std::to_chars_result scientific =
+            std::to_chars(buffer, buffer + sizeof(buffer), rounded, std::chars_format::scientific);
+        if (scientific.ec != std::errc())
+            return std::nullopt;
+        return trim_exponent(std::string(buffer, scientific.ptr));
+    }
+    const std::to_chars_result fixed =
+        std::to_chars(buffer, buffer + sizeof(buffer), rounded, std::chars_format::fixed);
+    if (fixed.ec != std::errc())
+        return std::nullopt;
+    return std::string(buffer, fixed.ptr);
 }
 
 bool has_operator(const std::string &input)
 {
-    return input.find_first_of("+-*/()") != std::string::npos;
+    return input.find_first_of("+-*/%^()") != std::string::npos;
 }
 } // namespace
 
@@ -396,10 +520,18 @@ std::string chinese_money(const std::string &integer_digits, const std::string &
 bool evaluate_v_mode_expression(const std::string &expression, std::string &result)
 {
     double value = 0;
-    if (expression.empty() || !ExpressionParser(expression).parse(value))
+    if (expression.empty() || power_is_disputed(expression) || !ExpressionParser(expression).parse(value))
         return false;
-    result = format_result(value);
-    return !result.empty();
+    const std::optional<std::string> text = format_number(value);
+    if (!text)
+        return false;
+    result = *text;
+    return true;
+}
+
+std::optional<std::string> v_mode_number_text(double value)
+{
+    return format_number(value);
 }
 
 std::vector<WordItem> query_v_mode(const std::string &input, int limit)

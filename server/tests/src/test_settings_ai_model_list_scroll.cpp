@@ -200,6 +200,28 @@ class AiPageScene
         return dropdown->GetValue();
     }
 
+    bool LabelVisible(const std::wstring &text)
+    {
+        for (auto *label : Visible<native_settings::Label>())
+            if (label->GetText() == text)
+                return true;
+        return false;
+    }
+
+    bool DropdownReachable(const std::wstring &field)
+    {
+        const auto label = LabelBounds(field);
+        return dynamic_cast<native_settings::Dropdown *>(
+                   harness.VisualAt(label.x + 20.0f, label.y + label.height + 20.0f)) != nullptr;
+    }
+
+    size_t DisabledGroups()
+    {
+        const auto groups = Visible<native_settings::Dimmable>();
+        return static_cast<size_t>(std::count_if(groups.begin(), groups.end(),
+                                                 [](native_settings::Dimmable *group) { return group->IsDisabled(); }));
+    }
+
     void Edit(const std::wstring &field)
     {
         const auto label = LabelBounds(field);
@@ -542,6 +564,18 @@ TEST_CASE(settings_ai_model_query_reply_keeps_select_mode_button_disabled)
     const auto id = request["data"].value("requestId", std::string());
     scene.Reply(false, id, false, "model list unavailable");
     REQUIRE(scene.Button(L"查询模型")->IsDisabled());
+}
+
+TEST_CASE(settings_ai_candidate_position_is_greyed_out_only_in_select_mode)
+{
+    auto &scene = AiPageScene::Feedback();
+    REQUIRE(scene.DropdownReachable(L"候选位置"));
+    scene.Snapshot("jev");
+    REQUIRE(scene.LabelVisible(L"输出格式"));
+    REQUIRE(!scene.LabelVisible(L"候选位置"));
+    REQUIRE_EQ(scene.DisabledGroups(), size_t{3});
+    scene.Snapshot("deepseek");
+    REQUIRE(scene.DropdownReachable(L"候选位置"));
 }
 
 TEST_CASE(settings_status_text_only_notifies_when_text_or_kind_changes)

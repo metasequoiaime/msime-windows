@@ -1,11 +1,14 @@
 #include <metasequoia/session.h>
 #include "quanpin/fuzzy_pinyin.h"
 #include "quanpin/quanpin_dictionary.h"
+#include "quanpin/quanpin_query.h"
+#include "../../core/input_session.h"
 #include <sqlite3.h>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <fstream>
+#include <functional>
 #include <stdexcept>
 
 using namespace metasequoia;
@@ -38,6 +41,146 @@ std::size_t position(const std::vector<WordItem> &items, const std::string &word
             return i;
     throw std::runtime_error("Missing " + word);
 }
+using CaseBody = std::function<void(const std::filesystem::path &)>;
+
+struct ResegRow
+{
+    std::string key;
+    std::string word;
+    std::int64_t weight;
+};
+
+FuzzyPinyinOptions rules_of(std::initializer_list<FuzzyPinyinRule> rules)
+{
+    FuzzyPinyinOptions options;
+    for (const auto rule : rules)
+        options.rules |= static_cast<std::uint32_t>(rule);
+    return options;
+}
+
+void insert_reseg_row(sqlite3 *db, const ResegRow &row)
+{
+    const auto table = quanpin::build_table_name(quanpin::split_segments(row.key));
+    std::string escaped;
+    for (const char c : row.key)
+    {
+        escaped += c;
+        if (c == '\'')
+            escaped += c;
+    }
+    const auto sql = "CREATE TABLE IF NOT EXISTS " + table +
+                     "(key TEXT,jp TEXT,value TEXT,weight INTEGER);INSERT INTO " + table + " VALUES('" + escaped +
+                     "','','" + row.word + "'," + std::to_string(row.weight) + ");";
+    require(sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK,
+            "fixture insert " + row.key + ": " + sqlite3_errmsg(db));
+}
+
+void build_reseg_fixture(const std::filesystem::path &directory, const std::vector<ResegRow> &rows)
+{
+    std::filesystem::create_directories(directory);
+    sqlite3 *db = nullptr;
+    require(sqlite3_open((directory / "msime.db").u8string().c_str(), &db) == SQLITE_OK, "open fixture");
+    try
+    {
+        for (const auto &row : rows)
+            insert_reseg_row(db, row);
+    }
+    catch (...)
+    {
+        sqlite3_close(db);
+        throw;
+    }
+    sqlite3_close(db);
+    std::filesystem::create_directories(directory / "helpcodes");
+    std::ofstream(directory / "helpcodes" / "helpcode.txt") << "中=ab\n";
+}
+
+RuntimePaths reseg_paths(const std::filesystem::path &directory)
+{
+    return RuntimePaths{directory, directory, directory, directory};
+}
+
+SessionOptions reseg_session(const std::filesystem::path &directory, FuzzyPinyinOptions fuzzy)
+{
+    SessionOptions options;
+    options.paths = reseg_paths(directory);
+    options.helpcode = false;
+    options.autocorrect_types = 0;
+    options.learning = false;
+    options.fuzzy_pinyin = fuzzy;
+    return options;
+}
+
+void type_input(InputSession &session, const std::string &text)
+{
+    for (const char character : text)
+        require(session.handle_character(character).handled, "character rejected");
+}
+
+bool run_reseg_cases()
+{
+    const auto root =
+        std::filesystem::temp_directory_path() /
+        ("msime-fuzzy-reseg-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code ec;
+            std::filesystem::remove_all(path, ec);
+        }
+    } cleanup{root};
+    bool passed = true;
+    std::size_t next = 0;
+    const auto run = [&](const std::string &name, const std::vector<ResegRow> &rows, const CaseBody &body) {
+        const auto directory = root / std::to_string(next++);
+        try
+        {
+            build_reseg_fixture(directory, rows);
+            body(directory);
+            std::cout << "ok " << name << '\n';
+        }
+        catch (const std::exception &error)
+        {
+            std::cerr << "FAILED " << name << ": " << error.what() << '\n';
+            passed = false;
+        }
+    };
+    const std::vector<ResegRow> shuang_fang_rows = {
+        {"shuang", "双", 100}, {"shuang'fang", "双方", 1000}, {"su", "苏", 100}};
+
+    run("shuangpin eg under EN_ENG gives en 恩 as a fuzzy row, and an eng row at 0.2 or more of its weight stays first",
+        {{"eng", "嗯", 300}, {"en", "恩", 1000}}, [](const std::filesystem::path &directory) {
+            InputSession session(SchemeType::Shuangpin, GetXiaoheShuangpinProfile(), reseg_paths(directory));
+            session.set_fuzzy_pinyin_options(rules_of({FuzzyPinyinRule::EN_ENG}));
+            type_input(session, "eg");
+            const auto candidates = session.candidates();
+            require(contains(candidates, "恩") && contains(candidates, "嗯"), "fixture rows missing from eg");
+            require(candidates[position(candidates, "恩")].fuzzy, "en 恩 is not a fuzzy row");
+            require(position(candidates, "嗯") < position(candidates, "恩"),
+                    "eng row worth 0.3 of en 恩 fell behind the fuzzy row");
+        });
+    run("input display for suangfang separates at the reading boundary when shuangfang leads", shuang_fang_rows,
+        [](const std::filesystem::path &directory) {
+            InputSession session(SchemeType::Quanpin, 0u, false, true, false, reseg_paths(directory));
+            session.set_fuzzy_pinyin_options(rules_of({FuzzyPinyinRule::S_SH}));
+            type_input(session, "suangfang");
+            require(!session.candidates().empty() && session.candidates().front().word == "双方",
+                    "shuangfang was not the first candidate");
+            const auto display = session.get_pinyin_segmentation_with_cases();
+            require(display == "suang'fang", "display did not separate at the reading boundary: [" + display + "]");
+        });
+    run("session selecting the prefix row shuang leaves fang in the composition", shuang_fang_rows,
+        [](const std::filesystem::path &directory) {
+            Session session(reseg_session(directory, rules_of({FuzzyPinyinRule::S_SH})));
+            type(session, "suangfang");
+            require(session.select(index(session, "双")).commit == "双", "prefix row did not commit");
+            require(session.snapshot().editing_text == "fang", "remaining input after the prefix row is not fang");
+        });
+    return passed;
+}
+
 int main()
 {
     const auto directory =
@@ -236,6 +379,48 @@ int main()
                 "an rule changed ian final");
         require(quanpin::fuzzy_segmentations(quanpin::Segments(20, "lan"), {0x7ff}).size() <= 63,
                 "unbounded fuzzy beam");
+        // 没敲完的前缀（sua 之于 suan、zua 之于 zuan）不翻成 shua / zhua；敲不长的 suang 才翻。
+        {
+            const auto s_sh = rules_of({FuzzyPinyinRule::S_SH});
+            const auto z_zh = rules_of({FuzzyPinyinRule::Z_ZH});
+            require(quanpin::fuzzy_syllables("sua", s_sh) == std::vector<std::string>{"sua"},
+                    "incomplete prefix sua expanded to shua");
+            require(quanpin::fuzzy_syllables("zua", z_zh) == std::vector<std::string>{"zua"},
+                    "incomplete prefix zua expanded to zhua");
+            require(quanpin::fuzzy_resegment("zua", z_zh).empty(), "incomplete prefix zua was resegmented");
+            require(quanpin::fuzzy_syllables("suang", s_sh) == std::vector<std::string>{"shuang"},
+                    "fuzzy-only spelling suang no longer expands");
+            require(quanpin::fuzzy_resegment("suangfang", s_sh) == quanpin::Segments{"suang", "fang"},
+                    "suangfang did not resegment at suang");
+            require(quanpin::fuzzy_resegment("suangf", s_sh) == quanpin::Segments{"suang", "f"} ||
+                        quanpin::fuzzy_resegment("suangf", s_sh) == quanpin::Segments{"suang"},
+                    "trailing incomplete part broke the resegmentation");
+        }
+        // 整串模糊行不插到纠错裁决和固定位前面，也不删同词的非模糊行。
+        {
+            const auto letters = [](const WordItem &item) {
+                std::size_t count = 0;
+                for (const char ch : item.pinyin)
+                    count += ch != '\'';
+                return count;
+            };
+            WordItem verdict("zai'zhe'li", "在这里", 10, CandidateSource::Database, "zai'zhe'li");
+            verdict.corrected_from = "ziazheli";
+            WordItem pinned("suang", "爽", 1, CandidateSource::UserDatabase, "suang");
+            pinned.fixed_position = 2;
+            WordItem whole("suang", "双", 1000000, CandidateSource::Database, "shuang");
+            whole.fuzzy = true;
+            WordItem duplicate("su", "双", 5, CandidateSource::UserDatabase, "su");
+            const auto placed = quanpin::place_whole_fuzzy_candidates(std::vector<WordItem>{verdict, pinned},
+                                                                      std::vector<WordItem>{whole}, 5, letters);
+            require(placed.size() == 3 && placed[0].word == "在这里" && placed[1].word == "爽" &&
+                        placed[2].word == "双",
+                    "whole fuzzy row jumped ahead of a correction verdict or a pinned candidate");
+            const auto kept = quanpin::place_whole_fuzzy_candidates(std::vector<WordItem>{duplicate},
+                                                                    std::vector<WordItem>{whole}, 5, letters);
+            require(kept.size() == 1 && kept[0].source == CandidateSource::UserDatabase && !kept[0].fuzzy,
+                    "whole fuzzy row erased a same-word user dictionary row");
+        }
         SessionOptions options;
         options.paths = paths;
         options.helpcode = false;
@@ -291,6 +476,8 @@ int main()
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
         require(elapsed < 5000, "warm fuzzy queries exceeded 25 ms per query");
         std::cout << "200 warm fuzzy queries: " << elapsed << " ms\n";
+        if (!run_reseg_cases())
+            return 1;
         std::cout << "Fuzzy pinyin rules, cache isolation and session selection passed\n";
     }
     catch (const std::exception &error)

@@ -60,6 +60,9 @@ struct CandSkinTokens
     // 选中行的文字与序号色；alpha 0 保持普通颜色（只铺选中条的皮肤）。
     D2D1_COLOR_F rowTextSelected = D2D1::ColorF(0, 0.0f);
     D2D1_COLOR_F rowLabelSelected = D2D1::ColorF(0, 0.0f);
+    // 固定候选字色，alpha 0 就是没写，没写时用什么见 CandidateColors。
+    D2D1_COLOR_F pinnedText = D2D1::ColorF(0, 0.0f);
+    D2D1_COLOR_F rowPinnedTextSelected = D2D1::ColorF(0, 0.0f);
     D2D1_COLOR_F menuFill = D2D1::ColorF(0x2D2D2D);
     D2D1_COLOR_F menuBorder = D2D1::ColorF(0x9B9B9B, 0x2E / 255.0f);
     D2D1_COLOR_F menuText = D2D1::ColorF(0xE9E8E8);

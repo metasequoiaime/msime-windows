@@ -21,6 +21,23 @@ int main()
         }
     }
 
+    // Bits are IME open, Caps Lock, English candidates. English candidates select English punctuation
+    // like Caps Lock; only Chinese mode with neither follows into Chinese punctuation.
+    constexpr bool expectedWithEnglishCandidates[8] = {false, false, false, false, true, false, false, false};
+    for (unsigned state = 0; state < 8; ++state)
+    {
+        const bool imeOpen = (state & 4) != 0;
+        const bool capsLock = (state & 2) != 0;
+        const bool englishCandidates = (state & 1) != 0;
+        const bool actual = FollowedPunctuationOpen(imeOpen, capsLock, englishCandidates);
+        if (actual != expectedWithEnglishCandidates[state])
+        {
+            std::fprintf(stderr, "FAIL followed ime=%d caps=%d english=%d: expected=%d actual=%d\n", imeOpen, capsLock,
+                         englishCandidates, expectedWithEnglishCandidates[state], actual);
+            ++failures;
+        }
+    }
+
     // Bits are known, last applied, Caps Lock. The first report always syncs; afterwards
     // only a changed Caps Lock state does, so a repeated report keeps a manual toggle.
     constexpr bool expectedResync[8] = {true, true, true, true, false, true, true, false};
@@ -40,6 +57,6 @@ int main()
 
     if (failures != 0)
         return 1;
-    std::puts("PASS: Caps Lock punctuation follow and resync policy");
+    std::puts("PASS: Caps Lock / English candidates punctuation follow and resync policy");
     return 0;
 }

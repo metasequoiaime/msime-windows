@@ -37,7 +37,7 @@ try {
                 ($configure.arguments -join '|') -ne "--preset=$preset|-DBUILD_TESTING=ON") {
                 throw 'Configured the obsolete standalone tests project'
             }
-            if (($compile.arguments -join '|') -ne "--build|$build|--config|$configuration|--target|MetasequoiaImeServerTests|MetasequoiaImeSettingsUiTests|test_webview_contract") {
+            if (($compile.arguments -join '|') -ne "--build|$build|--config|$configuration|--target|MetasequoiaImeServerTests|MetasequoiaImeSettingsUiTests|test_webview_contract|test_local_asr_download|test_bz2_tar") {
                 throw 'Did not build every registered test in the parent Server tree'
             }
             if ($test.tool -ne 'ctest' -or ($test.arguments -join '|') -ne "--test-dir|$build|-C|$configuration|--output-on-failure|--no-tests=error|--timeout|120") {

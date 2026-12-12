@@ -83,7 +83,7 @@ void WorkerLoop()
         if (!request.date_time_keyword.empty())
         {
             // 和 Shift+T 模式同一份顺序，混进来的就是那里排第一的格式。固定位置说的是日期页里的位置，
-            // 在普通候选里不作数，所以清掉，免得混输里的日期也挂上固定徽标。
+            // 在普通候选里不作数，所以清掉，免得混输里的日期也被标成固定候选。
             result.date_time = OrderedDateTimeCandidates(request.date_time_keyword);
             if (result.date_time.size() > kDateTimeCandidateLimit)
                 result.date_time.resize(kDateTimeCandidateLimit);

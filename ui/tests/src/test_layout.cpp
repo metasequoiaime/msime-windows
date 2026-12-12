@@ -244,6 +244,28 @@ TEST_CASE(horizontal_candidate_translation_uses_a_second_line)
     REQUIRE_NEAR(list.MeasureInLayout({1000.0f, 1000.0f}).height, plain.height);
 }
 
+TEST_CASE(candidate_translation_font_size_overrides_the_derived_size)
+{
+    CandidateList list(28.0f);
+    list.SetOrientation(CandidateList::Orientation::Horizontal);
+    list.SetItems({{L"1", L"candidate", L"", L"word"}});
+    const SizeF derived = list.MeasureInLayout({1000.0f, 1000.0f});
+
+    CandidateList::Appearance appearance;
+    appearance.itemHeight = 28.0f;
+    appearance.translationFontSize = 24.0f;
+    list.SetAppearance(appearance);
+    const SizeF larger = list.MeasureInLayout({1000.0f, 1000.0f});
+    REQUIRE_NEAR(larger.height, derived.height + (24.0f - 16.0f * 0.78f) * 1.25f);
+
+    // A wider translation font changes the measured width, so each family keeps its own metrics.
+    list.SetItems({{L"1", L"c", L"", L"a translation wider than the candidate"}});
+    const float defaultFamilyWidth = list.MeasureInLayout({1000.0f, 1000.0f}).width;
+    appearance.translationFontFamily = L"Courier New";
+    list.SetAppearance(appearance);
+    REQUIRE(list.MeasureInLayout({1000.0f, 1000.0f}).width != defaultFamilyWidth);
+}
+
 TEST_CASE(horizontal_candidate_translation_keeps_the_row_bottom_padding_below_it)
 {
     // 行高里的底部内边距挪到翻译下面，而不是夹在候选与翻译之间；挪动不应让整行变高。
@@ -331,6 +353,40 @@ TEST_CASE(uniform_vertical_rows_do_not_follow_their_text)
     // 没有候选时也占一整行。
     list.SetItems({});
     REQUIRE_NEAR(list.MeasureInLayout({160.0f, 1000.0f}).height, rowH);
+}
+
+TEST_CASE(candidates_below_the_visible_bottom_are_not_counted_as_fitting)
+{
+    // 列表排在预编辑行下面，父容器按整个高度给它排了位置，可见区域却只到 bottom：
+    // 底边超出 bottom 的几项不算放得下。
+    CandidateList list(28.0f);
+    CandidateList::Appearance appearance;
+    appearance.itemHeight = 28.0f;
+    appearance.itemGap = 2.0f;
+    appearance.uniformRowHeight = true;
+    list.SetAppearance(appearance);
+    list.SetOrientation(CandidateList::Orientation::Vertical);
+    list.SetItems({{L"1", L"一", L"", L""},
+                   {L"2", L"二", L"", L""},
+                   {L"3", L"三", L"", L""},
+                   {L"4", L"四", L"", L""},
+                   {L"5", L"五", L"", L""}});
+    const float rowH = list.UniformRowHeight();
+    const float top = 40.0f;
+    const float bottom = top + rowH * 3.0f + 2.0f * 2.0f + rowH * 0.5f;
+    const SizeF measured = list.MeasureInLayout({160.0f, 1000.0f});
+    list.ArrangeInLayout({0.0f, top, 160.0f, measured.height});
+    REQUIRE(list.CountItemsEndingAbove(bottom) == 3);
+    // 恰好放下第 3 行的底边也算放得下。
+    REQUIRE(list.CountItemsEndingAbove(top + rowH * 3.0f + 2.0f * 2.0f) == 3);
+    REQUIRE(list.CountItemsEndingAbove(top + 1000.0f) == 5);
+
+    // 截掉放不下的几项后，剩下的都在可见区域里。
+    list.TruncateItems(3);
+    const SizeF truncated = list.MeasureInLayout({160.0f, 1000.0f});
+    list.ArrangeInLayout({0.0f, top, 160.0f, truncated.height});
+    REQUIRE_NEAR(truncated.height, rowH * 3.0f + 2.0f * 2.0f);
+    REQUIRE(list.CountItemsEndingAbove(bottom) == 3);
 }
 
 TEST_CASE(vertical_candidate_rows_fill_min_width_card)

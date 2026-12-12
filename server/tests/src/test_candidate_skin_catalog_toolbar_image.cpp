@@ -206,6 +206,31 @@ x_dip = 40
     RemoveSkin(bar);
 }
 
+TEST_CASE(candidate_skin_catalog_handwriting_button_is_stateless_and_takes_an_image)
+{
+    const auto *states = CandidateSkinCatalog::ToolbarButtonStates("handwriting");
+    REQUIRE(states != nullptr);
+    REQUIRE(states->empty());
+    REQUIRE(CandidateSkinCatalog::ToolbarButtonStates("handwrite") == nullptr);
+
+    const auto root = WriteSkin(L"handwriting", std::string(kImageToolbar) + R"(
+[toolbar.buttons.handwriting]
+x_dip = 100
+y_dip = 6
+image = "assets/gear.apng"
+)");
+    std::string error;
+    const auto package = CandidateSkinCatalog::Load(root, "art", &error);
+    REQUIRE(error.empty());
+    REQUIRE(package.has_value());
+    REQUIRE(!HasNotice(*package, "toolbar.buttons.handwriting"));
+    REQUIRE_EQ(package->toolbarButtons.at("handwriting").image, std::string("assets/gear.apng"));
+    RemoveSkin(root);
+
+    REQUIRE(LoadFails(L"handwriting-images",
+                      std::string(kImageToolbar) + "[toolbar.buttons.handwriting.images]\ncn = \"assets/cn.png\"\n"));
+}
+
 TEST_CASE(candidate_skin_catalog_reads_toolbar_button_defaults_and_flow)
 {
     const auto root = WriteSkin(L"flow", std::string(kImageToolbar) + R"(

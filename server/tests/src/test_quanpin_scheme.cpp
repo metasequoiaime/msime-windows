@@ -5,7 +5,12 @@
 #include "engine/quanpin/quanpin_dictionary.h"
 #include "engine/quanpin/quanpin_query.h"
 #include "engine/quanpin/quanpin_utils.h"
+#include "engine/providers/pinyin_candidate_provider.h"
+#include "engine/quanpin/fuzzy_pinyin.h"
 #include "engine/schemes/quanpin_scheme.h"
+#include "engine/schemes/shuangpin_scheme.h"
+#include "engine/shuangpin/shuangpin_profile.h"
+#include "window/candidate_view_model.h"
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -1726,4 +1731,180 @@ TEST_CASE(DoubleHelpcodeFilterPreservesCloudAndAiRelativeOrder)
     REQUIRE_EQ(result[0].word, words[0]);
     REQUIRE(result[1].source == CandidateSource::CloudSuggestion);
     REQUIRE(result[2].source == CandidateSource::AiSuggestion);
+}
+
+namespace
+{
+metasequoia::FuzzyPinyinOptions FuzzyRule(metasequoia::FuzzyPinyinRule rule)
+{
+    metasequoia::FuzzyPinyinOptions options;
+    options.rules = static_cast<std::uint32_t>(rule);
+    return options;
+}
+
+void RequireWordAt(const std::vector<WordItem> &candidates, std::size_t index, const std::string &expected)
+{
+    if (index < candidates.size() && candidates[index].word == expected)
+    {
+        return;
+    }
+    std::string detail = "count=" + std::to_string(candidates.size());
+    for (std::size_t i = 0; i < candidates.size() && i < 3; ++i)
+    {
+        detail += " | [" + candidates[i].word + "] pinyin=" + candidates[i].pinyin +
+                  " weight=" + std::to_string(candidates[i].weight) + " fuzzy=" + (candidates[i].fuzzy ? "1" : "0");
+    }
+    const auto found =
+        std::find_if(candidates.begin(), candidates.end(), [&](const WordItem &item) { return item.word == expected; });
+    if (found == candidates.end())
+    {
+        detail += " | expected word absent";
+    }
+    else
+    {
+        detail += " | expected word at " + std::to_string(found - candidates.begin()) + " pinyin=" + found->pinyin +
+                  " weight=" + std::to_string(found->weight) + " fuzzy=" + (found->fuzzy ? "1" : "0") +
+                  " source=" + std::to_string(static_cast<int>(found->source));
+    }
+    throw std::runtime_error("candidate " + std::to_string(index) + " is not [" + expected + "]: " + detail);
+}
+
+void RequireTopWord(const std::vector<WordItem> &candidates, const std::string &expected)
+{
+    RequireWordAt(candidates, 0, expected);
+}
+} // namespace
+
+TEST_CASE(FuzzyZZhuangRanksZhuangFirst)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("zuang", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::Z_ZH));
+    RequireTopWord(candidates, "装");
+}
+
+TEST_CASE(FuzzyZZuaiLeadsWithExactReadingAndKeepsDrag)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("zuai", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::Z_ZH));
+    RequireTopWord(candidates, "阻碍");
+    REQUIRE(FindWord(candidates, "拽") != nullptr);
+}
+
+TEST_CASE(FuzzyFFuanRanksHuanFirstAndKeepsFuAn)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("fuan", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::F_H));
+    RequireTopWord(candidates, "换");
+    REQUIRE(FindWord(candidates, "伏案") != nullptr);
+}
+
+TEST_CASE(FuzzyZeroRulesOmitZhuangForZuang)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("zuang", "", 0u, metasequoia::FuzzyPinyinOptions{});
+    REQUIRE(FindWord(candidates, "装") == nullptr);
+}
+
+TEST_CASE(FuzzyRRueFindsLueThroughTheCanonicalUmlautKey)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("rue", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::R_L));
+    const auto *lue = FindWord(candidates, "略");
+    REQUIRE(lue != nullptr);
+    REQUIRE(lue->fuzzy);
+}
+
+TEST_CASE(FuzzySShhouKeepsShiHouFirstAndNoFuzzyShou)
+{
+    QuanpinDictionary dictionary;
+    const auto candidates = dictionary.query("shhou", "", 0u, FuzzyRule(metasequoia::FuzzyPinyinRule::S_SH));
+    RequireTopWord(candidates, "时候");
+    if (const auto *shou = FindWord(candidates, "手"); shou != nullptr && shou->fuzzy)
+    {
+        throw std::runtime_error("shhou produced a fuzzy 手 from the re-parsed spelling shou");
+    }
+}
+
+TEST_CASE(QuanpinZeroInitialSingleLetterLeadsWithExactKeyCharacters)
+{
+    QuanpinDictionary dictionary;
+
+    const auto a_candidates = dictionary.query("a");
+    REQUIRE(a_candidates.size() >= 2);
+    REQUIRE_EQ(a_candidates[0].word, std::string("啊"));
+    REQUIRE_EQ(a_candidates[1].word, std::string("阿"));
+
+    const auto e_candidates = dictionary.query("e");
+    REQUIRE(!e_candidates.empty());
+    REQUIRE_EQ(e_candidates.front().word, std::string("饿"));
+    std::unordered_set<std::string> e_words;
+    for (const auto &item : e_candidates)
+    {
+        REQUIRE(e_words.insert(item.word).second);
+    }
+
+    const auto o_candidates = dictionary.query("o");
+    REQUIRE(o_candidates.size() >= 2);
+    REQUIRE_EQ(o_candidates[0].word, std::string("哦"));
+    REQUIRE_EQ(o_candidates[1].word, std::string("噢"));
+}
+
+namespace
+{
+std::vector<std::string> DatabaseWords(const std::vector<WordItem> &candidates)
+{
+    std::vector<std::string> words;
+    for (const auto &item : candidates)
+    {
+        if (item.source == CandidateSource::Database)
+        {
+            words.push_back(item.word);
+        }
+    }
+    return words;
+}
+} // namespace
+
+TEST_CASE(QuanpinZeroInitialLeadGroupMatchesShippedDictionary)
+{
+    QuanpinDictionary dictionary;
+
+    const auto e_words = DatabaseWords(dictionary.query("e"));
+    const std::vector<std::string> expected_e{"饿", "呃", "恶", "额", "嗯", "而"};
+    REQUIRE(e_words.size() >= expected_e.size());
+    REQUIRE_EQ(
+        std::vector<std::string>(e_words.begin(), e_words.begin() + static_cast<std::ptrdiff_t>(expected_e.size())),
+        expected_e);
+
+    const auto a_words = DatabaseWords(dictionary.query("a"));
+    const std::vector<std::string> expected_a{"啊", "阿"};
+    REQUIRE(a_words.size() >= expected_a.size());
+    REQUIRE_EQ(
+        std::vector<std::string>(a_words.begin(), a_words.begin() + static_cast<std::ptrdiff_t>(expected_a.size())),
+        expected_a);
+
+    const auto o_words = DatabaseWords(dictionary.query("o"));
+    const std::vector<std::string> expected_o{"哦", "噢"};
+    REQUIRE(o_words.size() >= expected_o.size());
+    REQUIRE_EQ(
+        std::vector<std::string>(o_words.begin(), o_words.begin() + static_cast<std::ptrdiff_t>(expected_o.size())),
+        expected_o);
+}
+
+TEST_CASE(QuanpinInitialCandidatesExpandKeepTheFirstPageOrder)
+{
+    QuanpinDictionary dictionary;
+
+    const auto first_page = dictionary.query("a");
+    const auto first_words = DatabaseWords(first_page);
+    REQUIRE_EQ(first_words.size(), static_cast<std::size_t>(24));
+    REQUIRE(QuanpinDictionary::can_expand_initial_candidates("a", first_page));
+
+    auto expanded = first_page;
+    REQUIRE(dictionary.expand_initial_candidates("a", expanded));
+    const auto expanded_words = DatabaseWords(expanded);
+    REQUIRE(expanded_words.size() > first_words.size());
+    REQUIRE_EQ(std::vector<std::string>(expanded_words.begin(),
+                                        expanded_words.begin() + static_cast<std::ptrdiff_t>(first_words.size())),
+               first_words);
 }

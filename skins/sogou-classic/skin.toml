@@ -21,6 +21,7 @@ page_arrows = true
 
 [candidate.dark]
 accent = "#6FAEF2"
+pinned_text = "#C495B2"
 hover = "rgba(111, 174, 242, 0.12)"
 surface = "#1F2631"
 border = "#3A5A80"
@@ -43,6 +44,7 @@ hover = "rgba(111, 174, 242, 0.16)"
 
 [candidate.light]
 accent = "#1F74CC"
+pinned_text = "#986483"
 hover = "rgba(31, 116, 204, 0.07)"
 surface = "#FFFFFF"
 border = "#A9CBEA"
