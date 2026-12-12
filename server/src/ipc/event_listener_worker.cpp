@@ -1011,15 +1011,16 @@ void WorkerThread()
             // 界面量出的各页个数（横排固定宽度，或一页高过窗口上限）只对量的那套版式成立；
             // 排列方向、宽度、字号、字体或皮肤变了就作废重量。
             static std::string fit_layout_signature;
-            const std::string layout_signature = std::to_string(CandidateWindowFixedWidthActive()) + '|' +
-                                                 std::to_string(GetConfiguredCandidateWindowFixedWidthRatio()) + '|' +
-                                                 GetConfiguredCandidateWindowLayout() + '|' +
-                                                 std::to_string(GetConfiguredCandidateWindowFixedHeight()) + '|' +
-                                                 std::to_string(GetConfiguredCandidateWindowFixedHeightRatio()) + '|' +
-                                                 std::to_string(GetConfiguredCandidateFontSize()) + '|' +
-                                                 std::to_string(GetConfiguredCandidateWindowPreeditFontSize()) + '|' +
-                                                 GetConfiguredCandidateEnglishFont() + '|' +
-                                                 GetConfiguredCandidateFont() + '|' + GetConfiguredCandidateSkin();
+            const std::string layout_signature =
+                std::to_string(CandidateWindowFixedWidthActive()) + '|' +
+                std::to_string(GetConfiguredCandidateWindowFixedWidthRatio()) + '|' +
+                GetConfiguredCandidateWindowLayout() + '|' + std::to_string(GetConfiguredCandidateWindowFixedHeight()) +
+                '|' + std::to_string(GetConfiguredCandidateWindowFixedHeightRatio()) + '|' +
+                std::to_string(GetConfiguredCandidateFontSize()) + '|' +
+                std::to_string(GetConfiguredCandidateWindowPreeditFontSize()) + '|' +
+                GetConfiguredCandidateEnglishFont() + '|' + GetConfiguredCandidateFont() + '|' +
+                GetConfiguredCandidateSkin() + '|' + GetConfiguredCandidateTranslationFont() + '|' +
+                std::to_string(GetConfiguredCandidateTranslationFontSize());
             const bool fit_layout_changed = fit_layout_signature != layout_signature;
             fit_layout_signature = layout_signature;
             const bool page_size_changed = Global::candidate_ui.page_size != pageSize ||

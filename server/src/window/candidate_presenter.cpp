@@ -254,6 +254,11 @@ void CandidatePresenter::ApplySkin()
                 << GetConfiguredCandidateTextColor() << '|' << GetConfiguredFirstCandidateTextColor() << '|'
                 << GetConfiguredFirstCandidateBackground() << '|' << GetConfiguredCandidateWindowPreeditStyle();
     fingerprint << '|' << GetConfiguredCandidateEnglishFont() << '|' << GetConfiguredCandidateWindowFitContent();
+    // 译文字体只在候选词翻译开着时生效，开关本身也要进指纹。
+    const bool translationFontActive =
+        GetConfiguredCandidateTranslationsEnabled() || GetConfiguredEnglishCandidateTranslationsEnabled();
+    fingerprint << '|' << translationFontActive << '|' << GetConfiguredCandidateTranslationFont().size() << ':'
+                << GetConfiguredCandidateTranslationFont() << '|' << GetConfiguredCandidateTranslationFontSize();
     // 卷轴展开网格的列数上限跟每页候选数走。
     fingerprint << '|' << GetConfiguredCandidatePageSize();
     // 同一个外部皮肤的 skin.toml 或图片改了，只有强制重载能看出来；带上重载代数让 D2D 也重读 manifest。
@@ -287,6 +292,13 @@ void CandidatePresenter::ApplySkin()
     };
     for (const auto &font : GetConfiguredCandidateFallbackFontFamilies())
         settings.fallbackFontFamilies.push_back(string_to_wstring(font));
+    if (translationFontActive)
+    {
+        if (!GetConfiguredCandidateTranslationFont().empty())
+            settings.translationFontFamily =
+                string_to_wstring(ResolveSystemFontFamilyForCss(GetConfiguredCandidateTranslationFont()));
+        settings.translationFontSize = static_cast<float>(GetConfiguredCandidateTranslationFontSize());
+    }
     settings.textColor = GetConfiguredCandidateTextColor();
     settings.firstTextColor = GetConfiguredFirstCandidateTextColor();
     settings.firstBackground = GetConfiguredFirstCandidateBackground();

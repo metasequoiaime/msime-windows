@@ -8,6 +8,10 @@
     "tomlplusplus",
     "nlohmann-json",
     "zlib",
-    "zstd"
+    "zstd",
+    {
+      "name": "bzip2",
+      "default-features": false
+    }
   ]
 }

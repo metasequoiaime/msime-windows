@@ -4,6 +4,8 @@
 #include "config/credential_protection.h"
 #include "config/ime_config.h"
 #include "global/globals.h"
+#include "ai/ai_candidate_position.h"
+#include "ipc/candidate_selection_policy.h"
 
 #include <windows.h>
 
@@ -2098,6 +2100,79 @@ TEST_CASE(credentials_are_stored_encrypted_and_plaintext_is_migrated)
         WriteText(config_path, text);
         InitImeConfig();
         REQUIRE(GetConfiguredTencentTmt().secret_key.empty());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(ai_candidate_position_defaults_validates_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"ai-candidate-position";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[ai_assistant]\nenabled = true\n");
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string("page_end"));
+        for (const std::string value : {"\"bogus\"", "\"Second\"", "\"\"", "3"})
+        {
+            WriteText(config_path, "[ai_assistant]\ncandidate_position = " + value + "\n");
+            InitImeConfig();
+            REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string("page_end"));
+        }
+        const auto before_invalid_set = ReadText(config_path);
+        REQUIRE(!SetConfiguredAiAssistantString("candidate_position", "bogus"));
+        REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string("page_end"));
+        REQUIRE_EQ(ReadText(config_path), before_invalid_set);
+        for (const char *value : {"second", "page_end"})
+        {
+            REQUIRE(SetConfiguredAiAssistantString("candidate_position", value));
+            REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string(value));
+            REQUIRE_EQ(toml::parse(ReadText(config_path))["ai_assistant"]["candidate_position"].value_or(std::string()),
+                       std::string(value));
+            InitImeConfig();
+            REQUIRE_EQ(GetConfiguredAiAssistant().candidate_position, std::string(value));
+        }
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(english_placement_takes_the_ai_position_and_page_settings_from_config)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"english-placement-settings";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        for (const std::string value : {"page_end", "second"})
+        {
+            WriteText(config_path, "[ai_assistant]\ncandidate_position = \"" + value +
+                                       "\"\n[general]\ncn_en_mixed_input_first_page_count = 2\n");
+            InitImeConfig();
+            const auto placement = FanyImeIpc::EnglishPlacementFromSettings(
+                GetConfiguredAiAssistant().candidate_position, GetConfiguredCandidatePageSize(),
+                GetConfiguredEnglishMixedInputFirstPageCount());
+            const auto expected =
+                value == "page_end" ? AiAssistant::CandidatePosition::PageEnd : AiAssistant::CandidatePosition::Second;
+            REQUIRE(placement.ai_position == expected);
+            REQUIRE_EQ(placement.first_page_count, size_t{2});
+            REQUIRE_EQ(placement.page_size,
+                       static_cast<size_t>((std::max)(GetConfiguredCandidatePageSize() - 1, 1)) + 1);
+        }
     }
 
     fs::remove_all(unique_root, ec);

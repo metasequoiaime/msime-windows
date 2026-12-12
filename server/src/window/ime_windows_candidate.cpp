@@ -667,6 +667,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const std::wstring previous_direct_helpcode_end_trigger = FormatDirectHelpcodeEndTriggerWorkerPayload();
             const std::wstring previous_paging_helpcode = FormatPagingHelpcodeWorkerPayload();
             const std::wstring previous_v_mode = FormatVModeWorkerPayload();
+            const std::wstring previous_date_time_mode = FormatDateTimeModeWorkerPayload();
             const std::wstring previous_mid_sentence_helpcode_uppercase =
                 FormatMidSentenceHelpcodeUppercaseWorkerPayload();
             const std::wstring previous_end_helpcode_triggers = FormatEndHelpcodeTriggersWorkerPayload();
@@ -680,6 +681,8 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const std::string previous_default_font = GetConfiguredCandidateDefaultFont();
             const int previous_font_size = GetConfiguredCandidateFontSize();
             const int previous_preedit_font_size = GetConfiguredCandidateWindowPreeditFontSize();
+            const std::string previous_translation_font = GetConfiguredCandidateTranslationFont();
+            const int previous_translation_font_size = GetConfiguredCandidateTranslationFontSize();
             const std::string previous_cand_text_color = GetConfiguredCandidateTextColor();
             const std::string previous_first_color = GetConfiguredFirstCandidateTextColor();
             const bool previous_first_background = GetConfiguredFirstCandidateBackground();
@@ -738,6 +741,8 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                      previous_theme_cand != GetConfiguredThemeCand() || previous_font != GetConfiguredCandidateFont() ||
                      previous_font_size != GetConfiguredCandidateFontSize() ||
                      previous_preedit_font_size != GetConfiguredCandidateWindowPreeditFontSize() ||
+                     previous_translation_font != GetConfiguredCandidateTranslationFont() ||
+                     previous_translation_font_size != GetConfiguredCandidateTranslationFontSize() ||
                      previous_cand_text_color != GetConfiguredCandidateTextColor() ||
                      previous_first_color != GetConfiguredFirstCandidateTextColor() ||
                      previous_first_background != GetConfiguredFirstCandidateBackground()))
@@ -898,6 +903,12 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 {
                     BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::VModeChanged,
                                                            FormatVModeWorkerPayload());
+                }
+                if (previous_date_time_mode != FormatDateTimeModeWorkerPayload())
+                {
+                    BroadcastToTsfWorkerThreadViaNamedpipe(
+                        Global::DataFromServerMsgTypeToTsfWorkerThread::DateTimeModeChanged,
+                        FormatDateTimeModeWorkerPayload());
                 }
                 if (previous_mid_sentence_helpcode_uppercase != FormatMidSentenceHelpcodeUppercaseWorkerPayload())
                 {

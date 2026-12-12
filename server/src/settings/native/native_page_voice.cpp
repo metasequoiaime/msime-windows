@@ -500,7 +500,11 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
         if (state == "downloading")
             return L"下载中 " + std::to_wstring(status->value("progress", 0)) + L"%";
         if (state == "extracting")
-            return L"校验并解压中…";
+        {
+            // 进度是当前这个压缩包的解压进度，和下载的总进度分开显示；0% 时还在校验，不报数字。
+            const int progress = status->value("progress", 0);
+            return progress > 0 ? L"解压中 " + std::to_wstring(progress) + L"%" : std::wstring(L"校验并解压中…");
+        }
         if (state == "importing")
             return L"导入并校验中…";
         if (state == "error")

@@ -136,6 +136,9 @@ class CandidateSkinScene
         std::vector<std::wstring> fallbackFontFamilies;
         // 皮肤的 font_family 换算成可用字体名，由调用方决定怎么解析；为空时原样使用。
         std::function<std::wstring(const std::string &)> resolveFontFamily;
+        // 候选译文的字体与字号：字体为空跟随候选字体（含皮肤的 font_family），字号 <= 0 为候选字号的 78%。
+        std::wstring translationFontFamily;
+        float translationFontSize = 0.0f;
         // 设置里的候选文字色（auto 不覆盖）。
         std::string textColor = "auto";
         std::string firstTextColor = "auto";

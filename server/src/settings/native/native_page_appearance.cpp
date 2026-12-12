@@ -726,11 +726,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
     SettingsModel *model = &context.model;
     HostServices *host = &context.host;
 
-    page.AddSection(MakeRow(L"设置窗口繁体显示",
-                            L"用 OpenCC 把设置窗口里的文字转成繁体（台湾字形）显示，只影响设置窗口。"
-                            L"重新打开设置窗口后生效。",
-                            BindToggle(context, "appearance.settings_traditional")));
-
     // 候选窗口预览: the same preview the skin page uses, so the current skin, theme,
     // fonts, colors and page size show exactly as there.
     {
@@ -819,6 +814,29 @@ VisualPtr BuildAppearancePage(PageContext &context)
                        BindDropdown(context, "appearance.candidate_window_preedit_font_size", NumberOptions(12, 72),
                                     Dropdown::Options{true}, ValueKind::Integer)));
 
+        // 候选译文字体与字号：只在候选词翻译（中文或英文候选）开着时生效，关着时置灰。
+        auto translationFontDropdown = BindDropdown(context, "appearance.translation_font", {}, fontOptions);
+        auto translationFontRow = std::make_shared<Dimmable>(MakeRow(
+            L"候选译文字体", L"候选词翻译与音标使用的字体，跟随主字体时与候选文字一致", translationFontDropdown));
+        addRow(translationFontRow);
+        std::vector<DropdownOption> translationSizeOptions = {{L"自动", "0"}};
+        for (auto &option : NumberOptions(8, 72))
+            translationSizeOptions.push_back(std::move(option));
+        auto translationSizeRow = std::make_shared<Dimmable>(
+            MakeRow(L"候选译文字号", L"自动为候选窗字号的 78%",
+                    BindDropdown(context, "appearance.translation_font_size", std::move(translationSizeOptions),
+                                 Dropdown::Options{true}, ValueKind::Integer)));
+        addRow(translationSizeRow);
+        context.OnConfig([model, weakFontRow = std::weak_ptr<Dimmable>(translationFontRow),
+                          weakSizeRow = std::weak_ptr<Dimmable>(translationSizeRow)]() {
+            const bool enabled = model->GetBool("general.candidate_translations", false) ||
+                                 model->GetBool("general.english_candidate_translations", false);
+            if (auto row = weakFontRow.lock())
+                row->SetDisabled(!enabled);
+            if (auto row = weakSizeRow.lock())
+                row->SetDisabled(!enabled);
+        });
+
         auto addColorRow = [&](const wchar_t *title, const char *key) {
             auto swatch = std::make_shared<ColorSwatch>();
             auto reset = std::make_shared<Button>(L"跟随主题", ButtonKind::Soft);
@@ -885,7 +903,8 @@ VisualPtr BuildAppearancePage(PageContext &context)
         page.AddSection(rows);
 
         std::weak_ptr<Dropdown> weakFont = fontDropdown;
-        context.OnConfig([model, weakFont, fallback]() {
+        std::weak_ptr<Dropdown> weakTranslationFont = translationFontDropdown;
+        context.OnConfig([model, weakFont, weakTranslationFont, fallback]() {
             std::vector<std::wstring> fontList = StringArray(model->Find("appearance.system_fonts"));
             if (fontList.empty())
                 fontList = DefaultFontList();
@@ -901,6 +920,18 @@ VisualPtr BuildAppearancePage(PageContext &context)
                 for (const auto &name : fontList)
                     options.push_back(
                         {name, Narrow(name), false, name == selected && !selectedCss.empty() ? selectedCss : name});
+                if (options.size() != font->GetOptions().size())
+                    font->SetOptions(std::move(options));
+                font->SetValue(Narrow(selected));
+            }
+            if (auto font = weakTranslationFont.lock())
+            {
+                const std::wstring selected = Widen(model->GetString("appearance.translation_font", ""));
+                std::vector<DropdownOption> options = {{L"跟随主字体", ""}};
+                if (!selected.empty() && std::find(fontList.begin(), fontList.end(), selected) == fontList.end())
+                    options.push_back({selected, Narrow(selected), false, selected});
+                for (const auto &name : fontList)
+                    options.push_back({name, Narrow(name), false, name});
                 if (options.size() != font->GetOptions().size())
                     font->SetOptions(std::move(options));
                 font->SetValue(Narrow(selected));
@@ -1050,6 +1081,11 @@ VisualPtr BuildAppearancePage(PageContext &context)
         MakeRow(L"双拼显示转换后的全拼", L"双拼方案下，候选窗预编辑显示带分词符号的全拼",
                 BindToggle(context, "appearance.candidate_window_preedit_shuangpin_quanpin")),
     }));
+
+    page.AddSection(MakeRow(L"设置窗口繁体显示",
+                            L"用 OpenCC 把设置窗口里的文字转成繁体（台湾字形）显示，只影响设置窗口。"
+                            L"重新打开设置窗口后生效。",
+                            BindToggle(context, "appearance.settings_traditional")));
 
     return page.Build();
 }

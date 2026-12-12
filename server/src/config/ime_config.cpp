@@ -24,6 +24,7 @@
 #include "engine/contracts/input_state_shortcuts.h"
 #include "statistics/stats_store.h"
 #include "voice-input/voice_providers.h"
+#include "ai/ai_candidate_position.h"
 #include "ai/chat_request_params.h"
 #include "cloud/bilibili_translation.h"
 
@@ -73,6 +74,8 @@ std::string g_candidate_default_font = "Microsoft YaHei";
 std::vector<std::string> g_candidate_fallback_fonts = {"Noto Sans SC", "Microsoft YaHei"};
 int g_candidate_font_size = 16;
 int g_candidate_window_preedit_font_size = 16;
+std::string g_candidate_translation_font;
+int g_candidate_translation_font_size = 0;
 std::atomic_bool g_diagnostic_log_enabled{false};
 std::atomic_bool g_tsf_diagnostic_log_enabled{false};
 // 本机输入统计，默认关闭。关闭是整个统计链路的门控：线程收到帧也只丢弃，
@@ -523,6 +526,13 @@ bool LoadImeConfig()
             g_candidate_window_preedit_font_size =
                 font_size >= kCandidateFontSizeMin && font_size <= kCandidateFontSizeMax ? font_size
                                                                                          : g_candidate_font_size;
+        }
+        {
+            const std::string font = tbl["appearance"]["translation_font"].value_or(std::string());
+            g_candidate_translation_font = font.size() <= 64 ? font : std::string();
+            const int font_size = tbl["appearance"]["translation_font_size"].value_or(0);
+            g_candidate_translation_font_size =
+                font_size >= kCandidateTranslationFontSizeMin && font_size <= kCandidateFontSizeMax ? font_size : 0;
         }
         {
             const std::string color = tbl["appearance"]["cand_text_color"].value_or(std::string("auto"));
@@ -1159,6 +1169,9 @@ bool LoadImeConfig()
                                                   g_ai_assistant.provider, g_ai_assistant.providers);
         const int ai_limit = tbl["ai_assistant"]["candidate_limit"].value_or(3);
         g_ai_assistant.candidate_limit = ai_limit >= 1 && ai_limit <= 10 ? ai_limit : 3;
+        g_ai_assistant.candidate_position =
+            std::string(AiAssistant::CandidatePositionSetting(AiAssistant::ParseCandidatePosition(
+                tbl["ai_assistant"]["candidate_position"].value_or(std::string("page_end")))));
         g_ai_assistant.thinking = tbl["ai_assistant"]["thinking"].value_or(std::string("disabled"));
         if (!VoiceInput::IsValidThinkingLevel(g_ai_assistant.thinking))
             g_ai_assistant.thinking = "disabled";

@@ -141,7 +141,7 @@ int main()
     {
         wchar_t temp[MAX_PATH] = {};
         GetTempPathW(MAX_PATH, temp);
-        // 中文路径：tar 经标准输入读包、以工作目录落盘，不该受控制台代码页影响。
+        // 中文路径：解包全程走 fs::path 与宽字符 API，不该受控制台代码页影响。
         const wchar_t *keep = _wgetenv(L"MSIME_LOCAL_ASR_TEST_KEEP_DIR");
         const fs::path root = keep && *keep ? fs::path(keep) : fs::path(temp) / L"msime 本地语音测试";
         fs::remove_all(root);

@@ -542,7 +542,15 @@ constexpr std::uint32_t ZhuyinSchemeChanged = 46;
 // Per-key open/closed transitions travel synchronously inside key replies (FanyImeZhuyin::EncodePreeditListOpen);
 // this worker opcode is used on connect/scheme-switch resets so TSF never keeps a stale "1".
 constexpr std::uint32_t ZhuyinCandidateListOpenChanged = 47;
-constexpr std::uint32_t MaxKnown = ZhuyinCandidateListOpenChanged;
+// Whether Shift+T date-time mode is on for the active scheme: utility.date_time_mode is on and the scheme is quanpin,
+// shuangpin or wubi. Payload "0" / "1". With "1" TSF takes a '/' or ':' right after the leading T as input, and an
+// empty middle group such as T14: or T2024/, as input (FanyImeDateTimeInput::AcceptsAt with the flag set). With "0"
+// those keys stay punctuation and empty middle groups are refused. Older DLLs drop frames above their MaxKnown, so
+// they never learn the flag and keep the old rules: a leading '/' or ':' and an empty middle group stay punctuation.
+// A new Server with the mode on takes both, so until the host restarts after an upgrade the two sides can split the
+// input on those keys, the same as with VModeChanged.
+constexpr std::uint32_t DateTimeModeChanged = 48;
+constexpr std::uint32_t MaxKnown = DateTimeModeChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

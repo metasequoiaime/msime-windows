@@ -64,7 +64,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
     CHECK(FanyImeWorkerReplyType::ZhuyinSchemeChanged == 46);
     CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged);
+    CHECK(FanyImeWorkerReplyType::DateTimeModeChanged == 48);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::DateTimeModeChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -280,7 +281,9 @@ int main()
     CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);
     CHECK(FanyImeWorkerReplyType::ZhuyinSchemeChanged == 46);
     CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged);
+    // 45 是已撤掉的 UiLanguageChanged，不复用；日期时间模式的同步排在注音之后。
+    CHECK(FanyImeWorkerReplyType::DateTimeModeChanged == 48);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::DateTimeModeChanged);
     // PagingHelpcodeKeysChanged 的载荷：五组翻页键各一位，一个字符 '0'..'O'。
     CHECK(FanyImePagingHelpcode::PayloadFor<wchar_t>(0) == L'0' &&
           FanyImePagingHelpcode::PayloadFor<wchar_t>(FanyImePagingHelpcode::kAllGroups) == L'O');
@@ -508,7 +511,7 @@ int main()
           !FanyImeEndHelpcode::IsValidPayload(L'8') && FanyImeEndHelpcode::FlagsFromPayload(L'x') == 0);
     // Shift+T 指定日期时间的形状规则，TSF（WCHAR）、Server 与引擎（char）共用。
     const auto date_time_at = [](const std::wstring &text, std::size_t caret, wchar_t ch) {
-        return FanyImeDateTimeInput::AcceptsAt(text.data(), text.size(), caret, ch);
+        return FanyImeDateTimeInput::AcceptsAt(text.data(), text.size(), caret, ch, true);
     };
     const auto date_time_end = [&](const std::wstring &text, wchar_t ch) {
         return date_time_at(text, text.size(), ch);
@@ -520,7 +523,23 @@ int main()
     CHECK(!date_time_end(L"T2024/12/25", L'1') && !date_time_end(L"T2024/12/25", L'/'));
     CHECK(date_time_end(L"T12", L'/') && date_time_end(L"T9", L':') && date_time_end(L"T9:0", L'5'));
     CHECK(!date_time_end(L"T123", L'/') && !date_time_end(L"T123", L':') && !date_time_end(L"T12/25", L':'));
-    CHECK(!date_time_end(L"T", L'/') && !date_time_end(L"T", L':') && !date_time_end(L"Trq", L'1'));
+    CHECK(date_time_end(L"T", L'/') && date_time_end(L"T", L':') && !date_time_end(L"Trq", L'1'));
+    CHECK(!FanyImeDateTimeInput::AcceptsAt(L"T", 1, 1, L'/', false) &&
+          !FanyImeDateTimeInput::AcceptsAt(L"T", 1, 1, L':', false));
+    CHECK(!FanyImeDateTimeInput::AcceptsAt(L"T12/25", 6, 1, L'/', false) &&
+          !FanyImeDateTimeInput::AcceptsAt(L"T14:", 4, 1, L':', false));
+    CHECK(FanyImeDateTimeInput::AcceptsAt(L"T14:", 4, 1, L':', true) &&
+          FanyImeDateTimeInput::AcceptsAt(L"T", 1, 1, L'2', false) &&
+          FanyImeDateTimeInput::AcceptsAt(L"T2024", 5, 5, L'/', false));
+    // 关着时中间留空的段也不收，和没有省略写法时一样；开着时收。数字与非空的段不受开关影响。
+    CHECK(!FanyImeDateTimeInput::AcceptsAt(L"T14:", 4, 4, L':', false) &&
+          !FanyImeDateTimeInput::AcceptsAt(L"T2024/", 6, 6, L'/', false) &&
+          !FanyImeDateTimeInput::AcceptsAt(L"T2024122514:", 12, 12, L':', false));
+    CHECK(FanyImeDateTimeInput::AcceptsAt(L"T14:", 4, 4, L':', true) &&
+          FanyImeDateTimeInput::AcceptsAt(L"T2024/", 6, 6, L'/', true) &&
+          FanyImeDateTimeInput::AcceptsAt(L"T2024122514:", 12, 12, L':', true));
+    CHECK(FanyImeDateTimeInput::AcceptsAt(L"T2024/", 6, 6, L'1', false) &&
+          FanyImeDateTimeInput::AcceptsAt(L"T14:", 4, 4, L'3', false));
     CHECK(!date_time_end(L"U12", L'3') && !date_time_end(L"T2024", L'a') && !date_time_end(L"T", L'!'));
     // 光标在中间：插入后的整串仍要能接成某种形状；光标不能停在开头的 T 前面。
     CHECK(!date_time_at(L"T2024/12", 1, L'1') && date_time_at(L"T202412", 5, L'1') && !date_time_at(L"T2", 0, L'1'));
@@ -534,7 +553,8 @@ int main()
     CHECK(FanyImeDateTimeInput::MatchComplete("1430", 4).shape == FanyImeDateTimeInput::Shape::None);
     CHECK(FanyImeDateTimeInput::MatchComplete("12/", 3).shape == FanyImeDateTimeInput::Shape::None);
     CHECK(FanyImeDateTimeInput::MatchComplete("9:5", 3).shape == FanyImeDateTimeInput::Shape::None);
-    static_assert(FanyImeDateTimeInput::AcceptsAt("T2024", 5, 5, '/'), "the date shape must be usable at compile time");
+    static_assert(FanyImeDateTimeInput::AcceptsAt("T2024", 5, 5, '/', true),
+                  "the date shape must be usable at compile time");
     const std::wstring voice(1000, L'x');
     const auto frames = FanyImeVoiceCompositionPipe::EncodeSnapshot(voice, 7);
     CHECK(FanyImeVoiceCompositionPipe::AssembleFrames(frames) == voice);

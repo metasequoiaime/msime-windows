@@ -22,6 +22,8 @@ namespace ime_config_detail
 {
 constexpr int kCandidateFontSizeMin = 12;
 constexpr int kCandidateFontSizeMax = 72;
+// 候选译文字号；0 表示自动（候选字号的 78%）。译文本来就比正文小，下限放宽到 8。
+constexpr int kCandidateTranslationFontSizeMin = 8;
 constexpr double kFloatingToolbarScaleMin = 0.75;
 constexpr double kFloatingToolbarScaleMax = 1.5;
 constexpr int kFloatingToolbarFontSizeMin = 16;
@@ -136,6 +138,8 @@ extern std::string g_candidate_default_font;
 extern std::vector<std::string> g_candidate_fallback_fonts;
 extern int g_candidate_font_size;
 extern int g_candidate_window_preedit_font_size;
+extern std::string g_candidate_translation_font;
+extern int g_candidate_translation_font_size;
 extern std::atomic_bool g_diagnostic_log_enabled;
 extern std::atomic_bool g_tsf_diagnostic_log_enabled;
 extern std::atomic_bool g_statistics_enabled;
