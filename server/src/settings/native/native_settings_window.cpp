@@ -16,13 +16,17 @@
 #include "msimeui/Scene.h"
 #include "msimeui/Window.h"
 
+#include <shobjidl.h>
 #include <windowsx.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <map>
 #include <memory>
+
+using Microsoft::WRL::ComPtr;
 
 namespace native_settings
 {
@@ -2205,6 +2209,47 @@ class SettingsWindowImpl : public HostServices
     msimeui::Window *Window() const override
     {
         return window_.get();
+    }
+
+    std::vector<std::wstring> PickFiles(const std::wstring &title, const wchar_t *filterName,
+                                        const wchar_t *filterPattern) override
+    {
+        std::vector<std::wstring> files;
+        ComPtr<IFileOpenDialog> dialog;
+        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+            return files;
+        dialog->SetTitle(title.c_str());
+        // 页面给主过滤器，另留一个「所有文件」兜底：与改动前三个对话框一致，
+        // 别让扩展名写歪的词库因为过滤器匹配不上就从列表里消失。
+        const COMDLG_FILTERSPEC filters[] = {
+            {filterName ? filterName : L"所有文件", filterPattern && *filterPattern ? filterPattern : L"*.*"},
+            {L"所有文件", L"*.*"}};
+        dialog->SetFileTypes(ARRAYSIZE(filters), filters);
+        DWORD options = 0;
+        if (SUCCEEDED(dialog->GetOptions(&options)))
+            dialog->SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+        if (FAILED(dialog->Show(hwnd_)))
+            return files;
+        // 多选下 GetResult 只给第一个；必须走 GetResults 才拿得到整批。
+        ComPtr<IShellItemArray> items;
+        if (FAILED(dialog->GetResults(&items)))
+            return files;
+        DWORD count = 0;
+        if (FAILED(items->GetCount(&count)))
+            return files;
+        files.reserve(count);
+        for (DWORD i = 0; i < count; ++i)
+        {
+            ComPtr<IShellItem> item;
+            if (FAILED(items->GetItemAt(i, &item)))
+                continue;
+            PWSTR path = nullptr;
+            if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+                continue;
+            files.emplace_back(path);
+            CoTaskMemFree(path);
+        }
+        return files;
     }
 
     void ShowToast(const std::wstring &message, bool success) override

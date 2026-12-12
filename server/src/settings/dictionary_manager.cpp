@@ -610,7 +610,14 @@ bool InsertChineseWord(sqlite3 *db, const quanpin::Segments &segments, const std
 json::object SummarizeImport(int inserted, int skipped, int failed, const std::vector<std::string> &error_details)
 {
     if (inserted == 0 && skipped == 0 && failed == 0)
-        return Result(false, "文件中没有可导入的词条");
+    {
+        json::object empty = Result(false, "文件中没有可导入的词条");
+        // 字段集合不在两种响应之间变脸：面板与将来的调用方都按恒有这三个数读。
+        empty["inserted"] = 0;
+        empty["skipped"] = 0;
+        empty["failed"] = 0;
+        return empty;
+    }
 
     std::string message;
     if (inserted > 0)
@@ -641,7 +648,13 @@ json::object SummarizeImport(int inserted, int skipped, int failed, const std::v
     }
     if (inserted > 0)
         NotifyImeServerClearDictCache();
-    return Result(inserted > 0 || (failed == 0 && skipped > 0), message);
+    json::object result = Result(inserted > 0 || (failed == 0 && skipped > 0), message);
+    // 面板拿这三个数汇总整批（一次导入一个文件）：inserted/skipped 是条数，failed 必须是条目失败数，
+    // 面板才能把「有词条没进去」的文件判成部分失败而不只是布尔。
+    result["inserted"] = inserted;
+    result["skipped"] = skipped;
+    result["failed"] = failed;
+    return result;
 }
 
 // 一次性把 wubi86 的单字行读进内存。wubi86 只有 UNIQUE(key,value) 与

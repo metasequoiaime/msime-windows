@@ -1,7 +1,10 @@
 #include "settings/native/native_page_dictionary_panel.h"
 #include "tests/includes/settings_window_harness.h"
 #include "tests/includes/test_framework.h"
+#include "tests/includes/test_utf8_path.h"
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <set>
 #include <string>
@@ -32,6 +35,18 @@ class StubHost : public HostServices
     {
         return &window_;
     }
+    // 壳对话框在测试里起不来：按测试排好的顺序交出一组路径，排空了就是用户取消了对话框。
+    std::vector<std::wstring> PickFiles(const std::wstring &title, const wchar_t *filterName,
+                                        const wchar_t *filterPattern) override
+    {
+        picked_titles.push_back(title);
+        filters.emplace_back(filterName ? filterName : L"", filterPattern ? filterPattern : L"");
+        if (picked.empty())
+            return {};
+        std::vector<std::wstring> files = std::move(picked.front());
+        picked.erase(picked.begin());
+        return files;
+    }
     void ShowToast(const std::wstring &message, bool success) override
     {
         toasts.emplace_back(message, success);
@@ -45,9 +60,11 @@ class StubHost : public HostServices
     }
     void ShowModal(VisualPtr, std::function<void()>) override
     {
+        ++modalOpens;
     }
     void CloseModal() override
     {
+        ++modalCloses;
     }
     void NavigateTo(const std::string &) override
     {
@@ -58,8 +75,15 @@ class StubHost : public HostServices
 
     std::vector<std::pair<std::wstring, bool>> toasts;
     std::vector<std::wstring> confirmations;
+    // 每次 PickFiles 交出的文件组，按点击顺序消费；消费完的空组等于取消。
+    std::vector<std::vector<std::wstring>> picked;
+    std::vector<std::wstring> picked_titles;
+    std::vector<std::pair<std::wstring, std::wstring>> filters;
     // 真实宿主弹框等用户点确认；这里直接给答案。
     bool confirm = true;
+    // 模态框的开关次数：导入失败不能把用户正在编辑的弹窗关掉。
+    size_t modalOpens = 0;
+    size_t modalCloses = 0;
 
   private:
     msimeui::Window &window_;
@@ -95,6 +119,38 @@ class PanelHarness
     StubHost &Host()
     {
         return host_;
+    }
+
+    // 导入用例的临时文件：写进 TempRoot()，路径记下来，析构时删掉，不给下一个用例留垃圾。
+    std::filesystem::path WriteImportFile(const std::wstring &name, const std::string &bytes)
+    {
+        static size_t sequence = 0;
+        // TempRoot() 是可写的公共临时目录，别的测试也在用：文件名带序号，免得重跑时踩着别人。
+        const std::filesystem::path path =
+            test::TempRoot() / (L"msime-import-" + std::to_wstring(++sequence) + L"-" + name);
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        importFiles_.push_back(path);
+        return path;
+    }
+
+    // 下一次点导入时宿主「选中」这组文件；不排队就是用户关掉了对话框。
+    void QueuePick(std::vector<std::filesystem::path> files)
+    {
+        std::vector<std::wstring> group;
+        for (const std::filesystem::path &path : files)
+        {
+            group.push_back(path.wstring());
+            importFiles_.push_back(path);
+        }
+        host_.picked.push_back(std::move(group));
+    }
+
+    ~PanelHarness()
+    {
+        std::error_code ignored;
+        for (const std::filesystem::path &path : importFiles_)
+            std::filesystem::remove(path, ignored);
     }
 
     void Build()
@@ -170,6 +226,7 @@ class PanelHarness
     PageContext context_;
     std::shared_ptr<DictionaryPanel> panel_;
     std::shared_ptr<Column> column_;
+    std::vector<std::filesystem::path> importFiles_;
 };
 
 Json QueryPage(size_t offset, size_t rows, bool has_more, size_t total)
@@ -868,4 +925,277 @@ TEST_CASE(FailedBatchDeleteKeepsTheSelection)
     REQUIRE_EQ(remove->Text(), std::wstring(L"删除选中 (1)"));
     REQUIRE_EQ(harness.Host().toasts.size(), size_t{1});
     REQUIRE(!harness.Host().toasts.front().second);
+}
+
+// 一次多选多个文件：每个文件各发一个 import 请求，内容各自独立，一次只在飞一个，
+// 全部结束后只刷新一次列表。
+TEST_CASE(ImportPicksEveryFileAndSubmitsThemInOrder)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    const auto first = harness.WriteImportFile(L"a.txt", "词甲 100\n");
+    const auto second = harness.WriteImportFile(L"b.txt", "词乙 200\n");
+    const auto third = harness.WriteImportFile(L"c.txt", "词丙 300\n");
+    harness.QueuePick({first, second, third});
+
+    harness.Click(harness.FindButton(L"批量导入"));
+    REQUIRE_EQ(harness.Host().picked_titles.size(), size_t{1});
+    REQUIRE_EQ(harness.Host().picked_titles.front(), std::wstring(L"选择词库文件"));
+    // 整库导入仍然只收文本/词库文件，与改动前的对话框同一组过滤器。
+    REQUIRE_EQ(harness.Host().filters.front().first, std::wstring(L"词库文件 (*.txt;*.yaml;*.yml)"));
+    REQUIRE_EQ(harness.Host().filters.front().second, std::wstring(L"*.txt;*.yaml;*.yml"));
+
+    auto sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{2});
+    REQUIRE_EQ(sent.at(1).at("action").get<std::string>(), std::string("import"));
+    REQUIRE_EQ(sent.at(1).at("content").get<std::string>(), std::string("词甲 100\n"));
+
+    harness.Respond(sent.at(1), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{3});
+    REQUIRE_EQ(sent.at(2).at("action").get<std::string>(), std::string("import"));
+    REQUIRE_EQ(sent.at(2).at("content").get<std::string>(), std::string("词乙 200\n"));
+
+    harness.Respond(sent.at(2), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{4});
+    REQUIRE_EQ(sent.at(3).at("content").get<std::string>(), std::string("词丙 300\n"));
+
+    harness.Respond(sent.at(3), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    sent = harness.Queries();
+    // 三个文件只补一次查询：逐文件刷新会把用户刚翻到的页反复拉回第一页。
+    REQUIRE_EQ(sent.size(), size_t{5});
+    REQUIRE_EQ(sent.at(4).at("action").get<std::string>(), std::string("query"));
+    REQUIRE_EQ(sent.at(4).at("dictionary").get<std::string>(), std::string("quanpin"));
+}
+
+// 中间一个文件失败不能把后面的文件停在半路：跳过它，接着下一个。
+TEST_CASE(ImportKeepsGoingWhenAFileFails)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick({harness.WriteImportFile(L"a.txt", "词甲 100\n"), harness.WriteImportFile(L"b.txt", "词乙 200\n"),
+                       harness.WriteImportFile(L"c.txt", "词丙 300\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+
+    auto sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{2});
+    harness.Respond(sent.at(1), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{3});
+    REQUIRE_EQ(sent.at(2).at("content").get<std::string>(), std::string("词乙 200\n"));
+    // 第二个文件的响应带 ok=false：它自己记一笔失败，但不能停掉第三个文件。
+    harness.Respond(sent.at(2), Json{{"ok", false}, {"message", "全拼不合法"}});
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{4});
+    REQUIRE_EQ(sent.at(3).at("content").get<std::string>(), std::string("词丙 300\n"));
+
+    harness.Respond(sent.at(3), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    // 失败原因要点名是哪个文件，否则三个文件一起选完根本不知道哪个没进去。
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"b.txt") != std::wstring::npos);
+    REQUIRE(summary.find(L"1 个文件失败") != std::wstring::npos);
+    REQUIRE(!harness.Host().toasts.back().second);
+}
+
+// 整批导入只留一条收尾 toast：每个文件的响应各自弹一条会把用户埋掉。
+TEST_CASE(ImportReportsOneToastForTheWholeBatch)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick({harness.WriteImportFile(L"a.txt", "词甲 100\n"), harness.WriteImportFile(L"b.txt", "词乙 200\n"),
+                       harness.WriteImportFile(L"c.txt", "词丙 300\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+    // 开批那条「正在导入词库」也是这一批的，之后三条响应只该再涨一条汇总。
+    const size_t toasts = harness.Host().toasts.size();
+    for (int file = 0; file < 3; ++file)
+        harness.Respond(harness.Queries().back(), Json{{"ok", true}, {"inserted", 2}, {"skipped", 0}, {"failed", 0}});
+
+    REQUIRE_EQ(harness.Host().toasts.size(), toasts + 1);
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"3 个文件导入完成") != std::wstring::npos);
+    REQUIRE(summary.find(L"共导入 6 条") != std::wstring::npos);
+    REQUIRE(harness.Host().toasts.back().second);
+}
+
+// 批次进行中再点导入只该提醒一句：第二个批次会跟第一个抢同一个词库。
+TEST_CASE(ImportingAgainDuringABatchOnlyWarns)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick(
+        {harness.WriteImportFile(L"a.txt", "词甲 100\n"), harness.WriteImportFile(L"b.txt", "词乙 200\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+    const size_t requests = harness.Queries().size();
+    const size_t toasts = harness.Host().toasts.size();
+
+    harness.Click(harness.FindButton(L"批量导入"));
+    REQUIRE_EQ(harness.Queries().size(), requests);
+    REQUIRE_EQ(harness.Host().toasts.size(), toasts + 1);
+    REQUIRE_EQ(harness.Host().toasts.back().first, std::wstring(L"正在导入词库，请稍候"));
+    // 忙检在选文件之前，不该把用户再弹一次对话框。
+    REQUIRE_EQ(harness.Host().picked_titles.size(), size_t{1});
+}
+
+// 多个外国词库文件放进同一个词库里，「这一个来源叫什么」没有答案：丢掉输入框的名称，
+// 让每个文件用自己的文件名；只选一个时行为与改动前一致。
+TEST_CASE(ForeignImportDropsTheNameWhenSeveralFilesArePicked)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Seed);
+    harness.Build();
+    harness.Show();
+
+    const auto first = harness.WriteImportFile(L"rime-a.txt", "");
+    const auto second = harness.WriteImportFile(L"rime-b.txt", "");
+    const auto third = harness.WriteImportFile(L"rime-c.txt", "");
+    harness.QueuePick({first, second, third});
+    // 种子页没有选中来源时首屏不发查询，所以只数「这次导入新增了几条请求」。
+    const size_t before = harness.Queries().size();
+    harness.Panel().ImportForeign("rime", "文学");
+
+    // 外国词库按格式过滤，页面只给主过滤器，兜底项由壳统一补。
+    REQUIRE_EQ(harness.Host().filters.back().first, std::wstring(L"Rime 词库 (*.txt;*.yaml)"));
+    REQUIRE_EQ(harness.Host().filters.back().second, std::wstring(L"*.txt;*.yaml;*.yml"));
+
+    auto sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), before + 1);
+    REQUIRE_EQ(sent.back().at("action").get<std::string>(), std::string("importForeign"));
+    REQUIRE_EQ(sent.back().at("format").get<std::string>(), std::string("rime"));
+    REQUIRE_EQ(sent.back().at("path").get<std::string>(), test::Utf8(first));
+    REQUIRE(!sent.back().contains("name"));
+
+    harness.Respond(sent.back(),
+                    Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}, {"sourceName", "rime-a"}});
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), before + 2);
+    REQUIRE_EQ(sent.back().at("path").get<std::string>(), test::Utf8(second));
+    REQUIRE(!sent.back().contains("name"));
+
+    harness.Respond(sent.back(),
+                    Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}, {"sourceName", "rime-b"}});
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), before + 3);
+    REQUIRE_EQ(sent.back().at("path").get<std::string>(), test::Utf8(third));
+
+    harness.Respond(sent.back(),
+                    Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}, {"sourceName", "rime-c"}});
+    // 结束提示得列出这一批新建的三个来源，否则用户不知道多选换来了哪几个词库。
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"新建词库：rime-a、rime-b、rime-c") != std::wstring::npos);
+    REQUIRE(harness.Host().toasts.back().second);
+
+    // 单选时名称还在：用户填的来源名要跟着这个文件一起进库。
+    PanelHarness single(DictionaryPanel::Kind::Seed);
+    single.Build();
+    single.Show();
+    single.QueuePick({single.WriteImportFile(L"rime-d.txt", "")});
+    single.Panel().ImportForeign("rime", "文学");
+    const auto singleSent = single.Queries();
+    REQUIRE_EQ(singleSent.size(), size_t{1});
+    REQUIRE_EQ(singleSent.back().at("name").get<std::string>(), std::string("文学"));
+}
+
+// 空文件在前端就判掉，不占一次往返：它只记一笔失败，后面的文件照常提交。
+TEST_CASE(EmptyFileIsSkippedWithoutARequest)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick({harness.WriteImportFile(L"empty.txt", ""), harness.WriteImportFile(L"ok.txt", "词戊 500\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+
+    auto sent = harness.Queries();
+    // 首屏 query 之后第一个请求就是第二个文件：空文件没发请求。
+    REQUIRE_EQ(sent.size(), size_t{2});
+    REQUIRE_EQ(sent.at(1).at("content").get<std::string>(), std::string("词戊 500\n"));
+
+    harness.Respond(sent.at(1), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"empty.txt") != std::wstring::npos);
+    REQUIRE(summary.find(L"1 个文件失败") != std::wstring::npos);
+    REQUIRE(!harness.Host().toasts.back().second);
+}
+
+// 批次进行中用户切了词库：收尾提示得点名是哪个词库，否则「全拼不合法」不知道说的是谁。
+TEST_CASE(ImportBatchNamesTheDictionaryWhenTheUserSwitched)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick({harness.WriteImportFile(L"a.txt", "词甲 100\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+    const auto sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{2});
+
+    harness.Panel().SetDictionary("wubi");
+    harness.Respond(sent.at(1), Json{{"ok", false}, {"message", "全拼不合法"}});
+    REQUIRE_EQ(harness.Host().toasts.back().first, std::wstring(L"全拼词库：全拼不合法"));
+    REQUIRE(!harness.Host().toasts.back().second);
+}
+
+// 带坏行的文件已经入库了词条：服务端回 ok:true、failed:1。这仍算「文件导入完成」，
+// 要按改动前的口径刷新列表，不能报成整份文件失败；只是 toast 不绿。
+TEST_CASE(ImportWithBadLinesCountsTheFileAndRefreshes)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick(
+        {harness.WriteImportFile(L"a.txt", "词甲 100\n"), harness.WriteImportFile(L"b.txt", "词乙 200\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+
+    auto sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{2});
+    harness.Respond(sent.back(), Json{{"ok", true},
+                                      {"inserted", 3},
+                                      {"skipped", 0},
+                                      {"failed", 1},
+                                      {"message", "成功导入 3 条，失败 1 条。第 2 条：全拼不合法"}});
+
+    sent = harness.Queries();
+    REQUIRE_EQ(sent.size(), size_t{3});
+    harness.Respond(sent.back(), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+
+    // 两个文件都算完成，收尾补一条刷新。
+    REQUIRE_EQ(harness.Queries().size(), size_t{4});
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"2 个文件导入完成") != std::wstring::npos);
+    REQUIRE(summary.find(L"共导入 4 条") != std::wstring::npos);
+    REQUIRE(summary.find(L"失败 1 条") != std::wstring::npos);
+    REQUIRE(summary.find(L"个文件失败") == std::wstring::npos);
+    REQUIRE(!harness.Host().toasts.back().second);
+}
+
+// 快捷短语用模态框编辑：整批导入失败时弹窗得留着，否则用户写了一半的短语就丢了。
+TEST_CASE(QuickImportFailureKeepsTheEditDialog)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Quick);
+    harness.Build();
+    harness.Show();
+    harness.Respond(harness.Queries().front(), QueryPage(0, 1, false, 1));
+
+    harness.Click(harness.FindButton(L"新增短语"));
+    REQUIRE_EQ(harness.Host().modalOpens, size_t{1});
+
+    harness.QueuePick({harness.WriteImportFile(L"a.txt", "")});
+    harness.Panel().Import("import");
+    REQUIRE(!harness.Host().toasts.back().second);
+    REQUIRE_EQ(harness.Host().modalCloses, size_t{0});
+
+    // 导入成功后照旧关掉弹窗。
+    harness.QueuePick({harness.WriteImportFile(L"b.txt", "abc 短语\n")});
+    harness.Panel().Import("import");
+    harness.Respond(harness.Queries().back(), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+    REQUIRE_EQ(harness.Host().modalCloses, size_t{1});
 }
