@@ -1644,17 +1644,22 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         if (g_route_japanese_candidate_key && punctuation && !JapaneseKeyTurnsPage(Global::Keycode))
         {
             auto &ui = Global::candidate_ui;
-            const auto first = FanyImeIpc::HighlightedCandidateText(ui.page_words, 0);
+            // Like Chinese punctuation, commit the highlighted candidate, not the first one.
+            const int highlighted =
+                ui.selected_index_in_page >= 0 && static_cast<size_t>(ui.selected_index_in_page) < ui.page_words.size()
+                    ? ui.selected_index_in_page
+                    : 0;
+            const auto candidate = FanyImeIpc::HighlightedCandidateText(ui.page_words, highlighted);
             Global::MsgTypeToTsf = Global::DataFromServerMsgType::OutofRange;
             if (g_inputSession)
             {
                 // Preserve unfinished keys when a separator or incomplete spelling has no candidate.
                 const auto &raw = g_inputSession->get_pinyin_sequence_with_cases();
-                std::wstring body = ready ? first : std::wstring{};
+                std::wstring body = ready ? candidate : std::wstring{};
                 WordItem selected;
                 if (body.empty())
                     body = JapaneseScriptText(raw, VK_F6);
-                else if (ResolveCandidateItem(1, selected) && !selected.pinyin.empty() &&
+                else if (ResolveCandidateItem(highlighted + 1, selected) && !selected.pinyin.empty() &&
                          selected.pinyin.size() < raw.size() &&
                          raw.compare(0, selected.pinyin.size(), selected.pinyin) == 0)
                     body += JapaneseScriptText(std::string_view(raw).substr(selected.pinyin.size()), VK_F6);
