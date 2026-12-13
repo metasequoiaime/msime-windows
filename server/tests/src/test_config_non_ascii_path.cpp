@@ -3,6 +3,7 @@
 
 #include "config/credential_protection.h"
 #include "config/ime_config.h"
+#include "config/ime_config_internal.h"
 #include "global/globals.h"
 #include "ai/ai_candidate_position.h"
 #include "ipc/candidate_selection_policy.h"
@@ -10,11 +11,14 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace
@@ -406,22 +410,262 @@ TEST_CASE(config_reload_detects_a_change_that_keeps_the_same_timestamp)
         InitImeConfig();
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
         const auto stamp = fs::last_write_time(config_path);
+        const auto original_size = fs::file_size(config_path);
+        const std::string original_text = ReadText(config_path);
+        std::string edited_text = original_text;
+        const auto schema_position = edited_text.find("schema = \"quanpin\"");
+        REQUIRE(schema_position != std::string::npos);
+        edited_text.replace(schema_position, std::string("schema = \"quanpin\"").size(), "schema = \"zhuyin\" ");
+        REQUIRE_EQ(edited_text.size(), original_text.size());
 
-        // 模拟「两次写入落在同一个时间刻度」：内容换成双拼，但修改时间保持原样。
-        // 服务端的 300ms 轮询靠 ReloadImeConfigIfChanged 判断有没有变，这时如果只看时间戳
-        // 就会认为没变，表现为切换输入方案要重启才生效。
-        WriteText(config_path, "[input]\nschema = \"shuangpin\"\n");
+        // Keep the size and write time stable while changing the file in place.
+        WriteText(config_path, edited_text);
         fs::last_write_time(config_path, stamp);
         REQUIRE(fs::last_write_time(config_path) == stamp);
+        REQUIRE_EQ(fs::file_size(config_path), original_size);
 
+        bool reloaded = false;
+        for (int attempt = 0; attempt < 200 && !reloaded; ++attempt)
+        {
+            reloaded = ReloadImeConfigIfChanged();
+            if (!reloaded)
+                Sleep(10);
+        }
+        REQUIRE(reloaded);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Zhuyin);
+
+        // An atomic replacement can keep both values while changing the file identity.
+        const fs::path replacement = data_dir / L"config.next.toml";
+        WriteText(replacement, original_text);
+        fs::last_write_time(replacement, stamp);
+        REQUIRE(
+            MoveFileExW(replacement.c_str(), config_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
+        REQUIRE(fs::last_write_time(config_path) == stamp);
+        REQUIRE_EQ(fs::file_size(config_path), original_size);
         REQUIRE(ReloadImeConfigIfChanged());
-        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Shuangpin);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
 
         // 内容确实没再变时不能每次都当成变了，否则轮询会退化成每次全量重载。
         REQUIRE(!ReloadImeConfigIfChanged());
         REQUIRE(!ReloadImeConfigIfChanged());
     }
 
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_reload_uses_periodic_hash_after_a_missed_notification)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"reload-missed-notification";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+        const std::string original_text = ReadText(config_path);
+        std::string edited_text = original_text;
+        const auto schema_position = edited_text.find("schema = \"quanpin\"");
+        REQUIRE(schema_position != std::string::npos);
+        edited_text.replace(schema_position, std::string("schema = \"quanpin\"").size(), "schema = \"zhuyin\" ");
+        REQUIRE_EQ(edited_text.size(), original_text.size());
+        WriteText(config_path, edited_text);
+
+        // The test keeps the old hash and hides the changed file identity.
+        ime_config_detail::SimulateMissedConfigNotificationForTesting();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Zhuyin);
+        REQUIRE(!ReloadImeConfigIfChanged());
+    }
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_reload_ignores_writes_to_other_files_in_the_data_directory)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"reload-ignores-neighbours";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        // 初始化本身可能写过 config.toml，先把那次写入留下的通知消化掉再开始计数。
+        Sleep(20);
+        REQUIRE(!ReloadImeConfigIfChanged());
+
+        // 配置目录就是数据目录：打字时用户词库、统计库的 -wal 一直在写。
+        // 这些写入不能让轮询去整读 config.toml（#1689 的打字期变体）。
+        const auto hash_reads = ime_config_detail::ConfigHashReadsForTesting();
+        const auto load_reads = ime_config_detail::ConfigLoadReadsForTesting();
+        for (int round = 0; round < 20; ++round)
+        {
+            {
+                std::ofstream wal(data_dir / L"msime_user.db-wal", std::ios::binary | std::ios::app);
+                wal << "page " << round << '\n';
+            }
+            WriteText(data_dir / L"clipboard_history.json", "[" + std::to_string(round) + "]");
+            Sleep(5);
+            REQUIRE(!ReloadImeConfigIfChanged());
+        }
+        REQUIRE_EQ(ime_config_detail::ConfigHashReadsForTesting(), hash_reads);
+        REQUIRE_EQ(ime_config_detail::ConfigLoadReadsForTesting(), load_reads);
+
+        // 过滤只滤掉别的文件：config.toml 自己变了照样立刻捡起来。
+        WriteText(config_path, "[input]\nschema = \"shuangpin\"\n");
+        bool reloaded = false;
+        for (int attempt = 0; attempt < 200 && !reloaded; ++attempt)
+        {
+            reloaded = ReloadImeConfigIfChanged();
+            if (!reloaded)
+                Sleep(10);
+        }
+        REQUIRE(reloaded);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Shuangpin);
+    }
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_reload_does_not_reread_a_broken_config_until_it_changes)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"reload-broken-config";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+
+        // 手改出语法错误：第一次轮询会读一遍并解析失败，之后文件不动就不该再读。
+        WriteText(config_path, "[input\nschema = \"shuangpin\"\n");
+        const auto load_reads = ime_config_detail::ConfigLoadReadsForTesting();
+        for (int round = 0; round < 10; ++round)
+        {
+            REQUIRE(!ReloadImeConfigIfChanged());
+            Sleep(5);
+        }
+        REQUIRE_EQ(ime_config_detail::ConfigLoadReadsForTesting(), load_reads + 1);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+
+        // 修好之后照常生效。
+        WriteText(config_path, "[input]\nschema = \"shuangpin\"\n");
+        bool reloaded = false;
+        for (int attempt = 0; attempt < 200 && !reloaded; ++attempt)
+        {
+            reloaded = ReloadImeConfigIfChanged();
+            if (!reloaded)
+                Sleep(10);
+        }
+        REQUIRE(reloaded);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Shuangpin);
+    }
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_reload_serializes_concurrent_pollers_during_replacement)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"reload-concurrent-pollers";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    const fs::path config_path = data_dir / L"config.toml";
+    const fs::path replacement = data_dir / L"config.next.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(data_dir, ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        WriteText(config_path, "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+
+        constexpr int rounds = 12;
+        std::atomic<int> ready{0};
+        std::atomic<int> reloads{0};
+        std::atomic<int> writer_error{0};
+        std::atomic<bool> start{false};
+        std::atomic<bool> stop{false};
+        auto poll = [&] {
+            ready.fetch_add(1);
+            while (!start.load())
+                std::this_thread::yield();
+            while (!stop.load())
+            {
+                if (ReloadImeConfigIfChanged())
+                    reloads.fetch_add(1);
+                else
+                    Sleep(1);
+            }
+        };
+        std::thread first(poll);
+        std::thread second(poll);
+        std::thread writer([&] {
+            while (ready.load() != 2)
+                std::this_thread::yield();
+            start.store(true);
+            for (int round = 0; round < rounds; ++round)
+            {
+                const char *schema = round % 2 == 0 ? "zhuyin" : "quanpin";
+                {
+                    std::ofstream output(replacement, std::ios::binary | std::ios::trunc);
+                    output << "[input]\nschema = \"" << schema << "\"\n";
+                    if (!output)
+                    {
+                        writer_error.store(1);
+                        break;
+                    }
+                }
+                bool replaced = false;
+                for (int attempt = 0; attempt < 1000 && !replaced; ++attempt)
+                {
+                    replaced = MoveFileExW(replacement.c_str(), config_path.c_str(),
+                                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+                    if (!replaced)
+                        Sleep(1);
+                }
+                if (!replaced)
+                {
+                    writer_error.store(2);
+                    break;
+                }
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                while (reloads.load() < round + 1 && std::chrono::steady_clock::now() < deadline)
+                    Sleep(1);
+                if (reloads.load() < round + 1)
+                {
+                    writer_error.store(3);
+                    break;
+                }
+            }
+            Sleep(50);
+            stop.store(true);
+        });
+        writer.join();
+        first.join();
+        second.join();
+        REQUIRE_EQ(writer_error.load(), 0);
+        REQUIRE_EQ(reloads.load(), rounds);
+        REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Quanpin);
+    }
     fs::remove_all(unique_root, ec);
 }
 
@@ -546,6 +790,31 @@ TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_conf
         REQUIRE_EQ(GlobalSettings::getTsfPreeditStyle(), std::string("raw"));
         REQUIRE(SetActiveInputMode("chinese"));
         REQUIRE_EQ(GlobalSettings::getTsfPreeditStyle(), std::string("pinyin"));
+
+        // With the cycle off, Ctrl+Shift+R is the only way back: turning it off,
+        // here or in the settings process, drops its runtime language.
+        REQUIRE(SetConfiguredTrilingualCycleEnabled(false));
+        REQUIRE(SetConfiguredJapaneseShortcutEnabled(true));
+        REQUIRE(SetActiveInputMode("japanese", true));
+        REQUIRE(SetConfiguredCandidateFontSize(17));
+        InvalidateImeConfigWriteTime();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE_EQ(GetActiveInputMode(), std::string("japanese"));
+        REQUIRE(SetConfiguredJapaneseShortcutEnabled(false));
+        REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
+
+        REQUIRE(SetConfiguredJapaneseShortcutEnabled(true));
+        REQUIRE(SetActiveInputMode("japanese", true));
+        external_config = ReadText(config_path);
+        const auto shortcut_position = external_config.find("toggle_japanese_ctrl_shift_r = true");
+        REQUIRE(shortcut_position != std::string::npos);
+        external_config.replace(shortcut_position, std::string("toggle_japanese_ctrl_shift_r = true").size(),
+                                "toggle_japanese_ctrl_shift_r = false");
+        WriteText(config_path, external_config);
+        InvalidateImeConfigWriteTime();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(!GetConfiguredJapaneseShortcutEnabled());
+        REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
     }
 
     fs::remove_all(unique_root, ec);

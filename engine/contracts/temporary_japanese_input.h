@@ -1,5 +1,6 @@
 #pragma once
 
+#include "japanese_preedit_style.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -10,17 +11,36 @@ namespace FanyImeTemporaryJapanese
 using Policy = std::uint8_t;
 inline constexpr Policy Allowed = 1;
 inline constexpr Policy EnglishCandidates = 2;
+// Derived from negotiated capabilities, never sent in the two-bit policy payload.
+inline constexpr Policy Reverse = 4;
+inline constexpr Policy JisKana = 8;
+inline constexpr Policy EditByKana = 64; // bits 4 and 5 encode the inline display style
+// Pack negotiated layout and inline display into one worker-frame character.
+inline constexpr std::wstring_view PayloadAlphabet = L"0123456789ABCDEFGHIJKLMNabcdefghijklmnopqrstuvwx";
 constexpr bool IsValidPayload(wchar_t ch)
 {
-    return ch >= L'0' && ch <= L'3';
+    return PayloadAlphabet.find(ch) != PayloadAlphabet.npos;
 }
 constexpr Policy FromPayload(wchar_t ch)
 {
-    return IsValidPayload(ch) ? Policy(ch - L'0') : 0;
+    const auto index = PayloadAlphabet.find(ch);
+    if (index == PayloadAlphabet.npos)
+        return 0;
+    const unsigned layout = static_cast<unsigned>(index % 24);
+    return Policy((layout & 3) | ((layout & ~3u) << 1) | (index >= 24 ? EditByKana : 0));
 }
 constexpr wchar_t ToPayload(Policy policy)
 {
-    return wchar_t(L'0' + (policy & 3));
+    const unsigned index = (policy & 3) | ((policy >> 1) & 0x1c);
+    return index < 24 ? PayloadAlphabet[index + (policy & EditByKana ? 24 : 0)] : L'0';
+}
+constexpr Policy InlineStyleBits(japanese::PreeditStyle style)
+{
+    return static_cast<Policy>(static_cast<unsigned>(style) << 4);
+}
+constexpr japanese::PreeditStyle InlineStyle(Policy policy)
+{
+    return static_cast<japanese::PreeditStyle>((policy >> 4) & 3);
 }
 constexpr Policy ToggleEnglish(Policy policy)
 {
@@ -32,14 +52,143 @@ constexpr Policy LeaveEnglish(Policy policy)
 }
 template <typename Char> constexpr bool IsMode(bool japanese, Policy policy, const Char *raw, std::size_t length)
 {
-    return japanese || ((policy & Allowed) != 0 && (policy & EnglishCandidates) == 0 && raw != nullptr && length > 0 &&
-                        raw[0] == Char('R'));
+    const bool prefixed = (policy & Allowed) && !(policy & EnglishCandidates) && length && raw && raw[0] == Char('R');
+    return japanese ? !(prefixed && (policy & Reverse)) : prefixed;
 }
+template <typename Char>
+constexpr bool RouteRomajiUnitEdit(bool japanese, Policy policy, const Char *raw, std::size_t length, std::size_t caret,
+                                   std::uint32_t key, std::uint32_t ch, std::uint32_t mods)
+{
+    if (!(policy & EditByKana) || (policy & (JisKana | EnglishCandidates)) || (mods & 6u) ||
+        length <= (japanese ? 0u : 1u) || !IsMode(japanese, policy, raw, length))
+        return false;
+    if (key == 0x08 || key == 0x2e || key == 0x25 || key == 0x27)
+        return !(mods & 1u);
+    // Inside a contraction, insertion must retain both surrounding kana.
+    return caret < length && key >= 'A' && key <= 'Z' && ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'));
+}
+
 // R is a display-only mode prefix. Caret positions in the romaji body start at 1.
 template <typename Char>
 constexpr std::size_t MinimumCaret(bool japanese, Policy policy, const Char *raw, std::size_t length)
 {
-    return !japanese && IsMode(false, policy, raw, length) ? 1 : 0;
+    return IsMode(japanese, policy, raw, length) != japanese ? 1 : 0;
+}
+
+// Shared by standalone punctuation and candidate commits.
+constexpr wchar_t JapaneseMark(std::uint32_t ch)
+{
+    switch (ch)
+    {
+    case L'，':
+    case L',':
+        return L'、';
+    case L'．':
+    case L'.':
+        return L'。';
+    case L'!':
+        return L'！';
+    case L'?':
+        return L'？';
+    case L'[':
+        return L'「';
+    case L']':
+        return L'」';
+    case L'(':
+        return L'（';
+    case L')':
+        return L'）';
+    case L';':
+        return L'；';
+    case L':':
+        return L'：';
+    case L'{':
+        return L'『';
+    case L'}':
+        return L'』';
+    case L'/':
+        return L'・';
+    case L'『':
+    case L'』':
+    case L'・':
+    case L'（':
+    case L'）':
+    case L'；':
+    case L'：':
+    case L'、':
+    case L'。':
+    case L'！':
+    case L'？':
+    case L'「':
+    case L'」':
+        return static_cast<wchar_t>(ch);
+    default:
+        return 0;
+    }
+}
+
+template <typename Char> constexpr bool HasRomajiBody(const Char *raw, std::size_t length, std::size_t start = 0)
+{
+    for (auto i = start; i < length; ++i)
+        if (raw[i] != Char('\''))
+            return true;
+    return false;
+}
+
+template <typename Char>
+constexpr bool RouteStandaloneMark(bool japanese, Policy policy, const Char *raw, std::size_t length, std::uint32_t key,
+                                   std::uint32_t ch, std::uint32_t mods)
+{
+    return !(policy & EnglishCandidates) && (mods & 6u) == 0 && key != 0x6e && key != 0x6f && JapaneseMark(ch) &&
+           IsMode(japanese, policy, raw, length) && !HasRomajiBody(raw, length, japanese ? 0u : 1u);
+}
+
+constexpr wchar_t CandidatePunctuation(std::uint32_t key, std::uint32_t ch)
+{
+    if (key == 0x6e || key == 0x6f)
+        return key == 0x6e ? L'.' : L'/';
+    if (const auto mark = JapaneseMark(ch))
+        return mark;
+    switch (ch)
+    {
+    case 0x27:
+        return 0;
+    case L'-':
+        return key == 0xbd ? 0 : L'-';
+    default:
+        return ((ch >= 0x21 && ch <= 0x2f) || (ch >= 0x3a && ch <= 0x40) || (ch >= 0x5b && ch <= 0x60) ||
+                (ch >= 0x7b && ch <= 0x7e))
+                   ? static_cast<wchar_t>(ch)
+                   : 0;
+    }
+}
+
+template <typename Char>
+constexpr bool RouteCandidateKey(bool negotiated, bool japanese, Policy policy, const Char *raw, std::size_t length,
+                                 std::uint32_t key, std::uint32_t character, std::uint32_t modifiers)
+{
+    return negotiated && !(policy & EnglishCandidates) && length > (japanese ? 0u : 1u) &&
+           IsMode(japanese, policy, raw, length) && (modifiers & 6u) == 0 &&
+           ((key == 0xBD && character == '-') || CandidatePunctuation(key, character) != 0);
+}
+
+constexpr bool IsScriptKey(std::uint32_t key)
+{
+    return key >= 0x75 && key <= 0x78; // VK_F6 through VK_F9
+}
+
+template <typename Char>
+constexpr bool RouteScriptKey(bool negotiated, bool japanese, Policy policy, const Char *raw, std::size_t length,
+                              std::uint32_t key, std::uint32_t modifiers)
+{
+    return IsScriptKey(key) && negotiated && (modifiers & 7u) == 0 && length > (japanese ? 0u : 1u) &&
+           IsMode(japanese, policy, raw, length);
+}
+
+constexpr bool CandidateKeyTurnsPage(bool routed, bool enabled, std::uint32_t key, std::uint32_t character, int page)
+{
+    return routed && enabled &&
+           ((key == 0xBB && (character == '=' || character == '+')) || (key == 0xBD && character == '-' && page > 0));
 }
 
 enum class KeyAction

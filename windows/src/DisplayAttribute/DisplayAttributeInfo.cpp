@@ -34,13 +34,16 @@ const TF_DISPLAYATTRIBUTE CDisplayAttributeInfoInput::_s_DisplayAttribute = {
 };
 
 const TF_DISPLAYATTRIBUTE CDisplayAttributeInfoConverted::_s_DisplayAttribute = {
-    {TF_CT_NONE, 0},         // text color
-    {TF_CT_NONE, 0},         // background color (TF_CT_NONE => app default)
-    TF_LS_NONE,              // underline style
-    FALSE,                   // underline boldness
-    {TF_CT_NONE, 0},         // underline color
-    TF_ATTR_TARGET_CONVERTED // attribute info
+    {TF_CT_NONE, 0},  // text color
+    {TF_CT_NONE, 0},  // background color (TF_CT_NONE => app default)
+    TF_LS_SOLID,      // underline style
+    FALSE,            // underline boldness
+    {TF_CT_NONE, 0},  // underline color
+    TF_ATTR_CONVERTED // selected Japanese text, still reversible
 };
+
+const TF_DISPLAYATTRIBUTE CDisplayAttributeInfoJapanesePending::_s_DisplayAttribute = {
+    {TF_CT_NONE, 0}, {TF_CT_NONE, 0}, TF_LS_NONE, FALSE, {TF_CT_NONE, 0}, TF_ATTR_INPUT};
 
 //+---------------------------------------------------------------------------
 //

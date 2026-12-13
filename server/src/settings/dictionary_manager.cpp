@@ -14,6 +14,7 @@
 #include "engine/quanpin/quanpin_utils.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "engine/english/english_dictionary.h"
+#include "engine/japanese/romaji_converter.h"
 
 #include <cpp-pinyin/G2pglobal.h>
 #include <cpp-pinyin/Pinyin.h>
@@ -359,6 +360,8 @@ const char *JournalKind(const std::string &dictionary)
         return user_dictionary::dictionary_kind_name(wubi->kind);
     if (dictionary == "english")
         return "english";
+    if (dictionary == "japanese")
+        return "japanese";
     if (dictionary == "quick")
         return "quick";
     return nullptr;
@@ -386,10 +389,11 @@ json::object ExportUserDictionary(const std::string &dictionary)
     if (journal_kind == nullptr)
         return Result(false, "未知词库");
     const auto *wubi = FindWubiTable(dictionary);
-    const std::string filename = dictionary == "quanpin"   ? "水杉IME-拼音用户词库.txt"
-                                 : wubi != nullptr         ? wubi->export_filename
-                                 : dictionary == "english" ? "水杉IME-英文用户词库.txt"
-                                                           : "水杉IME-快捷短语用户词库.txt";
+    const std::string filename = dictionary == "quanpin"    ? "水杉IME-拼音用户词库.txt"
+                                 : dictionary == "japanese" ? "水杉IME-日语用户词库.txt"
+                                 : wubi != nullptr          ? wubi->export_filename
+                                 : dictionary == "english"  ? "水杉IME-英文用户词库.txt"
+                                                            : "水杉IME-快捷短语用户词库.txt";
 
     const std::string path = user_dictionary::default_user_db_path();
     if (!std::filesystem::exists(path))
@@ -402,6 +406,7 @@ json::object ExportUserDictionary(const std::string &dictionary)
     if (!db)
         return Result(false, "打开用户词库失败：" + error);
 
+    // Japanese learning writes ranking rows with user_inserted=0; only words the user added are exported.
     const std::string export_filter = dictionary == "quanpin"
                                           ? "WHERE dictionary=?1 AND operation='upsert' "
                                           : "WHERE dictionary=?1 AND operation='upsert' AND user_inserted=1 ";
@@ -429,7 +434,7 @@ json::object ExportUserDictionary(const std::string &dictionary)
 
         if (dictionary == "quanpin" && HelpcodeUtils::count_utf8_chars(value) <= 1)
             continue;
-        if (dictionary == "quanpin" || wubi != nullptr)
+        if (dictionary == "quanpin" || dictionary == "japanese" || wubi != nullptr)
             content << value << '\t' << key << '\t' << weight << '\n';
         else if (dictionary == "quick")
             content << key << '\t' << Validation::EscapeQuickPhraseField(value) << '\t' << weight << '\n';
@@ -603,6 +608,17 @@ bool InsertChineseWord(sqlite3 *db, const quanpin::Segments &segments, const std
     return true;
 }
 
+// 面板拿这三个数汇总整批（一次导入一个文件）：inserted/skipped 是条数，failed 必须是条目失败数，
+// 面板才能把「有词条没进去」的文件判成部分失败而不只是布尔。所有导入路径（含快捷短语）都要带上，
+// 字段集合也不在成功与「没有可导入的词条」两种响应之间变脸。
+json::object WithImportCounts(json::object result, int inserted, int skipped, int failed)
+{
+    result["inserted"] = inserted;
+    result["skipped"] = skipped;
+    result["failed"] = failed;
+    return result;
+}
+
 // 拼音带码、纯汉字、英文、五笔四条导入路径此前各存一份逐字相同的 40 行汇总块。
 // 收口到这里，避免加「纯汉字导入五笔」时变成第四份副本。
 // ImportQuickPhrase 刻意留在外面：它那份副本不调 NotifyImeServerClearDictCache，
@@ -610,7 +626,7 @@ bool InsertChineseWord(sqlite3 *db, const quanpin::Segments &segments, const std
 json::object SummarizeImport(int inserted, int skipped, int failed, const std::vector<std::string> &error_details)
 {
     if (inserted == 0 && skipped == 0 && failed == 0)
-        return Result(false, "文件中没有可导入的词条");
+        return WithImportCounts(Result(false, "文件中没有可导入的词条"), 0, 0, 0);
 
     std::string message;
     if (inserted > 0)
@@ -641,7 +657,7 @@ json::object SummarizeImport(int inserted, int skipped, int failed, const std::v
     }
     if (inserted > 0)
         NotifyImeServerClearDictCache();
-    return Result(inserted > 0 || (failed == 0 && skipped > 0), message);
+    return WithImportCounts(Result(inserted > 0 || (failed == 0 && skipped > 0), message), inserted, skipped, failed);
 }
 
 // 一次性把 wubi86 的单字行读进内存。wubi86 只有 UNIQUE(key,value) 与
@@ -2637,7 +2653,7 @@ json::object ImportQuickPhrase(const json::object &request)
     sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr);
 
     if (inserted == 0 && skipped == 0 && failed == 0)
-        return Result(false, "文件中没有可导入的词条");
+        return WithImportCounts(Result(false, "文件中没有可导入的词条"), 0, 0, 0);
     std::string message;
     if (inserted > 0)
         message += "成功导入 " + std::to_string(inserted) + " 条";
@@ -2665,7 +2681,7 @@ json::object ImportQuickPhrase(const json::object &request)
                 message += "等";
         }
     }
-    return Result(inserted > 0 || (failed == 0 && skipped > 0), message);
+    return WithImportCounts(Result(inserted > 0 || (failed == 0 && skipped > 0), message), inserted, skipped, failed);
 }
 
 json::object HandleQuickPhrase(const json::object &request)
@@ -2772,6 +2788,125 @@ json::object HandleQuickPhrase(const json::object &request)
 
 namespace
 {
+json::object HandleJapanese(const json::object &request)
+{
+    const auto action = StringValue(request, "action");
+    const auto raw = StringValue(request, "code");
+    const auto code = japanese::DictionaryReading(raw);
+    std::string error;
+    if (!user_dictionary::ensure_user_database(user_dictionary::default_user_db_path()))
+        return Result(false, "无法打开日语用户词库");
+    auto db = OpenDatabase("msime_user.db", error);
+    if (!db)
+        return Result(false, error);
+    if (action == "query")
+    {
+        if (!raw.empty() && code.empty())
+            return Result(false, "请输入日语假名或罗马字");
+        // Rows written by frequency learning (user_inserted=0) are ranking state, not user words.
+        std::string from = "FROM user_dictionary_operations WHERE dictionary='japanese' AND operation='upsert' "
+                           "AND user_inserted=1";
+        std::vector<std::string> binds;
+        if (!code.empty())
+        {
+            const bool exact = StringValue(request, "match") == "exact";
+            from += exact ? " AND key=?1" : " AND key LIKE ?1";
+            binds.push_back(exact ? code : code + "%");
+        }
+        bool ok = true;
+        auto total = PageTotal(db.get(), from, binds, request, error, ok);
+        auto stmt =
+            Prepare(db.get(),
+                    "SELECT key,value,weight " + from +
+                        (code.empty() ? " ORDER BY updated_at DESC,key,value" : " ORDER BY weight DESC,key,value") +
+                        Paging::Sql(request),
+                    error);
+        if (!ok || !stmt || (!binds.empty() && !BindText(stmt.get(), 1, binds.front())))
+            return Result(false, "查询失败：" + error);
+        return Paging::Read(stmt.get(), request, false, total);
+    }
+    if (action != "create" && action != "update" && action != "delete" && action != "import")
+        return Result(false, "未知日语词库操作");
+    auto write = Prepare(
+        db.get(),
+        "INSERT INTO user_dictionary_operations(dictionary,key,value,operation,weight,user_inserted,weight_edited) "
+        "VALUES('japanese',?1,?2,'upsert',?3,1,1) ON CONFLICT(dictionary,key,value) DO UPDATE SET "
+        "operation='upsert',weight=excluded.weight,user_inserted=1,weight_edited=1,updated_at=unixepoch() "
+        "WHERE operation='delete' OR user_inserted=0",
+        error);
+    if (!write || sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK)
+        return Result(false, "日语词库暂时无法写入");
+    // Closing this private connection rolls back both sides of an unsuccessful rename.
+    const auto put = [&](const std::string &key, const std::string &word, int weight) {
+        sqlite3_reset(write.get());
+        return BindText(write.get(), 1, key) && BindText(write.get(), 2, word) &&
+               sqlite3_bind_int(write.get(), 3, weight) == SQLITE_OK && sqlite3_step(write.get()) == SQLITE_DONE;
+    };
+    int inserted = 0, skipped = 0, failed = 0;
+    std::vector<std::string> details;
+    if (action == "import")
+    {
+        auto content = StringValue(request, "content");
+        if (content.compare(0, 3, "\xEF\xBB\xBF") == 0)
+            content.erase(0, 3);
+        std::istringstream lines(content);
+        std::string line;
+        bool yaml = false;
+        for (int number = 1; std::getline(lines, line); ++number)
+        {
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            if (Validation::ShouldSkipImportLine(line, yaml))
+                continue;
+            std::string word, reading, message;
+            int weight = 0;
+            if (!Validation::ParseCodedImportLine(line, word, reading, weight, message,
+                                                  user_dictionary::JapaneseDefaultWeight) ||
+                (reading = japanese::DictionaryReading(reading)).empty() || !Validation::QuickPhraseFitsNamedPipe(word))
+            {
+                ++failed;
+                if (details.size() < 5)
+                    details.push_back("第 " + std::to_string(number) + " 行读音、词语或权重无效");
+                continue;
+            }
+            if (!put(reading, word, weight))
+                return Result(false, "导入失败，本次写入已撤销");
+            sqlite3_changes(db.get()) ? ++inserted : ++skipped;
+        }
+    }
+    else
+    {
+        const auto word = StringValue(request, "word");
+        const auto old_key = japanese::DictionaryReading(StringValue(request, "oldCode"));
+        const auto old_word = StringValue(request, "oldWord");
+        if (code.empty() || word.empty() || !Validation::QuickPhraseFitsNamedPipe(word))
+            return Result(false, "请输入有效的日语读音和词语");
+        if (action != "create")
+        {
+            auto erase =
+                Prepare(db.get(),
+                        "UPDATE user_dictionary_operations SET operation='delete',weight=0,updated_at=unixepoch() "
+                        "WHERE dictionary='japanese' AND key=?1 AND value=?2 AND operation='upsert' "
+                        "AND user_inserted=1",
+                        error);
+            if (!erase || !BindText(erase.get(), 1, old_key.empty() ? code : old_key) ||
+                !BindText(erase.get(), 2, old_word.empty() ? word : old_word) ||
+                sqlite3_step(erase.get()) != SQLITE_DONE || sqlite3_changes(db.get()) != 1)
+                return Result(false, "原词条已更改或删除");
+        }
+        if (action != "delete" &&
+            (!put(code, word, (std::max)(0, IntValue(request, "weight", user_dictionary::JapaneseDefaultWeight))) ||
+             sqlite3_changes(db.get()) != 1))
+            return Result(false, "目标词条已存在或写入失败");
+    }
+    if (sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK)
+        return Result(false, "保存日语词库失败");
+    if (action == "import")
+        return SummarizeImport(inserted, skipped, failed, details);
+    NotifyImeServerClearDictCache();
+    return Result(true, "日语词库已更新");
+}
+
 // 批量删除：每一条都走目标词库自己的删除路径（日志、内置词不能删之类的规则都在那里），
 // 只把 action 换成 delete 再按原请求分发一遍。
 json::object DeleteMany(const json::object &request)
@@ -2867,6 +3002,8 @@ json::object HandleRequest(const json::object &request)
     }
     if (action == "deleteMany")
         return DeleteMany(request);
+    if (dictionary == "japanese" && action != "export")
+        return HandleJapanese(request);
     if (action == "query" && StringValue(request, "scope") == "user")
         return QueryUserEntries(dictionary, request);
     // 其他输入法的词库都是拼音词库，只导入全拼用户词库。

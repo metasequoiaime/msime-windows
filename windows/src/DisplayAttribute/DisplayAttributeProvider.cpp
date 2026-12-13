@@ -65,6 +65,12 @@ STDAPI CMetasequoiaIME::GetDisplayAttributeInfo(__RPC__in REFGUID guidInfo,
             return E_OUTOFMEMORY;
         }
     }
+    else if (IsEqualGUID(guidInfo, Global::MetasequoiaIMEGuidDisplayAttributeJapanesePending))
+    {
+        *ppInfo = new (std::nothrow) CDisplayAttributeInfoJapanesePending();
+        if (*ppInfo == nullptr)
+            return E_OUTOFMEMORY;
+    }
     else
     {
         return E_INVALIDARG;

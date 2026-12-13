@@ -40,7 +40,7 @@ class CCompositionProcessorEngine
     }
 
     BOOL IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR *pwch, BOOL fComposing, CANDIDATE_MODE candidateMode,
-                          BOOL hasCandidateWithWildcard, _Out_opt_ _KEYSTROKE_STATE *pKeyState);
+                          BOOL hasCandidateWithWildcard, UINT modifiers, _Out_opt_ _KEYSTROKE_STATE *pKeyState);
     BOOL IsVirtualKeyNeedForFreshComposition(UINT uCode, _In_reads_(1) WCHAR *pwch,
                                              _Out_opt_ _KEYSTROKE_STATE *pKeyState);
 

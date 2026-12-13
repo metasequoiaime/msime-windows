@@ -22,6 +22,7 @@
 #include "FanyLog.h"
 #include "Ipc.h"
 #include "../../../engine/contracts/voice_insert_receipt.h"
+#include "../../../engine/contracts/temporary_japanese_input.h"
 #include "../../../engine/contracts/zhuyin_key_policy.h"
 #include "CommonUtils.h"
 #include "Global/FanyDefines.h"
@@ -909,8 +910,12 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         {
             if (SUCCEEDED(pDocMgrFocus->GetTop(&pContext)) && pContext)
             {
+                // The Japanese function keys carry the entire conversion, including any
+                // selected prefix. Insert it verbatim without punctuation processing.
+                const bool scriptCommit =
+                    FanyImeTemporaryJapanese::IsScriptKey(code) && !request.prefetchedText.empty();
                 const bool useDirectPunctuationSession =
-                    pIME->_candidateMode == CANDIDATE_NONE && !pIME->_IsComposing();
+                    !scriptCommit && pIME->_candidateMode == CANDIDATE_NONE && !pIME->_IsComposing();
                 if (useDirectPunctuationSession)
                 {
                     pIME->_RequestDirectPunctuationEditSession(pContext, code, wch, request.requestId,
@@ -923,7 +928,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 {
                     _KEYSTROKE_STATE KeystrokeState;
                     KeystrokeState.Category = CATEGORY_COMPOSING;
-                    KeystrokeState.Function = FUNCTION_PUNCTUATION;
+                    KeystrokeState.Function = scriptCommit ? FUNCTION_INSERT_TEXT : FUNCTION_PUNCTUATION;
                     // No prefetched text and a highlighted candidate is exactly
                     // the condition under which the session reads the commit
                     // reply itself, so this is also the only case where it can
@@ -1112,9 +1117,9 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             pIME->_CompleteDeferredKeyReplay(request.deferredReplayToken);
             break;
         }
-        if (code >= 'A' && code <= 'Z')
+        if (code >= 'A' && code <= 'Z' && wch < 0x80)
         {
-            // A letter only takes this path as the paging helpcode trigger, and the Server answers it with
+            // A Latin letter only takes this path as the paging helpcode trigger, and the Server answers it with
             // CompositionRestored alone. Anything else means the two sides no longer agree on the composition:
             // never commit it as text, resync instead.
             pIME->_FailDeferredKey(request.deferredReplayToken, DeferredKeyFailureReason::HostEditRejected);

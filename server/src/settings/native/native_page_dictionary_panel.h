@@ -3,6 +3,7 @@
 #include "settings/native/native_settings_pages.h"
 
 #include <array>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
@@ -240,9 +241,6 @@ class DictTableScroll : public msimeui::Visual
 // `.dict-export-row`: 16px label, 导出 button (min-width 68px), divider on top.
 VisualPtr MakeExportRow(const std::wstring &label, std::function<void()> onExport, float minHeight, bool topBorder);
 
-// Reads a dictionary file like readDictionaryFile(): UTF-8 / UTF-16 BOMs, strict UTF-8,
-// then GB18030. Empty optional when the user cancelled; throws nothing.
-std::optional<std::wstring> PickAndReadTextFile(HWND owner, bool allowYaml, bool &readFailed);
 // Saves `content` as UTF-8 with a BOM, like the page's download. False when cancelled or failed.
 bool SaveTextFile(HWND owner, const std::wstring &filename, const std::string &content);
 
@@ -311,6 +309,27 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
         std::string dictionary;
         std::string sourceId;
     };
+    // 一次导入可能选了多个文件，但同一时刻只有一个请求在飞：批次状态住在面板里，
+    // 响应只认 requestId，跨请求的累加需要一个活得比单个请求长的容器。
+    struct ImportBatch
+    {
+        std::string action;     // import / importHans / importForeign
+        std::string dictionary; // 发起时抓的词库，切换词库后收尾仍按它判断
+        std::string format;     // importForeign 的格式 id
+        std::string name;       // importForeign 的名称；多文件时为空
+        std::vector<std::filesystem::path> files;
+        size_t unresolved = 0; // 选中了但取不到路径的项，开批时就记为失败文件
+        size_t next = 0;
+        std::string requestId; // 在飞的那个请求
+        size_t ok_files = 0;
+        size_t failed_files = 0;
+        size_t imported = 0;
+        size_t skipped = 0;
+        size_t failed_entries = 0;
+        std::vector<std::wstring> problems; // "<文件名>：<原因>"，最多 2 条
+        std::vector<std::wstring> created;  // importForeign 收尾要报的来源名
+        std::wstring message;               // 最近一个文件的响应原文：单文件时原样提示
+    };
 
     std::string Post(const std::string &action, Json data);
     void Query(size_t offset, bool fromInput);
@@ -325,6 +344,14 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
     void SyncSelection();
     void DeleteSelected();
     void OnResponse(const Json &message);
+    // 读了文件（BOM / UTF-8 / GB18030）并解码；读或解码失败置 readFailed 并返回空。
+    std::optional<std::wstring> ReadDictionaryFile(const std::filesystem::path &path, bool &readFailed);
+    // 从对话框结果开一批；一个文件都没选（取消）时什么都不做。
+    void StartImportBatch(std::string action, std::string dictionary, PickedFiles picked, std::string format,
+                          std::string name);
+    // 从 next 起提交第一个可提交的文件；没有就收尾。一次只在飞一个文件。
+    void AdvanceImport();
+    void FinishImport();
     void RenderRows();
     void SyncPager();
     std::wstring EmptyText() const;
@@ -341,6 +368,7 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
     std::string latestQueryId_;
     // 批量删除发出后、响应回来前按住按钮：再点一次会对同一批发第二个请求。
     std::string deletingRequestId_;
+    std::optional<ImportBatch> batch_;
     std::wstring lastQuery_;
     std::vector<Entry> rows_;
 
@@ -364,6 +392,7 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
     // Quick phrases only: 前缀匹配 / 精确匹配 inside the search box.
     std::shared_ptr<Dropdown> match_;
     std::shared_ptr<Label> hint_;
+    std::shared_ptr<Hideable> dictionaryHint_;
     std::shared_ptr<DictTableHeader> header_;
     std::shared_ptr<DictTableBody> body_;
     std::shared_ptr<DictTableScroll> scroll_;
