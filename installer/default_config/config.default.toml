@@ -437,6 +437,8 @@ enter_learns_english_word = true
 # 英文候选模式（Ctrl+Shift+E）下用空格、数字键或鼠标上屏英文候选后自动补一个空格；
 # 回车与标点上屏不补，数字开头或以撇号结尾的词也不补
 english_commit_with_space = true
+# 汉字与英文字母或数字相邻上屏时自动补一个半角空格，已有空格则不重复添加（默认关闭）
+chinese_ascii_spacing = false
 # 模糊音，全拼与双拼均生效；默认全部关闭，升级用户零行为变化
 # 总开关：关闭时所有规则不生效，已选规则保留，便于临时停用后恢复
 fuzzy_pinyin = false

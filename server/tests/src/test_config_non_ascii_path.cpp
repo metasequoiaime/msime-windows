@@ -1647,6 +1647,51 @@ TEST_CASE(shipped_template_carries_smart_punctuation_conversion_keys)
     REQUIRE(!parsed["input"]["smart_punctuation_repeat_to_chinese"].value_or(true));
 }
 
+// 中英文数字间自动加空格：默认关（显式开启），模板缺键回落默认，逐键往返落盘，
+// 出厂模板（安装包分发的那份）必须携带这个键，否则升级合并会静默丢弃用户改过的值。
+TEST_CASE(chinese_ascii_spacing_default_round_trip_and_template)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-中英文加空格测试-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+        InitImeConfig();
+        REQUIRE(!GetConfiguredChineseAsciiSpacing());
+
+        SeedTemplate(data_dir);
+        InitImeConfig();
+        REQUIRE(!GetConfiguredChineseAsciiSpacing());
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredChineseAsciiSpacing());
+
+        REQUIRE(SetConfiguredChineseAsciiSpacing(true));
+        REQUIRE(GetConfiguredChineseAsciiSpacing());
+        InitImeConfig();
+        REQUIRE(GetConfiguredChineseAsciiSpacing());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("chinese_ascii_spacing = true") != std::string::npos);
+
+        REQUIRE(SetConfiguredChineseAsciiSpacing(false));
+        REQUIRE(!GetConfiguredChineseAsciiSpacing());
+    }
+
+    fs::remove_all(unique_root, ec);
+
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto parsed = toml::parse(installed);
+    REQUIRE(!parsed["input"]["chinese_ascii_spacing"].value_or(true));
+}
+
 // 顿号自定义：\ 和 / 默认都出顿号，至少留一个（setter 拒绝关掉最后一个，手改成两个都关时按默认读），
 // 往返落盘，出厂模板带着两个键。
 TEST_CASE(enumeration_comma_keys_default_and_keep_at_least_one)

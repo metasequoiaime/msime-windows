@@ -406,6 +406,21 @@ bool SetConfiguredEnglishCommitWithSpace(bool enabled)
     return true;
 }
 
+bool GetConfiguredChineseAsciiSpacing()
+{
+    return g_chinese_ascii_spacing;
+}
+
+bool SetConfiguredChineseAsciiSpacing(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "chinese_ascii_spacing", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_chinese_ascii_spacing = enabled;
+    return true;
+}
+
 const std::string &GetConfiguredShuangpinPreeditMode()
 {
     return g_shuangpin_preedit_mode;

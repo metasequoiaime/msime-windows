@@ -2309,6 +2309,9 @@ VisualPtr BuildTranslationPage(PageContext &context)
                             L"英文候选模式（Ctrl+Shift+E）下用空格、数字键或鼠标上屏英文单词后自动补一个空格；"
                             L"回车与标点上屏不补",
                             Toggle(context, "input.english_commit_with_space")));
+    page.AddSection(MakeRow(L"中英文数字间自动加空格",
+                            L"上屏文字里的汉字与英文字母或数字相邻时自动补一个半角空格，已有空格则不重复添加",
+                            Toggle(context, "input.chinese_ascii_spacing")));
 
     context.OnConfig([s, state, model]() {
         (void)state;

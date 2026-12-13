@@ -414,7 +414,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             const FanyImeIpc::ChosenText prefix_chosen = CreatingWordChosenText();
             const std::string committed_text = FanyImeIpc::CommitTextAfterCreatingWordPrefix(
                 prefix_chosen, curChosen, IsRadicalCandidateListActive(), FirstSpellingOfText);
-            Global::candidate_ui.selected_text = string_to_wstring(committed_text);
+            std::string display_text = committed_text;
             // 英文候选模式：空格、数字键、鼠标上屏的英文词后面补一个空格，接着就能打下一个词。
             // 回车（原文上屏）和标点（带标点上屏）不经过这里，不受影响。
             if (g_english_input_mode && GetConfiguredEnglishCommitWithSpace() &&
@@ -423,8 +423,19 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                  curWordItem.source == CandidateSource::Generated) &&
                 prefix_chosen.word.empty() && EnglishIme::ShouldAppendCommitSpace(committed_text))
             {
-                Global::candidate_ui.selected_text += L' ';
+                display_text.push_back(' ');
             }
+            // chinese_ascii_spacing：英文词与紧挨着的汉字之间补空格。只处理英文词与
+            // 生成的英文文本，快捷短语/表情/日期等整段照用户定义原样上屏；但显示文字
+            // 仍记下来，后面一段汉字上屏时不拿更早一段的类别误判相邻。
+            if ((curWordItem.source == CandidateSource::EnglishDictionary ||
+                 curWordItem.source == CandidateSource::Generated) &&
+                curWordItem.scheme != SchemeType::JapaneseRomaji && curWordItem.scheme != SchemeType::Zhuyin)
+            {
+                display_text = SpacingAdjustedCommitText(display_text);
+            }
+            RememberCommittedDisplayText(display_text);
+            Global::candidate_ui.selected_text = string_to_wstring(display_text);
             // 整句候选走的是这条提前返回的捷径，到不了下面 creating_word 的收尾逻辑，
             // 因此造好的词必须在这里落库，否则前缀 + 整句只上屏、学不到。没有前缀时
             // 整句自己就是要落库的那条词：它在词库里没有行，下面的调频改不到它。
@@ -743,6 +754,20 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         if (!isNeedCreateWord && !was_creating_word)
         {
             EnqueueRememberOrForgetSelectedTraditionalVariant(variant_choice_scope, curWordItem);
+        }
+
+        // chinese_ascii_spacing：这一段真正上屏时（不在造词途中，造词帧的 selected_text
+        // 是管道载荷不能动）才按上一段上屏文字补空格，并把本段显示文字记下来给下一段。
+        // 日语与注音候选不处理：它们的汉字是日文汉字/繁体词库原样，补空格语义不同。
+        if (!isNeedCreateWord)
+        {
+            std::string display_text = wstring_to_string(Global::candidate_ui.selected_text);
+            if (!japanese_candidate && curWordItem.scheme != SchemeType::Zhuyin)
+            {
+                display_text = SpacingAdjustedCommitText(display_text);
+            }
+            RememberCommittedDisplayText(display_text);
+            Global::candidate_ui.selected_text = string_to_wstring(display_text);
         }
 
         if (isNeedUpdateWeight)

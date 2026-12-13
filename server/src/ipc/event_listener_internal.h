@@ -194,6 +194,11 @@ FanyImeIpc::VariantChoiceScope CurrentVariantChoiceScope(const WordItem &item);
 // 每个按键包到达时调用：记下它是否来自密码 / PIN 输入框，并在宿主或焦点会话变化时清空 AI 上下文。
 void NoteAiContextKeySource(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field);
 void AppendAiContext(const std::string &committed_word);
+// 一段要上屏的显示文字按 input.chinese_ascii_spacing 补空格（开关关或密码框时原样返回），
+// 参照本焦点会话最近一次上屏的文字判断跨段相邻。开关关时也要调用 RememberCommittedDisplayText
+// 记下显示文字，这样中途开开关时前文类别已就位。
+std::string SpacingAdjustedCommitText(const std::string &display_text);
+void RememberCommittedDisplayText(const std::string &display_text);
 // current_output_text 是造词前缀的输出文字（creating_word.prefix_text），原样放进管道。
 std::wstring BuildCreateWordPipePayload(const std::string &remaining_raw_input_with_cases,
                                         const std::string &current_output_text);

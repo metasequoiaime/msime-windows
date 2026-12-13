@@ -414,6 +414,9 @@ bool GetConfiguredEnterLearnsEnglishWord();
 bool SetConfiguredEnterLearnsEnglishWord(bool enabled);
 bool GetConfiguredEnglishCommitWithSpace();
 bool SetConfiguredEnglishCommitWithSpace(bool enabled);
+// 汉字与 ASCII 英文字母/数字相邻上屏时补半角空格（input.chinese_ascii_spacing）。
+bool GetConfiguredChineseAsciiSpacing();
+bool SetConfiguredChineseAsciiSpacing(bool enabled);
 // 五笔 z 键角色："off" | "wildcard"。混输已拆成独立开关，这里只剩通配两态。
 const std::string &GetConfiguredWubiZMode();
 bool SetConfiguredWubiZMode(const std::string &mode);
