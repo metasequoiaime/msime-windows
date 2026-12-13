@@ -1566,12 +1566,7 @@ void DictionaryPanel::Import(const std::string &action)
     const bool allowYaml = kind_ == Kind::Dictionary && action == "import";
     const wchar_t *filterName = allowYaml ? L"词库文件 (*.txt;*.yaml;*.yml)" : L"文本文件 (*.txt)";
     const wchar_t *filterPattern = allowYaml ? L"*.txt;*.yaml;*.yml" : L"*.txt";
-    std::vector<std::filesystem::path> files;
-    for (const std::wstring &path : context_.host.PickFiles(L"选择词库文件", filterName, filterPattern))
-        files.emplace_back(path);
-    if (files.empty())
-        return;
-    StartImportBatch(action, target, std::move(files), {}, {});
+    StartImportBatch(action, target, context_.host.PickFiles(L"选择词库文件", filterName, filterPattern), {}, {});
 }
 
 void DictionaryPanel::ImportForeign(const std::string &format, const std::string &name)
@@ -1584,29 +1579,39 @@ void DictionaryPanel::ImportForeign(const std::string &format, const std::string
         context_.host.ShowToast(L"正在导入词库，请稍候", true);
         return;
     }
-    std::vector<std::filesystem::path> files;
-    for (const std::wstring &path :
-         context_.host.PickFiles(std::wstring(L"选择") + info->label, info->filterName, info->filterPattern))
-        files.emplace_back(path);
-    if (files.empty())
-        return;
+    PickedFiles picked =
+        context_.host.PickFiles(std::wstring(L"选择") + info->label, info->filterName, info->filterPattern);
     // 一次选了多个文件时「这一个来源叫什么」没有答案：每个文件各用自己的文件名，丢掉输入框里的名称。
-    const std::string target = files.size() > 1 ? std::string{} : name;
-    StartImportBatch("importForeign", "quanpin", std::move(files), format, target);
+    const std::string target = picked.paths.size() + picked.unresolved > 1 ? std::string{} : name;
+    StartImportBatch("importForeign", "quanpin", std::move(picked), format, target);
 }
 
-void DictionaryPanel::StartImportBatch(std::string action, std::string dictionary,
-                                       std::vector<std::filesystem::path> files, std::string format, std::string name)
+void DictionaryPanel::StartImportBatch(std::string action, std::string dictionary, PickedFiles picked,
+                                       std::string format, std::string name)
 {
+    if (picked.paths.empty() && picked.unresolved == 0)
+        return;
     ImportBatch batch;
     batch.action = std::move(action);
     batch.dictionary = std::move(dictionary);
-    batch.files = std::move(files);
+    for (const std::wstring &path : picked.paths)
+        batch.files.emplace_back(path);
     batch.format = std::move(format);
     batch.name = std::move(name);
-    batch_ = std::move(batch);
+    // 取不到路径的项在开批时就记成失败文件：它们不发请求，但收尾汇总要算上，不能悄悄少几个。
+    batch.unresolved = picked.unresolved;
+    if (batch.unresolved > 0)
+    {
+        batch.failed_files = batch.unresolved;
+        batch.message = L"无法取得所选文件的路径";
+        batch.problems.push_back(std::to_wstring(batch.unresolved) + L" 个所选项无法取得文件路径");
+    }
     // 大词库要读、解析、逐条校验写库，几十万条得十几秒，先告诉用户在做了；整批只弹这一次。
-    context_.host.ShowToast(L"正在导入词库，请稍候", true);
+    // 单选的 import/importHans 改动前没有这句，结果紧跟着就到，照旧不弹。
+    const bool announce = batch.action == "importForeign" || batch.files.size() + batch.unresolved > 1;
+    batch_ = std::move(batch);
+    if (announce)
+        context_.host.ShowToast(L"正在导入词库，请稍候", true);
     AdvanceImport();
 }
 
@@ -1660,7 +1665,8 @@ void DictionaryPanel::FinishImport()
 {
     if (!batch_)
         return;
-    const size_t files = batch_->files.size();
+    // 用户选中的项数：取不到路径的也算，否则汇总里的文件数对不上用户刚选的。
+    const size_t files = batch_->files.size() + batch_->unresolved;
     const auto described = [this]() {
         std::wstring joined;
         for (size_t i = 0; i < batch_->problems.size(); ++i)
@@ -1670,6 +1676,15 @@ void DictionaryPanel::FinishImport()
             joined += batch_->problems[i];
         }
         return joined;
+    };
+    // 进了库的那些文件的条目数：部分文件失败时也要说，否则文件内的坏行让 toast 变红却不提一句。
+    const auto counted = [this]() {
+        std::wstring counts = L"共导入 " + std::to_wstring(batch_->imported) + L" 条";
+        if (batch_->skipped > 0)
+            counts += L"，跳过 " + std::to_wstring(batch_->skipped) + L" 条";
+        if (batch_->failed_entries > 0)
+            counts += L"，失败 " + std::to_wstring(batch_->failed_entries) + L" 条";
+        return counts;
     };
     std::wstring text;
     // 单选时服务端文案就是最完整的说明（含「第 N 条」，失败时也是），原样用它：
@@ -1681,16 +1696,10 @@ void DictionaryPanel::FinishImport()
     else if (batch_->ok_files == 0)
         text = std::to_wstring(files) + L" 个文件导入失败：" + described();
     else if (batch_->failed_files > 0)
-        text = std::to_wstring(files) + L" 个文件中有 " + std::to_wstring(batch_->ok_files) + L" 个导入完成，" +
-               std::to_wstring(batch_->failed_files) + L" 个文件失败：" + described();
+        text = std::to_wstring(files) + L" 个文件中有 " + std::to_wstring(batch_->ok_files) + L" 个导入完成（" +
+               counted() + L"），" + std::to_wstring(batch_->failed_files) + L" 个文件失败：" + described();
     else
-    {
-        text = std::to_wstring(files) + L" 个文件导入完成，共导入 " + std::to_wstring(batch_->imported) + L" 条";
-        if (batch_->skipped > 0)
-            text += L"，跳过 " + std::to_wstring(batch_->skipped) + L" 条";
-        if (batch_->failed_entries > 0)
-            text += L"，失败 " + std::to_wstring(batch_->failed_entries) + L" 条";
-    }
+        text = std::to_wstring(files) + L" 个文件导入完成，" + counted();
     if (files > 1 && batch_->action == "importForeign" && !batch_->created.empty())
     {
         text += L"，新建词库：";

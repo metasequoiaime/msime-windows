@@ -36,14 +36,14 @@ class StubHost : public HostServices
         return &window_;
     }
     // 壳对话框在测试里起不来：按测试排好的顺序交出一组路径，排空了就是用户取消了对话框。
-    std::vector<std::wstring> PickFiles(const std::wstring &title, const wchar_t *filterName,
-                                        const wchar_t *filterPattern) override
+    native_settings::PickedFiles PickFiles(const std::wstring &title, const wchar_t *filterName,
+                                           const wchar_t *filterPattern) override
     {
         picked_titles.push_back(title);
         filters.emplace_back(filterName ? filterName : L"", filterPattern ? filterPattern : L"");
         if (picked.empty())
             return {};
-        std::vector<std::wstring> files = std::move(picked.front());
+        native_settings::PickedFiles files = std::move(picked.front());
         picked.erase(picked.begin());
         return files;
     }
@@ -76,7 +76,7 @@ class StubHost : public HostServices
     std::vector<std::pair<std::wstring, bool>> toasts;
     std::vector<std::wstring> confirmations;
     // 每次 PickFiles 交出的文件组，按点击顺序消费；消费完的空组等于取消。
-    std::vector<std::vector<std::wstring>> picked;
+    std::vector<native_settings::PickedFiles> picked;
     std::vector<std::wstring> picked_titles;
     std::vector<std::pair<std::wstring, std::wstring>> filters;
     // 真实宿主弹框等用户点确认；这里直接给答案。
@@ -135,14 +135,16 @@ class PanelHarness
     }
 
     // 下一次点导入时宿主「选中」这组文件；不排队就是用户关掉了对话框。
-    void QueuePick(std::vector<std::filesystem::path> files)
+    // unresolved：对话框里选中了、却取不到文件系统路径的项数。
+    void QueuePick(std::vector<std::filesystem::path> files, size_t unresolved = 0)
     {
-        std::vector<std::wstring> group;
+        native_settings::PickedFiles group;
         for (const std::filesystem::path &path : files)
         {
-            group.push_back(path.wstring());
+            group.paths.push_back(path.wstring());
             importFiles_.push_back(path);
         }
+        group.unresolved = unresolved;
         host_.picked.push_back(std::move(group));
     }
 
@@ -1198,4 +1200,77 @@ TEST_CASE(QuickImportFailureKeepsTheEditDialog)
     harness.Panel().Import("import");
     harness.Respond(harness.Queries().back(), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
     REQUIRE_EQ(harness.Host().modalCloses, size_t{1});
+}
+
+// 单选一个文件做普通导入时与改动前一致：不先弹「正在导入」，只弹服务端那句结果。
+TEST_CASE(SingleFileImportShowsOnlyTheResultToast)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick({harness.WriteImportFile(L"a.txt", "词甲 100\n")});
+    harness.Click(harness.FindButton(L"批量导入"));
+    REQUIRE(harness.Host().toasts.empty());
+
+    harness.Respond(harness.Queries().back(),
+                    Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}, {"message", "成功导入 1 条"}});
+    REQUIRE_EQ(harness.Host().toasts.size(), size_t{1});
+    REQUIRE_EQ(harness.Host().toasts.back().first, std::wstring(L"成功导入 1 条"));
+
+    // 单选读不出来的文件：只有「读取文件失败」一句，前面不闪一条「正在导入」。
+    PanelHarness unreadable(DictionaryPanel::Kind::Dictionary);
+    unreadable.Build();
+    unreadable.Show();
+    unreadable.QueuePick({test::TempRoot() / L"msime-import-missing-file.txt"});
+    unreadable.Click(unreadable.FindButton(L"批量导入"));
+    REQUIRE_EQ(unreadable.Host().toasts.size(), size_t{1});
+    REQUIRE_EQ(unreadable.Host().toasts.back().first, std::wstring(L"读取文件失败"));
+}
+
+// 对话框里选中了、却取不到文件系统路径的项不能悄悄消失：它们算进文件数和失败数。
+TEST_CASE(UnresolvedPickedItemsCountAsFailedFiles)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick({harness.WriteImportFile(L"a.txt", "词甲 100\n")}, 1);
+    harness.Click(harness.FindButton(L"批量导入"));
+    harness.Respond(harness.Queries().back(), Json{{"ok", true}, {"inserted", 1}, {"skipped", 0}, {"failed", 0}});
+
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"2 个文件中有 1 个导入完成") != std::wstring::npos);
+    REQUIRE(summary.find(L"1 个所选项无法取得文件路径") != std::wstring::npos);
+    REQUIRE(!harness.Host().toasts.back().second);
+
+    // 只选了一个、它又取不到路径：不发请求，直接告诉用户，而不是像取消对话框一样什么都不说。
+    PanelHarness only(DictionaryPanel::Kind::Dictionary);
+    only.Build();
+    only.Show();
+    const size_t before = only.Queries().size();
+    only.QueuePick({}, 1);
+    only.Click(only.FindButton(L"批量导入"));
+    REQUIRE_EQ(only.Queries().size(), before);
+    REQUIRE_EQ(only.Host().toasts.size(), size_t{1});
+    REQUIRE_EQ(only.Host().toasts.back().first, std::wstring(L"无法取得所选文件的路径"));
+    REQUIRE(!only.Host().toasts.back().second);
+}
+
+// 部分文件失败时，进了库的文件的条目数也要报：文件里的坏行让 toast 变红，得说出来是哪几条。
+TEST_CASE(PartialBatchFailureStillReportsEntryCounts)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+
+    harness.QueuePick({harness.WriteImportFile(L"a.txt", "词甲 100\n"), harness.WriteImportFile(L"b.txt", "")});
+    harness.Click(harness.FindButton(L"批量导入"));
+    harness.Respond(harness.Queries().back(), Json{{"ok", true}, {"inserted", 100}, {"skipped", 3}, {"failed", 2}});
+
+    const std::wstring summary = harness.Host().toasts.back().first;
+    REQUIRE(summary.find(L"2 个文件中有 1 个导入完成") != std::wstring::npos);
+    REQUIRE(summary.find(L"共导入 100 条，跳过 3 条，失败 2 条") != std::wstring::npos);
+    REQUIRE(summary.find(L"b.txt：文件内容为空") != std::wstring::npos);
+    REQUIRE(!harness.Host().toasts.back().second);
 }

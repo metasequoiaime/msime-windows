@@ -318,6 +318,7 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
         std::string format;     // importForeign 的格式 id
         std::string name;       // importForeign 的名称；多文件时为空
         std::vector<std::filesystem::path> files;
+        size_t unresolved = 0; // 选中了但取不到路径的项，开批时就记为失败文件
         size_t next = 0;
         std::string requestId; // 在飞的那个请求
         size_t ok_files = 0;
@@ -345,8 +346,9 @@ class DictionaryPanel : public std::enable_shared_from_this<DictionaryPanel>
     void OnResponse(const Json &message);
     // 读了文件（BOM / UTF-8 / GB18030）并解码；读或解码失败置 readFailed 并返回空。
     std::optional<std::wstring> ReadDictionaryFile(const std::filesystem::path &path, bool &readFailed);
-    void StartImportBatch(std::string action, std::string dictionary, std::vector<std::filesystem::path> files,
-                          std::string format, std::string name);
+    // 从对话框结果开一批；一个文件都没选（取消）时什么都不做。
+    void StartImportBatch(std::string action, std::string dictionary, PickedFiles picked, std::string format,
+                          std::string name);
     // 从 next 起提交第一个可提交的文件；没有就收尾。一次只在飞一个文件。
     void AdvanceImport();
     void FinishImport();

@@ -2211,10 +2211,9 @@ class SettingsWindowImpl : public HostServices
         return window_.get();
     }
 
-    std::vector<std::wstring> PickFiles(const std::wstring &title, const wchar_t *filterName,
-                                        const wchar_t *filterPattern) override
+    PickedFiles PickFiles(const std::wstring &title, const wchar_t *filterName, const wchar_t *filterPattern) override
     {
-        std::vector<std::wstring> files;
+        PickedFiles files;
         ComPtr<IFileOpenDialog> dialog;
         if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
             return files;
@@ -2237,16 +2236,18 @@ class SettingsWindowImpl : public HostServices
         DWORD count = 0;
         if (FAILED(items->GetCount(&count)))
             return files;
-        files.reserve(count);
+        files.paths.reserve(count);
         for (DWORD i = 0; i < count; ++i)
         {
+            // 取不到路径的项记个数交给页面：它们是用户选中的，汇总里得说出来。
             ComPtr<IShellItem> item;
-            if (FAILED(items->GetItemAt(i, &item)))
-                continue;
             PWSTR path = nullptr;
-            if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+            if (FAILED(items->GetItemAt(i, &item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+            {
+                ++files.unresolved;
                 continue;
-            files.emplace_back(path);
+            }
+            files.paths.emplace_back(path);
             CoTaskMemFree(path);
         }
         return files;
