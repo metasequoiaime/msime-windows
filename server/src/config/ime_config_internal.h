@@ -20,6 +20,14 @@
 
 namespace ime_config_detail
 {
+#ifdef MSIME_CONFIG_TEST_HOOKS
+// 模拟目录通知丢失，并把 30 秒摘要复核点提前到现在，测试不必真的等 30 秒。
+void SimulateMissedConfigNotificationForTesting();
+// 进程内累计整读 config.toml 的次数：轮询算摘要的次数、LoadImeConfig 读文件的次数。
+uint64_t ConfigHashReadsForTesting();
+uint64_t ConfigLoadReadsForTesting();
+#endif
+
 constexpr int kCandidateFontSizeMin = 12;
 constexpr int kCandidateFontSizeMax = 72;
 // 候选译文字号；0 表示自动（候选字号的 78%）。译文本来就比正文小，下限放宽到 8。
@@ -345,7 +353,9 @@ bool SetConfiguredAiAssistantProviderValue(std::string_view provider, std::strin
 // ime_config_services.cpp：按当前各段全局配置重建候选词翻译快照。改动 provider、腾讯云、
 // 阿里云、自定义翻译、小牛翻译或 AI 辅助服务商配置的地方，改完都要调一次。
 void PublishTranslationConfig();
-void RememberConfigWriteTime();
+// 本进程刚把 written_text 原样写进 config.toml 后调用：记下文件身份和这份内容的摘要，
+// 免得把自己的写入当成外部变更重载，也省掉一次整文件重读。
+void RememberConfigWriteTime(const std::string &written_text);
 // 记下 ai_providers.json 当前的修改时间。本进程自己保存注册表后调用，免得把自己的写入当成外部变更重载。
 void RememberProviderStoreWriteTime();
 
