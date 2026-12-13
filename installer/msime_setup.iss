@@ -605,15 +605,15 @@ begin
     DataDirPage.Values[0] := Chosen;
 end;
 
+#ifndef LightPackage
+#include "cloud_page.iss"
+#endif
+
 { 云候选是唯一一个装完就会联网的功能：输入过程中把当前拼写发给 Google 的 input-tools 服务。
   出厂默认开启，而安装器此前没有任何一屏提到过它，用户要读文档才会知道。这一页把它摆到安装
   过程里，选择写进首次生成的 config.toml。
 
   升级时跳过：那时 config.toml 已经属于用户，安装器不该替他重新决定。}
-#ifndef LightPackage
-#include "cloud_page.iss"
-#endif
-
 procedure InitializeWizard;
 begin
   { 词库、用户配置、皮肤和界面资源都在这个目录下，整包有几百 MB，

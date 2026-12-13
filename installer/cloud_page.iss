@@ -5,6 +5,9 @@ begin
   NetworkPage.Values[CloudCandidatesIndex] := not NetworkPage.Values[CloudCandidatesIndex];
 end;
 
+const
+  LB_GETITEMHEIGHT = $01A1;
+
 procedure CreateNetworkPage(AfterID: Integer);
 var
   Disclosure: TNewStaticText;
@@ -18,14 +21,19 @@ begin
   CloudCandidatesIndex := NetworkPage.Add('启用云候选');
   NetworkPage.Values[CloudCandidatesIndex] := True;
   NetworkPage.CheckListBox.Anchors := [akLeft, akTop, akRight];
-  NetworkPage.CheckListBox.Height := NetworkPage.CheckListBox.MinItemHeight + ScaleY(2);
+  { MinItemHeight 只是下限，实际行高还取决于字体与 DPI。按列表量出的行高，
+    再加上边框（Height - ClientHeight）定高，避免高 DPI 下这一行被裁掉。 }
+  NetworkPage.CheckListBox.Height :=
+    SendMessage(NetworkPage.CheckListBox.Handle, LB_GETITEMHEIGHT, 0, 0) +
+    NetworkPage.CheckListBox.Height - NetworkPage.CheckListBox.ClientHeight;
 
   Disclosure := TNewStaticText.Create(NetworkPage);
   Disclosure.Parent := NetworkPage.Surface;
   Disclosure.AutoSize := False;
   Disclosure.WordWrap := True;
   Disclosure.ShowAccelChar := False;
-  Disclosure.Left := ScaleX(18);
+  { 18 是复选框加间距的宽度，相对列表左边缘缩进，让说明大致对齐勾选项文字。 }
+  Disclosure.Left := NetworkPage.CheckListBox.Left + ScaleX(18);
   Disclosure.Top := NetworkPage.CheckListBox.Top + NetworkPage.CheckListBox.Height;
   Disclosure.Width := NetworkPage.SurfaceWidth - Disclosure.Left;
   Disclosure.Caption := '输入过程中把当前正在输入的拼写通过 HTTPS 发送给 Google 的 input-tools 服务' +
@@ -33,4 +41,7 @@ begin
   Disclosure.AdjustHeight;
   Disclosure.Anchors := [akLeft, akTop, akRight];
   Disclosure.OnClick := @CloudDisclosureClick;
+  { 快速连点时第二下是 WM_LBUTTONDBLCLK，只触发 OnDblClick 不触发 OnClick，
+    两个都接上，连点两下才会切换两次。 }
+  Disclosure.OnDblClick := @CloudDisclosureClick;
 end;
