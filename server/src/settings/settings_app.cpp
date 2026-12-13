@@ -2149,7 +2149,21 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 object["dictionary"] = data.at("dictionary");
                 object["protocolVersion"] = metasequoia::webview::Version;
                 if (!metasequoia::webview::Validate(response, "server"))
-                    throw std::runtime_error("Invalid dictionary response");
+                {
+                    // 每个请求都必须有回执：词库面板的批量导入按 requestId 等回执推进下一个文件，
+                    // 这里丢掉响应会让面板一直停在「正在导入」，之后的导入全被挡住。
+                    // 换成一份只带必填字段的失败回执，它不依赖处理结果，必然通过校验。
+                    response = json::object{{"type", "dictionaryResponse"},
+                                            {"requestId", data.at("requestId")},
+                                            {"action", data.at("action")},
+                                            {"dictionary", data.at("dictionary")},
+                                            {"ok", false},
+                                            {"message", "词库操作失败，请重试"},
+                                            {"rows", json::array{}},
+                                            {"protocolVersion", metasequoia::webview::Version}};
+                    if (!metasequoia::webview::Validate(response, "server"))
+                        throw std::runtime_error("Invalid dictionary response");
+                }
                 auto message = string_to_wstring(json::serialize(response));
                 return [message = std::move(message)] { PostToPage(message); };
             });

@@ -608,6 +608,17 @@ bool InsertChineseWord(sqlite3 *db, const quanpin::Segments &segments, const std
     return true;
 }
 
+// 面板拿这三个数汇总整批（一次导入一个文件）：inserted/skipped 是条数，failed 必须是条目失败数，
+// 面板才能把「有词条没进去」的文件判成部分失败而不只是布尔。所有导入路径（含快捷短语）都要带上，
+// 字段集合也不在成功与「没有可导入的词条」两种响应之间变脸。
+json::object WithImportCounts(json::object result, int inserted, int skipped, int failed)
+{
+    result["inserted"] = inserted;
+    result["skipped"] = skipped;
+    result["failed"] = failed;
+    return result;
+}
+
 // 拼音带码、纯汉字、英文、五笔四条导入路径此前各存一份逐字相同的 40 行汇总块。
 // 收口到这里，避免加「纯汉字导入五笔」时变成第四份副本。
 // ImportQuickPhrase 刻意留在外面：它那份副本不调 NotifyImeServerClearDictCache，
@@ -615,7 +626,7 @@ bool InsertChineseWord(sqlite3 *db, const quanpin::Segments &segments, const std
 json::object SummarizeImport(int inserted, int skipped, int failed, const std::vector<std::string> &error_details)
 {
     if (inserted == 0 && skipped == 0 && failed == 0)
-        return Result(false, "文件中没有可导入的词条");
+        return WithImportCounts(Result(false, "文件中没有可导入的词条"), 0, 0, 0);
 
     std::string message;
     if (inserted > 0)
@@ -646,7 +657,7 @@ json::object SummarizeImport(int inserted, int skipped, int failed, const std::v
     }
     if (inserted > 0)
         NotifyImeServerClearDictCache();
-    return Result(inserted > 0 || (failed == 0 && skipped > 0), message);
+    return WithImportCounts(Result(inserted > 0 || (failed == 0 && skipped > 0), message), inserted, skipped, failed);
 }
 
 // 一次性把 wubi86 的单字行读进内存。wubi86 只有 UNIQUE(key,value) 与
@@ -2642,7 +2653,7 @@ json::object ImportQuickPhrase(const json::object &request)
     sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr);
 
     if (inserted == 0 && skipped == 0 && failed == 0)
-        return Result(false, "文件中没有可导入的词条");
+        return WithImportCounts(Result(false, "文件中没有可导入的词条"), 0, 0, 0);
     std::string message;
     if (inserted > 0)
         message += "成功导入 " + std::to_string(inserted) + " 条";
@@ -2670,7 +2681,7 @@ json::object ImportQuickPhrase(const json::object &request)
                 message += "等";
         }
     }
-    return Result(inserted > 0 || (failed == 0 && skipped > 0), message);
+    return WithImportCounts(Result(inserted > 0 || (failed == 0 && skipped > 0), message), inserted, skipped, failed);
 }
 
 json::object HandleQuickPhrase(const json::object &request)
