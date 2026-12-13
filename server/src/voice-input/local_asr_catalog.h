@@ -89,8 +89,8 @@ inline const RemoteFile &RuntimeArchive()
     return archive;
 }
 
-// 压缩包内 DLL 所在目录（解压时整段剥掉）。
-inline constexpr char kRuntimeArchiveLibDirectory[] = "sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib/lib";
+// 运行库压缩包的顶层目录（成员必须都在它下面）。包里的 lib/ 在落盘时剥掉。
+inline constexpr char kRuntimeArchiveRoot[] = "sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib";
 
 // 解压后逐个钉死：Server 加载前再按这里校验一遍，数据目录里的 DLL 被换掉就拒绝加载。
 // 顺序即加载顺序：先载依赖，sherpa-onnx-c-api.dll 的导入表就直接解析到这里载入的 onnxruntime。

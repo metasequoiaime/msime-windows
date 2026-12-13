@@ -700,6 +700,20 @@ std::wstring FormatVModeWorkerPayload()
     return std::wstring(1, FanyImeVModeInput::PayloadFromTrigger(trigger));
 }
 
+// 日期时间模式只在全拼、双拼、五笔里开放，和 Shift+T 的触发条件一致；日语模式下方案是 JapaneseRomaji，
+// 自然落到关。方案与开关在这里合成一个布尔，TSF 只收这一位，不把方案名传过去。
+bool IsDateTimeModeActive()
+{
+    const SchemeType scheme = GetConfiguredActiveInputScheme();
+    return g_date_time_mode_enabled &&
+           (scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin || scheme == SchemeType::Wubi);
+}
+
+std::wstring FormatDateTimeModeWorkerPayload()
+{
+    return IsDateTimeModeActive() ? L"1" : L"0";
+}
+
 bool GetConfiguredClipboardHistoryEnabled()
 {
     return g_clipboard_history_enabled;

@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <unordered_map>
 
 namespace japanese
 {
@@ -33,15 +34,20 @@ namespace japanese
 class JapaneseMatrixSearch
 {
   public:
-    static constexpr size_t kMaxNodeARow = 8;
+    static constexpr size_t kMaxNodeARow = 12;
     static constexpr size_t kMaxLemmaMora = 16;
 
     explicit JapaneseMatrixSearch(const JapaneseSentenceDecoder &decoder);
 
     std::vector<SentenceCandidate> Search(std::string_view romaji, size_t limit = 16) const;
     std::vector<SentenceCandidate> SearchConverted(const RomajiConversion &conversion, size_t limit = 16) const;
+    // Request continuations only for an open input segment. At a complete kana
+    // boundary these are terminal-auxiliary projections, comparable in cost to
+    // the literal paths; with pending romaji they consume the unfinished onset.
     std::vector<SentenceCandidate> SearchReading(const std::string &reading, const std::string &pending,
-                                                 size_t limit = 16) const;
+                                                 size_t limit = 16,
+                                                 std::unordered_map<size_t, std::string> *best_prefixes = nullptr,
+                                                 std::vector<SentenceCandidate> *continuations = nullptr) const;
 
   private:
     const JapaneseSentenceDecoder &decoder_;

@@ -435,7 +435,7 @@ bool IsRadicalCompositionActive(const std::string &raw)
     return FanyImeIpc::IsRadicalComposition(g_radical_mode_triggered, raw);
 }
 
-// T 后面是小写唤醒词，或者以数字开头的指定日期时间（形状见 engine/contracts/date_time_input.h）。后者
+// T 后面是小写唤醒词，或者以数字、/ 或 : 开头的指定日期时间（形状见 engine/contracts/date_time_input.h）。后者
 // 不再看其余字符：字母键照常进输入串，T2024a 仍算 T 模式，只是没有候选。
 bool IsDateTimeCompositionActive(const std::string &raw)
 {
@@ -1016,10 +1016,15 @@ FanyImeTemporaryJapanese::Policy TemporaryJapanesePolicy()
     // Keep the underlying Chinese scheme available to TSF's queued language-cycle projection.
     const auto scheme = GetConfiguredInputScheme();
     const bool allowed =
-        GetConfiguredRModeEnabled() && (scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin);
+        GetConfiguredRModeEnabled() &&
+        (GetActiveInputMode() == "japanese" || scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin);
     std::lock_guard lock(g_status_snapshot_mutex);
     return static_cast<FanyImeTemporaryJapanese::Policy>(
         (allowed ? FanyImeTemporaryJapanese::Allowed : 0) |
+        FanyImeTemporaryJapanese::InlineStyleBits(GetConfiguredJapanesePreeditStyle(false)) |
+        (GetConfiguredJapaneseSchema() == "jis_kana"
+             ? FanyImeTemporaryJapanese::JisKana
+             : (GetConfiguredJapaneseEditByKana() ? FanyImeTemporaryJapanese::EditByKana : 0)) |
         (g_latest_english_input_mode ? FanyImeTemporaryJapanese::EnglishCandidates : 0));
 }
 
@@ -1102,7 +1107,9 @@ std::wstring BuildUiLessPagePayload(const std::wstring &preedit)
 bool SendUiLessCompositionToClient(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id)
 {
     std::wstring preedit;
-    if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
+    if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin ||
+        (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Raw && g_r_mode_triggered &&
+         g_inputSession && g_inputSession->current_scheme_type() == SchemeType::Quanpin))
     {
         preedit = GetTsfPreedit();
     }

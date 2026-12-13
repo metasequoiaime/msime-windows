@@ -5,7 +5,8 @@ ProviderRegistry::ProviderRegistry(const ShuangpinProfile &shuangpin_profile, me
     : pinyin_provider_(shuangpin_profile, paths),
       wubi_provider_(metasequoia::path_to_utf8(paths.dictionary(metasequoia::assets::main_dictionary)), paths),
       japanese_provider_(metasequoia::path_to_utf8(paths.dictionary(metasequoia::assets::main_dictionary)),
-                         metasequoia::path_to_utf8(paths.resource(metasequoia::assets::japanese_model))),
+                         metasequoia::path_to_utf8(paths.resource(metasequoia::assets::japanese_model)),
+                         metasequoia::path_to_utf8(paths.user(metasequoia::assets::user_journal))),
       zhuyin_provider_(metasequoia::path_to_utf8(paths.resource(metasequoia::zhuyin::kDefaultFilename)))
 {
 }

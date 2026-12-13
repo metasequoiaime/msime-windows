@@ -253,6 +253,11 @@ void CandidatePresenter::ApplySkin()
                 << GetConfiguredCandidateWindowPreeditFontSize() << '|' << GetConfiguredCandidateWindowLayout() << '|'
                 << GetConfiguredCandidateTextColor() << '|' << GetConfiguredCandidateWindowPreeditStyle();
     fingerprint << '|' << GetConfiguredCandidateEnglishFont() << '|' << GetConfiguredCandidateWindowFitContent();
+    // 译文字体只在候选词翻译开着时生效，开关本身也要进指纹。
+    const bool translationFontActive =
+        GetConfiguredCandidateTranslationsEnabled() || GetConfiguredEnglishCandidateTranslationsEnabled();
+    fingerprint << '|' << translationFontActive << '|' << GetConfiguredCandidateTranslationFont().size() << ':'
+                << GetConfiguredCandidateTranslationFont() << '|' << GetConfiguredCandidateTranslationFontSize();
     // 卷轴展开网格的列数上限跟每页候选数走。
     fingerprint << '|' << GetConfiguredCandidatePageSize();
     // 同一个外部皮肤的 skin.toml 或图片改了，只有强制重载能看出来；带上重载代数让 D2D 也重读 manifest。
@@ -286,6 +291,13 @@ void CandidatePresenter::ApplySkin()
     };
     for (const auto &font : GetConfiguredCandidateFallbackFontFamilies())
         settings.fallbackFontFamilies.push_back(string_to_wstring(font));
+    if (translationFontActive)
+    {
+        if (!GetConfiguredCandidateTranslationFont().empty())
+            settings.translationFontFamily =
+                string_to_wstring(ResolveSystemFontFamilyForCss(GetConfiguredCandidateTranslationFont()));
+        settings.translationFontSize = static_cast<float>(GetConfiguredCandidateTranslationFontSize());
+    }
     settings.textColor = GetConfiguredCandidateTextColor();
     settings.preeditHidden = GetConfiguredCandidateWindowPreeditStyle() == "empty";
     settings.fitContent = GetConfiguredCandidateWindowFitContent();
@@ -1054,10 +1066,11 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         animationClockRunning_ = true;
     }
     std::wstring preedit;
+    japanese::PreeditRange confirmed;
     size_t caretIndex = 0;
     if (GetConfiguredCandidateWindowPreeditStyle() != "empty")
     {
-        preedit = GetPreeditWithCaretMarker();
+        preedit = GetPreeditWithCaretMarker(&confirmed);
         const size_t marker = preedit.find(L'\uE000');
         if (marker != std::wstring::npos)
         {
@@ -1070,6 +1083,7 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         }
     }
     impl_->preedit->SetText(preedit);
+    impl_->preedit->SetUnderlineRange(confirmed.start, confirmed.length);
     if (preedit.empty() && GetConfiguredCandidateWindowPreeditStyle() == "empty")
     {
         impl_->preedit->ClearCaret();

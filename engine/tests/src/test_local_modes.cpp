@@ -84,7 +84,8 @@ void require_words(const std::vector<WordItem> &actual, const std::array<const c
 int run_test()
 {
     const LocalDateTime now = sample_time();
-    const std::array<const char *, 17> expected_dates = {
+    // 周数（date:iso_week）排在日期组末尾，rq 的候选从 17 条变成 18 条，这是有意的。
+    const std::array<const char *, 18> expected_dates = {
         "2026年8月9日",
         "2026-08-09",
         "2026/08/09",
@@ -102,6 +103,7 @@ int run_test()
         "二〇二六年八月九日",
         "贰零贰陆年捌月零玖日",
         "丙午年六月二十七日",
+        "2026年第32周 星期日",
     };
     for (const char *keyword : std::array<const char *, 3>{"rq", "riqi", "date"})
     {
@@ -153,7 +155,7 @@ int run_test()
             "Date/time query limit or unknown-keyword handling was incorrect.");
 
     // 指定的日期：星期按那一天算，不带此刻的时分。
-    const std::array<const char *, 15> expected_christmas = {
+    const std::array<const char *, 16> expected_christmas = {
         "2024年12月25日",
         "2024-12-25",
         "2024/12/25",
@@ -169,6 +171,7 @@ int run_test()
         "二〇二四年十二月二十五日",
         "贰零贰肆年壹贰月贰伍日",
         "甲辰年十一月二十五日",
+        "2024年第52周 星期三",
     };
     for (const char *input : std::array<const char *, 2>{"20241225", "2024/12/25"})
     {

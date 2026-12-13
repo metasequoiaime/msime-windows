@@ -86,9 +86,9 @@ std::shared_ptr<IInputSession> CreateInputSessionFromConfig()
     throw std::runtime_error("Unsupported effective input session backend: " + backend);
 }
 
-std::shared_ptr<IInputSession> CreateTemporaryJapaneseInputSession()
+std::shared_ptr<IInputSession> CreateTemporaryInputSession(SchemeType scheme)
 {
-    return std::make_shared<EngineInputSession>(SchemeType::JapaneseRomaji);
+    return std::make_shared<EngineInputSession>(scheme);
 }
 
 std::string DescribeConfiguredInputSessionBackendFromConfig()

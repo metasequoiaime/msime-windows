@@ -27,6 +27,7 @@ bool IsDictionaryCandidateLookupShortcut(UINT code, UINT modifiers);
 // Lets DR Dict's popup take the foreground from this (foreground) host before the Server asks
 // it to open: the Server is not the foreground process when the chord is pressed.
 void AllowDictionaryPopupForeground();
+bool IsJapaneseModeToggle(UINT code, UINT modifiers);
 bool IsCharacterSetInputModeToggle(UINT code, UINT modifiers);
 bool IsTrilingualCycleEnabled();
 void PostOwnerMessageWithSyncFallback(HWND window, UINT message, WPARAM wParam = 0, LPARAM lParam = 0);

@@ -244,6 +244,28 @@ TEST_CASE(horizontal_candidate_translation_uses_a_second_line)
     REQUIRE_NEAR(list.MeasureInLayout({1000.0f, 1000.0f}).height, plain.height);
 }
 
+TEST_CASE(candidate_translation_font_size_overrides_the_derived_size)
+{
+    CandidateList list(28.0f);
+    list.SetOrientation(CandidateList::Orientation::Horizontal);
+    list.SetItems({{L"1", L"candidate", L"", L"word"}});
+    const SizeF derived = list.MeasureInLayout({1000.0f, 1000.0f});
+
+    CandidateList::Appearance appearance;
+    appearance.itemHeight = 28.0f;
+    appearance.translationFontSize = 24.0f;
+    list.SetAppearance(appearance);
+    const SizeF larger = list.MeasureInLayout({1000.0f, 1000.0f});
+    REQUIRE_NEAR(larger.height, derived.height + (24.0f - 16.0f * 0.78f) * 1.25f);
+
+    // A wider translation font changes the measured width, so each family keeps its own metrics.
+    list.SetItems({{L"1", L"c", L"", L"a translation wider than the candidate"}});
+    const float defaultFamilyWidth = list.MeasureInLayout({1000.0f, 1000.0f}).width;
+    appearance.translationFontFamily = L"Courier New";
+    list.SetAppearance(appearance);
+    REQUIRE(list.MeasureInLayout({1000.0f, 1000.0f}).width != defaultFamilyWidth);
+}
+
 TEST_CASE(horizontal_candidate_translation_keeps_the_row_bottom_padding_below_it)
 {
     // 行高里的底部内边距挪到翻译下面，而不是夹在候选与翻译之间；挪动不应让整行变高。

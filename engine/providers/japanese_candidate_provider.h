@@ -11,7 +11,8 @@
 class JapaneseCandidateProvider : public ICandidateProvider
 {
   public:
-    explicit JapaneseCandidateProvider(std::string db_path = {}, std::string model_path = {});
+    explicit JapaneseCandidateProvider(std::string db_path = {}, std::string model_path = {},
+                                       std::string journal_path = {});
     ~JapaneseCandidateProvider() override;
 
     JapaneseCandidateProvider(const JapaneseCandidateProvider &) = delete;
@@ -28,11 +29,13 @@ class JapaneseCandidateProvider : public ICandidateProvider
     int cache_dynamic_candidate_for_request(const QueryRequest &, const std::string &, CandidateSource) override;
 
   private:
+    std::vector<WordItem> query_segment(const QueryRequest &request, bool closed);
     bool ensure_query_statement();
     void close_database();
 
     std::string db_path_;
     std::string model_path_;
+    std::string journal_path_;
     sqlite3 *db_ = nullptr;
     sqlite3_stmt *query_statement_ = nullptr;
     std::shared_ptr<const japanese::JapaneseSentenceDecoder> sentence_decoder_;

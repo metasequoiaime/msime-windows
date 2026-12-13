@@ -44,6 +44,7 @@ set(METASEQUOIA_IME_ENGINE_SOURCES
     direct_helpcode/spelling_graph.cpp
     english/english_dictionary.cpp
     english/english_spelling.cpp
+    japanese/japanese_completion.cpp
     japanese/japanese_matrix_search.cpp
     japanese/japanese_sentence_decoder.cpp
     japanese/romaji_converter.cpp
@@ -366,6 +367,9 @@ if(BUILD_TESTING)
         add_executable(bench_key_latency_diag tests/src/bench_key_latency_diag.cpp)
         target_link_libraries(bench_key_latency_diag PRIVATE MetasequoiaIme::Engine)
     endif()
+
+    add_executable(eval_japanese_candidates EXCLUDE_FROM_ALL tests/src/eval_japanese_candidates.cpp)
+    target_link_libraries(eval_japanese_candidates PRIVATE MetasequoiaIme::Engine)
 
     # Sentence-level segmentation evaluation (tests/data/quanpin_sentence_cases.tsv); run by hand, not by ctest.
     add_executable(eval_quanpin_sentence tests/src/eval_quanpin_sentence.cpp)

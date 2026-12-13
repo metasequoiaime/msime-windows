@@ -645,6 +645,8 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
     appearance.fontSize = fontSize;
     appearance.labelFontSize = fontSize * tokens.labelScale;
     appearance.annotationFontSize = fontSize;
+    appearance.translationFontFamily = settings.translationFontFamily;
+    appearance.translationFontSize = settings.translationFontSize;
     appearance.contentPadLeft = tokens.itemPadLeft;
     appearance.contentPadRight = tokens.itemPadRight;
     // itemExtraHeight 上下各半：横排翻译换到第二行时从下半段内边距上方开始，内边距留在翻译下面。

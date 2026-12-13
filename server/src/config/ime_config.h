@@ -6,6 +6,7 @@
 #include "engine/core/scheme_type.h"
 #include "engine/shuangpin/shuangpin_profile.h"
 #include "engine/contracts/input_state_shortcuts.h"
+#include "engine/contracts/japanese_preedit_style.h"
 #include <toml++/toml.h>
 #include <filesystem>
 #include <map>
@@ -118,6 +119,7 @@ struct AiAssistantConfig
                                               {"ollama", ""},
                                               {"custom", ""}};
     int candidate_limit = 3;
+    std::string candidate_position = "page_end";
     // DeepSeek reasoning effort: disabled | low | high | max. Other providers ignore it.
     std::string thinking = "disabled";
     // response_format 策略：auto | force | off，见 ChatCompletions::JsonMode。AI 联想与候选词
@@ -237,6 +239,7 @@ struct FrequencyAdjustmentConfig
     // 五笔候选单独的调频方式，取值同 mode，默认关闭：五笔靠固定码序盲打，选一次就挪位置会打乱记忆。
     // trigger_count 与 linear_step 两边共用。
     std::string wubi_mode = "disabled";
+    std::string japanese_mode = "promote";
     int trigger_count = 1;
     int linear_step = 1;
 };
@@ -293,6 +296,11 @@ int GetConfiguredCandidateFontSize();
 bool SetConfiguredCandidateFontSize(int font_size);
 int GetConfiguredCandidateWindowPreeditFontSize();
 bool SetConfiguredCandidateWindowPreeditFontSize(int font_size);
+// 候选译文（含音标）的字体与字号。字体为空跟随候选窗主字体；字号 0 为自动（候选字号的 78%）。
+const std::string &GetConfiguredCandidateTranslationFont();
+bool SetConfiguredCandidateTranslationFont(const std::string &font);
+int GetConfiguredCandidateTranslationFontSize();
+bool SetConfiguredCandidateTranslationFontSize(int font_size);
 bool GetConfiguredDiagnosticLogEnabled();
 bool SetConfiguredDiagnosticLogEnabled(bool enabled);
 bool GetConfiguredTsfDiagnosticLogEnabled();
@@ -324,11 +332,17 @@ bool SetConfiguredTrilingualCycleEnabled(bool enabled);
 // Runtime language during cycling; the saved preference remains GetConfiguredInputMode().
 const std::string &GetActiveInputMode();
 // Changes memory only. The key handler applies the session and publishes in request order.
-bool SetActiveInputMode(const std::string &mode);
+bool SetActiveInputMode(const std::string &mode, bool direct_shortcut = false);
 const std::string &GetConfiguredJapaneseSchema();
 bool SetConfiguredJapaneseSchema(const std::string &schema);
+bool GetConfiguredJapaneseEditByKana();
+bool SetConfiguredJapaneseEditByKana(bool enabled);
+japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window);
+bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value);
 const std::string &GetConfiguredCharacterSet();
 bool SetConfiguredCharacterSet(const std::string &character_set);
+bool GetConfiguredJapaneseShortcutEnabled();
+bool SetConfiguredJapaneseShortcutEnabled(bool enabled);
 bool GetConfiguredCharacterSetShortcutEnabled();
 bool SetConfiguredCharacterSetShortcutEnabled(bool enabled);
 // Shift+Enter commits the converted spelling under the Shuangpin scheme. Turning it off
@@ -705,6 +719,11 @@ bool SetConfiguredVModeEnabled(bool enabled);
 // VModeChanged 的载荷："0" 关着或不是全拼/双拼/五笔，"1" 双拼或五笔（只认大写 V），
 // "2" 全拼（V、v 都认）。
 std::wstring FormatVModeWorkerPayload();
+// 日期时间模式此刻是否开着：开关开着，且当前方案是全拼、双拼或五笔（日语模式不算）。Server 判断指定日期时间的
+// 编码键与发给 TSF 的 DateTimeModeChanged 都用它，两边不会分叉。
+bool IsDateTimeModeActive();
+// DateTimeModeChanged 的载荷：IsDateTimeModeActive() 为真时是 "1"，否则 "0"。
+std::wstring FormatDateTimeModeWorkerPayload();
 bool GetConfiguredClipboardHistoryEnabled();
 bool SetConfiguredClipboardHistoryEnabled(bool enabled);
 bool GetConfiguredLanguageBarEnabled();

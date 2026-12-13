@@ -1,10 +1,16 @@
 #include "tests/includes/test_framework.h"
+#include "tests/includes/test_utf8_path.h"
+#include "config/ime_config.h"
 #include "engine/local_modes/date_time_query.h"
+#include "ipc/date_time_input_key.h"
 #include "mixed/date_time_candidates.h"
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
+#include <system_error>
 
 namespace
 {
@@ -33,7 +39,8 @@ TEST_CASE(date_time_query_accepts_all_date_wake_words)
     for (const char *keyword : std::array<const char *, 3>{"rq", "riqi", "date"})
     {
         const auto results = metasequoia::local_modes::query_date_time(keyword, &now);
-        const std::array<const char *, 17> expected = {
+        // 周数（date:iso_week）排在日期组末尾，rq 的候选从 17 条变成 18 条，这是有意的。
+        const std::array<const char *, 18> expected = {
             "2026年8月9日",
             "2026-08-09",
             "2026/08/09",
@@ -51,6 +58,7 @@ TEST_CASE(date_time_query_accepts_all_date_wake_words)
             "二〇二六年八月九日",
             "贰零贰陆年捌月零玖日",
             "丙午年六月二十七日",
+            "2026年第32周 星期日",
         };
         REQUIRE_EQ(results.size(), expected.size());
         for (size_t index = 0; index < expected.size(); ++index)
@@ -158,7 +166,8 @@ TEST_CASE(date_time_query_formats_a_specific_date_or_time)
 {
     const LocalDateTime now = SampleTime();
     const auto date = metasequoia::local_modes::query_date_time("20241225", &now);
-    REQUIRE_EQ(date.size(), static_cast<size_t>(15));
+    REQUIRE_EQ(date.size(), static_cast<size_t>(16));
+    REQUIRE_EQ(date[15].word, std::string("2024年第52周 星期三"));
     REQUIRE_EQ(date[0].word, std::string("2024年12月25日"));
     REQUIRE_EQ(date[9].word, std::string("2024年12月25日 星期三"));
     REQUIRE_EQ(date[0].pinyin, std::string("date:ymd_cn"));
@@ -173,8 +182,8 @@ TEST_CASE(date_time_query_formats_a_specific_date_or_time)
     const auto date_ids = metasequoia::local_modes::date_time_format_ids("rq");
     for (const auto &item : year_month)
         REQUIRE(std::find(date_ids.begin(), date_ids.end(), item.pinyin) != date_ids.end());
-    // 年月几种在唤醒词下给不出，rq 的候选不变。
-    REQUIRE_EQ(metasequoia::local_modes::query_date_time("rq", &now).size(), static_cast<size_t>(17));
+    // 年月几种在唤醒词下给不出；周数排在末尾，rq 的候选从 17 条变成 18 条，这是有意的。
+    REQUIRE_EQ(metasequoia::local_modes::query_date_time("rq", &now).size(), static_cast<size_t>(18));
 
     const auto time = metasequoia::local_modes::query_date_time("9:05", &now);
     REQUIRE_EQ(time[0].word, std::string("09:05"));
@@ -199,6 +208,152 @@ TEST_CASE(date_time_query_rejects_unknown_words_and_honors_limit)
     REQUIRE(metasequoia::local_modes::query_date_time("today", &now).empty());
     REQUIRE(metasequoia::local_modes::query_date_time("rq", &now, 0).empty());
     REQUIRE_EQ(metasequoia::local_modes::query_date_time("rq", &now, 3).size(), static_cast<size_t>(3));
+}
+
+// 周数按 ISO 8601：周一开始，含 1 月 4 日的那周是第 1 周，周年可能与日历年不同。只写年月、只写时间时不给。
+TEST_CASE(date_time_query_gives_iso_week_for_dates_and_wake_words_only)
+{
+    const LocalDateTime now = SampleTime();
+    const auto iso_week = [](const std::string &input, const LocalDateTime &at) {
+        for (const auto &item : metasequoia::local_modes::query_date_time(input, &at))
+        {
+            if (item.pinyin == "date:iso_week")
+                return item.word;
+        }
+        return std::string();
+    };
+    REQUIRE_EQ(iso_week("20261202", now), std::string("2026年第49周 星期三"));
+    REQUIRE_EQ(iso_week("20261231", now), std::string("2026年第53周 星期四"));
+    REQUIRE_EQ(iso_week("20270101", now), std::string("2026年第53周 星期五"));
+    REQUIRE_EQ(iso_week("20241230", now), std::string("2025年第1周 星期一"));
+    REQUIRE_EQ(iso_week("20041231", now), std::string("2004年第53周 星期五"));
+    REQUIRE_EQ(iso_week("rq", now), std::string("2026年第32周 星期日"));
+    REQUIRE(iso_week("2024/12", now).empty());
+    REQUIRE(iso_week("9:05", now).empty());
+    REQUIRE(iso_week("2024122514:30", now).empty());
+}
+
+// 省略写法：留空的年、月取今天的值（今天是 2026 年 8 月），留空的时、分、秒取 0；取值不对或没写完都不出候选。
+TEST_CASE(date_time_query_takes_today_for_omitted_year_month_and_zero_for_omitted_time)
+{
+    const LocalDateTime now = SampleTime();
+    const auto first = [&now](const char *input) {
+        const auto results = metasequoia::local_modes::query_date_time(input, &now);
+        return results.empty() ? std::string() : results.front().word;
+    };
+    REQUIRE_EQ(first("/12/25"), std::string("2026年12月25日"));
+    REQUIRE_EQ(first("2024//25"), std::string("2024年8月25日"));
+    REQUIRE_EQ(first("//25"), std::string("2026年8月25日"));
+    REQUIRE_EQ(first("/12"), std::string("2026年12月"));
+    REQUIRE_EQ(first(":30"), std::string("00:30"));
+    REQUIRE_EQ(first(":30:15"), std::string("00:30:15"));
+    REQUIRE_EQ(first("14::05"), std::string("14:00:05"));
+    REQUIRE_EQ(first("::05"), std::string("00:00:05"));
+    REQUIRE_EQ(first("2024122514::05"), std::string("2024-12-25 14:00:05"));
+    REQUIRE_EQ(metasequoia::local_modes::query_date_time("/12/25", &now).size(), static_cast<size_t>(16));
+    for (const char *input :
+         std::array<const char *, 9>{"12/", "14:", "//", "/", ":", "/25", "20241225:", "14::", "2024//"})
+    {
+        REQUIRE(first(input).empty());
+        REQUIRE(!metasequoia::local_modes::is_date_time_query(input, &now));
+    }
+}
+
+// 配置 setter 会落盘，所以把配置目录重定向到一次性目录；析构时还原环境变量并重算配置路径，不写开发机的用户配置。
+// 顺序同 test_collocation_model：环境变量先于 InitImeConfig() 还原，g_config_path 才能回到真实位置。
+class ScopedConfigDirectory
+{
+  public:
+    ScopedConfigDirectory()
+        : root_(test::TempRoot() / (L"msime-date-time-payload-" + std::to_wstring(GetCurrentProcessId())))
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(root_, ec);
+        std::filesystem::create_directories(root_, ec);
+        std::filesystem::copy_file(MSIME_DEFAULT_CONFIG_PATH, root_ / L"config.default.toml",
+                                   std::filesystem::copy_options::overwrite_existing, ec);
+        REQUIRE(!ec);
+        const wchar_t *previous = _wgetenv(L"METASEQUOIA_IME_CONFIG_DIR");
+        had_previous_ = previous != nullptr;
+        if (had_previous_)
+            previous_ = previous;
+        _wputenv_s(L"METASEQUOIA_IME_CONFIG_DIR", root_.wstring().c_str());
+        InitImeConfig();
+    }
+    ~ScopedConfigDirectory()
+    {
+        _wputenv_s(L"METASEQUOIA_IME_CONFIG_DIR", had_previous_ ? previous_.c_str() : L"");
+        InitImeConfig();
+        std::error_code ec;
+        std::filesystem::remove_all(root_, ec);
+    }
+
+    ScopedConfigDirectory(const ScopedConfigDirectory &) = delete;
+    ScopedConfigDirectory &operator=(const ScopedConfigDirectory &) = delete;
+
+  private:
+    std::filesystem::path root_;
+    std::wstring previous_;
+    bool had_previous_ = false;
+};
+
+// DateTimeModeChanged 的载荷是开关与方案合成的一位：全拼、双拼、五笔开着才是 "1"；关着、日语模式或其余方案都是 "0"。
+TEST_CASE(date_time_mode_worker_payload_follows_the_switch_and_the_scheme)
+{
+    ScopedConfigDirectory config_directory;
+    REQUIRE(SetConfiguredDateTimeModeEnabled(true));
+    REQUIRE(SetConfiguredInputScheme("quanpin"));
+    REQUIRE(FormatDateTimeModeWorkerPayload() == L"1");
+    REQUIRE(SetConfiguredInputScheme("shuangpin"));
+    REQUIRE(FormatDateTimeModeWorkerPayload() == L"1");
+    REQUIRE(SetConfiguredInputScheme("wubi"));
+    REQUIRE(FormatDateTimeModeWorkerPayload() == L"1");
+    REQUIRE(SetConfiguredTrilingualCycleEnabled(true));
+    REQUIRE(SetActiveInputMode("japanese"));
+    REQUIRE(FormatDateTimeModeWorkerPayload() == L"0");
+    REQUIRE(SetActiveInputMode("chinese"));
+    REQUIRE(FormatDateTimeModeWorkerPayload() == L"1");
+    REQUIRE(SetConfiguredDateTimeModeEnabled(false));
+    REQUIRE(FormatDateTimeModeWorkerPayload() == L"0");
+    REQUIRE(SetConfiguredInputScheme("quanpin"));
+    REQUIRE(FormatDateTimeModeWorkerPayload() == L"0");
+}
+
+// 编码键的开关从配置读，调用方只给输入串、光标和字符。关着时开头的 / 和 : 与中间留空的段都不收，和改前一样；
+// 开着时收。数字只看形状，不受开关影响。
+TEST_CASE(date_time_input_key_reads_the_switch_for_leading_slash_and_empty_middle)
+{
+    ScopedConfigDirectory config_directory;
+    REQUIRE(SetConfiguredInputScheme("quanpin"));
+    REQUIRE(SetConfiguredDateTimeModeEnabled(false));
+    REQUIRE(!IsDateTimeInputCharAt("T", 1, L'/'));
+    REQUIRE(!IsDateTimeInputCharAt("T", 1, L':'));
+    REQUIRE(!IsDateTimeInputCharAt("T14:", 4, L':'));
+    REQUIRE(!IsDateTimeInputCharAt("T2024/", 6, L'/'));
+    REQUIRE(!IsDateTimeInputCharAt("T2024122514:", 12, L':'));
+    REQUIRE(IsDateTimeInputCharAt("T2024", 5, L'/'));
+    REQUIRE(IsDateTimeInputCharAt("T2024/", 6, L'1'));
+    REQUIRE(SetConfiguredDateTimeModeEnabled(true));
+    REQUIRE(IsDateTimeInputCharAt("T", 1, L'/'));
+    REQUIRE(IsDateTimeInputCharAt("T", 1, L':'));
+    REQUIRE(IsDateTimeInputCharAt("T14:", 4, L':'));
+    REQUIRE(IsDateTimeInputCharAt("T2024/", 6, L'/'));
+    REQUIRE(IsDateTimeInputCharAt("T2024122514:", 12, L':'));
+    REQUIRE(!IsDateTimeInputCharAt("T", 1, L'a'));
+}
+
+// 日语模式下方案不在全拼、双拼、五笔里，开关开着也不收开头的 / 和 :，切回中文后又收。
+TEST_CASE(date_time_input_key_is_off_for_leading_slash_in_japanese_mode)
+{
+    ScopedConfigDirectory config_directory;
+    REQUIRE(SetConfiguredInputScheme("wubi"));
+    REQUIRE(SetConfiguredDateTimeModeEnabled(true));
+    REQUIRE(SetConfiguredTrilingualCycleEnabled(true));
+    REQUIRE(SetActiveInputMode("japanese"));
+    REQUIRE(!IsDateTimeInputCharAt("T", 1, L'/'));
+    REQUIRE(!IsDateTimeInputCharAt("T", 1, L':'));
+    REQUIRE(SetActiveInputMode("chinese"));
+    REQUIRE(IsDateTimeInputCharAt("T", 1, L'/'));
 }
 
 TEST_CASE(date_time_query_formats_combined_date_and_time_words)

@@ -12,7 +12,7 @@ std::string InputSession::editing_text() const
 {
     if (dedicated_english_mode_)
         return dedicated_english_preedit_;
-    if (local_input_mode_ == LocalInputMode::TemporaryJapanese)
+    if (IsTemporaryRMode(local_input_mode_))
         return "R" + engine_.get_request().raw_input_with_cases;
     if (local_input_mode_ != LocalInputMode::None)
         return local_preedit_;
@@ -235,7 +235,8 @@ KeyResult InputSession::insert_at_caret(char character)
             break;
         case LocalInputMode::DateTime:
             // 唤醒词不在中间插字；指定的日期时间按与 TSF、Server 同一条形状规则收数字、/ 和 :。
-            accepted = FanyImeDateTimeInput::AcceptsAt(text.data(), text.size(), caret, character);
+            // 只有进了日期时间模式才会走到这里，模式开着，所以开头的 / 和 : 也收。
+            accepted = FanyImeDateTimeInput::AcceptsAt(text.data(), text.size(), caret, character, true);
             break;
         case LocalInputMode::None:
             accepted = lower || (upper && ((scheme() == SchemeType::Quanpin && quanpin_helpcode_enabled_) ||
@@ -263,6 +264,7 @@ KeyResult InputSession::insert_at_caret(char character)
             break;
         case LocalInputMode::Emoji:
         case LocalInputMode::Kaomoji:
+        case LocalInputMode::TemporaryChinese:
         case LocalInputMode::TemporaryJapanese:
             accepted = accepted || character == '\'';
             break;
@@ -286,21 +288,21 @@ KeyResult InputSession::replace_editing_text(std::string text, std::size_t caret
         dedicated_english_preedit_ = std::move(text);
         update_dedicated_english_candidates();
     }
-    else if (local_input_mode_ != LocalInputMode::None && local_input_mode_ != LocalInputMode::TemporaryJapanese)
+    else if (local_input_mode_ != LocalInputMode::None && !IsTemporaryRMode(local_input_mode_))
     {
         local_preedit_ = std::move(text);
         diagnostic = update_local_candidates();
     }
     else
     {
-        const auto payload = local_input_mode_ == LocalInputMode::TemporaryJapanese ? text.substr(1) : text;
+        const auto payload = IsTemporaryRMode(local_input_mode_) ? text.substr(1) : text;
         auto normalized = payload;
         std::transform(normalized.begin(), normalized.end(), normalized.begin(),
                        [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
         set_pinyin_sequence(normalized);
         set_pinyin_sequence_with_cases(payload);
         apply_pending_sequence();
-        if (local_input_mode_ == LocalInputMode::TemporaryJapanese)
+        if (IsTemporaryRMode(local_input_mode_))
         {
             local_preedit_ = "R" + engine_.get_preedit();
             local_candidates_ = engine_.get_candidates();

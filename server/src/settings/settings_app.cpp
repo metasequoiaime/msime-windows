@@ -428,7 +428,10 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
          {{"input",
            {{"mode", GetConfiguredInputMode()},
             {"schema", GetConfiguredInputSchemeName()},
+            {"japanese_edit_by_kana", GetConfiguredJapaneseEditByKana()},
             {"japanese_schema", GetConfiguredJapaneseSchema()},
+            {"japanese_inline_style", std::string(japanese::PreeditStyleName(GetConfiguredJapanesePreeditStyle(false)))},
+            {"japanese_candidate_style", std::string(japanese::PreeditStyleName(GetConfiguredJapanesePreeditStyle(true)))},
             {"character_set", GetConfiguredCharacterSet()},
             {"default_ime_mode", GetConfiguredDefaultImeMode()},
             {"ime_mode_scope", GetConfiguredImeModeScope()},
@@ -562,6 +565,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
            {{"switch_language_shift", GetConfiguredSwitchLanguageShiftEnabled()},
             {"switch_language_ctrl", GetConfiguredSwitchLanguageCtrlEnabled()},
             {"switch_language_ctrl_alt_space", GetConfiguredSwitchLanguageCtrlAltSpaceEnabled()},
+            {"toggle_japanese_ctrl_shift_r", GetConfiguredJapaneseShortcutEnabled()},
             {"toggle_character_set_ctrl_shift_f", GetConfiguredCharacterSetShortcutEnabled()},
             {"commit_pinyin_shift_enter", GetConfiguredPinyinCommitShortcutEnabled()},
             {"input_state_shortcuts", BuildInputStateShortcutMetadata()},
@@ -569,6 +573,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
           {"frequency_adjustment",
            {{"mode", frequency.mode},
             {"wubi_mode", frequency.wubi_mode},
+            {"japanese_mode", frequency.japanese_mode},
             {"trigger_count", frequency.trigger_count},
             {"linear_step", frequency.linear_step}}},
           {"utility",
@@ -637,6 +642,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"default_font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateDefaultFont())},
             {"font_size", GetConfiguredCandidateFontSize()},
             {"candidate_window_preedit_font_size", GetConfiguredCandidateWindowPreeditFontSize()},
+            {"translation_font", GetConfiguredCandidateTranslationFont()},
+            {"translation_font_size", GetConfiguredCandidateTranslationFontSize()},
             {"cand_text_color", GetConfiguredCandidateTextColor()},
             {"system_fonts", GetSystemFontFamilies()},
             {"external_candidate_skins", std::move(external_skins)},
@@ -723,6 +730,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"models", ai.models},
             {"providers", ProviderEntriesJson(ai)},
             {"candidate_limit", ai.candidate_limit},
+            {"candidate_position", ai.candidate_position},
             {"thinking", ai.thinking},
             {"json_mode", ai.json_mode},
             {"prompt", ai.prompt},
@@ -851,6 +859,11 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredInputMode(json::value_to<std::string>(data.at("value")));
     if (path == "input.schema")
         return SetConfiguredInputScheme(json::value_to<std::string>(data.at("value")));
+    if (path == "input.japanese_inline_style" || path == "input.japanese_candidate_style")
+        return SetConfiguredJapanesePreeditStyle(path == "input.japanese_candidate_style",
+                                                 json::value_to<std::string>(data.at("value")));
+    if (path == "input.japanese_edit_by_kana")
+        return SetConfiguredJapaneseEditByKana(json::value_to<bool>(data.at("value")));
     if (path == "input.japanese_schema")
         return SetConfiguredJapaneseSchema(json::value_to<std::string>(data.at("value")));
     if (path == "input.character_set")
@@ -966,6 +979,10 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCandidateFontSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.candidate_window_preedit_font_size")
         return SetConfiguredCandidateWindowPreeditFontSize(static_cast<int>(data.at("value").as_int64()));
+    if (path == "appearance.translation_font")
+        return SetConfiguredCandidateTranslationFont(json::value_to<std::string>(data.at("value")));
+    if (path == "appearance.translation_font_size")
+        return SetConfiguredCandidateTranslationFontSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.cand_text_color")
         return SetConfiguredCandidateTextColor(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.theme_mode")
@@ -1141,6 +1158,8 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredSwitchLanguageCtrlEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.switch_language_ctrl_alt_space")
         return SetConfiguredSwitchLanguageCtrlAltSpaceEnabled(json::value_to<bool>(data.at("value")));
+    if (path == "keybindings.toggle_japanese_ctrl_shift_r")
+        return SetConfiguredJapaneseShortcutEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.toggle_character_set_ctrl_shift_f")
         return SetConfiguredCharacterSetShortcutEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.commit_pinyin_shift_enter")
@@ -2130,7 +2149,21 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 object["dictionary"] = data.at("dictionary");
                 object["protocolVersion"] = metasequoia::webview::Version;
                 if (!metasequoia::webview::Validate(response, "server"))
-                    throw std::runtime_error("Invalid dictionary response");
+                {
+                    // 每个请求都必须有回执：词库面板的批量导入按 requestId 等回执推进下一个文件，
+                    // 这里丢掉响应会让面板一直停在「正在导入」，之后的导入全被挡住。
+                    // 换成一份只带必填字段的失败回执，它不依赖处理结果，必然通过校验。
+                    response = json::object{{"type", "dictionaryResponse"},
+                                            {"requestId", data.at("requestId")},
+                                            {"action", data.at("action")},
+                                            {"dictionary", data.at("dictionary")},
+                                            {"ok", false},
+                                            {"message", "词库操作失败，请重试"},
+                                            {"rows", json::array{}},
+                                            {"protocolVersion", metasequoia::webview::Version}};
+                    if (!metasequoia::webview::Validate(response, "server"))
+                        throw std::runtime_error("Invalid dictionary response");
+                }
                 auto message = string_to_wstring(json::serialize(response));
                 return [message = std::move(message)] { PostToPage(message); };
             });

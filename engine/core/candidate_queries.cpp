@@ -91,6 +91,7 @@ local_modes::LocalQueryResult CandidateQueries::local(LocalInputMode mode, const
                                  std::make_move_iterator(completions.end()));
         return result;
     }
+    case LocalInputMode::TemporaryChinese:
     case LocalInputMode::TemporaryJapanese:
         result.candidates = engine_candidates;
         return result;
