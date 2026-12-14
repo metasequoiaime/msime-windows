@@ -4,6 +4,7 @@
 #include "EditSession.h"
 #include "MetasequoiaIME.h"
 #include "CandidateListUIPresenter.h"
+#include "CandidateUiLessPolicy.h"
 #include "CompositionProcessorEngine.h"
 #include "MetasequoiaIMEBaseStructure.h"
 #include <debugapi.h>
@@ -645,6 +646,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
     std::wstring uiLessPreedit;
     FanyImeUiLessPage::Payload uiLessPage;
     bool gotUiLessComposition = false;
+    bool gotUiLessPage = false;
 
     /* 一般来说，readingStrings 数组中只有一个元素，这个元素就是当前输入的拼音 */
 
@@ -666,6 +668,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
             }
             uiLessPreedit = uiLessPage.preedit;
             gotUiLessComposition = true;
+            gotUiLessPage = true;
         }
         else if (receivedData->msg_type == Global::DataFromServerMsgType::Preedit)
         {
@@ -837,22 +840,30 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
     if ((candidateList.Count()))
     {
         hr = _CreateAndStartCandidate(pCompositionProcessorEngine, ec, pContext);
-        if (SUCCEEDED(hr))
+        if (SUCCEEDED(hr) && _pCandidateListUIPresenter)
         {
-            if (gotUiLessComposition && _pCandidateListUIPresenter)
+            const bool imeDrawsElement = _pCandidateListUIPresenter->_IsShowMode() != FALSE;
+            switch (CandidateUiLessPolicy::ResolveWorkerCandidateAction(imeDrawsElement, gotUiLessPage))
             {
-                _pCandidateListUIPresenter->_ApplyUiLessPayload(uiLessPage);
-            }
-            if (!gotUiLessComposition)
-            {
+            case CandidateUiLessPolicy::WorkerCandidateAction::RefreshImeWindow:
                 _pCandidateListUIPresenter->_ClearList();
+                _pCandidateListUIPresenter->_SetText(&candidateList, TRUE);
+                break;
+            case CandidateUiLessPolicy::WorkerCandidateAction::ApplyUiLessPayload:
+                // A refusal means a newer page already arrived through the worker push; keep that one.
+                if (_pCandidateListUIPresenter->_ApplyUiLessPayload(uiLessPage))
+                {
+                    _pCandidateListUIPresenter->_NotifyUiLessHost();
+                }
+                break;
+            case CandidateUiLessPolicy::WorkerCandidateAction::DeferToWorkerPush:
+                break;
             }
-            _pCandidateListUIPresenter->_SetText(&candidateList, TRUE);
         }
     }
     else if (_pCandidateListUIPresenter)
     {
-        if (gotUiLessComposition)
+        if (gotUiLessPage)
         {
             // A refusal means a newer page already arrived through the worker push; keep that one.
             if (_pCandidateListUIPresenter->_ApplyUiLessPayload(uiLessPage))
@@ -860,7 +871,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
                 _pCandidateListUIPresenter->_NotifyUiLessHost();
             }
         }
-        else
+        else if (_pCandidateListUIPresenter->_IsShowMode())
         {
             _pCandidateListUIPresenter->_ClearList();
         }

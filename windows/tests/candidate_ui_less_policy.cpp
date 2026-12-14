@@ -53,5 +53,30 @@ int main()
         return 9;
     }
 
+    // Normal hosts always refresh the IME-owned candidate window from the worker,
+    // regardless of whether a synchronous UI-less payload exists.
+    if (ResolveWorkerCandidateAction(true, false) != WorkerCandidateAction::RefreshImeWindow)
+    {
+        return 10;
+    }
+    if (ResolveWorkerCandidateAction(true, true) != WorkerCandidateAction::RefreshImeWindow)
+    {
+        return 11;
+    }
+
+    // UI-less hosts apply a synchronous UiLessComposition payload when present.
+    if (ResolveWorkerCandidateAction(false, true) != WorkerCandidateAction::ApplyUiLessPayload)
+    {
+        return 12;
+    }
+
+    // UI-less hosts with no synchronous page (NeedToCreateWord, CompositionRestored,
+    // or first-key BeginUIElement discovery) must defer to the worker push instead
+    // of clearing the presenter and emitting an empty UpdateUIElement.
+    if (ResolveWorkerCandidateAction(false, false) != WorkerCandidateAction::DeferToWorkerPush)
+    {
+        return 13;
+    }
+
     return 0;
 }

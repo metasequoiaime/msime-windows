@@ -737,6 +737,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             /* TODO: 这里到 main 线程的时候，可能下面的那个清理状态的操作已经执行了，因此，这里可能会导致 string
              * 越界的问题 */
             RequestShowCandidateWindow();
+            PushUiLessCandidatesToOwner();
         }
 
         // 普通选词（不在造词里）选了这组不排第一的写法时记下它；造词的写法在上面按整词记。

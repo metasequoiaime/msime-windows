@@ -920,6 +920,7 @@ bool EnterDateTimeCandidatePage(const std::string &keyword)
     g_date_time_page_active = true;
     g_date_time_page_keyword = keyword;
     RefreshCandidatePageUi(true);
+    PushUiLessCandidatesToOwner();
     return true;
 }
 
@@ -1152,6 +1153,7 @@ void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activatio
         }
     }
     RequestShowCandidateWindow();
+    PushUiLessCandidatesToOwner();
 }
 
 // Esc inside the creating-word shape (see HasEscapeCreatingWordShape). TSF is
@@ -1848,6 +1850,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             {
                 PrepareCandidateList(client_id, activation_epoch);
                 RequestShowCandidateWindow();
+                PushUiLessCandidatesToOwner();
             }
             else
             {

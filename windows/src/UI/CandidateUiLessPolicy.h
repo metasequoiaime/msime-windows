@@ -32,4 +32,31 @@ constexpr bool ShouldRequestPageAfterBegin(bool was_ui_less, bool ime_draws_elem
 {
     return !was_ui_less && !ime_draws_element;
 }
+
+// How _HandleCompositionInputWorker updates the candidate presenter after
+// rewriting the composition text.
+enum class WorkerCandidateAction
+{
+    // IME draws its own candidate window: replace local placeholder and notify
+    // the Server candidate UI session.
+    RefreshImeWindow,
+    // Host draws candidates and this edit session received a synchronous
+    // UiLessComposition page: apply it and notify the host when current.
+    ApplyUiLessPayload,
+    // Host draws candidates, but this edit session has no synchronous UI-less
+    // page (e.g. NeedToCreateWord, CompositionRestored, or the first key whose
+    // BeginUIElement just discovered pbShow=FALSE): leave the presenter alone
+    // so a page already pushed via UiLessCandidatesChanged is not wiped out and
+    // no empty UpdateUIElement is sent.
+    DeferToWorkerPush,
+};
+
+constexpr WorkerCandidateAction ResolveWorkerCandidateAction(bool ime_draws_element, bool got_ui_less_page)
+{
+    if (ime_draws_element)
+    {
+        return WorkerCandidateAction::RefreshImeWindow;
+    }
+    return got_ui_less_page ? WorkerCandidateAction::ApplyUiLessPayload : WorkerCandidateAction::DeferToWorkerPush;
+}
 } // namespace CandidateUiLessPolicy
