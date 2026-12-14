@@ -297,7 +297,9 @@ translation_font = ""
 translation_font_size = 0
 # 候选文字颜色，"auto" 跟随主题，或 #RRGGBB
 cand_text_color = "auto"
+# 选中候选（跟着选中项走，不固定第一项）的序号、文字和辅助码颜色，"auto" 跟随候选文字颜色，或 #RRGGBB
 first_candidate_text_color = "auto"
+# 选中候选是否画皮肤的高亮底色和侧边标记；关掉后只靠文字颜色区分，鼠标悬停反馈不受影响
 first_candidate_background = true
 # 每页候选词数量，可选：3, 4, 5, 6, 7, 8, 9
 page_size = 6

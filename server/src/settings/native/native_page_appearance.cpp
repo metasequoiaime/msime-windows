@@ -837,18 +837,33 @@ VisualPtr BuildAppearancePage(PageContext &context)
                 row->SetDisabled(!enabled);
         });
 
-        auto addColorRow = [&](const wchar_t *title, const char *key) {
+        // fallbackKey 非空时，这一行的 auto 跟随另一行的颜色（选中候选色 auto 时用普通候选色），
+        // 那一行也是 auto 才落到主题默认色。色块显示的始终是实际生效的颜色。
+        const auto effectiveColor = [](const SettingsModel &settings, const char *key, const char *fallbackKey,
+                                       D2D1_COLOR_F &color) {
+            const std::string own = settings.GetString(key, "auto");
+            if (own != "auto" && ParseCssColor(own, color))
+                return false;
+            if (fallbackKey)
+            {
+                const std::string inherited = settings.GetString(fallbackKey, "auto");
+                if (inherited != "auto" && ParseCssColor(inherited, color))
+                    return true;
+            }
+            color = ResolveLight(settings, "appearance.theme_cand") ? Hex(0x1A1A1A) : Hex(0xE9E8E8);
+            return true;
+        };
+        auto addColorRow = [&](const wchar_t *title, const char *key, const char *fallbackKey,
+                               const wchar_t *resetText) {
             auto swatch = std::make_shared<ColorSwatch>();
-            auto reset = std::make_shared<Button>(L"跟随主题", ButtonKind::Soft);
+            auto reset = std::make_shared<Button>(resetText, ButtonKind::Soft);
             auto colorControl = std::make_shared<Row>(10.0f);
             colorControl->Add(swatch);
             colorControl->Add(reset);
             addRow(MakeRow(title, L"", colorControl));
-            swatch->SetOnClick([model, host, key]() {
-                const std::string current = model->GetString(key, "auto");
+            swatch->SetOnClick([model, host, key, fallbackKey, effectiveColor]() {
                 D2D1_COLOR_F color{};
-                if (current == "auto" || !ParseCssColor(current, color))
-                    color = ResolveLight(*model, "appearance.theme_cand") ? Hex(0x1A1A1A) : Hex(0xE9E8E8);
+                effectiveColor(*model, key, fallbackKey, color);
                 static COLORREF custom[16] = {};
                 CHOOSECOLORW dialog{sizeof(dialog)};
                 dialog.hwndOwner = host->Hwnd();
@@ -864,22 +879,21 @@ VisualPtr BuildAppearancePage(PageContext &context)
                 model->Update(key, ToCssHex(chosen));
             });
             reset->SetOnClick([model, key]() { model->Update(key, "auto"); });
-            context.OnConfig([model, key, weakSwatch = std::weak_ptr<ColorSwatch>(swatch),
+            context.OnConfig([model, key, fallbackKey, effectiveColor, weakSwatch = std::weak_ptr<ColorSwatch>(swatch),
                               weakReset = std::weak_ptr<Button>(reset)]() {
-                const std::string color = model->GetString(key, "auto");
                 D2D1_COLOR_F parsed{};
-                const bool automatic = color == "auto" || !ParseCssColor(color, parsed);
-                if (automatic)
-                    parsed = ResolveLight(*model, "appearance.theme_cand") ? Hex(0x1A1A1A) : Hex(0xE9E8E8);
+                const bool automatic = effectiveColor(*model, key, fallbackKey, parsed);
                 if (auto swatch = weakSwatch.lock())
                     swatch->SetColor(parsed);
                 if (auto reset = weakReset.lock())
                     reset->SetActive(automatic);
             });
         };
-        addColorRow(L"候选文字颜色", "appearance.cand_text_color");
-        addColorRow(L"首候选文字颜色", "appearance.first_candidate_text_color");
-        addRow(MakeRow(L"显示首候选背景", L"为每页第一个候选词显示皮肤的高亮底色",
+        addColorRow(L"候选文字颜色", "appearance.cand_text_color", nullptr, L"跟随主题");
+        // 配置键沿用 first_candidate_*：first 指选中行（候选窗 CSS 的 .first），跟着选中项走，不是固定第一项。
+        addColorRow(L"选中候选文字颜色", "appearance.first_candidate_text_color", "appearance.cand_text_color",
+                    L"跟随候选文字");
+        addRow(MakeRow(L"显示选中候选底色", L"关闭后选中项不画高亮底色和侧边标记，只靠文字颜色区分",
                        BindToggle(context, "appearance.first_candidate_background")));
 
         // 横排固定宽度时一页放几个由宽度决定，这里的数只是上限，标题跟着改。

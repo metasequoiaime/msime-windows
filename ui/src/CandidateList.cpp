@@ -676,11 +676,12 @@ void CandidateList::Render(DeviceResources &deviceResources)
         const bool hovered = hoverEnabled_ && index == hoveredIndex_;
         const bool pressed = pressed_ && index == pressedIndex_;
 
-        const bool drawHighlight = index != 0 || appearance_.firstBackground;
-        if (drawHighlight && (selected || pressed || hovered))
+        // 关掉选中底色只去掉选中态的底色和侧边标记，悬停与按下的反馈照常画。
+        const bool selectedFill = selected && appearance_.firstBackground;
+        if (selectedFill || pressed || hovered)
         {
             const D2D1_COLOR_F fill = pressed ? appearance_.rowFillPressed
-                                              : (selected ? appearance_.rowFillSelected : appearance_.rowFillHover);
+                                              : (selectedFill ? appearance_.rowFillSelected : appearance_.rowFillHover);
             if (fill.a > 0.001f)
             {
                 if (appearance_.outerCornerRadius > 0.0f)
@@ -704,7 +705,7 @@ void CandidateList::Render(DeviceResources &deviceResources)
                 }
             }
 
-            if (appearance_.showSelectedBar && (selected || pressed))
+            if (appearance_.showSelectedBar && (selectedFill || pressed))
             {
                 const float barWidth = (std::max)(appearance_.selectedBarWidth, 3.0f);
                 const float barHeight = (std::max)(appearance_.selectedBarHeight, barWidth * 2.0f);
@@ -737,7 +738,9 @@ void CandidateList::Render(DeviceResources &deviceResources)
         const ComPtr<IDWriteTextLayout> translationLayout =
             TextLayoutFor(factory, translationFontFamily, item.translation, translationFontSize, translationRect);
 
-        const bool highlighted = drawHighlight && (selected || pressed);
+        // 选中底色关掉时不套皮肤的选中文字色：它是配着选中底色设计的（如深底白字），
+        // 没了底色会压在窗口底色上看不清。
+        const bool highlighted = selectedFill || pressed;
         D2D1_COLOR_F labelColor = highlighted && appearance_.rowLabelSelected.a > 0.001f ? appearance_.rowLabelSelected
                                                                                          : appearance_.labelColor;
         D2D1_COLOR_F textColor =
@@ -746,19 +749,21 @@ void CandidateList::Render(DeviceResources &deviceResources)
             textColor = appearance_.rowPinnedTextSelected;
         else if (highlighted && appearance_.rowTextSelected.a > 0.001f)
             textColor = appearance_.rowTextSelected;
-        if (index == 0 && appearance_.firstTextColor.a > 0.001f)
+        D2D1_COLOR_F annotationColor = highlighted && appearance_.rowTextSelected.a > 0.001f
+                                           ? appearance_.rowTextSelected
+                                           : appearance_.annotationColor;
+        // 用户指定的选中文字色跟着选中项走，与底色开关无关，盖过皮肤的选中色和置顶色。
+        if (selected && appearance_.firstTextColor.a > 0.001f)
         {
             labelColor = appearance_.firstTextColor;
             textColor = appearance_.firstTextColor;
+            annotationColor = appearance_.firstTextColor;
         }
         ID2D1SolidColorBrush *labelBrush = deviceResources.GetSolidColorBrush(labelColor);
         ID2D1SolidColorBrush *textBrush = deviceResources.GetSolidColorBrush(textColor);
         // 辅助码与翻译在 CSS 里都是 .text 的子节点（.cand-content / .cand-translation），
         // 颜色继承自 .text，选中行的 `.first .text { color: ... }` 会一并覆盖它们。
-        // D2D 端分开绘制，所以这里显式跟随选中行文字色，translation 再乘 CSS 的 opacity .62。
-        const D2D1_COLOR_F &annotationColor = highlighted && appearance_.rowTextSelected.a > 0.001f
-                                                  ? appearance_.rowTextSelected
-                                                  : appearance_.annotationColor;
+        // D2D 端分开绘制，所以上面让辅助码显式跟随选中行文字色，translation 再乘 CSS 的 opacity .62。
         ID2D1SolidColorBrush *annotationBrush = deviceResources.GetSolidColorBrush(annotationColor);
         D2D1_COLOR_F translationColor = highlighted && appearance_.rowTranslationSelected.a > 0.001f
                                             ? appearance_.rowTranslationSelected

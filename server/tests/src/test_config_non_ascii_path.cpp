@@ -99,7 +99,7 @@ std::string ReadText(const std::filesystem::path &path)
 
 TEST_CASE(first_candidate_appearance_round_trips_independently)
 {
-    const auto profile = MakeProfileRoot() / L"首候选外观";
+    const auto profile = MakeProfileRoot() / L"选中候选外观";
     const auto data = profile / L"metasequoiaime";
     SeedTemplate(data);
     ScopedConfigLocation config(profile);

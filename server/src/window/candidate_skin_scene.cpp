@@ -794,7 +794,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         // 网格没有选中项：列表内部的选中下标总落在某一格上，不关掉的话那一格（通常是第一格）
         // 永远按选中态画，悬停高亮就出不来。
         gridAppearance.selectable = false;
-        // The expanded grid continues after the numbered candidates.
+        // 网格不可选中，选中候选的颜色和底色开关在这里不起作用，显式复位免得误读。
         gridAppearance.firstTextColor = D2D1::ColorF(0, 0.0f);
         gridAppearance.firstBackground = true;
         gridAppearance.rowFillPressed = tokens.hover;

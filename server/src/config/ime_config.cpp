@@ -750,8 +750,9 @@ bool LoadImeConfig()
         {
             const std::string color = tbl["appearance"]["cand_text_color"].value_or(std::string("auto"));
             g_candidate_text_color = color.empty() ? "auto" : color;
-            g_first_candidate_text_color =
+            const std::string first_color =
                 tbl["appearance"]["first_candidate_text_color"].value_or(std::string("auto"));
+            g_first_candidate_text_color = first_color.empty() ? "auto" : first_color;
             g_first_candidate_background = tbl["appearance"]["first_candidate_background"].value_or(true);
         }
         g_session_backend = tbl["input"]["session_backend"].value_or(std::string("legacy"));

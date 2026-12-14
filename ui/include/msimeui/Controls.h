@@ -686,6 +686,10 @@ class CandidateList : public Visual
         D2D1_COLOR_F rowFillHover = D2D1::ColorF(0x343434);
         D2D1_COLOR_F rowFillPressed = D2D1::ColorF(0x353535);
         D2D1_COLOR_F rowFillSelected = D2D1::ColorF(0x3E3E3E, 0.725f);
+        // "first" is the selected row (CSS `.first`), wherever the selection is.
+        // firstTextColor (alpha > 0) recolors its label, text and annotation
+        // regardless of the fill; firstBackground = false drops the selected
+        // fill and bar while hover/pressed feedback stays.
         D2D1_COLOR_F firstTextColor = D2D1::ColorF(0, 0.0f);
         bool firstBackground = true;
         // Text/label colors for the selected (and pressed) row. Alpha 0 keeps

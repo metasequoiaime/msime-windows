@@ -141,6 +141,7 @@ class CandidateSkinScene
         float translationFontSize = 0.0f;
         // 设置里的候选文字色（auto 不覆盖）。
         std::string textColor = "auto";
+        // 选中候选（跟着选中项走）的文字色，auto 不覆盖；以及是否画选中底色和侧边标记。
         std::string firstTextColor = "auto";
         bool firstBackground = true;
         // 预编辑行隐藏（preedit_style = empty）。

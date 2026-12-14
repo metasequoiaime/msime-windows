@@ -9,7 +9,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
-#include <utility>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
@@ -219,20 +218,32 @@ TEST_CASE(candidate_text_rasterizes_identically_wherever_it_lands)
     REQUIRE(worst == 0);
 }
 
-TEST_CASE(first_candidate_color_and_fill_are_independent)
+// 选中文字色与选中底色都跟着选中项走，不是固定在第一项；两者互不牵连。
+// 底色关掉时皮肤的选中文字色（配着底色设计）也不套用。
+TEST_CASE(selected_candidate_color_and_fill_follow_selection_independently)
 {
     GridHiddenWindow window;
     msimeui::DeviceResources resources;
     REQUIRE(resources.EnsureForComposition(window.hwnd));
     msimeui::CandidateList::Appearance appearance;
-    appearance.firstTextColor = D2D1::ColorF(0xFF0000);
     appearance.textColor = appearance.labelColor = D2D1::ColorF(0x0000FF);
+    appearance.rowTextSelected = appearance.rowLabelSelected = D2D1::ColorF(0xFF00FF);
     appearance.rowFillSelected = D2D1::ColorF(0x00FF00);
     appearance.showSelectedBar = false;
     msimeui::CandidateList list(32.0f);
     list.SetItems({{L"1", L"First"}, {L"2", L"Second"}});
-    for (const auto [background, selected] : {std::pair<bool, size_t>{false, 0}, {true, 0}, {false, 1}})
+    struct Case
     {
+        bool background;
+        size_t selected;
+        bool recolor;
+    };
+    for (const Case c : {Case{false, 0, true}, Case{true, 0, true}, Case{false, 1, true}, Case{true, 1, true},
+                         Case{false, 1, false}, Case{true, 1, false}})
+    {
+        const bool background = c.background;
+        const size_t selected = c.selected;
+        appearance.firstTextColor = c.recolor ? D2D1::ColorF(0xFF0000) : D2D1::ColorF(0, 0.0f);
         appearance.firstBackground = background;
         list.SetAppearance(appearance);
         list.SetSelectedIndex(selected);
@@ -244,7 +255,7 @@ TEST_CASE(first_candidate_color_and_fill_are_independent)
             const auto bounds = list.GetItemBounds(index);
             REQUIRE(bounds.x >= 0 && bounds.x + bounds.width <= pixels.width);
             REQUIRE(bounds.y >= 0 && bounds.y + bounds.height <= pixels.height);
-            unsigned red = 0, green = 0, blue = 0;
+            unsigned red = 0, green = 0, blue = 0, magenta = 0;
             for (int y = static_cast<int>(std::ceil(bounds.y)); y < bounds.y + bounds.height; ++y)
             {
                 for (int x = static_cast<int>(std::ceil(bounds.x)); x < bounds.x + bounds.width; ++x)
@@ -253,11 +264,14 @@ TEST_CASE(first_candidate_color_and_fill_are_independent)
                     red += bgra[2] > 160 && bgra[0] < 80 && bgra[1] < 80;
                     green += bgra[1] > 160 && bgra[0] < 80 && bgra[2] < 80;
                     blue += bgra[0] > 160 && bgra[1] < 80 && bgra[2] < 80;
+                    magenta += bgra[0] > 160 && bgra[2] > 160 && bgra[1] < 80;
                 }
             }
-            REQUIRE((red > 0) == (index == 0));
-            REQUIRE((green > 0) == (index == selected && (index != 0 || background)));
-            REQUIRE((blue > 0) == (index == 1));
+            const bool isSelected = index == selected;
+            REQUIRE((red > 0) == (isSelected && c.recolor));
+            REQUIRE((magenta > 0) == (isSelected && !c.recolor && background));
+            REQUIRE((green > 0) == (isSelected && background));
+            REQUIRE((blue > 0) == (!isSelected || (!c.recolor && !background)));
         }
     }
 }
