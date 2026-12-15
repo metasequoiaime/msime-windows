@@ -293,6 +293,7 @@ extern bool g_smart_punctuation_direct_digit_enabled;
 extern bool g_smart_punctuation_direct_letter_enabled;
 extern bool g_smart_punctuation_repeat_to_chinese_enabled;
 extern bool g_paired_punctuation_enabled;
+extern bool g_discard_spelling_on_blur_enabled;
 extern bool g_enumeration_comma_backslash_enabled;
 extern bool g_enumeration_comma_slash_enabled;
 extern std::string g_punctuation_lock;

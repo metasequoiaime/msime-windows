@@ -555,11 +555,16 @@ constexpr std::uint32_t ZhuyinCandidateListOpenChanged = 47;
 // A new Server with the mode on takes both, so until the host restarts after an upgrade the two sides can split the
 // input on those keys, the same as with VModeChanged.
 constexpr std::uint32_t DateTimeModeChanged = 48;
+// Whether unselected spelling is removed when the composition ends because the user left it (another application
+// became foreground, the selection moved out of the composition, the host ended it, or the TIP was deactivated).
+// Payload "0" keeps the spelling in the document, "1" removes it. Voice previews are always removed regardless.
+// Older DLLs drop frames above their MaxKnown and keep the spelling.
+constexpr std::uint32_t DiscardSpellingOnBlurChanged = 49;
 // Whether input.chinese_ascii_spacing is on. Payload "0"/"1". With "1" TSF adds one ASCII space where committed text
 // meets the document text on either side and a Han character touches an ASCII letter or digit (rules in
 // chinese_ascii_spacing.h). TSF reads both neighbours from the document and falls back to the last character it wrote
 // only where the host exposes no text. Spacing inside one candidate stays on the Server. Older DLLs ignore the opcode
-// and commit text unchanged. 49 is left to another switch that test builds already use.
+// and commit text unchanged.
 constexpr std::uint32_t ChineseAsciiSpacingChanged = 50;
 constexpr std::uint32_t MaxKnown = ChineseAsciiSpacingChanged;
 // Source compatibility for the Server's historical spellings.
