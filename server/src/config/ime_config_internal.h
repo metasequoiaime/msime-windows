@@ -166,6 +166,8 @@ extern bool g_wubi_code_hint;
 extern bool g_escape_keeps_selected_word;
 extern bool g_enter_learns_english_word;
 extern bool g_english_commit_with_space;
+extern bool g_chinese_ascii_spacing;
+extern bool g_chinese_ascii_spacing_within_word;
 extern std::string g_wubi_z_mode;
 extern bool g_wubi_four_code_auto_commit;
 extern bool g_wubi_fifth_code_top_commit;

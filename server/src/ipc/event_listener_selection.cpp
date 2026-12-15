@@ -10,6 +10,7 @@
 #include "ipc/ai_context_policy.h"
 #include "ipc/candidate_render_sync.h"
 #include "ipc/candidate_selection_policy.h"
+#include "ipc/chinese_ascii_spacing_policy.h"
 #include "ipc/input_key_policy.h"
 #include "ipc/traditional_variant_expansion_policy.h"
 #include "utils/common_utils.h"
@@ -412,8 +413,12 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             (curWordItem.source == CandidateSource::Generated && !japanese_candidate))
         {
             const FanyImeIpc::ChosenText prefix_chosen = CreatingWordChosenText();
-            const std::string committed_text = FanyImeIpc::CommitTextAfterCreatingWordPrefix(
-                prefix_chosen, curChosen, IsRadicalCandidateListActive(), FirstSpellingOfText);
+            // 中英文间加空格：造词前缀接英文词（「我用」+「Python」）是同一次上屏，交界只有这里看得见；
+            // 这段文字和文档前后的交界由 TSF 读文档补。
+            const std::string committed_text = FanyImeIpc::CommitTextAfterCreatingWordPrefixSpaced(
+                prefix_chosen, curChosen, IsRadicalCandidateListActive(),
+                GetConfiguredChineseAsciiSpacing() && FanyImeIpc::SchemeAllowsChineseAsciiSpacing(curWordItem.scheme),
+                FirstSpellingOfText);
             Global::candidate_ui.selected_text = string_to_wstring(committed_text);
             // 英文候选模式：空格、数字键、鼠标上屏的英文词后面补一个空格，接着就能打下一个词。
             // 回车（原文上屏）和标点（带标点上屏）不经过这里，不受影响。
@@ -743,6 +748,18 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         if (!isNeedCreateWord && !was_creating_word)
         {
             EnqueueRememberOrForgetSelectedTraditionalVariant(variant_choice_scope, curWordItem);
+        }
+
+        // 中英文间加空格的「词条内部也加空格」：只动真正上屏的这段（造词中间帧的 selected_text 是管道载荷）。
+        // 学习、落库与 AI 上下文在上面都已经用原词做完，这里改的只是上屏文字。
+        if (!isNeedCreateWord)
+        {
+            const std::string committed = wstring_to_string(Global::candidate_ui.selected_text);
+            const std::string spaced = FanyImeIpc::ApplySpacingWithinCommittedWord(
+                committed, GetConfiguredChineseAsciiSpacing(), GetConfiguredChineseAsciiSpacingWithinWord(),
+                curWordItem.scheme, curWordItem.source);
+            if (spaced != committed)
+                Global::candidate_ui.selected_text = string_to_wstring(spaced);
         }
 
         if (isNeedUpdateWeight)

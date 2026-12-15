@@ -1,6 +1,7 @@
 #pragma once
 
 #include "InlinePreview.h"
+#include "../../../engine/contracts/chinese_ascii_spacing.h"
 #include "KeyHandlerEditSession.h"
 #include "MetasequoiaIMEBaseStructure.h"
 #include "Ipc.h"
@@ -409,6 +410,25 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _UpdateSmartPunctuationShadow(UINT code, WCHAR wch, bool isEaten);
     void _InvalidateSmartPunctuationShadow();
     HRESULT _HandleCompositionDoubleSingleByte(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch);
+
+    // 中英文间加空格（ChineseAsciiSpacingChanged）：上屏文字与文档前后文字的交界在这里补。规则在
+    // engine/contracts/chinese_ascii_spacing.h；Server 只管同一次上屏内部。
+    bool _IsChineseAsciiSpacingActive() const;
+    // 读 anchor 一侧（before 为真是起点之前，否则是终点之后）紧挨着的字符。只动 anchor 的副本。
+    FanyImeChineseAsciiSpacing::Neighbor _ReadChineseAsciiSpacingNeighbor(TfEditCookie ec, _In_ ITfContext *pContext,
+                                                                          _In_ ITfRange *anchor, bool before);
+    // 要写在 target（选区或组合）位置的 text 首尾各补不补空格，左边读不到时用 _chineseAsciiSpacingMemory。
+    FanyImeChineseAsciiSpacing::Padding _DecideChineseAsciiSpacing(TfEditCookie ec, _In_ ITfContext *pContext,
+                                                                   _In_ ITfRange *target, std::wstring_view text);
+    // 组合正常结束（候选上屏、回车上屏原文、切换中英文上屏）之前，按两侧文字给组合文字补空格并记下结果。
+    // 返回 false 表示补空格的 SetText 让宿主重入结束了这个组合，调用方不能再碰它。
+    bool _ApplyChineseAsciiSpacingBeforeCommit(TfEditCookie ec, _In_ ITfContext *pContext,
+                                               _In_ ITfComposition *composition);
+    // 记下刚写进文档的文字的最后一个字符，供读不到文档的宿主下次上屏时判断左边。
+    void _RememberChineseAsciiSpacingText(std::wstring_view written);
+    void _ForgetChineseAsciiSpacingMemory();
+    // 每个按键都过一遍：透传给宿主的可打印字符记下它的类别，光标键、删除、回车与其他控制键作废记录。
+    void _NoteKeyForChineseAsciiSpacing(UINT code, WCHAR wch, bool isEaten);
 
     // key event handlers for candidate object.
     HRESULT _HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext, uint64_t requestId,
@@ -898,6 +918,19 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // document read is used only while this is invalid.
     WCHAR _smartPunctuationShadowChar = 0;
     bool _smartPunctuationShadowValid = false;
+
+    // 中英文间加空格的后备记录：最近一次确知到达文档的字符（本 TIP 写进去的上屏文字，或透传给宿主的
+    // 可打印按键）。只在宿主不给读文档时用来判断上屏位置左边是什么；文档读得到时一律以文档为准，
+    // 鼠标点到别处这类没有按键的光标移动才不会被它带偏。焦点会话一变就不算数。
+    struct ChineseAsciiSpacingMemory
+    {
+        FanyImeChineseAsciiSpacing::CharClass lastClass = FanyImeChineseAsciiSpacing::CharClass::Other;
+        // 本 TIP 上屏写下的最后一个 UTF-16 单元；透传按键记下的不填（0）。
+        WCHAR lastUnit = 0;
+        bool valid = false;
+        uint64_t focusToken = 0;
+    };
+    ChineseAsciiSpacingMemory _chineseAsciiSpacingMemory;
 
     // Pairs whose closing half was auto-inserted and still sits immediately to
     // the right of the caret, innermost last.

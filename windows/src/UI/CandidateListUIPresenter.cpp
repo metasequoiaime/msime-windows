@@ -237,6 +237,12 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalizeForVKReturn(TfEditCookie ec, _I
 
     _HandleComplete(ec, pContext);
 
+    // 中英文间加空格可能在上屏的原文后面补了一个空格（光标右边紧挨着汉字时），那时光标左边是空格。
+    if (committedLastChar != 0 && _chineseAsciiSpacingMemory.valid && _chineseAsciiSpacingMemory.lastUnit != 0)
+    {
+        committedLastChar = _chineseAsciiSpacingMemory.lastUnit;
+    }
+
     // OnTestKeyDown invalidates the shadow for VK_RETURN because Enter usually
     // moves the caret or changes the host document. This Enter was consumed by
     // the IME, however, and committed the raw composition without moving the

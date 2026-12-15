@@ -1,5 +1,6 @@
 // Production write/cancel bodies run with an in-memory text store. No windows or installed TIP.
 #include "../src/Composition/InlinePreview.h"
+#include "../../engine/contracts/chinese_ascii_spacing.h"
 #include <windows.h>
 #include <msctf.h>
 #include <functional>
@@ -157,6 +158,27 @@ class CMetasequoiaIME
         _pComposition = nullptr;
         return S_OK;
     }
+    // 中英文间加空格：直接写入（没有组合）时由 _AddCharAndFinalize 自己决定首尾补不补。
+    bool spacingActive = false;
+    FanyImeChineseAsciiSpacing::Padding spacingPadding;
+    std::wstring remembered;
+    bool _IsChineseAsciiSpacingActive() const
+    {
+        return spacingActive;
+    }
+    FanyImeChineseAsciiSpacing::Padding _DecideChineseAsciiSpacing(TfEditCookie, TestContext *, TestRange *,
+                                                                   std::wstring_view)
+    {
+        return spacingPadding;
+    }
+    void _RememberChineseAsciiSpacingText(std::wstring_view written)
+    {
+        remembered.assign(written);
+    }
+    void _ForgetChineseAsciiSpacingMemory()
+    {
+        remembered.clear();
+    }
 };
 
 #include "voice_ownership_source.h"
@@ -236,5 +258,21 @@ int main()
     check(service.commits == 1 && service._inlinePreview != InlinePreview::Voice &&
               context.range.text == L"final voice",
           "a live voice composition still commits normally");
+
+    // 直接写入时按两侧补空格，写进文档和记下来的都是补过的文字；开关关着原样写。
+    CMetasequoiaIME spacing;
+    TestContext document;
+    CStringRange python;
+    python.Set(L"Python", 6);
+    spacing.spacingActive = true;
+    spacing.spacingPadding.before = true;
+    spacing.spacingPadding.after = true;
+    check(spacing._AddCharAndFinalize(0, &document, &python) == S_OK && document.range.text == L" Python " &&
+              spacing.remembered == L" Python ",
+          "direct write pads both edges and remembers the written text");
+    spacing.spacingActive = false;
+    check(spacing._AddCharAndFinalize(0, &document, &python) == S_OK && document.range.text == L"Python" &&
+              spacing.remembered.empty(),
+          "spacing off writes the text unchanged and forgets the memory");
     return failures ? 1 : 0;
 }
