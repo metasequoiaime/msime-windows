@@ -457,7 +457,7 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
 HRESULT CMetasequoiaIME::_HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext,
                                                        const std::wstring &text)
 {
-    if (_pComposition != nullptr && !_voiceCompositionActive)
+    if (_pComposition != nullptr && _inlinePreview != InlinePreview::Voice)
     {
         return S_OK; // Keyboard input owns this composition now.
     }
@@ -466,7 +466,7 @@ HRESULT CMetasequoiaIME::_HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITf
         return S_OK;
     }
 
-    if (!_voiceCompositionActive)
+    if (_inlinePreview != InlinePreview::Voice)
     {
         if (_pCompositionProcessorEngine)
         {
@@ -475,7 +475,7 @@ HRESULT CMetasequoiaIME::_HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITf
         GlobalIme::word_for_creating_word.clear();
         GlobalIme::pending_create_word_preedit.clear();
         _DeleteCandidateList(FALSE, pContext);
-        _voiceCompositionActive = true;
+        _inlinePreview = InlinePreview::Voice;
     }
 
     if (_pComposition == nullptr)
@@ -485,17 +485,17 @@ HRESULT CMetasequoiaIME::_HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITf
 
     CStringRange voiceString;
     voiceString.Set(text.c_str(), text.length());
-    return _AddComposingAndChar(ec, pContext, &voiceString, true);
+    return _AddComposingAndChar(ec, pContext, &voiceString, InlinePreview::Voice);
 }
 
 HRESULT CMetasequoiaIME::_HandleCommitVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext,
                                                        const std::wstring &text)
 {
-    if (_pComposition != nullptr && !_voiceCompositionActive)
+    if (_pComposition != nullptr && _inlinePreview != InlinePreview::Voice)
     {
         return S_OK; // A late final result must not replace keyboard preedit.
     }
-    _voiceCompositionActive = false;
+    _inlinePreview = InlinePreview::None;
     if (_pCompositionProcessorEngine)
     {
         _pCompositionProcessorEngine->PurgeVirtualKey();
@@ -524,11 +524,11 @@ HRESULT CMetasequoiaIME::_HandleCommitVoiceComposition(TfEditCookie ec, _In_ ITf
 
 HRESULT CMetasequoiaIME::_HandleCancelVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext)
 {
-    if (!_voiceCompositionActive)
+    if (_inlinePreview != InlinePreview::Voice)
     {
         return S_OK;
     }
-    _voiceCompositionActive = false;
+    _inlinePreview = InlinePreview::None;
     if (_pCompositionProcessorEngine)
     {
         _pCompositionProcessorEngine->PurgeVirtualKey();
@@ -777,7 +777,9 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
                                                         std::move(preeditCaretMap));
         const DWORD_PTR displayCaret = pCompositionProcessorEngine->GetRenderedCaretPosition();
 
-        hr = _AddComposingAndChar(ec, pContext, &curReadingStr);
+        // A partially selected word already owns part of the range.
+        const auto preview = GlobalIme::word_for_creating_word.empty() ? InlinePreview::Spelling : InlinePreview::None;
+        hr = _AddComposingAndChar(ec, pContext, &curReadingStr, preview);
 
         if (FAILED(hr))
         {
