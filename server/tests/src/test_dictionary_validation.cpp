@@ -1065,6 +1065,24 @@ TEST_CASE(BatchDeleteFailsWhenNoEntryCouldBeRemoved)
     REQUIRE_EQ(data.rows().as_array().size(), size_t{2});
 }
 
+// 快捷短语导入和其他词库一样要带 inserted/skipped/failed：设置页批量导入按这三个数汇总整批，
+// 缺了就会把真的导进去的短语报成「共导入 0 条」，坏行也不算失败。
+TEST_CASE(QuickPhraseImportReportsEntryCounts)
+{
+    ScopedQuickPhraseDataDir data;
+    const auto response = SettingsDictionary::HandleRequest(
+        {{"dictionary", "quick"}, {"action", "import"}, {"content", "xyz\t新短语甲\nuvw\t新短语乙\tbad\n"}});
+
+    REQUIRE(response.at("ok").as_bool());
+    REQUIRE_EQ(response.at("inserted").as_int64(), 1);
+    REQUIRE_EQ(response.at("skipped").as_int64(), 0);
+    REQUIRE_EQ(response.at("failed").as_int64(), 1);
+
+    const auto empty =
+        SettingsDictionary::HandleRequest({{"dictionary", "quick"}, {"action", "import"}, {"content", "\n\n"}});
+    REQUIRE(!empty.at("ok").as_bool());
+}
+
 // 英文词库按「单词 + 显示内容」定位，批量删除的每一条都得带 display，否则后端一律拒绝。
 TEST_CASE(EnglishBatchDeleteRemovesTheSelectedWords)
 {

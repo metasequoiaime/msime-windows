@@ -753,6 +753,8 @@ VisualPtr BuildAppearancePage(PageContext &context)
             options.preeditFontSize = static_cast<float>(
                 model->GetInt("appearance.candidate_window_preedit_font_size", static_cast<int64_t>(font.size)));
             options.textColor = model->GetString("appearance.cand_text_color", "auto");
+            options.firstTextColor = model->GetString("appearance.first_candidate_text_color", "auto");
+            options.firstBackground = model->GetBool("appearance.first_candidate_background", true);
             options.fitContent = model->GetBool("appearance.candidate_window_fit_content", false);
             options.horizontal = horizontal;
             options.pageSize = static_cast<size_t>(model->GetInt("appearance.page_size", 6));
@@ -835,33 +837,64 @@ VisualPtr BuildAppearancePage(PageContext &context)
                 row->SetDisabled(!enabled);
         });
 
-        // 候选文字颜色
-        auto swatch = std::make_shared<ColorSwatch>();
-        auto reset = std::make_shared<Button>(L"跟随主题", ButtonKind::Soft);
-        auto colorControl = std::make_shared<Row>(10.0f);
-        colorControl->Add(swatch);
-        colorControl->Add(reset);
-        addRow(MakeRow(L"候选文字颜色", L"", colorControl));
-        swatch->SetOnClick([model, host, swatchWeak = std::weak_ptr<ColorSwatch>(swatch)]() {
-            const std::string current = model->GetString("appearance.cand_text_color", "auto");
-            D2D1_COLOR_F color{};
-            if (current == "auto" || !ParseCssColor(current, color))
-                color = ResolveLight(*model, "appearance.theme_cand") ? Hex(0x1A1A1A) : Hex(0xE9E8E8);
-            static COLORREF custom[16] = {};
-            CHOOSECOLORW dialog{sizeof(dialog)};
-            dialog.hwndOwner = host->Hwnd();
-            dialog.rgbResult =
-                RGB(static_cast<int>(std::lround(color.r * 255.0f)), static_cast<int>(std::lround(color.g * 255.0f)),
-                    static_cast<int>(std::lround(color.b * 255.0f)));
-            dialog.lpCustColors = custom;
-            dialog.Flags = CC_FULLOPEN | CC_RGBINIT;
-            if (!ChooseColorW(&dialog))
-                return;
-            const D2D1_COLOR_F chosen = {GetRValue(dialog.rgbResult) / 255.0f, GetGValue(dialog.rgbResult) / 255.0f,
-                                         GetBValue(dialog.rgbResult) / 255.0f, 1.0f};
-            model->Update("appearance.cand_text_color", ToCssHex(chosen));
-        });
-        reset->SetOnClick([model]() { model->Update("appearance.cand_text_color", "auto"); });
+        // fallbackKey 非空时，这一行的 auto 跟随另一行的颜色（选中候选色 auto 时用普通候选色），
+        // 那一行也是 auto 才落到主题默认色。色块显示的始终是实际生效的颜色。
+        const auto effectiveColor = [](const SettingsModel &settings, const char *key, const char *fallbackKey,
+                                       D2D1_COLOR_F &color) {
+            const std::string own = settings.GetString(key, "auto");
+            if (own != "auto" && ParseCssColor(own, color))
+                return false;
+            if (fallbackKey)
+            {
+                const std::string inherited = settings.GetString(fallbackKey, "auto");
+                if (inherited != "auto" && ParseCssColor(inherited, color))
+                    return true;
+            }
+            color = ResolveLight(settings, "appearance.theme_cand") ? Hex(0x1A1A1A) : Hex(0xE9E8E8);
+            return true;
+        };
+        auto addColorRow = [&](const wchar_t *title, const char *key, const char *fallbackKey,
+                               const wchar_t *resetText) {
+            auto swatch = std::make_shared<ColorSwatch>();
+            auto reset = std::make_shared<Button>(resetText, ButtonKind::Soft);
+            auto colorControl = std::make_shared<Row>(10.0f);
+            colorControl->Add(swatch);
+            colorControl->Add(reset);
+            addRow(MakeRow(title, L"", colorControl));
+            swatch->SetOnClick([model, host, key, fallbackKey, effectiveColor]() {
+                D2D1_COLOR_F color{};
+                effectiveColor(*model, key, fallbackKey, color);
+                static COLORREF custom[16] = {};
+                CHOOSECOLORW dialog{sizeof(dialog)};
+                dialog.hwndOwner = host->Hwnd();
+                dialog.rgbResult = RGB(static_cast<int>(std::lround(color.r * 255.0f)),
+                                       static_cast<int>(std::lround(color.g * 255.0f)),
+                                       static_cast<int>(std::lround(color.b * 255.0f)));
+                dialog.lpCustColors = custom;
+                dialog.Flags = CC_FULLOPEN | CC_RGBINIT;
+                if (!ChooseColorW(&dialog))
+                    return;
+                const D2D1_COLOR_F chosen = {GetRValue(dialog.rgbResult) / 255.0f, GetGValue(dialog.rgbResult) / 255.0f,
+                                             GetBValue(dialog.rgbResult) / 255.0f, 1.0f};
+                model->Update(key, ToCssHex(chosen));
+            });
+            reset->SetOnClick([model, key]() { model->Update(key, "auto"); });
+            context.OnConfig([model, key, fallbackKey, effectiveColor, weakSwatch = std::weak_ptr<ColorSwatch>(swatch),
+                              weakReset = std::weak_ptr<Button>(reset)]() {
+                D2D1_COLOR_F parsed{};
+                const bool automatic = effectiveColor(*model, key, fallbackKey, parsed);
+                if (auto swatch = weakSwatch.lock())
+                    swatch->SetColor(parsed);
+                if (auto reset = weakReset.lock())
+                    reset->SetActive(automatic);
+            });
+        };
+        addColorRow(L"候选文字颜色", "appearance.cand_text_color", nullptr, L"跟随主题");
+        // 配置键沿用 first_candidate_*：first 指选中行（候选窗 CSS 的 .first），跟着选中项走，不是固定第一项。
+        addColorRow(L"选中候选文字颜色", "appearance.first_candidate_text_color", "appearance.cand_text_color",
+                    L"跟随候选文字");
+        addRow(MakeRow(L"显示选中候选底色", L"关闭后选中项不画高亮底色和侧边标记，只靠文字颜色区分",
+                       BindToggle(context, "appearance.first_candidate_background")));
 
         // 横排固定宽度时一页放几个由宽度决定，这里的数只是上限，标题跟着改。
         auto pageSizeTitle = MakeTitle(L"每页候选项数量");
@@ -885,9 +918,7 @@ VisualPtr BuildAppearancePage(PageContext &context)
 
         std::weak_ptr<Dropdown> weakFont = fontDropdown;
         std::weak_ptr<Dropdown> weakTranslationFont = translationFontDropdown;
-        std::weak_ptr<ColorSwatch> weakSwatch = swatch;
-        std::weak_ptr<Button> weakReset = reset;
-        context.OnConfig([model, weakFont, weakTranslationFont, weakSwatch, weakReset, fallback]() {
+        context.OnConfig([model, weakFont, weakTranslationFont, fallback]() {
             std::vector<std::wstring> fontList = StringArray(model->Find("appearance.system_fonts"));
             if (fontList.empty())
                 fontList = DefaultFontList();
@@ -926,16 +957,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
                 fallbacks = {Widen(model->GetString("appearance.font", "Noto Sans SC")),
                              Widen(model->GetString("appearance.default_font", "Microsoft YaHei"))};
             fallback->Sync(fallbacks, fontList);
-
-            const std::string color = model->GetString("appearance.cand_text_color", "auto");
-            D2D1_COLOR_F parsed{};
-            const bool automatic = color == "auto" || !ParseCssColor(color, parsed);
-            if (automatic)
-                parsed = ResolveLight(*model, "appearance.theme_cand") ? Hex(0x1A1A1A) : Hex(0xE9E8E8);
-            if (auto swatch = weakSwatch.lock())
-                swatch->SetColor(parsed);
-            if (auto reset = weakReset.lock())
-                reset->SetActive(automatic);
         });
     }
 

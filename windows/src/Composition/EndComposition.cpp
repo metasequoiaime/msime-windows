@@ -87,10 +87,9 @@ class CEndCompositionEditSession : public CEditSessionBase
 //
 //----------------------------------------------------------------------------
 
-void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate,
+void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL discardPreview,
                                             _Out_opt_ HRESULT *result)
 {
-    isCalledFromDeactivate;
     if (result)
     {
         *result = S_OK;
@@ -108,6 +107,23 @@ void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pC
         if (ownerContext)
         {
             ownerContext->AddRef();
+        }
+
+        // Selection leaving the range or TIP deactivation can end it on behalf of
+        // the host. An explicit completion (including Enter on raw spelling) keeps it.
+        const bool removeText = discardPreview && _inlinePreview != InlinePreview::None;
+        _inlinePreview = InlinePreview::None;
+        if (removeText)
+        {
+            _RemoveDummyCompositionForComposing(ec, terminatingComposition);
+            if (!_IsCompositionCurrent(terminatingComposition))
+            {
+                // SetText itself ended the old composition. Its callback owns cleanup.
+                if (ownerContext)
+                    ownerContext->Release();
+                terminatingComposition->Release();
+                return;
+            }
         }
 
         // Read the committed text before any COM call below can change or end
@@ -153,7 +169,7 @@ void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pC
         {
             _pComposition->Release();
             _pComposition = nullptr;
-            _voiceCompositionActive = false;
+            _inlinePreview = InlinePreview::None;
             uint64_t nextEpoch = _compositionEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
             if (nextEpoch == 0)
             {

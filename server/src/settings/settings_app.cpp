@@ -646,6 +646,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"translation_font", GetConfiguredCandidateTranslationFont()},
             {"translation_font_size", GetConfiguredCandidateTranslationFontSize()},
             {"cand_text_color", GetConfiguredCandidateTextColor()},
+            {"first_candidate_text_color", GetConfiguredFirstCandidateTextColor()},
+            {"first_candidate_background", GetConfiguredFirstCandidateBackground()},
             {"system_fonts", GetSystemFontFamilies()},
             {"external_candidate_skins", std::move(external_skins)},
             {"candidate_skin_scan_issues", std::move(skin_issues)},
@@ -988,6 +990,10 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCandidateTranslationFontSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.cand_text_color")
         return SetConfiguredCandidateTextColor(json::value_to<std::string>(data.at("value")));
+    if (path == "appearance.first_candidate_text_color")
+        return SetConfiguredFirstCandidateTextColor(json::value_to<std::string>(data.at("value")));
+    if (path == "appearance.first_candidate_background")
+        return SetConfiguredFirstCandidateBackground(json::value_to<bool>(data.at("value")));
     if (path == "appearance.theme_mode")
         return SetConfiguredThemeMode(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.theme_settings")
@@ -2152,7 +2158,21 @@ void HandleClientMessage(HWND hwnd, const std::string &raw)
                 object["dictionary"] = data.at("dictionary");
                 object["protocolVersion"] = metasequoia::webview::Version;
                 if (!metasequoia::webview::Validate(response, "server"))
-                    throw std::runtime_error("Invalid dictionary response");
+                {
+                    // 每个请求都必须有回执：词库面板的批量导入按 requestId 等回执推进下一个文件，
+                    // 这里丢掉响应会让面板一直停在「正在导入」，之后的导入全被挡住。
+                    // 换成一份只带必填字段的失败回执，它不依赖处理结果，必然通过校验。
+                    response = json::object{{"type", "dictionaryResponse"},
+                                            {"requestId", data.at("requestId")},
+                                            {"action", data.at("action")},
+                                            {"dictionary", data.at("dictionary")},
+                                            {"ok", false},
+                                            {"message", "词库操作失败，请重试"},
+                                            {"rows", json::array{}},
+                                            {"protocolVersion", metasequoia::webview::Version}};
+                    if (!metasequoia::webview::Validate(response, "server"))
+                        throw std::runtime_error("Invalid dictionary response");
+                }
                 auto message = string_to_wstring(json::serialize(response));
                 return [message = std::move(message)] { PostToPage(message); };
             });

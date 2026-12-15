@@ -19,6 +19,14 @@
 // and the model's message listeners.
 namespace native_settings
 {
+// 选文件对话框的结果。paths 与 unresolved 都为空表示用户取消了。
+struct PickedFiles
+{
+    std::vector<std::wstring> paths;
+    // 选中了但取不到文件系统路径的项：调用方要把它们算进失败，不能让它们悄悄从批次里消失。
+    size_t unresolved = 0;
+};
+
 // Services the window offers to pages.
 class HostServices
 {
@@ -26,6 +34,12 @@ class HostServices
     virtual ~HostServices() = default;
     virtual HWND Hwnd() const = 0;
     virtual msimeui::Window *Window() const = 0;
+    // 设置页唯一的选文件入口：词库导入要一次选多个。
+    // 默认实现就是「取消」，测试宿主不必为了编译而实现一个永远用不上的对话框。
+    virtual PickedFiles PickFiles(const std::wstring &title, const wchar_t *filterName, const wchar_t *filterPattern)
+    {
+        return {};
+    }
     // `.dict-toast`: bottom-center of the content area, hides after a few seconds.
     virtual void ShowToast(const std::wstring &message, bool success = true) = 0;
     // `confirmDialog()`: modal with a cancel and a danger button.

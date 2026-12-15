@@ -1172,17 +1172,17 @@ STDAPI CMetasequoiaIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfCo
     ITfComposition *terminatedComposition = pComposition;
     terminatedComposition->AddRef();
 
-    // A host can end a preview before the document-focus callback runs. Voice
-    // finals clear this flag before committing; an active preview is temporary.
-    const bool discardVoicePreview = _voiceCompositionActive;
-    if (!discardVoicePreview)
+    // Hosts can end composition before reporting focus loss. Candidate and explicit
+    // text commits relinquish preview ownership before their first reentrant write.
+    const bool discardPreview = _inlinePreview != InlinePreview::None;
+    if (!discardPreview)
     {
         _CaptureCompositionStats(ecWrite, terminatedComposition);
     }
 
     _pComposition->Release();
     _pComposition = nullptr;
-    _voiceCompositionActive = false;
+    _inlinePreview = InlinePreview::None;
 
     ITfContext *ownerContext = _pContext;
     if (ownerContext)
@@ -1201,8 +1201,6 @@ STDAPI CMetasequoiaIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfCo
     // Detach and end the old candidate/session before the COM cleanup calls
     // below can re-enter and create a presenter for a newer composition.
     _DeleteCandidateList(FALSE, ownerContext);
-    // The host kept the composition text in the document, so the selected word
-    // and its remaining spelling are already committed there.
     _ClearCreatingWordState();
     if (Global::g_connected)
     {
@@ -1212,17 +1210,15 @@ STDAPI CMetasequoiaIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfCo
         SendHideCandidateWndEventToUIProcess();
     }
 
-    // Only the terminated voice preview owns disposable text. Never wipe an
-    // ordinary or finalized composition: that would delete committed text.
-    // Ownership was detached above before these potentially re-entrant calls.
-    if (discardVoicePreview)
+    // Edit only the detached composition's range with the host's write cookie.
+    if (discardPreview)
     {
         ITfRange *previewRange = nullptr;
         if (SUCCEEDED(terminatedComposition->GetRange(&previewRange)) && previewRange)
         {
             const HRESULT removeHr = SafeRangeSetText(previewRange, ecWrite, 0, L"", 0);
             if (FAILED(removeHr))
-                _DebugCompositionRecovery(L"host-terminated-voice-preview", removeHr);
+                _DebugCompositionRecovery(L"host-terminated-preview", removeHr);
             previewRange->Release();
         }
     }
@@ -1378,11 +1374,10 @@ bool CMetasequoiaIME::_CaptureCompositionStats(TfEditCookie ec, _In_ ITfComposit
 //----------------------------------------------------------------------------
 
 HRESULT CMetasequoiaIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext,
-                                              _In_ CStringRange *pstrAddString, bool voicePreview)
+                                              _In_ CStringRange *pstrAddString, InlinePreview preview)
 {
-    // Keyboard text takes ownership before SetText: a host may terminate the composition
-    // reentrantly while applying it. Only streaming voice updates retain the preview marker.
-    _voiceCompositionActive = voicePreview;
+    // Set ownership before SetText, which can terminate composition reentrantly.
+    _inlinePreview = preview;
     HRESULT hr = S_OK;
 
     if (_pComposition != nullptr)
@@ -1459,7 +1454,7 @@ HRESULT CMetasequoiaIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *
 HRESULT CMetasequoiaIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *pContext,
                                              _In_ CStringRange *pstrAddString, bool requireSelection)
 {
-    _voiceCompositionActive = false;
+    _inlinePreview = InlinePreview::None;
     HRESULT hr = E_FAIL;
 
     if (_pComposition != nullptr)
@@ -1558,7 +1553,7 @@ HRESULT CMetasequoiaIME::_WriteTextAtSelection(TfEditCookie ec, _In_ ITfContext 
 HRESULT CMetasequoiaIME::_InsertTextToComposition(TfEditCookie ec, _In_ ITfContext *pContext,
                                                   _In_ CStringRange *pstrAddString)
 {
-    _voiceCompositionActive = false;
+    _inlinePreview = InlinePreview::None;
     if (_pComposition == nullptr)
     {
         return E_FAIL;
@@ -1595,7 +1590,7 @@ HRESULT CMetasequoiaIME::_InsertTextToComposition(TfEditCookie ec, _In_ ITfConte
 HRESULT CMetasequoiaIME::_SetCompositionTextAndSelection(TfEditCookie ec, _In_ ITfContext *pContext,
                                                          _In_ CStringRange *pstrAddString)
 {
-    _voiceCompositionActive = false;
+    _inlinePreview = InlinePreview::None;
     if (_pComposition == nullptr)
     {
         return E_FAIL;

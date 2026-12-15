@@ -126,6 +126,8 @@ class CandidatePreview : public msimeui::Container
         float preeditFontSize = 0.0f;
         // The candidate text color setting ("auto" keeps the skin's).
         std::string textColor = "auto";
+        std::string firstTextColor = "auto";
+        bool firstBackground = true;
         bool fitContent = false;
     };
 

@@ -9,6 +9,8 @@ Uninstallable=no
 OutputBaseFilename=cloud-choice-probe
 Compression=none
 DisableProgramGroupPage=yes
+; 与 msime_setup.iss 一致：布局检查要在生产同样的缩放和样式下做。
+WizardStyle=modern dynamic
 
 [Files]
 Source: "..\default_config\config.default.toml"; DestDir: "{param:TARGET}"; DestName: "config.toml"; Flags: onlyifdoesntexist
@@ -35,11 +37,63 @@ begin
 end;
 
 #include "../cloud_choice.iss"
+#include "../cloud_page.iss"
+
+function GetWindowLongW(Wnd: HWND; Index: Integer): Longint;
+  external 'GetWindowLongW@user32.dll stdcall';
+
+const
+  GWL_STYLE = -16;
+  SS_NOTIFY = $0100;
+  WM_LBUTTONDOWN = $0201;
+  WM_LBUTTONUP = $0202;
+  WM_LBUTTONDBLCLK = $0203;
+
+procedure CheckDisclosureClicks;
+var
+  I, Top, Height: Integer;
+  LabelControl: TNewStaticText;
+  List: TNewCheckListBox;
+begin
+  List := NetworkPage.CheckListBox;
+  if SendMessage(List.Handle, LB_GETITEMHEIGHT, 0, 0) > List.ClientHeight then
+    RaiseException('Cloud checkbox row is clipped');
+  for I := 0 to NetworkPage.Surface.ControlCount - 1 do begin
+    if not (NetworkPage.Surface.Controls[I] is TNewStaticText) then continue;
+    LabelControl := TNewStaticText(NetworkPage.Surface.Controls[I]);
+    if Pos('HTTPS', LabelControl.Caption) = 0 then continue;
+    Top := LabelControl.Top;
+    Height := LabelControl.Height;
+    if (Height <= 0) or (Top + Height > NetworkPage.SurfaceHeight) then
+      RaiseException('Cloud disclosure is clipped');
+    if Top < List.Top + List.Height then
+      RaiseException('Cloud disclosure overlaps the checkbox row');
+    { 直接 SendMessage 会跳过命中测试；没有 SS_NOTIFY 的 STATIC 对真实鼠标返回
+      HTTRANSPARENT，点击会落到页面上。这里守住样式，下面的消息才代表真实点击。 }
+    if (GetWindowLongW(LabelControl.Handle, GWL_STYLE) and SS_NOTIFY) = 0 then
+      RaiseException('Cloud disclosure does not receive mouse clicks');
+    SendMessage(LabelControl.Handle, WM_LBUTTONDOWN, 1, $00020002);
+    SendMessage(LabelControl.Handle, WM_LBUTTONUP, 0, $00020002);
+    if NetworkPage.Values[CloudCandidatesIndex] then RaiseException('Click did not disable cloud candidates');
+    SendMessage(LabelControl.Handle, WM_LBUTTONDOWN, 1, $00020002);
+    SendMessage(LabelControl.Handle, WM_LBUTTONUP, 0, $00020002);
+    if not NetworkPage.Values[CloudCandidatesIndex] then RaiseException('Click did not enable cloud candidates');
+    { 快速连点：第二下到达的是 WM_LBUTTONDBLCLK，应当同样切换一次。 }
+    SendMessage(LabelControl.Handle, WM_LBUTTONDOWN, 1, $00020002);
+    SendMessage(LabelControl.Handle, WM_LBUTTONUP, 0, $00020002);
+    SendMessage(LabelControl.Handle, WM_LBUTTONDBLCLK, 1, $00020002);
+    SendMessage(LabelControl.Handle, WM_LBUTTONUP, 0, $00020002);
+    if not NetworkPage.Values[CloudCandidatesIndex] then RaiseException('Double click did not toggle twice');
+    if (Top <> LabelControl.Top) or (Height <> LabelControl.Height) then RaiseException('Disclosure moved on click');
+    exit;
+  end;
+  RaiseException('Cloud disclosure is missing');
+end;
 
 procedure InitializeWizard;
 begin
-  NetworkPage := CreateInputOptionPage(wpWelcome, 'Network', 'Network', 'Network', False, False);
-  CloudCandidatesIndex := NetworkPage.Add('Cloud candidates');
+  CreateNetworkPage(wpWelcome);
+  CheckDisclosureClicks;
   NetworkPage.Values[CloudCandidatesIndex] := ExpandConstant('{param:CLOUD|1}') <> '0';
 end;
 
