@@ -555,7 +555,13 @@ constexpr std::uint32_t ZhuyinCandidateListOpenChanged = 47;
 // A new Server with the mode on takes both, so until the host restarts after an upgrade the two sides can split the
 // input on those keys, the same as with VModeChanged.
 constexpr std::uint32_t DateTimeModeChanged = 48;
-constexpr std::uint32_t MaxKnown = DateTimeModeChanged;
+// Whether input.chinese_ascii_spacing is on. Payload "0"/"1". With "1" TSF adds one ASCII space where committed text
+// meets the document text on either side and a Han character touches an ASCII letter or digit (rules in
+// chinese_ascii_spacing.h). TSF reads both neighbours from the document and falls back to the last character it wrote
+// only where the host exposes no text. Spacing inside one candidate stays on the Server. Older DLLs ignore the opcode
+// and commit text unchanged. 49 is left to another switch that test builds already use.
+constexpr std::uint32_t ChineseAsciiSpacingChanged = 50;
+constexpr std::uint32_t MaxKnown = ChineseAsciiSpacingChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

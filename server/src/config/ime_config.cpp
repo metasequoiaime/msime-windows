@@ -105,6 +105,8 @@ bool g_enter_learns_english_word = true;
 bool g_english_commit_with_space = true;
 // 汉字与 ASCII 英文字母/数字相邻上屏时补半角空格。默认关闭，升级用户零行为变化。
 bool g_chinese_ascii_spacing = false;
+// 开着上面那个开关时，把一条候选内部的汉字与 ASCII 字母/数字也隔开。默认关闭。
+bool g_chinese_ascii_spacing_within_word = false;
 // 英文候选模式下在高亮候选下方显示音标与释义。默认开启。
 // 五笔 z 键角色两态：off | wildcard。非法值回落 off（升级用户零变化）。
 std::string g_wubi_z_mode = "off";
@@ -810,6 +812,7 @@ bool LoadImeConfig()
         g_enter_learns_english_word = tbl["input"]["enter_learns_english_word"].value_or(true);
         g_english_commit_with_space = tbl["input"]["english_commit_with_space"].value_or(true);
         g_chinese_ascii_spacing = tbl["input"]["chinese_ascii_spacing"].value_or(false);
+        g_chinese_ascii_spacing_within_word = tbl["input"]["chinese_ascii_spacing_within_word"].value_or(false);
         const std::string z_mode = tbl["input"]["wubi_z_mode"].value_or(std::string("off"));
         g_wubi_z_mode = z_mode == "wildcard" ? "wildcard" : "off";
         g_wubi_four_code_auto_commit = tbl["input"]["wubi_four_code_auto_commit"].value_or(true);

@@ -1703,6 +1703,22 @@ TEST_CASE(chinese_ascii_spacing_default_round_trip_and_template)
 
         REQUIRE(SetConfiguredChineseAsciiSpacing(false));
         REQUIRE(!GetConfiguredChineseAsciiSpacing());
+
+        // 词条内部也加空格：独立的键，同样默认关、往返落盘。
+        REQUIRE(!GetConfiguredChineseAsciiSpacingWithinWord());
+        REQUIRE(SetConfiguredChineseAsciiSpacingWithinWord(true));
+        InitImeConfig();
+        REQUIRE(GetConfiguredChineseAsciiSpacingWithinWord());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("chinese_ascii_spacing_within_word = true") !=
+                std::string::npos);
+        REQUIRE(SetConfiguredChineseAsciiSpacingWithinWord(false));
+        REQUIRE(!GetConfiguredChineseAsciiSpacingWithinWord());
+
+        // 发给 TSF 的开关只跟主开关走。
+        REQUIRE(FormatChineseAsciiSpacingWorkerPayload() == L"0");
+        REQUIRE(SetConfiguredChineseAsciiSpacing(true));
+        REQUIRE(FormatChineseAsciiSpacingWorkerPayload() == L"1");
+        REQUIRE(SetConfiguredChineseAsciiSpacing(false));
     }
 
     fs::remove_all(unique_root, ec);
@@ -1712,6 +1728,7 @@ TEST_CASE(chinese_ascii_spacing_default_round_trip_and_template)
     const std::string installed((std::istreambuf_iterator<char>(input)), {});
     const auto parsed = toml::parse(installed);
     REQUIRE(!parsed["input"]["chinese_ascii_spacing"].value_or(true));
+    REQUIRE(!parsed["input"]["chinese_ascii_spacing_within_word"].value_or(true));
 }
 
 // 顿号自定义：\ 和 / 默认都出顿号，至少留一个（setter 拒绝关掉最后一个，手改成两个都关时按默认读），

@@ -421,6 +421,26 @@ bool SetConfiguredChineseAsciiSpacing(bool enabled)
     return true;
 }
 
+bool GetConfiguredChineseAsciiSpacingWithinWord()
+{
+    return g_chinese_ascii_spacing_within_word;
+}
+
+bool SetConfiguredChineseAsciiSpacingWithinWord(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "chinese_ascii_spacing_within_word", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_chinese_ascii_spacing_within_word = enabled;
+    return true;
+}
+
+std::wstring FormatChineseAsciiSpacingWorkerPayload()
+{
+    return g_chinese_ascii_spacing ? L"1" : L"0";
+}
+
 const std::string &GetConfiguredShuangpinPreeditMode()
 {
     return g_shuangpin_preedit_mode;

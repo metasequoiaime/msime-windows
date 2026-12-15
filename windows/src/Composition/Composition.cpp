@@ -323,6 +323,263 @@ WCHAR CMetasequoiaIME::_GetPrecedingCharForSmartPunctuation(TfEditCookie ec, _In
     return _GetPrecedingDocumentChar(ec, pContext);
 }
 
+//+---------------------------------------------------------------------------
+//
+// 中英文间加空格
+//
+// 上屏文字与文档前后文字的交界在 TSF 这里补，因为只有这里看得见文档：光标被鼠标挪走、直接敲进宿主的
+// 空格和回车、带标点上屏，Server 一样都看不到。规则在 engine/contracts/chinese_ascii_spacing.h。
+//
+//----------------------------------------------------------------------------
+
+bool CMetasequoiaIME::_IsChineseAsciiSpacingActive() const
+{
+    // 日语模式和注音方案不补，和 Server 的 SchemeAllowsChineseAsciiSpacing 一致。
+    return Global::ChineseAsciiSpacingEnabled.load(std::memory_order_relaxed) &&
+           !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+           !Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed);
+}
+
+FanyImeChineseAsciiSpacing::Neighbor CMetasequoiaIME::_ReadChineseAsciiSpacingNeighbor(TfEditCookie ec,
+                                                                                       _In_ ITfContext *pContext,
+                                                                                       _In_ ITfRange *anchor,
+                                                                                       bool before)
+{
+    namespace Spacing = FanyImeChineseAsciiSpacing;
+    Spacing::Neighbor neighbor;
+    if (pContext == nullptr || anchor == nullptr)
+    {
+        return neighbor;
+    }
+
+    ITfRange *probe = nullptr;
+    if (FAILED(anchor->Clone(&probe)) || probe == nullptr)
+    {
+        return neighbor;
+    }
+    if (SUCCEEDED(probe->Collapse(ec, before ? TF_ANCHOR_START : TF_ANCHOR_END)))
+    {
+        // 两个单元：紧挨着的字符可能是代理对（扩展 B 的汉字）。
+        LONG shifted = 0;
+        const HRESULT shiftResult =
+            before ? SafeRangeShiftStart(probe, ec, -2, &shifted) : SafeRangeShiftEnd(probe, ec, 2, &shifted);
+        if (SUCCEEDED(shiftResult))
+        {
+            if (shifted == 0)
+            {
+                // 移不动：要么真的到了文档头尾，要么是 CUAS 的临时上下文（TF_SS_TRANSITORY），那里的文档只有
+                // 组合本身，前面的文字一概看不见，不能当成「什么都没有」。
+                TF_STATUS status = {};
+                const bool transitory =
+                    SUCCEEDED(pContext->GetStatus(&status)) && (status.dwStaticFlags & TF_SS_TRANSITORY) != 0;
+                if (!transitory)
+                {
+                    neighbor.read = Spacing::NeighborRead::DocumentEdge;
+                }
+            }
+            else
+            {
+                WCHAR buffer[2] = {};
+                ULONG fetched = 0;
+                // 终端一类的浅文本存储接受移动却读不出文字，那就是 Unavailable。
+                if (SUCCEEDED(SafeRangeGetText(probe, ec, 0, buffer, 2, &fetched)) && fetched > 0 && fetched <= 2)
+                {
+                    neighbor.read = Spacing::NeighborRead::Known;
+                    neighbor.cls = before ? Spacing::LastClass(buffer, fetched) : Spacing::FirstClass(buffer, fetched);
+                }
+            }
+        }
+    }
+    probe->Release();
+    return neighbor;
+}
+
+FanyImeChineseAsciiSpacing::Padding CMetasequoiaIME::_DecideChineseAsciiSpacing(TfEditCookie ec,
+                                                                                _In_ ITfContext *pContext,
+                                                                                _In_ ITfRange *target,
+                                                                                std::wstring_view text)
+{
+    namespace Spacing = FanyImeChineseAsciiSpacing;
+    if (text.empty())
+    {
+        return {};
+    }
+    const bool memoryValid =
+        _chineseAsciiSpacingMemory.valid && _IsFocusSessionCurrent(_chineseAsciiSpacingMemory.focusToken, pContext);
+    const Spacing::CharClass left = Spacing::ResolveLeft(_ReadChineseAsciiSpacingNeighbor(ec, pContext, target, true),
+                                                         memoryValid, _chineseAsciiSpacingMemory.lastClass);
+    const Spacing::CharClass right =
+        Spacing::ResolveRight(_ReadChineseAsciiSpacingNeighbor(ec, pContext, target, false));
+    return Spacing::DecidePadding(left, text.data(), text.size(), right);
+}
+
+bool CMetasequoiaIME::_ApplyChineseAsciiSpacingBeforeCommit(TfEditCookie ec, _In_ ITfContext *pContext,
+                                                            _In_ ITfComposition *composition)
+{
+    if (!_IsChineseAsciiSpacingActive())
+    {
+        // 开关关着时不读文档、不改文字。记录也作废，免得重新打开时拿很久以前的一次上屏当前文。
+        _ForgetChineseAsciiSpacingMemory();
+        return true;
+    }
+    if (composition == nullptr || pContext == nullptr)
+    {
+        return true;
+    }
+
+    ITfRange *compositionRange = nullptr;
+    if (FAILED(composition->GetRange(&compositionRange)) || compositionRange == nullptr)
+    {
+        return true;
+    }
+
+    // 上屏文字都很短（管道一帧放得下的候选）。比这还长的组合不补，也不知道它的结尾，记录作废。
+    constexpr ULONG kMaxSpacedUnits = 1024;
+    std::wstring text(kMaxSpacedUnits + 1, L'\0');
+    ULONG fetched = 0;
+    const HRESULT readResult =
+        SafeRangeGetText(compositionRange, ec, 0, text.data(), static_cast<ULONG>(text.size()), &fetched);
+    if (FAILED(readResult) || fetched == 0)
+    {
+        // 取消或已清空的组合：什么都没写进文档，记录保持原样。
+        compositionRange->Release();
+        return true;
+    }
+    if (fetched > kMaxSpacedUnits)
+    {
+        _ForgetChineseAsciiSpacingMemory();
+        compositionRange->Release();
+        return true;
+    }
+    text.resize(fetched);
+
+    const FanyImeChineseAsciiSpacing::Padding padding =
+        _DecideChineseAsciiSpacing(ec, pContext, compositionRange, text);
+    if (padding.before || padding.after)
+    {
+        std::wstring spaced;
+        spaced.reserve(text.size() + 2);
+        if (padding.before)
+        {
+            spaced.push_back(L' ');
+        }
+        spaced += text;
+        if (padding.after)
+        {
+            spaced.push_back(L' ');
+        }
+        // 和其余上屏路径一样整段写进组合范围，宿主按一次组合更新处理；不在组合外单独插空格，
+        // Chromium 一类宿主对组合进行中的外部插入处理得并不一致。
+        const HRESULT writeResult =
+            SafeRangeSetText(compositionRange, ec, 0, spaced.c_str(), static_cast<LONG>(spaced.size()));
+        if (!_IsCompositionCurrent(composition))
+        {
+            // SetText 让宿主重入结束了这个组合，它的回调接手了收尾。
+            _ForgetChineseAsciiSpacingMemory();
+            compositionRange->Release();
+            return false;
+        }
+        if (SUCCEEDED(writeResult))
+        {
+            text = std::move(spaced);
+            // 光标落在补出来的尾随空格之后：接着打汉字时左边是空格，不会再补一个。
+            ITfRange *caret = nullptr;
+            if (SUCCEEDED(compositionRange->Clone(&caret)) && caret != nullptr)
+            {
+                if (SUCCEEDED(caret->Collapse(ec, TF_ANCHOR_END)))
+                {
+                    TF_SELECTION selection = {};
+                    selection.range = caret;
+                    selection.style.ase = TF_AE_NONE;
+                    selection.style.fInterimChar = FALSE;
+                    pContext->SetSelection(ec, 1, &selection);
+                }
+                caret->Release();
+            }
+        }
+    }
+
+    _RememberChineseAsciiSpacingText(text);
+    compositionRange->Release();
+    return true;
+}
+
+void CMetasequoiaIME::_RememberChineseAsciiSpacingText(std::wstring_view written)
+{
+    if (written.empty())
+    {
+        return;
+    }
+    _chineseAsciiSpacingMemory.lastClass = FanyImeChineseAsciiSpacing::LastClass(written.data(), written.size());
+    _chineseAsciiSpacingMemory.lastUnit = written.back();
+    _chineseAsciiSpacingMemory.valid = true;
+    _chineseAsciiSpacingMemory.focusToken = _CaptureFocusSessionToken();
+}
+
+void CMetasequoiaIME::_ForgetChineseAsciiSpacingMemory()
+{
+    _chineseAsciiSpacingMemory = {};
+}
+
+void CMetasequoiaIME::_NoteKeyForChineseAsciiSpacing(UINT code, WCHAR wch, bool isEaten)
+{
+    switch (code)
+    {
+    case VK_SHIFT:
+    case VK_LSHIFT:
+    case VK_RSHIFT:
+    case VK_CONTROL:
+    case VK_LCONTROL:
+    case VK_RCONTROL:
+    case VK_MENU:
+    case VK_LMENU:
+    case VK_RMENU:
+    case VK_CAPITAL:
+        // 修饰键不改文档。
+        return;
+    case VK_BACK:
+    case VK_DELETE:
+    case VK_INSERT:
+    case VK_RETURN:
+    case VK_TAB:
+    case VK_ESCAPE:
+    case VK_LEFT:
+    case VK_RIGHT:
+    case VK_UP:
+    case VK_DOWN:
+    case VK_HOME:
+    case VK_END:
+    case VK_PRIOR:
+    case VK_NEXT:
+        // 组合里吃掉的这些键只改预编辑；交还宿主的会移动光标或改文字，记录不再描述光标左边。
+        if (!isEaten)
+        {
+            _ForgetChineseAsciiSpacingMemory();
+        }
+        return;
+    default:
+        break;
+    }
+
+    if (isEaten)
+    {
+        // 吃掉的键进组合或换成标点，真正写进文档时由上屏路径记录。
+        return;
+    }
+    if (wch == 0 || std::iswprint(static_cast<wint_t>(wch)) == 0)
+    {
+        // Ctrl 组合键（粘贴、撤销……）和功能键：不知道宿主拿它做了什么。
+        _ForgetChineseAsciiSpacingMemory();
+        return;
+    }
+    // 透传给宿主的可打印字符就是光标左边的新字符：直接敲的空格让下一次上屏不再补，直接敲的字母数字
+    // 让紧接着的汉字补上。
+    _chineseAsciiSpacingMemory.lastClass = FanyImeChineseAsciiSpacing::Classify(static_cast<char32_t>(wch));
+    _chineseAsciiSpacingMemory.lastUnit = 0;
+    _chineseAsciiSpacingMemory.valid = true;
+    _chineseAsciiSpacingMemory.focusToken = _CaptureFocusSessionToken();
+}
+
 bool CMetasequoiaIME::_SmartPunctuationFingerprintMatches(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR beforeChar)
 {
     if (beforeChar == 0)
@@ -896,6 +1153,8 @@ void CMetasequoiaIME::_UpdateSmartPunctuationShadow(UINT code, WCHAR wch, bool i
 void CMetasequoiaIME::_NoteKeyForSmartPunctuation(UINT code, WCHAR wch, bool isEaten, KEYSTROKE_FUNCTION function)
 {
     _UpdateSmartPunctuationShadow(code, wch, isEaten);
+    // 中英文间加空格的后备记录跟着同一批按键走：每个按键（含交还宿主的）都经过这里。
+    _NoteKeyForChineseAsciiSpacing(code, wch, isEaten);
     // Self-generated caret moves never reach here: the sinks bail out on the
     // extra-info marker before noting the key, so stepping over a pair does not
     // clear the very stack it is walking.
@@ -1171,6 +1430,8 @@ STDAPI CMetasequoiaIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfCo
     // a composition created later.
     ITfComposition *terminatedComposition = pComposition;
     terminatedComposition->AddRef();
+    // 宿主自己结束的组合（多半伴随光标被挪走）：不补空格，也不知道光标此刻在哪，后备记录作废。
+    _ForgetChineseAsciiSpacingMemory();
 
     // Hosts can end composition before reporting focus loss. Candidate and explicit
     // text commits relinquish preview ownership before their first reentrant write.
@@ -1472,9 +1733,30 @@ HRESULT CMetasequoiaIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *p
     if ((hr = pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &tfSelection, &fetched)) != S_OK || fetched != 1)
         return requireSelection && hr == S_OK ? S_FALSE : hr;
 
+    // Direct write with no composition never reaches _TerminateComposition, so
+    // the Chinese/ASCII spacing for its two edges is decided here, against the
+    // text around the selection it replaces.
+    const std::wstring_view original(pstrAddString->Get(), static_cast<size_t>(pstrAddString->GetLength()));
+    std::wstring spaced;
+    if (_pComposition == nullptr && _IsChineseAsciiSpacingActive())
+    {
+        const FanyImeChineseAsciiSpacing::Padding padding =
+            _DecideChineseAsciiSpacing(ec, pContext, tfSelection.range, original);
+        if (padding.before || padding.after)
+        {
+            spaced.reserve(original.size() + 2);
+            if (padding.before)
+                spaced.push_back(L' ');
+            spaced.append(original);
+            if (padding.after)
+                spaced.push_back(L' ');
+        }
+    }
+    const std::wstring_view written = spaced.empty() ? original : std::wstring_view(spaced);
+
     // We use SetText here instead of InsertTextAtSelection because we've already started a composition
     // We don't want to the app to adjust the insertion point inside our composition
-    hr = SafeRangeSetText(tfSelection.range, ec, 0, pstrAddString->Get(), (LONG)pstrAddString->GetLength());
+    hr = SafeRangeSetText(tfSelection.range, ec, 0, written.data(), static_cast<LONG>(written.size()));
     if (hr == S_OK)
     {
         // Direct write with no composition: this text never passes through
@@ -1482,8 +1764,11 @@ HRESULT CMetasequoiaIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *p
         // and last commit exit and must be counted here.
         if (_pComposition == nullptr)
         {
-            MsimeStats::QueueStatisticsEvent(
-                MsimeStats::ClassifyText(pstrAddString->Get(), static_cast<size_t>(pstrAddString->GetLength())));
+            MsimeStats::QueueStatisticsEvent(MsimeStats::ClassifyText(written.data(), written.size()));
+            if (_IsChineseAsciiSpacingActive())
+                _RememberChineseAsciiSpacingText(written);
+            else
+                _ForgetChineseAsciiSpacingMemory();
         }
 
         // Update the selection, we'll make it an insertion point just past
@@ -1526,6 +1811,12 @@ HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfCont
     if (SUCCEEDED(hr))
     {
         MsimeStats::QueueStatisticsEvent(MsimeStats::ClassifyText(text.c_str(), text.size()));
+        // 多行快捷短语按用户写好的原样上屏，不补空格；只记下它的结尾给下一次上屏判断左边。
+        _RememberChineseAsciiSpacingText(text);
+    }
+    else
+    {
+        _ForgetChineseAsciiSpacingMemory();
     }
     return hr;
 }

@@ -443,6 +443,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"enter_learns_english_word", GetConfiguredEnterLearnsEnglishWord()},
             {"english_commit_with_space", GetConfiguredEnglishCommitWithSpace()},
             {"chinese_ascii_spacing", GetConfiguredChineseAsciiSpacing()},
+            {"chinese_ascii_spacing_within_word", GetConfiguredChineseAsciiSpacingWithinWord()},
             {"wubi_z_mode", GetConfiguredWubiZMode()},
             {"wubi_four_code_auto_commit", GetConfiguredWubiFourCodeAutoCommit()},
             {"wubi_fifth_code_top_commit", GetConfiguredWubiFifthCodeTopCommit()},
@@ -891,6 +892,8 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredEnglishCommitWithSpace(json::value_to<bool>(data.at("value")));
     if (path == "input.chinese_ascii_spacing")
         return SetConfiguredChineseAsciiSpacing(json::value_to<bool>(data.at("value")));
+    if (path == "input.chinese_ascii_spacing_within_word")
+        return SetConfiguredChineseAsciiSpacingWithinWord(json::value_to<bool>(data.at("value")));
     if (path == "input.wubi_z_mode")
         return SetConfiguredWubiZMode(json::value_to<std::string>(data.at("value")));
     if (path == "input.wubi_four_code_auto_commit")

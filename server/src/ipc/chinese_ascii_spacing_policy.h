@@ -1,133 +1,106 @@
 #pragma once
 
-// 汉字与 ASCII 英文字母/数字相邻时补半角空格的纯函数规则：只看两个相邻码点
-// 的类别 (input.chinese_ascii_spacing)。已有空格的两边隔着空格这个 Other
-// 类别，自然不会重复补。全角字母/数字是 Other 类别，不在补空格范围内。
-// Header-only pure policy so tests can pin it without linking the server stack.
+// 中英文之间自动加空格（input.chinese_ascii_spacing）在 Server 这一侧的部分：同一次上屏内部。
+//
+// 上屏文字和文档里前后文字的交界不归这里管。Server 看不到文档，靠「记住上一次上屏」去猜会在光标移动、
+// 直接敲的空格和回车、带标点上屏之后猜错，所以交界交给 TSF：它在上屏那一刻读光标两侧的真实字符
+// （engine/contracts/chinese_ascii_spacing.h，开关经 ChineseAsciiSpacingChanged 同步过去）。
+//
+// 这里只剩 TSF 看不出来的两处：
+// - 造词前缀接英文词（「我用」+「Python」）是一次上屏，TSF 收到的是一整段，分不出交界在哪。
+// - 一条候选内部（「卡拉OK」）补不补是用户的另一个选择（input.chinese_ascii_spacing_within_word），
+//   而且只对词库、整句、云和 AI 这类「词条」做；快捷短语、表情、日期时间按定义原样上屏。
+// Header-only so the portable tests can pin it without linking the server stack.
 
+#include "engine/contracts/chinese_ascii_spacing.h"
+#include "engine/core/word_item.h"
 #include "ipc/candidate_text_policy.h"
 
-#include <cstddef>
-#include <optional>
 #include <string>
-#include <string_view>
 
 namespace FanyImeIpc
 {
-enum class SpacingCharClass
+// 日语与注音候选不补：日文排版不在汉字与拉丁字母之间加空格，注音按繁体词库原样上屏。
+inline bool SchemeAllowsChineseAsciiSpacing(SchemeType scheme)
 {
-    Other,
-    Han,
-    AsciiAlnum,
-};
-
-inline SpacingCharClass ClassifyForSpacing(char32_t code_point)
-{
-    if (IsHanCodePoint(code_point))
-        return SpacingCharClass::Han;
-    if (code_point < 0x80 && ((code_point >= U'a' && code_point <= U'z') ||
-                              (code_point >= U'A' && code_point <= U'Z') || (code_point >= U'0' && code_point <= U'9')))
-        return SpacingCharClass::AsciiAlnum;
-    return SpacingCharClass::Other;
+    return scheme != SchemeType::JapaneseRomaji && scheme != SchemeType::Zhuyin;
 }
 
-inline bool NeedsSpacingBetween(SpacingCharClass left, SpacingCharClass right)
+// 能在内部补空格的候选：词库与用户词库的词、各种整句、云与 AI 候选。英文词本身没有汉字；快捷短语、
+// 表情、颜文字、符号、日期时间是用户或格式定义好的整段，原样上屏。
+inline bool CandidateAllowsSpacingWithinWord(CandidateSource source)
 {
-    return (left == SpacingCharClass::Han && right == SpacingCharClass::AsciiAlnum) ||
-           (left == SpacingCharClass::AsciiAlnum && right == SpacingCharClass::Han);
-}
-
-namespace spacing_detail
-{
-// 解出 text[offset] 处的一个 UTF-8 码点并给出它的字节长度；非法字节或被截断的多字节
-// 序列返回 nullopt，调用方按一个 Other 类字节原样保留。
-inline std::optional<char32_t> DecodeNext(std::string_view text, std::size_t offset, std::size_t &length)
-{
-    const auto lead = static_cast<unsigned char>(text[offset]);
-    if (lead < 0x80)
+    switch (source)
     {
-        length = 1;
-        return lead;
+    case CandidateSource::Database:
+    case CandidateSource::UserDatabase:
+    case CandidateSource::CloudSuggestion:
+    case CandidateSource::AiSuggestion:
+    case CandidateSource::Generated:
+    case CandidateSource::Fallback:
+    case CandidateSource::NeuralDesktop:
+    case CandidateSource::NeuralKeyboard:
+    case CandidateSource::Collocation:
+        return true;
+    case CandidateSource::EnglishDictionary:
+    case CandidateSource::QuickPhrase:
+    case CandidateSource::Emoji:
+    case CandidateSource::Kaomoji:
+    case CandidateSource::DateTime:
+    case CandidateSource::Symbol:
+        return false;
     }
-    char32_t code_point = 0;
-    std::size_t continuation_count = 0;
-    if ((lead & 0xE0) == 0xC0)
-    {
-        code_point = lead & 0x1F;
-        continuation_count = 1;
-    }
-    else if ((lead & 0xF0) == 0xE0)
-    {
-        code_point = lead & 0x0F;
-        continuation_count = 2;
-    }
-    else if ((lead & 0xF8) == 0xF0)
-    {
-        code_point = lead & 0x07;
-        continuation_count = 3;
-    }
-    else
-    {
-        length = 1;
-        return std::nullopt;
-    }
-    if (offset + 1 + continuation_count > text.size())
-    {
-        length = 1;
-        return std::nullopt;
-    }
-    for (std::size_t index = 0; index < continuation_count; ++index)
-    {
-        const auto continuation = static_cast<unsigned char>(text[offset + 1 + index]);
-        if ((continuation & 0xC0) != 0x80)
-        {
-            length = 1;
-            return std::nullopt;
-        }
-        code_point = (code_point << 6) | (continuation & 0x3F);
-    }
-    length = 1 + continuation_count;
-    return code_point;
-}
-
-} // namespace spacing_detail
-
-inline SpacingCharClass LastSpacingClass(std::string_view text)
-{
-    SpacingCharClass result = SpacingCharClass::Other;
-    bool have_previous = false;
-    for (std::size_t offset = 0; offset < text.size();)
-    {
-        std::size_t length = 1;
-        const auto code_point = spacing_detail::DecodeNext(text, offset, length);
-        result = code_point ? ClassifyForSpacing(*code_point) : SpacingCharClass::Other;
-        have_previous = true;
-        offset += length;
-    }
-    return have_previous ? result : SpacingCharClass::Other;
+    return false;
 }
 
 /**
- * 给 text 补空格：内部每个汉字与 ASCII 字母/数字相邻处补一个半角空格；text 开头与
- * previous_committed 末尾相邻时同样处理。previous_committed 是本焦点会话最近一次
- * 上屏的显示文字，空串表示没有可参照的前文。
+ * 一段真正上屏的候选文字在内部补空格后的样子。spacing 是主开关，within_word 是「词条内部也加空格」；
+ * 两个都开、方案与来源都允许时才动，否则原样返回。
  */
-inline std::string ApplyChineseAsciiSpacing(std::string_view text, std::string_view previous_committed)
+inline std::string ApplySpacingWithinCommittedWord(const std::string &text, bool spacing, bool within_word,
+                                                   SchemeType scheme, CandidateSource source)
 {
-    std::string result;
-    result.reserve(text.size() + 4);
-    SpacingCharClass previous = LastSpacingClass(previous_committed);
-    for (std::size_t offset = 0; offset < text.size();)
+    if (!spacing || !within_word || !SchemeAllowsChineseAsciiSpacing(scheme) ||
+        !CandidateAllowsSpacingWithinWord(source))
+        return text;
+    return FanyImeChineseAsciiSpacing::SpaceWithinUtf8(text);
+}
+
+/**
+ * 造词前缀接上本次选中的候选后要上屏的文字（CommitTextAfterCreatingWordPrefix），主开关开着时在两段的
+ * 交界按需补一个空格。只看交界：两段各自内部不动，那归 ApplySpacingWithinCommittedWord。
+ * 交界是汉字挨着 ASCII 字母/数字时，两段分别取输出文字再拼：OpenCC 的词组规则不会跨过拉丁字母，
+ * 和整串取的结果一样。
+ */
+template <typename FirstSpellingOf>
+std::string CommitTextAfterCreatingWordPrefixSpaced(const ChosenText &prefix, const ChosenText &candidate,
+                                                    bool radical_candidate_list, bool spacing,
+                                                    FirstSpellingOf &&first_spelling_of)
+{
+    std::string joined =
+        CommitTextAfterCreatingWordPrefix(prefix, candidate, radical_candidate_list, first_spelling_of);
+    if (!spacing || prefix.word.empty())
+        return joined;
+    std::string left;
+    std::string right;
+    if (radical_candidate_list)
     {
-        std::size_t length = 1;
-        const auto code_point = spacing_detail::DecodeNext(text, offset, length);
-        const SpacingCharClass current = code_point ? ClassifyForSpacing(*code_point) : SpacingCharClass::Other;
-        if (NeedsSpacingBetween(previous, current))
-            result.push_back(' ');
-        result.append(text.substr(offset, length));
-        previous = current;
-        offset += length;
+        left = ChosenTextForOutput(prefix, first_spelling_of);
+        right = candidate.word;
     }
-    return result;
+    else if (prefix.first_spellings && candidate.first_spellings)
+    {
+        left = first_spelling_of(prefix.word);
+        right = first_spelling_of(candidate.word);
+    }
+    else
+    {
+        left = prefix.output_text;
+        right = candidate.output_text;
+    }
+    namespace Spacing = FanyImeChineseAsciiSpacing;
+    if (!Spacing::NeedsSpace(Spacing::LastClassUtf8(left), Spacing::FirstClassUtf8(right)))
+        return joined;
+    return left + ' ' + right;
 }
 } // namespace FanyImeIpc

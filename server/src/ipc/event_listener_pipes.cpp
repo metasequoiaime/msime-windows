@@ -905,6 +905,9 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
                                                     Global::DataFromServerMsgTypeToTsfWorkerThread::DateTimeModeChanged,
                                                     FormatDateTimeModeWorkerPayload());
             SendToTsfWorkerThreadClientViaNamedpipe(
+                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged,
+                FormatChineseAsciiSpacingWorkerPayload());
+            SendToTsfWorkerThreadClientViaNamedpipe(
                 hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeUppercaseChanged,
                 FormatMidSentenceHelpcodeUppercaseWorkerPayload());
             SendToTsfWorkerThreadClientViaNamedpipe(

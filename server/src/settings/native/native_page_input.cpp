@@ -1933,6 +1933,27 @@ VisualPtr BuildInputPage(PageContext &context)
                             Toggle(context, "input.enter_learns_english_word")));
     // 英文候选模式的补空格、音标与释义在「翻译与英文候选」页。
 
+    // ---- 中英文数字间自动加空格 ----
+    {
+        // 主开关管上屏文字与光标前后文字的交界；子开关只管一条候选内部，主开关关着时置灰。
+        auto withinWord = std::make_shared<Dimmable>(
+            MakeRow(L"词条内部也加空格",
+                    L"把一条候选里的汉字与英文字母、数字也隔开，例如「卡拉OK」上屏为「卡拉 OK」；"
+                    L"快捷短语、表情、日期时间不受影响",
+                    BindToggle(context, "input.chinese_ascii_spacing_within_word"), true));
+        std::weak_ptr<Dimmable> weakWithinWord = withinWord;
+        SettingsModel *spacingModel = &context.model;
+        context.OnConfig([weakWithinWord, spacingModel]() {
+            if (auto block = weakWithinWord.lock())
+                block->SetDisabled(!spacingModel->GetBool("input.chinese_ascii_spacing"));
+        });
+        page.AddSection(Col({MakeRow(L"中英文数字间自动加空格",
+                                     L"上屏时，汉字与紧挨着的英文字母或数字之间自动补一个半角空格，"
+                                     L"光标前后已有的文字也算在内；已有空格或标点的地方不补",
+                                     Toggle(context, "input.chinese_ascii_spacing")),
+                             std::make_shared<Divider>(Divider::Kind::Option), withinWord}));
+    }
+
     // ---- 固定标点 ----
     {
         auto follow = PaddedRadio(s->punctuationLock->Add(L"跟随中英文状态", "follow"));
@@ -2309,9 +2330,7 @@ VisualPtr BuildTranslationPage(PageContext &context)
                             L"英文候选模式（Ctrl+Shift+E）下用空格、数字键或鼠标上屏英文单词后自动补一个空格；"
                             L"回车与标点上屏不补",
                             Toggle(context, "input.english_commit_with_space")));
-    page.AddSection(MakeRow(L"中英文数字间自动加空格",
-                            L"上屏文字里的汉字与英文字母或数字相邻时自动补一个半角空格，已有空格则不重复添加",
-                            Toggle(context, "input.chinese_ascii_spacing")));
+    // 中英文数字间自动加空格在「输入」页。
 
     context.OnConfig([s, state, model]() {
         (void)state;

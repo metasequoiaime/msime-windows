@@ -12,7 +12,6 @@
 #include <unordered_map>
 #include "Ipc.h"
 #include "ipc/ai_context_policy.h"
-#include "ipc/chinese_ascii_spacing_policy.h"
 #include "ipc/candidate_text_policy.h"
 #include "ipc/traditional_variant_expansion_policy.h"
 #include "ipc/async_request_origin.h"
@@ -548,10 +547,6 @@ uint64_t g_ai_context_client_id = 0;
 uint64_t g_ai_context_activation_epoch = 0;
 // 当前按键来自密码 / PIN 输入框（TSF 按 InputScope 判定）：不发 AI 请求，上屏也不进上下文。
 bool g_ai_sensitive_field = false;
-// 本焦点会话最近一次候选上屏的显示文字（UTF-8 整段，只用末尾一个码点判断类别），
-// 供 chinese_ascii_spacing 处理跨段相邻。焦点会话变化时和 g_ai_context 一起清空，
-// 密码框里不记录。
-std::string g_last_committed_display_text;
 std::mutex g_status_snapshot_mutex;
 int g_latest_status_snapshot = -1;
 bool g_latest_english_input_mode = false;
@@ -935,13 +930,10 @@ WordItem WithFirstTraditionalSpelling(WordItem item)
 void NoteAiContextKeySource(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field)
 {
     g_ai_sensitive_field = sensitive_field;
-    if (sensitive_field)
-        g_last_committed_display_text.clear();
     if (client_id == g_ai_context_client_id && activation_epoch == g_ai_context_activation_epoch)
         return;
     g_ai_context_client_id = client_id;
     g_ai_context_activation_epoch = activation_epoch;
-    g_last_committed_display_text.clear();
     if (g_ai_context.empty())
         return;
     g_ai_context.clear();
@@ -962,26 +954,6 @@ void AppendAiContext(const std::string &committed_word)
     // QueryRequest 下发到词典层。词典层自己按 RerankOptions::context_chars 取末尾若干字。
     if (g_inputSession)
         g_inputSession->set_rescoring_context(g_ai_context);
-}
-
-// display_text 是这一段上屏的显示文字（含 english_commit_with_space 补的尾随空格）。
-// 规则本身在 chinese_ascii_spacing_policy.h：单个码点类别决定相邻处补不补，已有的
-// 空格隔开两边，自然不会重复补。密码框不补，避免改动密码内容。
-std::string SpacingAdjustedCommitText(const std::string &display_text)
-{
-    if (!GetConfiguredChineseAsciiSpacing() || g_ai_sensitive_field)
-        return display_text;
-    return FanyImeIpc::ApplyChineseAsciiSpacing(display_text, g_last_committed_display_text);
-}
-
-void RememberCommittedDisplayText(const std::string &display_text)
-{
-    if (g_ai_sensitive_field)
-    {
-        g_last_committed_display_text.clear();
-        return;
-    }
-    g_last_committed_display_text = display_text;
 }
 
 void SyncShuangpinPreeditForms()

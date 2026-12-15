@@ -418,9 +418,15 @@ bool GetConfiguredEnterLearnsEnglishWord();
 bool SetConfiguredEnterLearnsEnglishWord(bool enabled);
 bool GetConfiguredEnglishCommitWithSpace();
 bool SetConfiguredEnglishCommitWithSpace(bool enabled);
-// 汉字与 ASCII 英文字母/数字相邻上屏时补半角空格（input.chinese_ascii_spacing）。
+// 汉字与 ASCII 英文字母/数字相邻上屏时补半角空格（input.chinese_ascii_spacing）。上屏文字与文档
+// 前后文字的交界由 TSF 读文档处理（ChineseAsciiSpacingChanged 告诉它开关），Server 只管同一次上屏内部。
 bool GetConfiguredChineseAsciiSpacing();
 bool SetConfiguredChineseAsciiSpacing(bool enabled);
+// 开着上面的开关时，一条候选内部的汉字与 ASCII 字母/数字也隔开（input.chinese_ascii_spacing_within_word）。
+bool GetConfiguredChineseAsciiSpacingWithinWord();
+bool SetConfiguredChineseAsciiSpacingWithinWord(bool enabled);
+// ChineseAsciiSpacingChanged 的载荷：开关开着是 "1"，否则 "0"。
+std::wstring FormatChineseAsciiSpacingWorkerPayload();
 // 五笔 z 键角色："off" | "wildcard"。混输已拆成独立开关，这里只剩通配两态。
 const std::string &GetConfiguredWubiZMode();
 bool SetConfiguredWubiZMode(const std::string &mode);
