@@ -87,6 +87,7 @@ class CCandidateListUIPresenter : public CTfTextLayoutSink,
     // Applies a Server page unless an older generation than the one shown; returns whether it was applied.
     bool _ApplyUiLessPayload(_In_ const FanyImeUiLessPage::Payload &payload);
     void _NotifyUiLessHost();
+    void _RequestUiLessCandidatePage();
     bool _ConsumeUiLessCompositionReply(uint64_t requestId);
     UINT _GetCount() const
     {

@@ -1127,6 +1127,7 @@ void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activatio
                                        g_inputSession->get_pinyin_sequence_with_cases().size()))
     {
         HideCandidateWindowAndDropItems();
+        PushUiLessCandidatesToOwner();
         return;
     }
 
@@ -1850,13 +1851,16 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             {
                 PrepareCandidateList(client_id, activation_epoch);
                 RequestShowCandidateWindow();
-                PushUiLessCandidatesToOwner();
             }
             else
             {
                 PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
             }
             send_zhuyin_composition_restored(now_list_open);
+            if (IsUiLessMode() && now_list_open)
+            {
+                PushUiLessCandidatesToOwner();
+            }
             return;
         }
         if (action == FanyImeZhuyin::KeyAction::Input || action == FanyImeZhuyin::KeyAction::ToneOrSpace ||
