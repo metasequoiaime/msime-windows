@@ -442,6 +442,41 @@ std::wstring FormatChineseAsciiSpacingWorkerPayload()
     return g_chinese_ascii_spacing ? L"1" : L"0";
 }
 
+namespace
+{
+// 末尾引导键此刻有没有用：末尾辅助码是引导键式（开着、不是紧跟式、没被直接辅助码盖住），或直接辅助码下开了
+// 用引导键进入末尾辅助码。与设置页 EndTriggerKeysInUse 同一个判断。
+bool EndHelpcodeLeaderKeysInUse()
+{
+    return (g_shuangpin_helpcode_enabled && !g_shuangpin_helpcode_direct && !g_shuangpin_direct_helpcode_enabled) ||
+           (g_shuangpin_direct_helpcode_enabled && g_shuangpin_direct_helpcode_end_trigger);
+}
+
+bool MidHelpcodeLeaderKeysInUse()
+{
+    return g_shuangpin_mid_sentence_helpcode_enabled && !g_shuangpin_direct_helpcode_enabled;
+}
+} // namespace
+
+bool IsConfiguredSemicolonHelpcodeLeaderInUse()
+{
+    return (EndHelpcodeLeaderKeysInUse() && g_shuangpin_helpcode_trigger_semicolon) ||
+           (MidHelpcodeLeaderKeysInUse() && g_shuangpin_mid_sentence_helpcode_semicolon);
+}
+
+namespace ime_config_detail
+{
+void ReleaseSecondThirdSemicolonForHelpcode()
+{
+    // 辅助码的设置刚写成功；这一步失败时两边都开着，运行时引导键优先（见 FormatCandidateSelectKeysWorkerPayload）。
+    if (g_second_third_semicolon_quote && IsConfiguredSemicolonHelpcodeLeaderInUse() &&
+        WriteConfiguredValue("input", "second_third_semicolon_quote", "false"))
+    {
+        g_second_third_semicolon_quote = false;
+    }
+}
+} // namespace ime_config_detail
+
 bool GetConfiguredSecondThirdSemicolonQuote()
 {
     return g_second_third_semicolon_quote;
@@ -449,11 +484,25 @@ bool GetConfiguredSecondThirdSemicolonQuote()
 
 bool SetConfiguredSecondThirdSemicolonQuote(bool enabled)
 {
-    if (!WriteConfiguredValue("input", "second_third_semicolon_quote", enabled ? "true" : "false"))
+    // 与分号引导键互斥：勾上时把此刻生效的分号引导键（末尾、句中哪边占着就撤哪边）一起取消，一次写入。末尾
+    // 一侧哪怕因此一个引导键都不剩也照撤，同句中引导键抢走末尾最后一个键的规则（SetHelpcodeTrigger）。
+    const bool release_end = enabled && EndHelpcodeLeaderKeysInUse() && g_shuangpin_helpcode_trigger_semicolon;
+    const bool release_mid = enabled && MidHelpcodeLeaderKeysInUse() && g_shuangpin_mid_sentence_helpcode_semicolon;
+    std::vector<ConfigValueUpdate> updates;
+    updates.push_back({"input", "second_third_semicolon_quote", enabled ? "true" : "false"});
+    if (release_end)
+        updates.push_back({"helpcode", "shuangpin_helpcode_trigger_semicolon", "false"});
+    if (release_mid)
+        updates.push_back({"helpcode", "shuangpin_mid_sentence_helpcode_semicolon", "false"});
+    if (!WriteConfiguredValues(updates))
     {
         return false;
     }
     g_second_third_semicolon_quote = enabled;
+    if (release_end)
+        g_shuangpin_helpcode_trigger_semicolon = false;
+    if (release_mid)
+        g_shuangpin_mid_sentence_helpcode_semicolon = false;
     return true;
 }
 
@@ -513,8 +562,11 @@ std::wstring FormatCandidateSelectKeysWorkerPayload()
     }
     // 全拼的单引号是隔音符（xi'an），另开了开关才让给第三候选。
     const bool quote_allowed = scheme != SchemeType::Quanpin || g_quanpin_quote_selects_third;
-    return std::wstring(1, FanyImeCandidateSelectKeys::PayloadFor<wchar_t>(
-                               FanyImeCandidateSelectKeys::FlagsFor(selection, quote_allowed)));
+    unsigned flags = FanyImeCandidateSelectKeys::FlagsFor(selection, quote_allowed);
+    // 设置里两者互斥；手改配置两边都开着时，双拼下分号归辅助码引导键，单引号照旧选第三候选。
+    if (scheme == SchemeType::Shuangpin && IsConfiguredSemicolonHelpcodeLeaderInUse())
+        flags &= ~FanyImeCandidateSelectKeys::kSemicolon;
+    return std::wstring(1, FanyImeCandidateSelectKeys::PayloadFor<wchar_t>(flags));
 }
 
 const std::string &GetConfiguredShuangpinPreeditMode()
@@ -587,6 +639,7 @@ bool SetConfiguredShuangpinHelpcodeEnabled(bool enabled)
         return false;
     }
     g_shuangpin_helpcode_enabled = enabled;
+    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
     return true;
 }
 
@@ -602,6 +655,7 @@ bool SetConfiguredShuangpinHelpcodeDirect(bool enabled)
         return false;
     }
     g_shuangpin_helpcode_direct = enabled;
+    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
     return true;
 }
 
@@ -668,6 +722,7 @@ bool SetHelpcodeTrigger(char trigger, bool end, bool enabled)
     {
         *other_value = false;
     }
+    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
     return true;
 }
 
@@ -759,6 +814,7 @@ bool SetConfiguredShuangpinMidSentenceHelpcodeEnabled(bool enabled)
         return false;
     }
     g_shuangpin_mid_sentence_helpcode_enabled = enabled;
+    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
     return true;
 }
 
@@ -828,6 +884,7 @@ bool SetConfiguredShuangpinDirectHelpcodeEnabled(bool enabled)
         return false;
     }
     g_shuangpin_direct_helpcode_enabled = enabled;
+    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
     return true;
 }
 
@@ -882,6 +939,7 @@ bool SetConfiguredShuangpinDirectHelpcodeEndTrigger(bool enabled)
         return false;
     }
     g_shuangpin_direct_helpcode_end_trigger = enabled;
+    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
     return true;
 }
 

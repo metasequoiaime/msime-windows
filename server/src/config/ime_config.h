@@ -430,7 +430,8 @@ bool SetConfiguredChineseAsciiSpacingWithinWord(bool enabled);
 std::wstring FormatChineseAsciiSpacingWorkerPayload();
 // 二三候选键，三组可以同时开，默认都关：; 与 '（input.second_third_semicolon_quote）、左右 Shift
 // （input.second_third_shift）、左右 Ctrl（input.second_third_ctrl）。规则与生效条件见
-// engine/contracts/candidate_select_keys.h。
+// engine/contracts/candidate_select_keys.h。「; 与 '」与分号辅助码引导键互斥，见
+// IsConfiguredSemicolonHelpcodeLeaderInUse：勾上时一并撤下生效的分号引导键。
 bool GetConfiguredSecondThirdSemicolonQuote();
 bool SetConfiguredSecondThirdSemicolonQuote(bool enabled);
 bool GetConfiguredSecondThirdShift();
@@ -461,6 +462,10 @@ bool GetConfiguredTsfPreeditShuangpinQuanpin();
 bool SetConfiguredTsfPreeditShuangpinQuanpin(bool enabled);
 bool GetConfiguredShuangpinHelpcodeEnabled();
 bool SetConfiguredShuangpinHelpcodeEnabled(bool enabled);
+// 分号此刻是不是生效的双拼辅助码引导键（不看当前方案）：末尾引导键在用（末尾辅助码是引导键式，或直接辅助码下
+// 开了用引导键进入末尾辅助码）且勾了分号，或句中引导键式开着且勾了分号。它与二三候选的「; 与 '」互斥：勾上
+// 「; 与 '」会撤下分号引导键；反过来，下面任何一项辅助码设置让分号成了生效的引导键，就取消「; 与 '」。
+bool IsConfiguredSemicolonHelpcodeLeaderInUse();
 // 双拼末尾辅助码直接触发（helpcode.shuangpin_helpcode_direct，默认开）：按输入形状认辅码。关掉后改由引导键
 // 触发（间接），触发键见下。
 bool GetConfiguredShuangpinHelpcodeDirect();

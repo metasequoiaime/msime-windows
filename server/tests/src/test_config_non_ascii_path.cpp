@@ -1825,6 +1825,82 @@ TEST_CASE(second_third_candidate_keys_default_round_trip_payload_and_template)
     REQUIRE(!parsed["input"]["quanpin_quote_selects_third"].value_or(true));
 }
 
+// 「; 与 '」与分号辅助码引导键互斥：只在分号真的是生效的引导键时才算冲突；后改的一方赢；手改配置两边都开时
+// 双拼下分号归引导键。
+TEST_CASE(second_third_semicolon_excludes_semicolon_helpcode_leader)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-二三候选分号互斥测试-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+        InitImeConfig();
+        // 双拼，末尾辅助码紧跟式（默认）：分号勾着末尾引导键但不生效，不算冲突，两边都留着。
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"shuangpin\"\n[helpcode]\nshuangpin_helpcode = true\n"
+                                             "shuangpin_helpcode_direct = true\n"
+                                             "shuangpin_helpcode_trigger_semicolon = true\n");
+        InitImeConfig();
+        REQUIRE(!IsConfiguredSemicolonHelpcodeLeaderInUse());
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
+        REQUIRE(GetConfiguredShuangpinHelpcodeTriggerSemicolon());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+
+        // 末尾辅助码切成引导键式，分号成了生效的引导键：「; 与 '」被取消。
+        REQUIRE(SetConfiguredShuangpinHelpcodeDirect(false));
+        REQUIRE(IsConfiguredSemicolonHelpcodeLeaderInUse());
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+
+        // 反过来勾上「; 与 '」：撤下分号引导键，哪怕它是末尾唯一的引导键。
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
+        REQUIRE(!GetConfiguredShuangpinHelpcodeTriggerSemicolon());
+        REQUIRE(!IsConfiguredSemicolonHelpcodeLeaderInUse());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+        InitImeConfig();
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(!GetConfiguredShuangpinHelpcodeTriggerSemicolon());
+
+        // 把分号重新分给末尾引导键：又轮到「; 与 '」让位；反引号不受影响。
+        REQUIRE(SetConfiguredShuangpinHelpcodeTriggerBacktick(true));
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(SetConfiguredShuangpinHelpcodeTriggerSemicolon(true));
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
+
+        // 句中引导键式：分号分给句中一侧同样互斥，勾「; 与 '」只撤句中那一边。
+        REQUIRE(SetConfiguredShuangpinHelpcodeDirect(true));
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
+        REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeEnabled(true));
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeSemicolon(true));
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
+        REQUIRE(!GetConfiguredShuangpinMidSentenceHelpcodeSemicolon());
+
+        // 手改配置两边都开：双拼下分号归引导键，单引号照旧；全拼不受双拼辅助码影响。
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nschema = \"shuangpin\"\nsecond_third_semicolon_quote = true\n[helpcode]\n"
+                  "shuangpin_helpcode = true\nshuangpin_helpcode_direct = false\n"
+                  "shuangpin_helpcode_trigger_semicolon = true\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"2");
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nschema = \"wubi\"\nsecond_third_semicolon_quote = true\n[helpcode]\n"
+                  "shuangpin_helpcode = true\nshuangpin_helpcode_direct = false\n"
+                  "shuangpin_helpcode_trigger_semicolon = true\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 // 顿号自定义：\ 和 / 默认都出顿号，至少留一个（setter 拒绝关掉最后一个，手改成两个都关时按默认读），
 // 往返落盘，出厂模板带着两个键。
 TEST_CASE(enumeration_comma_keys_default_and_keep_at_least_one)

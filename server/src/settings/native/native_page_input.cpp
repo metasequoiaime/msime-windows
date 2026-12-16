@@ -1933,21 +1933,49 @@ VisualPtr BuildInputPage(PageContext &context)
                     L"全拼里单引号默认是隔音符（如 xi'an）；开启后有候选时按单引号上屏第三候选，"
                     L"不再能手动分隔音节。双拼、五笔等方案不受这个开关影响",
                     BindToggle(context, "input.quanpin_quote_selects_third"), true));
+        // 分号此刻是双拼辅助码引导键时说明勾选的后果；两者互斥，勾上「; 与 '」会撤下分号引导键（宿主同样会撤）。
+        auto leaderNote = MakeDescription(L"");
+        leaderNote->SetRole(TextRole::Accent);
+        auto leaderNoteBox = std::make_shared<Hideable>(leaderNote, false);
+        leaderNoteBox->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         std::weak_ptr<Dimmable> weakQuote = quoteInQuanpin;
+        std::weak_ptr<Label> weakNote = leaderNote;
+        std::weak_ptr<Hideable> weakNoteBox = leaderNoteBox;
         SettingsModel *slotModel = &context.model;
-        context.OnConfig([weakQuote, slotModel]() {
+        context.OnConfig([weakQuote, weakNote, weakNoteBox, slotModel]() {
+            const bool semicolonQuote = slotModel->GetBool("input.second_third_semicolon_quote");
             if (auto block = weakQuote.lock())
-                block->SetDisabled(!slotModel->GetBool("input.second_third_semicolon_quote"));
+                block->SetDisabled(!semicolonQuote);
+            const SemicolonLeaderUse use = SemicolonHelpcodeLeaderUse(*slotModel);
+            const bool conflict = !semicolonQuote && use.Any();
+            if (auto box = weakNoteBox.lock())
+                box->SetVisible(conflict);
+            auto note = weakNote.lock();
+            if (!conflict || !note)
+                return;
+            std::wstring side = use.mid ? L"句中引导键" : L"末尾引导键";
+            if (use.end && use.mid)
+                side = L"末尾和句中引导键";
+            std::wstring text =
+                L"分号现在是双拼辅助码的" + side + L"。勾选「; 与 '」会把分号从引导键里撤下，改为选第二候选。";
+            if (use.lastEndKey)
+                text += L"分号是唯一的末尾引导键，撤下后末尾辅助码要到「辅助码」页的按键分配里另选一个键才能用。";
+            note->SetText(text);
         });
+        auto semicolonQuote =
+            BindCheck(context, L"; 与 '", "input.second_third_semicolon_quote", [slotModel](bool checked) {
+                if (checked)
+                    ReleaseSemicolonHelpcodeLeader(*slotModel);
+            });
         // 三组键互不冲突，可以同时勾；都不勾就是关闭。
         page.AddSection(
             Col({MakeTitle(L"二三候选"),
                  Description(L"有候选时用勾选的键上屏第二、第三个候选，可同时勾选多组。左右 Shift / Ctrl "
-                             L"需单按松开，有输入时不再切换中英文；分号作双拼 ing 韵母或辅助码引导键时保持原用途"),
-                 OptionList({BindCheck(context, L"; 与 '", "input.second_third_semicolon_quote"),
-                             BindCheck(context, L"左 / 右 Shift", "input.second_third_shift"),
+                             L"需单按松开，有输入时不再切换中英文。分号与双拼辅助码的分号引导键只能二选一，"
+                             L"后改的一方生效；微软、搜狗、紫光双拼里分号跟在字母后面时仍是 ing 韵母"),
+                 OptionList({semicolonQuote, BindCheck(context, L"左 / 右 Shift", "input.second_third_shift"),
                              BindCheck(context, L"左 / 右 Ctrl", "input.second_third_ctrl")}),
-                 std::make_shared<Divider>(Divider::Kind::Option), quoteInQuanpin}));
+                 leaderNoteBox, std::make_shared<Divider>(Divider::Kind::Option), quoteInQuanpin}));
     }
 
     page.AddSection(MakeRow(L"Esc 保留已选词",
