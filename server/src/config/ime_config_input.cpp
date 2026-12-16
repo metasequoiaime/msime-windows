@@ -442,31 +442,48 @@ std::wstring FormatChineseAsciiSpacingWorkerPayload()
     return g_chinese_ascii_spacing ? L"1" : L"0";
 }
 
-std::string NormalizeSecondThirdCandidateKeys(const std::string &value)
+bool GetConfiguredSecondThirdSemicolonQuote()
 {
-    if (value == "semicolon_quote" || value == "shift" || value == "ctrl")
-    {
-        return value;
-    }
-    return "off";
+    return g_second_third_semicolon_quote;
 }
 
-const std::string &GetConfiguredSecondThirdCandidateKeys()
+bool SetConfiguredSecondThirdSemicolonQuote(bool enabled)
 {
-    return g_second_third_candidate_keys;
-}
-
-bool SetConfiguredSecondThirdCandidateKeys(const std::string &value)
-{
-    if (NormalizeSecondThirdCandidateKeys(value) != value)
+    if (!WriteConfiguredValue("input", "second_third_semicolon_quote", enabled ? "true" : "false"))
     {
         return false;
     }
-    if (!WriteConfiguredValue("input", "second_third_candidate_keys", EscapeTomlBasicString(value)))
+    g_second_third_semicolon_quote = enabled;
+    return true;
+}
+
+bool GetConfiguredSecondThirdShift()
+{
+    return g_second_third_shift;
+}
+
+bool SetConfiguredSecondThirdShift(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "second_third_shift", enabled ? "true" : "false"))
     {
         return false;
     }
-    g_second_third_candidate_keys = value;
+    g_second_third_shift = enabled;
+    return true;
+}
+
+bool GetConfiguredSecondThirdCtrl()
+{
+    return g_second_third_ctrl;
+}
+
+bool SetConfiguredSecondThirdCtrl(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "second_third_ctrl", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_second_third_ctrl = enabled;
     return true;
 }
 
@@ -487,19 +504,17 @@ bool SetConfiguredQuanpinQuoteSelectsThird(bool enabled)
 
 std::wstring FormatCandidateSelectKeysWorkerPayload()
 {
-    using FanyImeCandidateSelectKeys::Mode;
     // 日语模式的候选键、注音的选字表各有自己的一套，二三候选键不进去。
     const SchemeType scheme = GetConfiguredActiveInputScheme();
-    const std::string &keys = g_second_third_candidate_keys;
-    const Mode mode = scheme == SchemeType::JapaneseRomaji || scheme == SchemeType::Zhuyin ? Mode::Off
-                      : keys == "semicolon_quote"                                          ? Mode::SemicolonQuote
-                      : keys == "shift"                                                    ? Mode::Shift
-                      : keys == "ctrl"                                                     ? Mode::Control
-                                                                                           : Mode::Off;
+    FanyImeCandidateSelectKeys::Selection selection;
+    if (scheme != SchemeType::JapaneseRomaji && scheme != SchemeType::Zhuyin)
+    {
+        selection = {g_second_third_semicolon_quote, g_second_third_shift, g_second_third_ctrl};
+    }
     // 全拼的单引号是隔音符（xi'an），另开了开关才让给第三候选。
     const bool quote_allowed = scheme != SchemeType::Quanpin || g_quanpin_quote_selects_third;
-    return std::wstring(
-        1, FanyImeCandidateSelectKeys::PayloadFor<wchar_t>(FanyImeCandidateSelectKeys::FlagsFor(mode, quote_allowed)));
+    return std::wstring(1, FanyImeCandidateSelectKeys::PayloadFor<wchar_t>(
+                               FanyImeCandidateSelectKeys::FlagsFor(selection, quote_allowed)));
 }
 
 const std::string &GetConfiguredShuangpinPreeditMode()

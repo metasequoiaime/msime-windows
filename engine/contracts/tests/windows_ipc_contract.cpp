@@ -311,13 +311,18 @@ int main()
     {
         // 二三候选键：设置值 → 生效的键 → 载荷，两侧对同一颗键算出同一个序号。
         namespace Keys = FanyImeCandidateSelectKeys;
-        using Keys::Mode;
-        CHECK(Keys::FlagsFor(Mode::Off, true) == 0u);
-        CHECK(Keys::FlagsFor(Mode::SemicolonQuote, true) == (Keys::kSemicolon | Keys::kQuote));
+        using Keys::Selection;
+        CHECK(Keys::FlagsFor(Selection{}, true) == 0u);
+        CHECK(Keys::FlagsFor(Selection{true, false, false}, true) == (Keys::kSemicolon | Keys::kQuote));
         // 全拼没另开单引号时只留分号：单引号仍是隔音符。
-        CHECK(Keys::FlagsFor(Mode::SemicolonQuote, false) == Keys::kSemicolon);
-        CHECK(Keys::FlagsFor(Mode::Shift, false) == Keys::kShift &&
-              Keys::FlagsFor(Mode::Control, true) == Keys::kControl);
+        CHECK(Keys::FlagsFor(Selection{true, false, false}, false) == Keys::kSemicolon);
+        CHECK(Keys::FlagsFor(Selection{false, true, false}, false) == Keys::kShift &&
+              Keys::FlagsFor(Selection{false, false, true}, true) == Keys::kControl);
+        // 三组可以同时开。
+        CHECK(Keys::FlagsFor(Selection{true, true, true}, true) == Keys::kAll);
+        CHECK(Keys::FlagsFor(Selection{true, false, true}, false) == (Keys::kSemicolon | Keys::kControl));
+        CHECK(Keys::ModifierReleaseKey(Keys::kShift | Keys::kControl, true, false) == Keys::kVkLShift &&
+              Keys::ModifierReleaseKey(Keys::kShift | Keys::kControl, false, true) == Keys::kVkRControl);
         CHECK(Keys::PayloadFor<wchar_t>(0) == L'0' && Keys::PayloadFor<wchar_t>(Keys::kAll) == L'?');
         for (unsigned flags = 0; flags <= Keys::kAll; ++flags)
         {

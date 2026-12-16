@@ -578,9 +578,10 @@ constexpr std::uint32_t DiscardSpellingOnBlurChanged = 49;
 // only where the host exposes no text. Spacing inside one candidate stays on the Server. Older DLLs ignore the opcode
 // and commit text unchanged.
 constexpr std::uint32_t ChineseAsciiSpacingChanged = 50;
-// Which keys select the second and third candidate (input.second_third_candidate_keys). Payload one character, see
-// FanyImeCandidateSelectKeys::PayloadFor: bit 1 ';', bit 2 '\'', bit 4 left/right Shift, bit 8 left/right Ctrl; "0"
-// when the setting is off or the active scheme is Japanese or Zhuyin. While a candidate page is up the DLL classifies
+// Which keys select the second and third candidate (input.second_third_semicolon_quote / _shift / _ctrl, any
+// combination). Payload one character, see FanyImeCandidateSelectKeys::PayloadFor: bit 1 ';', bit 2 '\'', bit 4
+// left/right Shift, bit 8 left/right Ctrl, OR'd together; "0" when all are off or the active scheme is Japanese or
+// Zhuyin. While a candidate page is up the DLL classifies
 // such a key as a number selection (after every encoding use of ';' / '\''), sends it with
 // FanyImePipeFlags::CandidateSlotSelect and applies the reply like a digit's. Older DLLs ignore the opcode and keep the
 // keys as punctuation, separator and language toggle.

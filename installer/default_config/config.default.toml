@@ -448,9 +448,13 @@ chinese_ascii_spacing = false
 # 在上面开关开着时，把一条候选内部的汉字与英文字母、数字也隔开（卡拉OK → 卡拉 OK）；
 # 快捷短语、表情、日期时间、日语与注音候选不受影响（默认关闭）
 chinese_ascii_spacing_within_word = false
-# 二三候选键：off 关闭；semicolon_quote 分号选第二、单引号选第三候选；shift 单按左 / 右 Shift 选第二 / 第三候选
-# （组字时 Shift 不再切换中英文）；ctrl 单按左 / 右 Ctrl 选第二 / 第三候选。分号是双拼 ing 韵母或辅助码引导键时仍按原义
-second_third_candidate_keys = "off"
+# 二三候选键，有候选时上屏第二 / 第三个候选，三组可以同时开（默认都关闭）：
+# 分号选第二、单引号选第三候选；分号是双拼 ing 韵母或辅助码引导键时仍按原义
+second_third_semicolon_quote = false
+# 单按左 / 右 Shift 选第二 / 第三候选；有输入时 Shift 不再切换中英文
+second_third_shift = false
+# 单按左 / 右 Ctrl 选第二 / 第三候选；有输入时 Ctrl 不再切换中英文
+second_third_ctrl = false
 # 全拼下单引号也选第三候选；关闭时全拼的单引号仍是隔音符（如 xi'an），只有分号选第二候选（默认关闭）
 quanpin_quote_selects_third = false
 # 模糊音，全拼与双拼均生效；默认全部关闭，升级用户零行为变化

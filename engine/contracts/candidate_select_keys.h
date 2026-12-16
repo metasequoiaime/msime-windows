@@ -2,8 +2,8 @@
 
 #include <cstdint>
 
-// 二三候选键（input.second_third_candidate_keys）：用分号 / 单引号，或单按左右 Shift、左右 Ctrl 上屏当前页的第二、
-// 第三个候选。TSF 与 Server 共用这里的键位、载荷与序号规则。
+// 二三候选键（input.second_third_semicolon_quote / second_third_shift / second_third_ctrl，可同时开）：用分号 /
+// 单引号、 单按左右 Shift、左右 Ctrl 上屏当前页的第二、第三个候选。TSF 与 Server 共用这里的键位、载荷与序号规则。
 //
 // - Server 按设置和当前方案算出此刻生效的键，经 FanyImeWorkerReplyType::CandidateSelectKeysChanged 发给 TSF
 //   （载荷见 PayloadFor）。日语、注音方案下一律为 0；全拼的单引号是隔音符，只有另开
@@ -30,30 +30,19 @@ inline constexpr std::uint32_t kVkLControl = 0xA2u; // VK_LCONTROL
 inline constexpr std::uint32_t kVkRControl = 0xA3u; // VK_RCONTROL
 inline constexpr std::uint32_t kRightShiftScanCode = 0x36u;
 
-// 设置里的四个选项。
-enum class Mode
+// 设置里的三组键，可以同时开（input.second_third_semicolon_quote / _shift / _ctrl）。
+struct Selection
 {
-    Off,
-    SemicolonQuote,
-    Shift,
-    Control,
+    bool semicolon_quote = false;
+    bool shift = false;
+    bool control = false;
 };
 
-// 此刻生效的键：quote_allowed 为假时（全拼且没开 input.quanpin_quote_selects_third）只留分号。
-constexpr unsigned FlagsFor(Mode mode, bool quote_allowed)
+// 此刻生效的键：quote_allowed 为假时（全拼且没开 input.quanpin_quote_selects_third）; ' 这组只留分号。
+constexpr unsigned FlagsFor(Selection selection, bool quote_allowed)
 {
-    switch (mode)
-    {
-    case Mode::SemicolonQuote:
-        return kSemicolon | (quote_allowed ? kQuote : 0u);
-    case Mode::Shift:
-        return kShift;
-    case Mode::Control:
-        return kControl;
-    case Mode::Off:
-    default:
-        return 0u;
-    }
+    return (selection.semicolon_quote ? kSemicolon | (quote_allowed ? kQuote : 0u) : 0u) |
+           (selection.shift ? kShift : 0u) | (selection.control ? kControl : 0u);
 }
 
 // CandidateSelectKeysChanged 的载荷：一个字符 '0' + 上面的位，'0'..'?'。

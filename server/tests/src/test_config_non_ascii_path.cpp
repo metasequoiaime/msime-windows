@@ -1731,8 +1731,8 @@ TEST_CASE(chinese_ascii_spacing_default_round_trip_and_template)
     REQUIRE(!parsed["input"]["chinese_ascii_spacing_within_word"].value_or(true));
 }
 
-// 二三候选键：默认关，不认识的值按关读，往返落盘；发给 TSF 的载荷按方案算（全拼的单引号要另开，
-// 日语和注音一律关）；出厂模板必须带着两个键，否则升级合并会静默丢弃用户改过的值。
+// 二三候选键：三组默认都关、可以同时开、往返落盘；发给 TSF 的载荷按方案算（全拼的单引号要另开，日语和注音一律关）；
+// 出厂模板必须带着这些键，否则升级合并会静默丢弃用户改过的值。
 TEST_CASE(second_third_candidate_keys_default_round_trip_payload_and_template)
 {
     namespace fs = std::filesystem;
@@ -1746,58 +1746,69 @@ TEST_CASE(second_third_candidate_keys_default_round_trip_payload_and_template)
     {
         ScopedConfigLocation local_app_data_env(local_app_data);
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("off"));
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(!GetConfiguredSecondThirdShift());
+        REQUIRE(!GetConfiguredSecondThirdCtrl());
         REQUIRE(!GetConfiguredQuanpinQuoteSelectsThird());
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
 
         SeedTemplate(data_dir);
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("off"));
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
 
-        // 手改出来的未知值按关读；setter 拒绝它，内存里的值不动。
-        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\nsecond_third_candidate_keys = \"tab\"\n");
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("off"));
-        REQUIRE(!SetConfiguredSecondThirdCandidateKeys("tab"));
-        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("off"));
 
         // 全拼：分号选第二，单引号仍是隔音符，另开开关后才选第三。
-        REQUIRE(SetConfiguredSecondThirdCandidateKeys("semicolon_quote"));
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"1");
         REQUIRE(SetConfiguredQuanpinQuoteSelectsThird(true));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+
+        // 多选：三组同时开，载荷是各位之和；关掉其中一组只去掉那一组。
+        REQUIRE(SetConfiguredSecondThirdShift(true));
+        REQUIRE(SetConfiguredSecondThirdCtrl(true));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"?");
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("semicolon_quote"));
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(GetConfiguredSecondThirdShift());
+        REQUIRE(GetConfiguredSecondThirdCtrl());
         REQUIRE(GetConfiguredQuanpinQuoteSelectsThird());
         const std::string saved = ReadText(data_dir / L"config.toml");
-        REQUIRE(saved.find("second_third_candidate_keys = \"semicolon_quote\"") != std::string::npos);
+        REQUIRE(saved.find("second_third_semicolon_quote = true") != std::string::npos);
+        REQUIRE(saved.find("second_third_shift = true") != std::string::npos);
+        REQUIRE(saved.find("second_third_ctrl = true") != std::string::npos);
         REQUIRE(saved.find("quanpin_quote_selects_third = true") != std::string::npos);
-        REQUIRE(SetConfiguredQuanpinQuoteSelectsThird(false));
 
-        REQUIRE(SetConfiguredSecondThirdCandidateKeys("shift"));
-        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"4");
-        REQUIRE(SetConfiguredSecondThirdCandidateKeys("ctrl"));
+        REQUIRE(SetConfiguredQuanpinQuoteSelectsThird(false));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"=");
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(false));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"<");
+        REQUIRE(SetConfiguredSecondThirdShift(false));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"8");
-        REQUIRE(SetConfiguredSecondThirdCandidateKeys("off"));
+        REQUIRE(SetConfiguredSecondThirdShift(true));
+        REQUIRE(SetConfiguredSecondThirdCtrl(false));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"4");
+        REQUIRE(SetConfiguredSecondThirdShift(false));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
 
-        // 双拼、五笔的单引号不是隔音符的唯一用途，分号单引号两个都生效。
+        // 双拼、五笔的单引号不是隔音符，分号单引号两个都生效，也能和 Shift 一起开。
         WriteText(data_dir / L"config.toml",
-                  "[input]\nschema = \"shuangpin\"\nsecond_third_candidate_keys = \"semicolon_quote\"\n");
+                  "[input]\nschema = \"shuangpin\"\nsecond_third_semicolon_quote = true\nsecond_third_shift = true\n");
         InitImeConfig();
-        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
-        WriteText(data_dir / L"config.toml",
-                  "[input]\nschema = \"wubi\"\nsecond_third_candidate_keys = \"semicolon_quote\"\n");
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"7");
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"wubi\"\nsecond_third_semicolon_quote = true\n");
         InitImeConfig();
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
 
         // 注音有自己的选字表；日语模式有自己的候选键：都不发。
-        WriteText(data_dir / L"config.toml", "[input]\nschema = \"zhuyin\"\nsecond_third_candidate_keys = \"shift\"\n");
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nschema = \"zhuyin\"\nsecond_third_shift = true\nsecond_third_ctrl = true\n");
         InitImeConfig();
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
-        WriteText(data_dir / L"config.toml",
-                  "[input]\nmode = \"japanese\"\nschema = \"quanpin\"\nsecond_third_candidate_keys = \"ctrl\"\n");
+        WriteText(data_dir / L"config.toml", "[input]\nmode = \"japanese\"\nschema = \"quanpin\"\n"
+                                             "second_third_semicolon_quote = true\nsecond_third_ctrl = true\n");
         InitImeConfig();
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
     }
@@ -1808,7 +1819,9 @@ TEST_CASE(second_third_candidate_keys_default_round_trip_payload_and_template)
     REQUIRE(static_cast<bool>(input));
     const std::string installed((std::istreambuf_iterator<char>(input)), {});
     const auto parsed = toml::parse(installed);
-    REQUIRE_EQ(parsed["input"]["second_third_candidate_keys"].value_or(std::string("missing")), std::string("off"));
+    REQUIRE(!parsed["input"]["second_third_semicolon_quote"].value_or(true));
+    REQUIRE(!parsed["input"]["second_third_shift"].value_or(true));
+    REQUIRE(!parsed["input"]["second_third_ctrl"].value_or(true));
     REQUIRE(!parsed["input"]["quanpin_quote_selects_third"].value_or(true));
 }
 

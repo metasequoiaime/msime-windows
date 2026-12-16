@@ -428,11 +428,15 @@ bool GetConfiguredChineseAsciiSpacingWithinWord();
 bool SetConfiguredChineseAsciiSpacingWithinWord(bool enabled);
 // ChineseAsciiSpacingChanged 的载荷：开关开着是 "1"，否则 "0"。
 std::wstring FormatChineseAsciiSpacingWorkerPayload();
-// 二三候选键（input.second_third_candidate_keys）："off" | "semicolon_quote" | "shift" | "ctrl"，不认识的值按 "off"。
-// 规则与生效条件见 engine/contracts/candidate_select_keys.h。
-std::string NormalizeSecondThirdCandidateKeys(const std::string &value);
-const std::string &GetConfiguredSecondThirdCandidateKeys();
-bool SetConfiguredSecondThirdCandidateKeys(const std::string &value);
+// 二三候选键，三组可以同时开，默认都关：; 与 '（input.second_third_semicolon_quote）、左右 Shift
+// （input.second_third_shift）、左右 Ctrl（input.second_third_ctrl）。规则与生效条件见
+// engine/contracts/candidate_select_keys.h。
+bool GetConfiguredSecondThirdSemicolonQuote();
+bool SetConfiguredSecondThirdSemicolonQuote(bool enabled);
+bool GetConfiguredSecondThirdShift();
+bool SetConfiguredSecondThirdShift(bool enabled);
+bool GetConfiguredSecondThirdCtrl();
+bool SetConfiguredSecondThirdCtrl(bool enabled);
 // 全拼下单引号也选第三候选（input.quanpin_quote_selects_third）。关着时全拼的单引号仍是隔音符。
 bool GetConfiguredQuanpinQuoteSelectsThird();
 bool SetConfiguredQuanpinQuoteSelectsThird(bool enabled);

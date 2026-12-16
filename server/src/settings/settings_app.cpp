@@ -444,7 +444,9 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"english_commit_with_space", GetConfiguredEnglishCommitWithSpace()},
             {"chinese_ascii_spacing", GetConfiguredChineseAsciiSpacing()},
             {"chinese_ascii_spacing_within_word", GetConfiguredChineseAsciiSpacingWithinWord()},
-            {"second_third_candidate_keys", GetConfiguredSecondThirdCandidateKeys()},
+            {"second_third_semicolon_quote", GetConfiguredSecondThirdSemicolonQuote()},
+            {"second_third_shift", GetConfiguredSecondThirdShift()},
+            {"second_third_ctrl", GetConfiguredSecondThirdCtrl()},
             {"quanpin_quote_selects_third", GetConfiguredQuanpinQuoteSelectsThird()},
             {"wubi_z_mode", GetConfiguredWubiZMode()},
             {"wubi_four_code_auto_commit", GetConfiguredWubiFourCodeAutoCommit()},
@@ -898,8 +900,12 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredChineseAsciiSpacing(json::value_to<bool>(data.at("value")));
     if (path == "input.chinese_ascii_spacing_within_word")
         return SetConfiguredChineseAsciiSpacingWithinWord(json::value_to<bool>(data.at("value")));
-    if (path == "input.second_third_candidate_keys")
-        return SetConfiguredSecondThirdCandidateKeys(json::value_to<std::string>(data.at("value")));
+    if (path == "input.second_third_semicolon_quote")
+        return SetConfiguredSecondThirdSemicolonQuote(json::value_to<bool>(data.at("value")));
+    if (path == "input.second_third_shift")
+        return SetConfiguredSecondThirdShift(json::value_to<bool>(data.at("value")));
+    if (path == "input.second_third_ctrl")
+        return SetConfiguredSecondThirdCtrl(json::value_to<bool>(data.at("value")));
     if (path == "input.quanpin_quote_selects_third")
         return SetConfiguredQuanpinQuoteSelectsThird(json::value_to<bool>(data.at("value")));
     if (path == "input.wubi_z_mode")

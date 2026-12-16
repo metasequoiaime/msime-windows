@@ -1927,7 +1927,7 @@ VisualPtr BuildInputPage(PageContext &context)
 
     // ---- 二三候选 ----
     {
-        // 全拼的单引号默认是隔音符；只有选了「; 与 '」时这个子开关才有意义，其余时候置灰。
+        // 全拼的单引号默认是隔音符；只有勾了「; 与 '」时这个子开关才有意义，其余时候置灰。
         auto quoteInQuanpin = std::make_shared<Dimmable>(
             MakeRow(L"全拼下单引号也选第三候选",
                     L"全拼里单引号默认是隔音符（如 xi'an）；开启后有候选时按单引号上屏第三候选，"
@@ -1937,18 +1937,16 @@ VisualPtr BuildInputPage(PageContext &context)
         SettingsModel *slotModel = &context.model;
         context.OnConfig([weakQuote, slotModel]() {
             if (auto block = weakQuote.lock())
-                block->SetDisabled(slotModel->GetString("input.second_third_candidate_keys", "off") !=
-                                   "semicolon_quote");
+                block->SetDisabled(!slotModel->GetBool("input.second_third_semicolon_quote"));
         });
+        // 三组键互不冲突，可以同时勾；都不勾就是关闭。
         page.AddSection(
-            Col({MakeRow(L"二三候选",
-                         L"有候选时用所选的键上屏第二、第三个候选。左右 Shift / Ctrl 需单按松开，"
-                         L"输入中按左右 Shift 不再切换中英文；分号作双拼 ing 韵母或辅助码引导键时保持原用途",
-                         BindDropdown(context, "input.second_third_candidate_keys",
-                                      Options({{"off", L"关闭"},
-                                               {"semicolon_quote", L"; 与 '"},
-                                               {"shift", L"左 / 右 Shift"},
-                                               {"ctrl", L"左 / 右 Ctrl"}}))),
+            Col({MakeTitle(L"二三候选"),
+                 Description(L"有候选时用勾选的键上屏第二、第三个候选，可同时勾选多组。左右 Shift / Ctrl "
+                             L"需单按松开，有输入时不再切换中英文；分号作双拼 ing 韵母或辅助码引导键时保持原用途"),
+                 OptionList({BindCheck(context, L"; 与 '", "input.second_third_semicolon_quote"),
+                             BindCheck(context, L"左 / 右 Shift", "input.second_third_shift"),
+                             BindCheck(context, L"左 / 右 Ctrl", "input.second_third_ctrl")}),
                  std::make_shared<Divider>(Divider::Kind::Option), quoteInQuanpin}));
     }
 
