@@ -1928,6 +1928,10 @@ VisualPtr BuildInputPage(PageContext &context)
     page.AddSection(MakeRow(L"Esc 保留已选词",
                             L"造词时按 Esc 只清除还没选的拼音、保留已选的词，再按一次 Esc 整体取消（小狼毫风格）",
                             Toggle(context, "input.escape_keeps_selected_word")));
+    page.AddSection(
+        MakeRow(L"离开时清除未选词的拼音",
+                L"切换窗口、点到输入区外或切换输入法时，删除还没选词的拼音；关闭时拼音留在原处。已选的词不受影响",
+                Toggle(context, "input.discard_spelling_on_blur")));
     page.AddSection(MakeRow(L"回车上屏英文时入库",
                             L"按回车上屏输入的英文时，把这个单词写入英文词库，之后可作为候选出现",
                             Toggle(context, "input.enter_learns_english_word")));

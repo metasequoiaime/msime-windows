@@ -793,8 +793,11 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
                                                         std::move(preeditCaretMap));
         const DWORD_PTR displayCaret = pCompositionProcessorEngine->GetRenderedCaretPosition();
 
-        // A partially selected word already owns part of the range.
-        const auto preview = GlobalIme::word_for_creating_word.empty() ? InlinePreview::Spelling : InlinePreview::None;
+        // A partially selected word already owns part of the range. With the setting off (the default)
+        // unselected spelling stays in the document when the user leaves, as most input methods do.
+        const bool discardSpelling = Global::DiscardSpellingOnBlurEnabled.load(std::memory_order_relaxed);
+        const auto preview = discardSpelling && GlobalIme::word_for_creating_word.empty() ? InlinePreview::Spelling
+                                                                                          : InlinePreview::None;
         hr = _AddComposingAndChar(ec, pContext, &curReadingStr, preview);
 
         if (FAILED(hr))

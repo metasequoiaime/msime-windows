@@ -66,6 +66,7 @@ int main()
     CHECK(FanyImeWorkerReplyType::ZhuyinSchemeChanged == 46);
     CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
     CHECK(FanyImeWorkerReplyType::DateTimeModeChanged == 48);
+    CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
     CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ChineseAsciiSpacingChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
@@ -294,7 +295,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::ZhuyinCandidateListOpenChanged == 47);
     // 45 是已撤掉的 UiLanguageChanged，不复用；日期时间模式的同步排在注音之后。
     CHECK(FanyImeWorkerReplyType::DateTimeModeChanged == 48);
-    // 49 留给已在测试包里用着的另一个开关；中英文间加空格的同步是 50。
+    // 49 是离开时清除未选词拼音的开关；中英文间加空格的同步是 50。
+    CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
     CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ChineseAsciiSpacingChanged);
     {

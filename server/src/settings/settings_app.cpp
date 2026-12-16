@@ -455,6 +455,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"smart_punctuation_direct_letter", GetConfiguredSmartPunctuationDirectLetterEnabled()},
             {"smart_punctuation_repeat_to_chinese", GetConfiguredSmartPunctuationRepeatToChineseEnabled()},
             {"paired_punctuation", GetConfiguredPairedPunctuationEnabled()},
+            {"discard_spelling_on_blur", GetConfiguredDiscardSpellingOnBlurEnabled()},
             {"enumeration_comma_backslash", GetConfiguredEnumerationCommaBackslashEnabled()},
             {"enumeration_comma_slash", GetConfiguredEnumerationCommaSlashEnabled()},
             {"punctuation_lock", GetConfiguredPunctuationLock()},
@@ -916,6 +917,8 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredSmartPunctuationRepeatToChineseEnabled(json::value_to<bool>(data.at("value")));
     if (path == "input.paired_punctuation")
         return SetConfiguredPairedPunctuationEnabled(json::value_to<bool>(data.at("value")));
+    if (path == "input.discard_spelling_on_blur")
+        return SetConfiguredDiscardSpellingOnBlurEnabled(json::value_to<bool>(data.at("value")));
     if (path == "input.enumeration_comma_backslash")
         return SetConfiguredEnumerationCommaBackslashEnabled(json::value_to<bool>(data.at("value")));
     if (path == "input.enumeration_comma_slash")

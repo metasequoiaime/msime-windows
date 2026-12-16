@@ -2508,3 +2508,37 @@ TEST_CASE(english_placement_takes_the_ai_position_and_page_settings_from_config)
 
     fs::remove_all(unique_root, ec);
 }
+
+// 离开时清除未选词的拼音：出厂模板里有这个键且默认关（拼音留在原处）；设置页打开后写进文件，重读仍是开；
+// 手写的配置缺这个键时按关处理。
+TEST_CASE(discard_spelling_on_blur_defaults_off_and_persists)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = test::TempRoot() / (L"msime-离开清拼音测试-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredDiscardSpellingOnBlurEnabled());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("discard_spelling_on_blur = false") != std::string::npos);
+
+        REQUIRE(SetConfiguredDiscardSpellingOnBlurEnabled(true));
+        REQUIRE(GetConfiguredDiscardSpellingOnBlurEnabled());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("discard_spelling_on_blur = true") != std::string::npos);
+        InitImeConfig();
+        REQUIRE(GetConfiguredDiscardSpellingOnBlurEnabled());
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredDiscardSpellingOnBlurEnabled());
+    }
+
+    fs::remove_all(unique_root, ec);
+}

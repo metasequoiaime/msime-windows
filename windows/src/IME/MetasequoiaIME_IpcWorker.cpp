@@ -439,6 +439,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinSchemeChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinCandidateListOpenChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged))
         {
             bool hasTerminator = false;
@@ -566,6 +567,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::VModeChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady ||
@@ -813,6 +815,10 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged)
         {
             Global::DateTimeModeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged)
+        {
+            Global::DiscardSpellingOnBlurEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged)
         {

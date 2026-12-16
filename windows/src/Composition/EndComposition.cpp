@@ -115,7 +115,9 @@ void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pC
         _inlinePreview = InlinePreview::None;
         if (removeText)
         {
-            _RemoveDummyCompositionForComposing(ec, terminatingComposition);
+            const HRESULT removeHr = _RemoveDummyCompositionForComposing(ec, terminatingComposition);
+            if (FAILED(removeHr))
+                _DebugCompositionRecovery(L"end-composition-preview", removeHr);
             if (!_IsCompositionCurrent(terminatingComposition))
             {
                 // SetText itself ended the old composition. Its callback owns cleanup.

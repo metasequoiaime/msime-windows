@@ -276,6 +276,21 @@ bool SetConfiguredPairedPunctuationEnabled(bool enabled)
     return true;
 }
 
+bool GetConfiguredDiscardSpellingOnBlurEnabled()
+{
+    return g_discard_spelling_on_blur_enabled;
+}
+
+bool SetConfiguredDiscardSpellingOnBlurEnabled(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "discard_spelling_on_blur", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_discard_spelling_on_blur_enabled = enabled;
+    return true;
+}
+
 bool GetConfiguredEnumerationCommaBackslashEnabled()
 {
     return g_enumeration_comma_backslash_enabled;

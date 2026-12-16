@@ -804,6 +804,10 @@ bool GetConfiguredSmartPunctuationRepeatToChineseEnabled();
 bool SetConfiguredSmartPunctuationRepeatToChineseEnabled(bool enabled);
 bool GetConfiguredPairedPunctuationEnabled();
 bool SetConfiguredPairedPunctuationEnabled(bool enabled);
+// 离开输入（切换窗口、点到输入区外、宿主结束或切走输入法）时是否删掉还没选词的拼音（input.discard_spelling_on_blur）。
+// 默认关：拼音留在原处。经 DiscardSpellingOnBlurChanged 告诉 TSF。
+bool GetConfiguredDiscardSpellingOnBlurEnabled();
+bool SetConfiguredDiscardSpellingOnBlurEnabled(bool enabled);
 // 顿号自定义：中文标点下 \（input.enumeration_comma_backslash）和 /（input.enumeration_comma_slash）是否出「、」，
 // 新装默认都开（升级用户的 / 由模板合并补成关），至少留一个，关掉最后一个的写入不收。
 bool GetConfiguredEnumerationCommaBackslashEnabled();

@@ -348,6 +348,9 @@ inline std::atomic<FanyImeVModeInput::Trigger> VModeTrigger{FanyImeVModeInput::T
 // Shift+T 日期时间模式是否开着（DateTimeModeChanged）。默认关：TSF 在收到 Server 的值之前按关处理，开头的 / 和 :
 // 与中间留空的段都仍是标点。Server 在这之前按它自己的开关判断，两边的输入串可能在这段时间里分叉。
 inline std::atomic_bool DateTimeModeEnabled{false};
+// 离开时清除未选词的拼音（DiscardSpellingOnBlurChanged）。默认关：拼音留在原处，和收不到这个消息的旧 Server 一样。
+// 只决定键盘输入的拼音是否标成可丢弃的 InlinePreview::Spelling；语音预览始终丢弃，不受它控制。
+inline std::atomic_bool DiscardSpellingOnBlurEnabled{false};
 // 中英文间加空格（ChineseAsciiSpacingChanged）。默认关：收到 Server 的值之前上屏文字原样写入。
 inline std::atomic_bool ChineseAsciiSpacingEnabled{false};
 inline std::atomic_bool JapaneseInputModeEnabled{false};
