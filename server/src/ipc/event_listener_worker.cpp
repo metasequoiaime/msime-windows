@@ -22,6 +22,7 @@
 #include "utils/thread_priority.h"
 #include <utf8.h>
 #include "global/globals.h"
+#include "engine/contracts/long_commit_text.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "mixed/date_time_candidates.h"
 #include "window/caret_state_indicator_policy.h"
@@ -789,11 +790,14 @@ void WorkerThread()
             ProcessSelectionKey(0, task.client_id, task.activation_epoch, index_in_page,
                                 /*count_first_word=*/true,
                                 /*resolve_live_page=*/task.type == TaskType::UiCommitCandidateAt);
-            if (Global::MsgTypeToTsf == Global::DataFromServerMsgType::Normal)
+            if (Global::MsgTypeToTsf == Global::DataFromServerMsgType::Normal &&
+                !FanyImeLongCommitText::NeedsLongCommit(Global::candidate_ui.selected_text))
             {
                 // The worker packet is the complete edit-session-owned commit
                 // for a normal UI click. Do not also leave an unsolicited
-                // request-id-0 reply on the normal reverse pipe.
+                // request-id-0 reply on the normal reverse pipe. A text too
+                // long for one worker packet takes the branch below: the
+                // request-id-0 reply carries it as CommitLongText frames.
                 if (SendToTsfWorkerThreadClientViaNamedpipe(
                         task.client_id, task.activation_epoch,
                         Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidate,

@@ -35,6 +35,7 @@
 #include "english/english_ime.h"
 #include "config/ime_config.h"
 #include "engine/contracts/date_time_input.h"
+#include "engine/contracts/long_commit_text.h"
 #include "engine/contracts/uiless_page.h"
 #include "engine/contracts/v_mode_input.h"
 #include "engine/contracts/zhuyin_key_policy.h"
@@ -1068,11 +1069,29 @@ bool SendCurrentDataToClient(uint64_t client_id, uint64_t activation_epoch, uint
         Global::MsgTypeToTsf = Global::DataFromServerMsgType::OutofRange;
         msg_type = Global::MsgTypeToTsf;
     }
+    const bool commits_text =
+        msg_type == Global::DataFromServerMsgType::Normal || msg_type == Global::DataFromServerMsgType::CommitExactText;
+    const bool long_commit =
+        commits_text && FanyImeLongCommitText::NeedsLongCommit(::Global::candidate_ui.selected_text);
+    if (long_commit && (!ClientNegotiatedLongCommitText(client_id) ||
+                        ::Global::candidate_ui.selected_text.size() > FanyImeLongCommitText::kMaxTextChars))
+    {
+        // An older DLL cannot take the text (it would read the unknown reply type as a broken pipe), and nothing
+        // may exceed the wire cap. Answer like an out-of-range selection: nothing is committed and the Server keeps
+        // its composition, so both sides still agree.
+        DIAG_LOGF(L"[ipc] long-commit-refused request={} client={} chars={}", request_id, client_id,
+                  ::Global::candidate_ui.selected_text.size());
+        Global::candidate_ui.selected_text = L"OutofRange";
+        Global::MsgTypeToTsf = Global::DataFromServerMsgType::OutofRange;
+        return SendCurrentDataToClient(client_id, activation_epoch, request_id);
+    }
     FANY_IPC_LOGF(L"[msime]: [ipc] send-current-data: msg_type={}, text={}", msg_type,
                   ::Global::candidate_ui.selected_text);
     const ULONGLONG send_started_at_ms = GetTickCount64();
-    const bool sent = SendToTsfClientViaNamedpipe(client_id, activation_epoch, msg_type, request_id,
-                                                  ::Global::candidate_ui.selected_text);
+    const bool sent = long_commit ? SendLongCommitTextToTsfClient(client_id, activation_epoch, msg_type, request_id,
+                                                                  ::Global::candidate_ui.selected_text)
+                                  : SendToTsfClientViaNamedpipe(client_id, activation_epoch, msg_type, request_id,
+                                                                ::Global::candidate_ui.selected_text);
     const ULONGLONG send_elapsed_ms = GetTickCount64() - send_started_at_ms;
     if (!sent || send_elapsed_ms >= 8)
     {

@@ -106,6 +106,27 @@ TEST_CASE(QuickPhraseValidationMatchesNamedPipeWcharCapacity)
     REQUIRE(!SettingsDictionary::Validation::QuickPhraseFitsNamedPipe(std::string(198, 'a') + emoji));
 }
 
+TEST_CASE(QuickPhraseLimitCountsUtf16UnitsUpTo4096)
+{
+    using SettingsDictionary::Validation::QuickPhraseWithinLimit;
+    REQUIRE(QuickPhraseWithinLimit(std::string(200, 'a')));
+    REQUIRE(QuickPhraseWithinLimit(std::string(4096, 'a')));
+    REQUIRE(!QuickPhraseWithinLimit(std::string(4097, 'a')));
+
+    // 换行和代理对都按 UTF-16 码元计：emoji 占两个，换行占一个。
+    const std::string emoji = "\xF0\x9F\x98\x80";
+    REQUIRE(QuickPhraseWithinLimit(std::string(4094, 'a') + emoji));
+    REQUIRE(!QuickPhraseWithinLimit(std::string(4095, 'a') + emoji));
+    REQUIRE(QuickPhraseWithinLimit(std::string(4094, 'a') + "\n\n"));
+    REQUIRE(!QuickPhraseWithinLimit(std::string(4095, 'a') + "\n\n"));
+    // 汉字在 UTF-8 里占三个字节，但只算一个码元。
+    std::string han;
+    for (int i = 0; i < 4096; ++i)
+        han += "\xE4\xBD\xA0";
+    REQUIRE(QuickPhraseWithinLimit(han));
+    REQUIRE(!QuickPhraseWithinLimit(han + "a"));
+}
+
 TEST_CASE(QuickPhraseNormalizesEveryNewlineFlavorToLf)
 {
     using SettingsDictionary::Validation::NormalizeQuickPhraseText;

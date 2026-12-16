@@ -384,9 +384,14 @@ constexpr std::uint32_t CompositionRestored = 14;
 // candidate_string = destination ("0" Chinese, "1" Japanese, "2" English) + \t + exact commit text.
 // Only clients negotiating FanyImeProtocol::TrilingualCycle may receive this reply.
 constexpr std::uint32_t TrilingualCycle = 15;
+// One frame of a commit text longer than candidate_string (long quick phrases).
+// candidate_string carries a FanyImeLongCommitText frame; the frames of one text
+// arrive back to back with the request id of the reply they make up. Only
+// clients negotiating FanyImeProtocol::LongCommitText may receive this reply.
+constexpr std::uint32_t CommitLongText = 16;
 // Highest opcode a live Server may send. Local-only sentinels are larger and
 // must never be accepted as a Server frame.
-constexpr std::uint32_t MaxKnown = TrilingualCycle;
+constexpr std::uint32_t MaxKnown = CommitLongText;
 // Local-only result. It is never sent over the pipe and must never be
 // interpreted as candidate text to commit.
 constexpr std::uint32_t TransportUnavailable = static_cast<std::uint32_t>(-1);

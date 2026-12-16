@@ -15,6 +15,7 @@
 #include <minwindef.h>
 #include <winuser.h>
 #include "Ipc.h"
+#include "MultilineCommit.h"
 #include "fmt/xchar.h"
 
 //////////////////////////////////////////////////////////////////////
@@ -58,7 +59,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
     {
         if (!pendingCommitCandidate.empty())
         {
-            if (pendingCommitCandidate.find(L'\n') != std::wstring::npos)
+            if (CommitsOutsideComposition(pendingCommitCandidate))
             {
                 // 多行快捷短语：整段塞进组合后 Chromium 系宿主（QQ、Electron）会重排内容。
                 return _CommitMultilineCandidate(ec, pContext, pendingCommitCandidate);
@@ -95,8 +96,9 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
                 // is about to commit.
                 return FANY_S_COMMIT_REPLY_NOT_READY;
             }
-            serverMsgType = receivedData->msg_type;
-            serverCandidateString = receivedData->candidate_string;
+            ServerReplyContent reply = ResolveServerReply(*receivedData);
+            serverMsgType = reply.msgType;
+            serverCandidateString = std::move(reply.text);
         }
 
         if (serverMsgType == Global::DataFromServerMsgType::TransportUnavailable)
@@ -133,7 +135,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
             // local keystroke buffer, then let the common finalize below finish.
             GlobalIme::word_for_creating_word = L"";
             GlobalIme::pending_create_word_preedit.clear();
-            if (serverCandidateString.find(L'\n') != std::wstring::npos)
+            if (CommitsOutsideComposition(serverCandidateString))
             {
                 return _CommitMultilineCandidate(ec, pContext, serverCandidateString);
             }
@@ -163,7 +165,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
             }
             GlobalIme::word_for_creating_word = L"";
             GlobalIme::pending_create_word_preedit.clear();
-            if (commitText.find(L'\n') != std::wstring::npos)
+            if (CommitsOutsideComposition(commitText))
             {
                 return _CommitMultilineCandidate(ec, pContext, commitText);
             }

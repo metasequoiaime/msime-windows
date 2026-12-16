@@ -111,3 +111,20 @@ hosting without an automation provider, a focused HWND and UIA element in
 different processes) and Chromium's lazily enabled accessibility, whose first
 query emits focus events that do not move the input. Without a positive state,
 or against an older client, the Server keeps the UIA-based decision.
+
+### Long commit text
+
+`LongCommitText` (bit 20) is optional. A reply that commits text (`Normal` or
+`CommitExactText`) holds at most 199 UTF-16 units in one packet; quick phrases
+may be up to 4096. Only to a client that negotiated the bit does the Server send
+a longer text, as reply `CommitLongText` (opcode 16) frames defined in
+`long_commit_text.h`: every frame carries the request id of the reply and a
+header of flags (first/last), a non-zero generation and the base type the text
+stands for. The Server writes all frames of one text back to back on the reply
+pipe inside one critical section, and the cap keeps a whole text (at most 23
+frames) below the reply pipe buffer, so there is no acknowledgement, window or
+flow control. The client assembles them on its normal reply read path and hands
+its consumer one reply of the base type; any frame that does not continue the
+text in progress is a broken stream and takes the existing malformed-frame
+reset. A client without the bit gets `OutofRange` for such a selection, and the
+composition stays as it was.

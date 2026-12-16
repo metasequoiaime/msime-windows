@@ -70,5 +70,21 @@ int main()
         return 8;
     }
 
+    // 绕开组合直接写文档的：含换行的，或一个回复包装不下（超过 199 个 UTF-16 码元）的长短语。
+    if (CommitsOutsideComposition(L"你好") || CommitsOutsideComposition(std::wstring(199, L'a')))
+    {
+        return 9;
+    }
+    if (!CommitsOutsideComposition(L"A\nB") || !CommitsOutsideComposition(std::wstring(200, L'a')))
+    {
+        return 10;
+    }
+    // 4096 字的长短语按行拆仍是一段正文，整段一次写入。
+    const std::wstring longPhrase(4096, L'x');
+    if (!Matches(MultilineCommitSegments(longPhrase), {longPhrase}))
+    {
+        return 11;
+    }
+
     return 0;
 }

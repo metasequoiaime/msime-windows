@@ -1,5 +1,6 @@
 #include "settings/native/native_page_dictionary_panel.h"
 
+#include "engine/contracts/long_commit_text.h"
 #include "ipc/candidate_display_text.h"
 #include "settings/foreign_dictionary.h"
 #include "msimeui/DeviceResources.h"
@@ -1820,9 +1821,9 @@ void DictionaryPanel::SaveDialog()
     // 快捷短语保留首尾换行：模板类短语常以空行结尾（#826），Trim 会把它们吃掉。
     const std::wstring word = kind_ == Kind::Quick ? dialogWord_->GetText() : Trim(dialogWord_->GetText());
     const auto weight = ParseWeight(dialogWeight_->GetText());
-    if (kind_ == Kind::Quick && word.size() > 199)
+    if (kind_ == Kind::Quick && word.size() > FanyImeLongCommitText::kMaxQuickPhraseChars)
     {
-        context_.host.ShowToast(L"快捷短语不能超过 199 个 wchar 字符", false);
+        context_.host.ShowToast(L"快捷短语不能超过 4096 个字符", false);
         return;
     }
     // Number('abc') is NaN, which the page posts and the host contract rejects.
