@@ -7,6 +7,7 @@
 #include "global/globals.h"
 #include "defines/defines.h"
 #include "engine/common/helpcode_utils.h"
+#include "engine/contracts/candidate_select_keys.h"
 #include "engine/contracts/direct_helpcode.h"
 #include "engine/contracts/input_state_shortcuts.h"
 #include "engine/contracts/mid_sentence_helpcode.h"
@@ -439,6 +440,66 @@ bool SetConfiguredChineseAsciiSpacingWithinWord(bool enabled)
 std::wstring FormatChineseAsciiSpacingWorkerPayload()
 {
     return g_chinese_ascii_spacing ? L"1" : L"0";
+}
+
+std::string NormalizeSecondThirdCandidateKeys(const std::string &value)
+{
+    if (value == "semicolon_quote" || value == "shift" || value == "ctrl")
+    {
+        return value;
+    }
+    return "off";
+}
+
+const std::string &GetConfiguredSecondThirdCandidateKeys()
+{
+    return g_second_third_candidate_keys;
+}
+
+bool SetConfiguredSecondThirdCandidateKeys(const std::string &value)
+{
+    if (NormalizeSecondThirdCandidateKeys(value) != value)
+    {
+        return false;
+    }
+    if (!WriteConfiguredValue("input", "second_third_candidate_keys", EscapeTomlBasicString(value)))
+    {
+        return false;
+    }
+    g_second_third_candidate_keys = value;
+    return true;
+}
+
+bool GetConfiguredQuanpinQuoteSelectsThird()
+{
+    return g_quanpin_quote_selects_third;
+}
+
+bool SetConfiguredQuanpinQuoteSelectsThird(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "quanpin_quote_selects_third", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_quanpin_quote_selects_third = enabled;
+    return true;
+}
+
+std::wstring FormatCandidateSelectKeysWorkerPayload()
+{
+    using FanyImeCandidateSelectKeys::Mode;
+    // 日语模式的候选键、注音的选字表各有自己的一套，二三候选键不进去。
+    const SchemeType scheme = GetConfiguredActiveInputScheme();
+    const std::string &keys = g_second_third_candidate_keys;
+    const Mode mode = scheme == SchemeType::JapaneseRomaji || scheme == SchemeType::Zhuyin ? Mode::Off
+                      : keys == "semicolon_quote"                                          ? Mode::SemicolonQuote
+                      : keys == "shift"                                                    ? Mode::Shift
+                      : keys == "ctrl"                                                     ? Mode::Control
+                                                                                           : Mode::Off;
+    // 全拼的单引号是隔音符（xi'an），另开了开关才让给第三候选。
+    const bool quote_allowed = scheme != SchemeType::Quanpin || g_quanpin_quote_selects_third;
+    return std::wstring(
+        1, FanyImeCandidateSelectKeys::PayloadFor<wchar_t>(FanyImeCandidateSelectKeys::FlagsFor(mode, quote_allowed)));
 }
 
 const std::string &GetConfiguredShuangpinPreeditMode()

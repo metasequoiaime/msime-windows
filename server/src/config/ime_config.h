@@ -428,6 +428,16 @@ bool GetConfiguredChineseAsciiSpacingWithinWord();
 bool SetConfiguredChineseAsciiSpacingWithinWord(bool enabled);
 // ChineseAsciiSpacingChanged 的载荷：开关开着是 "1"，否则 "0"。
 std::wstring FormatChineseAsciiSpacingWorkerPayload();
+// 二三候选键（input.second_third_candidate_keys）："off" | "semicolon_quote" | "shift" | "ctrl"，不认识的值按 "off"。
+// 规则与生效条件见 engine/contracts/candidate_select_keys.h。
+std::string NormalizeSecondThirdCandidateKeys(const std::string &value);
+const std::string &GetConfiguredSecondThirdCandidateKeys();
+bool SetConfiguredSecondThirdCandidateKeys(const std::string &value);
+// 全拼下单引号也选第三候选（input.quanpin_quote_selects_third）。关着时全拼的单引号仍是隔音符。
+bool GetConfiguredQuanpinQuoteSelectsThird();
+bool SetConfiguredQuanpinQuoteSelectsThird(bool enabled);
+// CandidateSelectKeysChanged 的载荷（FanyImeCandidateSelectKeys::PayloadFor）：此刻生效的键，日语、注音方案下为 "0"。
+std::wstring FormatCandidateSelectKeysWorkerPayload();
 // 五笔 z 键角色："off" | "wildcard"。混输已拆成独立开关，这里只剩通配两态。
 const std::string &GetConfiguredWubiZMode();
 bool SetConfiguredWubiZMode(const std::string &mode);

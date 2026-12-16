@@ -1925,6 +1925,33 @@ VisualPtr BuildInputPage(PageContext &context)
                              keys}));
     }
 
+    // ---- 二三候选 ----
+    {
+        // 全拼的单引号默认是隔音符；只有选了「; 与 '」时这个子开关才有意义，其余时候置灰。
+        auto quoteInQuanpin = std::make_shared<Dimmable>(
+            MakeRow(L"全拼下单引号也选第三候选",
+                    L"全拼里单引号默认是隔音符（如 xi'an）；开启后有候选时按单引号上屏第三候选，"
+                    L"不再能手动分隔音节。双拼、五笔等方案不受这个开关影响",
+                    BindToggle(context, "input.quanpin_quote_selects_third"), true));
+        std::weak_ptr<Dimmable> weakQuote = quoteInQuanpin;
+        SettingsModel *slotModel = &context.model;
+        context.OnConfig([weakQuote, slotModel]() {
+            if (auto block = weakQuote.lock())
+                block->SetDisabled(slotModel->GetString("input.second_third_candidate_keys", "off") !=
+                                   "semicolon_quote");
+        });
+        page.AddSection(
+            Col({MakeRow(L"二三候选",
+                         L"有候选时用所选的键上屏第二、第三个候选。左右 Shift / Ctrl 需单按松开，"
+                         L"输入中按左右 Shift 不再切换中英文；分号作双拼 ing 韵母或辅助码引导键时保持原用途",
+                         BindDropdown(context, "input.second_third_candidate_keys",
+                                      Options({{"off", L"关闭"},
+                                               {"semicolon_quote", L"; 与 '"},
+                                               {"shift", L"左 / 右 Shift"},
+                                               {"ctrl", L"左 / 右 Ctrl"}}))),
+                 std::make_shared<Divider>(Divider::Kind::Option), quoteInQuanpin}));
+    }
+
     page.AddSection(MakeRow(L"Esc 保留已选词",
                             L"造词时按 Esc 只清除还没选的拼音、保留已选的词，再按一次 Esc 整体取消（小狼毫风格）",
                             Toggle(context, "input.escape_keeps_selected_word")));

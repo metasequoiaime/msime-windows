@@ -1731,6 +1731,87 @@ TEST_CASE(chinese_ascii_spacing_default_round_trip_and_template)
     REQUIRE(!parsed["input"]["chinese_ascii_spacing_within_word"].value_or(true));
 }
 
+// 二三候选键：默认关，不认识的值按关读，往返落盘；发给 TSF 的载荷按方案算（全拼的单引号要另开，
+// 日语和注音一律关）；出厂模板必须带着两个键，否则升级合并会静默丢弃用户改过的值。
+TEST_CASE(second_third_candidate_keys_default_round_trip_payload_and_template)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = test::TempRoot() / (L"msime-二三候选键测试-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("off"));
+        REQUIRE(!GetConfiguredQuanpinQuoteSelectsThird());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+
+        SeedTemplate(data_dir);
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("off"));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+
+        // 手改出来的未知值按关读；setter 拒绝它，内存里的值不动。
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\nsecond_third_candidate_keys = \"tab\"\n");
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("off"));
+        REQUIRE(!SetConfiguredSecondThirdCandidateKeys("tab"));
+        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("off"));
+
+        // 全拼：分号选第二，单引号仍是隔音符，另开开关后才选第三。
+        REQUIRE(SetConfiguredSecondThirdCandidateKeys("semicolon_quote"));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"1");
+        REQUIRE(SetConfiguredQuanpinQuoteSelectsThird(true));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredSecondThirdCandidateKeys(), std::string("semicolon_quote"));
+        REQUIRE(GetConfiguredQuanpinQuoteSelectsThird());
+        const std::string saved = ReadText(data_dir / L"config.toml");
+        REQUIRE(saved.find("second_third_candidate_keys = \"semicolon_quote\"") != std::string::npos);
+        REQUIRE(saved.find("quanpin_quote_selects_third = true") != std::string::npos);
+        REQUIRE(SetConfiguredQuanpinQuoteSelectsThird(false));
+
+        REQUIRE(SetConfiguredSecondThirdCandidateKeys("shift"));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"4");
+        REQUIRE(SetConfiguredSecondThirdCandidateKeys("ctrl"));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"8");
+        REQUIRE(SetConfiguredSecondThirdCandidateKeys("off"));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+
+        // 双拼、五笔的单引号不是隔音符的唯一用途，分号单引号两个都生效。
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nschema = \"shuangpin\"\nsecond_third_candidate_keys = \"semicolon_quote\"\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nschema = \"wubi\"\nsecond_third_candidate_keys = \"semicolon_quote\"\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+
+        // 注音有自己的选字表；日语模式有自己的候选键：都不发。
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"zhuyin\"\nsecond_third_candidate_keys = \"shift\"\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nmode = \"japanese\"\nschema = \"quanpin\"\nsecond_third_candidate_keys = \"ctrl\"\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+    }
+
+    fs::remove_all(unique_root, ec);
+
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto parsed = toml::parse(installed);
+    REQUIRE_EQ(parsed["input"]["second_third_candidate_keys"].value_or(std::string("missing")), std::string("off"));
+    REQUIRE(!parsed["input"]["quanpin_quote_selects_third"].value_or(true));
+}
+
 // 顿号自定义：\ 和 / 默认都出顿号，至少留一个（setter 拒绝关掉最后一个，手改成两个都关时按默认读），
 // 往返落盘，出厂模板带着两个键。
 TEST_CASE(enumeration_comma_keys_default_and_keep_at_least_one)

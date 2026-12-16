@@ -1503,6 +1503,13 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                     KeystrokeState.Function == FUNCTION_MOVE_LEFT_CANDIDATE ? FUNCTION_MOVE_LEFT : FUNCTION_MOVE_RIGHT;
             }
         }
+        if (KeystrokeState.Function == FUNCTION_SELECT_BY_NUMBER &&
+            FanyImeCandidateSelectKeys::SlotForKey(code, wch) >= 0)
+        {
+            // 二三候选键（; ' 或松开的左右 Shift / Ctrl）：Server 见到这个标记就把它改写成数字 2 / 3，之后与数字选词
+            // 同一条路径。分类时已经按当时的设置判过，这里不再查：设置刚改时两边仍按同一颗键走。
+            Global::ModifiersDown |= FanyImePipeFlags::CandidateSlotSelect;
+        }
         if (KeystrokeState.Function == FUNCTION_CYCLE_INPUT_MODE)
         {
             // Mark the request explicitly and carry this host's own state: the
@@ -1765,10 +1772,12 @@ STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM 
         // _MatchModifierReleaseHotkey disarms so the other one is a no-op.
         // mintty offers neither and falls back to the keyboard hook, which
         // _MarkBareShiftHandled() disarms.
+        // 二三候选键是左右 Shift 且有输入时，这次单按松开选词，不再切换中英文；它同样解除判定。
         GUID hotkeyGuid = {};
         BOOL queued = FALSE;
         const bool toggled =
-            _MatchModifierReleaseHotkey(wParam, &hotkeyGuid) && _QueueInputHotkey(pContext, hotkeyGuid, &queued);
+            _TryQueueCandidateSlotRelease(pContext, wParam, lParam) ||
+            (_MatchModifierReleaseHotkey(wParam, &hotkeyGuid) && _QueueInputHotkey(pContext, hotkeyGuid, &queued));
         if (toggled)
         {
             _MarkBareShiftHandled();
@@ -1777,6 +1786,14 @@ STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM 
                         _IsComposing(),
                         _pCompositionProcessorEngine ? _pCompositionProcessorEngine->GetVirtualKeyLength() : 0, S_OK);
         ClearReleasedShiftModifierState();
+        *pIsEaten = FALSE;
+        return S_OK;
+    }
+
+    // 二三候选键是左右 Ctrl：放在屏障判断之前，快速打字后紧跟的 Ctrl 排在那些键后面，按它们生效后的输入判断。
+    // 与切换中英文一样不吃掉这次松开。
+    if (_TryQueueCandidateSlotRelease(pContext, wParam, lParam))
+    {
         *pIsEaten = FALSE;
         return S_OK;
     }
@@ -1842,7 +1859,8 @@ STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lPar
         GUID hotkeyGuid = {};
         BOOL queued = FALSE;
         const bool toggled =
-            _MatchModifierReleaseHotkey(wParam, &hotkeyGuid) && _QueueInputHotkey(pContext, hotkeyGuid, &queued);
+            _TryQueueCandidateSlotRelease(pContext, wParam, lParam) ||
+            (_MatchModifierReleaseHotkey(wParam, &hotkeyGuid) && _QueueInputHotkey(pContext, hotkeyGuid, &queued));
         if (toggled)
         {
             _MarkBareShiftHandled();
@@ -1851,6 +1869,13 @@ STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lPar
                         _IsComposing(),
                         _pCompositionProcessorEngine ? _pCompositionProcessorEngine->GetVirtualKeyLength() : 0, S_OK);
         ClearReleasedShiftModifierState();
+        *pIsEaten = FALSE;
+        return S_OK;
+    }
+
+    // 左右 Ctrl 的二三候选键，同 OnTestKeyUp。
+    if (_TryQueueCandidateSlotRelease(pContext, wParam, lParam))
+    {
         *pIsEaten = FALSE;
         return S_OK;
     }
