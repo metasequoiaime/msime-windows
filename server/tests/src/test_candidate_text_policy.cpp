@@ -13,6 +13,48 @@ TEST_CASE(quick_phrase_display_keeps_first_line_and_marks_the_rest)
     REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(std::string("\nabc")), std::string(" \xE2\x86\xB5"));
 }
 
+// 一个回复包装得下（199 个 UTF-16 码元）的候选照旧完整显示，不截断。
+TEST_CASE(quick_phrase_display_keeps_texts_that_fit_one_packet)
+{
+    const std::string fits(FanyImePipeLimits::CandidateTextMaxLength, 'a');
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(fits), fits);
+    const std::wstring wide_fits(FanyImePipeLimits::CandidateTextMaxLength, L'a');
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(wide_fits), wide_fits);
+}
+
+// 长快捷短语只预览前 32 个字并补 …，多行的再补 ↵；截断点不拆开多字节字符和代理对。
+TEST_CASE(quick_phrase_display_truncates_long_phrases)
+{
+    const std::string long_ascii(FanyImePipeLimits::CandidateTextMaxLength + 1, 'a');
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(long_ascii),
+               std::string(FanyImeIpc::kLongQuickPhrasePreviewChars, 'a') + "\xE2\x80\xA6");
+
+    // 100 个 U+1F600 是 200 个 UTF-16 码元，超过一个包；预览留 32 个完整表情。
+    std::string emoji;
+    std::wstring wide_emoji;
+    for (int i = 0; i < 100; ++i)
+    {
+        emoji += "\xF0\x9F\x98\x80";
+        wide_emoji += L"\xD83D\xDE00";
+    }
+    std::string emoji_preview;
+    std::wstring wide_emoji_preview;
+    for (std::size_t i = 0; i < FanyImeIpc::kLongQuickPhrasePreviewChars; ++i)
+    {
+        emoji_preview += "\xF0\x9F\x98\x80";
+        wide_emoji_preview += L"\xD83D\xDE00";
+    }
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(emoji), emoji_preview + "\xE2\x80\xA6");
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(wide_emoji), wide_emoji_preview + L"\u2026");
+
+    // 长的多行短语：短首行不截断，只补 ↵；长首行截断后再补 ↵。
+    const std::string short_first_line = "title\n" + std::string(300, 'b');
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(short_first_line), std::string("title \xE2\x86\xB5"));
+    const std::wstring long_first_line = std::wstring(250, L'c') + L"\nrest";
+    REQUIRE_EQ(FanyImeIpc::QuickPhraseDisplayText(long_first_line),
+               std::wstring(FanyImeIpc::kLongQuickPhrasePreviewChars, L'c') + L"\u2026 \u21B5");
+}
+
 TEST_CASE(radical_reading_annotation_splits_multiple_readings)
 {
     REQUIRE_EQ(FanyImeIpc::ReadingAnnotation("jīng"), std::string("jīng"));

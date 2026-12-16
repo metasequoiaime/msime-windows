@@ -196,6 +196,13 @@ bool PipeClientOwnsForegroundInput(uint64_t client_id);
 void ShutdownPipeClients();
 bool SendToTsfClientViaNamedpipe(uint64_t client_id, uint64_t activation_epoch, UINT msg_type, uint64_t request_id,
                                  const std::wstring &pipeData);
+// Whether the client assembles CommitLongText frames (FanyImeProtocol::LongCommitText).
+bool ClientNegotiatedLongCommitText(uint64_t client_id);
+// The reply to request_id as a commit text longer than one ToTsf packet. base_type is Normal or CommitExactText:
+// the reply the assembled text stands for. All frames are written in one critical section, so they reach the
+// client contiguously and ahead of any later reply; false means nothing usable was delivered.
+bool SendLongCommitTextToTsfClient(uint64_t client_id, uint64_t activation_epoch, UINT base_type, uint64_t request_id,
+                                   const std::wstring &text);
 bool SendToTsfWorkerThreadClientViaNamedpipe(uint64_t client_id, UINT msg_type, const std::wstring &pipeData);
 bool SendToTsfWorkerThreadClientViaNamedpipe(uint64_t client_id, uint64_t activation_epoch, UINT msg_type,
                                              const std::wstring &pipeData);

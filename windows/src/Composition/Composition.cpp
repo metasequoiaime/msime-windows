@@ -1793,8 +1793,11 @@ HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfCont
             SafeRangeSetText(pRangeComposition, ec, 0, nullptr, 0);
             pRangeComposition->Release();
         }
-        _TerminateComposition(ec, pContext);
     }
+    // 和普通上屏一样收尾：清掉按键缓冲、候选 presenter 和造词前缀，再结束组合。只结束组合会把
+    // 按键缓冲（如 cu）和候选态留下，下一个键就会拼成 cun、候选窗还锚在旧组合的位置，方向键也会
+    // 被当成候选键发给已经清空的 Server。
+    _HandleCompleteCommitFirst(ec, pContext);
 
     // 一次提交整段多行文本时，Chromium 系宿主（QQ、Electron 应用）会重排段落。逐行提交，
     // 每行都是一次普通的单行插入，行间换行用文档约定的 CRLF。

@@ -14,6 +14,7 @@
 #include "FanyUtils.h"
 #include "Ipc.h"
 #include "CommitCandidateAndContinuePayload.h"
+#include "MultilineCommit.h"
 #include "PunctuationCommitText.h"
 #include "FanyDefines.h"
 #include "../../../engine/contracts/preedit_caret_map.h"
@@ -1716,11 +1717,13 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
             // client connects or a setting changes, so a comma/period may have
             // entered this punctuation path while the Server already treated it
             // as navigation. Never turn such a response into committed text.
-            if (receivedData->msg_type == Global::DataFromServerMsgType::CommitExactText)
+            // A long quick phrase arrives reassembled; resolve it to its type and text.
+            ServerReplyContent reply = ResolveServerReply(*receivedData);
+            if (reply.msgType == Global::DataFromServerMsgType::CommitExactText)
             {
-                punctuationStr.assign(receivedData->candidate_string);
+                punctuationStr = std::move(reply.text);
             }
-            else if (receivedData->msg_type != Global::DataFromServerMsgType::Normal)
+            else if (reply.msgType != Global::DataFromServerMsgType::Normal)
             {
                 // The Server already updated the authoritative candidate state.
                 // Consuming the response is sufficient; advancing the TSF-side
@@ -1729,7 +1732,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
             }
             else
             {
-                std::wstring candidate(receivedData->candidate_string);
+                std::wstring candidate = std::move(reply.text);
                 if (candidate.empty() && _IsComposing() && pCompositionProcessorEngine &&
                     pCompositionProcessorEngine->GetVirtualKeyLength() > 0)
                 {
@@ -1834,7 +1837,16 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
     CStringRange punctuationString;
     punctuationString.Set(punctuationCommitText.c_str(), punctuationCommitText.length());
 
-    if (hasActiveComposition)
+    if (hasActiveComposition && CommitsOutsideComposition(punctuationCommitText))
+    {
+        // 多行或长快捷短语带标点：和 _HandleCandidateFinalize 一样结束组合后直接写进文档。
+        hr = _CommitMultilineCandidate(ec, pContext, punctuationCommitText);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+    }
+    else if (hasActiveComposition)
     {
         hr = _InsertTextToComposition(ec, pContext, &punctuationString);
         if (FAILED(hr))

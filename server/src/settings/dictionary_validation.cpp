@@ -1,6 +1,7 @@
 #include "dictionary_validation.h"
 
 #include "ipc/ipc_protocol_limits.h"
+#include "engine/contracts/long_commit_text.h"
 #include "utils/common_utils.h"
 #include "engine/quanpin/quanpin_utils.h"
 
@@ -268,6 +269,18 @@ bool QuickPhraseFitsNamedPipe(const std::string &phrase)
     try
     {
         return string_to_wstring(phrase).size() <= FanyImePipeLimits::CandidateTextMaxLength;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+bool QuickPhraseWithinLimit(const std::string &phrase)
+{
+    try
+    {
+        return string_to_wstring(phrase).size() <= FanyImeLongCommitText::kMaxQuickPhraseChars;
     }
     catch (...)
     {

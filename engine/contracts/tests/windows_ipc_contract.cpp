@@ -3,6 +3,7 @@
 #include "../direct_helpcode.h"
 #include "../enumeration_comma.h"
 #include "../ipc_negotiation.h"
+#include "../long_commit_text.h"
 #include "../mid_sentence_helpcode.h"
 #include "../paging_helpcode.h"
 #include "../trilingual_input.h"
@@ -173,7 +174,11 @@ int main()
           0); // old client/new server
     CHECK(FanyImeReplyType::CompositionRestored == 14);
     CHECK(FanyImeReplyType::TrilingualCycle == 15);
-    CHECK(FanyImeReplyType::MaxKnown == FanyImeReplyType::TrilingualCycle);
+    CHECK(FanyImeReplyType::CommitLongText == 16);
+    CHECK(FanyImeReplyType::MaxKnown == FanyImeReplyType::CommitLongText);
+    CHECK(FanyImeProtocol::LongCommitText == (1u << 20));
+    CHECK(FanyImeLongCommitText::kBaseNormal == FanyImeReplyType::Normal);
+    CHECK(FanyImeLongCommitText::kBaseCommitExactText == FanyImeReplyType::CommitExactText);
     CHECK(FanyImeReplyType::TransportUnavailable > FanyImeReplyType::MaxKnown);
 
     const auto cycleCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::TrilingualCycle;
@@ -655,6 +660,91 @@ int main()
     std::copy(blank[0].begin(), blank[0].end(), header.begin());
     const auto empty = FanyImeVoiceCompositionPipe::ParseFrame(header.data());
     CHECK(empty.valid && empty.first && empty.last && empty.chunk.empty());
+
+    // Long commit text: a whole quick phrase at the cap, plus room for a prefix.
+    {
+        namespace Long = FanyImeLongCommitText;
+        CHECK(!Long::NeedsLongCommit(std::wstring(FanyImePipeLimits::CandidateTextMaxLength, L'a')));
+        CHECK(Long::NeedsLongCommit(std::wstring(FanyImePipeLimits::CandidateTextMaxLength + 1, L'a')));
+        // The whole burst must fit the ToTsf pipe buffer (64 frames) with room to spare.
+        CHECK(Long::kMaxFrames <= 32);
+
+        std::wstring text;
+        for (std::size_t i = 0; i < Long::kMaxTextChars; ++i)
+            text.push_back(static_cast<wchar_t>(L'a' + i % 26));
+        // A surrogate pair straddling a frame boundary must come back intact.
+        text[Long::kMaxChunkChars - 1] = 0xD83D;
+        text[Long::kMaxChunkChars] = 0xDE00;
+        text[1] = L'\n';
+        const auto payloads = Long::Encode(text, 9, Long::kBaseNormal);
+        CHECK(payloads.size() == Long::kMaxFrames);
+        Long::Assembler assembler;
+        std::wstring assembled;
+        for (std::size_t i = 0; i < payloads.size(); ++i)
+        {
+            CHECK(payloads[i].size() < Long::kPacketChars);
+            std::array<wchar_t, Long::kPacketChars> packet{};
+            std::copy(payloads[i].begin(), payloads[i].end(), packet.begin());
+            const auto frame = Long::ParseFrame(packet.data());
+            CHECK(frame.valid && frame.generation == 9 && frame.baseType == Long::kBaseNormal);
+            CHECK(frame.first == (i == 0) && frame.last == (i + 1 == payloads.size()));
+            const auto result = assembler.Push(42, frame);
+            CHECK(result == (frame.last ? Long::Assembler::Result::Complete : Long::Assembler::Result::More));
+        }
+        CHECK(assembler.RequestId() == 42 && assembler.BaseType() == Long::kBaseNormal);
+        CHECK(assembler.Take() == text);
+        CHECK(!assembler.InProgress());
+
+        CHECK(Long::Encode(text + L"x", 9, Long::kBaseNormal).empty());
+        CHECK(Long::Encode(L"abc", 0, Long::kBaseNormal).empty());
+        CHECK(Long::Encode(L"abc", 9, 3).empty());
+        CHECK(Long::Encode(std::wstring(), 9, Long::kBaseNormal).empty());
+        CHECK(Long::Encode(std::wstring(L"a\0b", 3), 9, Long::kBaseNormal).empty());
+        const auto exact = Long::Encode(L"abc", 5, Long::kBaseCommitExactText);
+        CHECK(exact.size() == 1);
+        std::array<wchar_t, Long::kPacketChars> single{};
+        std::copy(exact[0].begin(), exact[0].end(), single.begin());
+        const auto only = Long::ParseFrame(single.data());
+        CHECK(only.valid && only.first && only.last && only.chunk == L"abc");
+        CHECK(only.baseType == Long::kBaseCommitExactText);
+
+        // Frames out of order, from another request or another text are protocol errors.
+        auto frameAt = [&](std::size_t index) {
+            std::array<wchar_t, Long::kPacketChars> packet{};
+            std::copy(payloads[index].begin(), payloads[index].end(), packet.begin());
+            return Long::ParseFrame(packet.data());
+        };
+        Long::Assembler strict;
+        CHECK(strict.Push(42, frameAt(1)) == Long::Assembler::Result::Invalid);
+        CHECK(strict.Push(42, frameAt(0)) == Long::Assembler::Result::More);
+        CHECK(strict.Push(43, frameAt(1)) == Long::Assembler::Result::Invalid);
+        CHECK(!strict.InProgress());
+        CHECK(strict.Push(42, frameAt(0)) == Long::Assembler::Result::More);
+        CHECK(strict.Push(42, frameAt(0)) == Long::Assembler::Result::Invalid);
+        const auto other = Long::Encode(text, 10, Long::kBaseNormal);
+        CHECK(strict.Push(42, frameAt(0)) == Long::Assembler::Result::More);
+        std::array<wchar_t, Long::kPacketChars> foreign{};
+        std::copy(other[1].begin(), other[1].end(), foreign.begin());
+        CHECK(strict.Push(42, Long::ParseFrame(foreign.data())) == Long::Assembler::Result::Invalid);
+
+        // An unterminated packet, an empty chunk and unknown flags or base types are rejected.
+        std::array<wchar_t, Long::kPacketChars> bad{};
+        bad.fill(L'x');
+        bad[0] = 0;
+        bad[1] = 9;
+        bad[2] = 0;
+        CHECK(!Long::ParseFrame(bad.data()).valid);
+        bad[Long::kPacketChars - 1] = 0;
+        CHECK(Long::ParseFrame(bad.data()).valid);
+        bad[0] = 4;
+        CHECK(!Long::ParseFrame(bad.data()).valid);
+        bad[0] = 0;
+        bad[2] = 3;
+        CHECK(!Long::ParseFrame(bad.data()).valid);
+        bad[2] = 0;
+        bad[Long::kHeaderChars] = 0;
+        CHECK(!Long::ParseFrame(bad.data()).valid);
+    }
 
     // Statistics frames: fixed 28-byte header plus 24-byte events; the Go stats
     // tool mirrors these numbers in internal/frames, so both sides must change

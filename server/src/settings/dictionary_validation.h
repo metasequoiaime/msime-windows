@@ -49,7 +49,11 @@ bool NormalizeFullPinyin(const std::string &input, quanpin::Segments &segments, 
 bool ShouldSkipImportLine(const std::string &line, bool &in_yaml_header);
 bool ParseCodedImportLine(const std::string &line, std::string &word, std::string &code, int &weight,
                           std::string &message, int default_weight = kDefaultPinyinImportWeight);
+// One reply packet's capacity. Words that are committed through a single reply (the Japanese dictionary) use it.
 bool QuickPhraseFitsNamedPipe(const std::string &phrase);
+// Quick phrases may exceed one reply; the Server sends them as CommitLongText frames up to
+// FanyImeLongCommitText::kMaxQuickPhraseChars UTF-16 code units.
+bool QuickPhraseWithinLimit(const std::string &phrase);
 
 // 快捷短语正文里的换行统一成 \n：编辑框里敲出来的是 \n，粘贴进来的可能是 \r\n 或裸 \r。
 std::string NormalizeQuickPhraseText(const std::string &text);

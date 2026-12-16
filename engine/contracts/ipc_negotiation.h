@@ -51,6 +51,11 @@ constexpr std::uint32_t ReverseTemporaryInput = 1u << 16;
 constexpr std::uint32_t JapaneseStandaloneMarks = 1u << 17;
 constexpr std::uint32_t JapaneseKanaLayout = 1u << 18;
 constexpr std::uint32_t JapaneseUnitEditing = 1u << 19;
+// Optional: the client assembles CommitLongText reply frames
+// (long_commit_text.h). Without it a commit text longer than one reply is
+// answered with OutofRange, because an older DLL treats an unknown reply type
+// as a transport fault.
+constexpr std::uint32_t LongCommitText = 1u << 20;
 constexpr bool IsJapaneseModeShortcut(std::uint32_t key, std::uint32_t modifiers)
 {
     return key == 'R' && (modifiers & 7u) == 3u;

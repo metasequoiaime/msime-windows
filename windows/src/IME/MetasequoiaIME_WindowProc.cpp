@@ -1126,20 +1126,21 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             break;
         }
 
-        if (receivedData->msg_type == Global::DataFromServerMsgType::CommitExactText)
+        // A long quick phrase arrives reassembled; resolve it to its type and text.
+        ServerReplyContent reply = ResolveServerReply(*receivedData);
+        if (reply.msgType == Global::DataFromServerMsgType::CommitExactText)
         {
-            pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId,
-                                       receivedData->candidate_string, request.focusToken, request.compositionEpoch,
-                                       request.deferredReplayToken);
+            pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId, std::move(reply.text),
+                                       request.focusToken, request.compositionEpoch, request.deferredReplayToken);
         }
-        else if (receivedData->msg_type == Global::DataFromServerMsgType::Normal)
+        else if (reply.msgType == Global::DataFromServerMsgType::Normal)
         {
             if (wch == 0)
             {
                 pIME->_CompleteDeferredKeyReplay(request.deferredReplayToken);
                 break;
             }
-            std::wstring commitText = receivedData->candidate_string;
+            std::wstring commitText = std::move(reply.text);
             if (code == VK_DECIMAL)
             {
                 commitText.append(L".");

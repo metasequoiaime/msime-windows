@@ -156,6 +156,17 @@ bool TryReadCandidatePageFromSharedMemory(_Out_ std::wstring *candidatePage);
 // returns a non-TransportUnavailable empty frame for the caller to fall back.
 struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithTimeout(uint64_t expectedRequestId,
                                                                        bool abortTransportOnTimeout);
+// A reply as a commit consumer sees it. A text longer than one packet arrives as
+// a CommitLongText reply (engine/contracts/long_commit_text.h) that the read
+// path has already reassembled; this maps it back to the reply type it stands
+// for (Normal or CommitExactText) and its full text. Any other reply is its own
+// msg_type and candidate_string. Call it on the thread that read the reply.
+struct ServerReplyContent
+{
+    UINT msgType;
+    std::wstring text;
+};
+ServerReplyContent ResolveServerReply(const struct FanyImeNamedpipeDataToTsf &reply);
 // Replies that commit text (candidate selection, candidate + punctuation) are
 // authoritative: the request has already been written, so a miss is
 // DeliveryAmbiguous and the Server may have committed the selection. Waiting
