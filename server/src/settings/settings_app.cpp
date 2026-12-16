@@ -672,6 +672,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"doubao_enable_itn", voice.doubao_enable_itn},
             {"doubao_enable_punc", voice.doubao_enable_punc},
             {"doubao_enable_ddc", voice.doubao_enable_ddc},
+            {"doubao_enable_nonstream", voice.doubao_enable_nonstream},
             {"doubao_boosting_table_id", voice.doubao_boosting_table_id},
             {"asr_model", voice.asr_model},
             {"local_asr_model", voice.local_asr_model},

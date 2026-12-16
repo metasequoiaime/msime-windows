@@ -635,6 +635,8 @@ asr_resource_id = "volc.seedasr.sauc.duration"
 doubao_enable_itn = true
 doubao_enable_punc = true
 doubao_enable_ddc = false
+# 二遍识别：仅双向流式（bigmodel_async）生效，句末重新识别并修正实时结果。
+doubao_enable_nonstream = false
 # 在豆包语音控制台“自学习平台 -> 热词管理”创建词表后，将热词 ID 填在这里；留空则不使用。
 doubao_boosting_table_id = ""
 # OpenAI 兼容识别模型。豆包流式不使用此项；留空则按提供商填默认值。

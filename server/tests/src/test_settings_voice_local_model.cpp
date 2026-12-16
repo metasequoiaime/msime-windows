@@ -90,12 +90,14 @@ class VoicePageScene
         return *new VoicePageScene();
     }
 
-    void Snapshot(const std::string &provider, const std::string &model, const Json &statuses)
+    void Snapshot(const std::string &provider, const std::string &model, const Json &statuses,
+                  const std::string &endpoint = {})
     {
         this->model.Receive(Json{{"type", "configSnapshot"},
                                  {"data",
                                   {{"voice_input",
                                     {{"asr_provider", provider},
+                                     {"asr_endpoint", endpoint},
                                      {"local_asr_model", model},
                                      {"local_asr_catalog", Catalog()},
                                      {"local_asr_status", statuses},
@@ -197,6 +199,18 @@ class VoicePageScene
     }
 };
 } // namespace
+
+TEST_CASE(voice_page_second_pass_follows_doubao_streaming_endpoint)
+{
+    auto &scene = VoicePageScene::Create();
+    const std::string async = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async";
+    scene.Snapshot("doubao", "", Json::object(), async);
+    REQUIRE(scene.LabelVisible(L"二遍识别"));
+    scene.Snapshot("doubao", "", Json::object(), "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream");
+    REQUIRE(!scene.LabelVisible(L"二遍识别"));
+    scene.Snapshot("custom", "", Json::object(), async);
+    REQUIRE(!scene.LabelVisible(L"二遍识别"));
+}
 
 TEST_CASE(voice_page_local_provider_replaces_cloud_fields)
 {

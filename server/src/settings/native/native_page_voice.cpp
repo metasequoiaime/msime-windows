@@ -1,5 +1,6 @@
 #include "settings/native/native_page_voice_fields.h"
 #include "settings/native/native_page_model_combo.h"
+#include "voice-input/voice_providers.h"
 
 #include <algorithm>
 #include <iterator>
@@ -201,6 +202,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
     std::shared_ptr<Hideable> asrModelField;
     std::shared_ptr<Hideable> resourceIdField;
     std::shared_ptr<Hideable> doubaoOptions;
+    std::shared_ptr<Hideable> doubaoSecondPass;
     std::shared_ptr<Field> asrTokenField;
     std::shared_ptr<Hideable> asrTokenBox;
     std::shared_ptr<Hideable> asrEndpointBox;
@@ -300,6 +302,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
         resourceIdField->SetVisible(doubao);
         asrModelField->SetVisible(!doubao && !local);
         doubaoOptions->SetVisible(doubao);
+        doubaoSecondPass->SetVisible(Value(asrEndpoint) == VoiceInput::kDoubaoEndpointAsync);
         // 本地识别不联网：没有 Token、接口地址，也没有可测试的连接。
         asrTokenBox->SetVisible(!local);
         asrEndpointBox->SetVisible(!local);
@@ -331,13 +334,14 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             localModelDropdown->SetValue(localModel);
             UpdateLocalRow();
         }
-        SyncAsrProviderUi();
         const auto it = AsrDefaults().find(provider);
-        if (it == AsrDefaults().end())
-            return;
-        FillIfDefault(asrEndpoint, it->second.endpoint, AsrDefaults(), false, "voice_input.asr_endpoint");
-        FillIfDefault(asrModel, it->second.model, AsrDefaults(), true, "voice_input.asr_model",
-                      {"TeleAI/TeleSpeechASR"});
+        if (it != AsrDefaults().end())
+        {
+            FillIfDefault(asrEndpoint, it->second.endpoint, AsrDefaults(), false, "voice_input.asr_endpoint");
+            FillIfDefault(asrModel, it->second.model, AsrDefaults(), true, "voice_input.asr_model",
+                          {"TeleAI/TeleSpeechASR"});
+        }
+        SyncAsrProviderUi();
     }
 
     void SwitchPolishProvider(const std::string &provider)
@@ -917,6 +921,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 Write("voice_input.asr_endpoint", Narrow(Trim(text)));
                 if (!Value(asrEndpoint).empty())
                     doubaoEndpoint->SetValue(Value(asrEndpoint));
+                SyncAsrProviderUi();
             });
             asrEndpointBox = std::make_shared<Hideable>(std::make_shared<Field>(L"接口地址", asrEndpoint));
             grid->Add(asrEndpointBox, true);
@@ -968,6 +973,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             doubaoEndpoint->SetOnChanged([this](size_t, const DropdownOption &option) {
                 asrEndpoint->SetText(Widen(option.value));
                 Write("voice_input.asr_endpoint", option.value);
+                SyncAsrProviderUi();
             });
             // A plain `.voice-field` outside the grid: 16px label inline with the dropdown.
             auto endpointRow = std::make_shared<Row>(4.0f);
@@ -989,6 +995,10 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 left->Add(desc);
                 return BasicRow(left, BindToggle(context, path), 50.0f);
             };
+            doubaoSecondPass = std::make_shared<Hideable>(
+                optionRow(L"二遍识别", L"边说边显示文字，句末重新识别并修正结果，可能稍晚定稿",
+                          "voice_input.doubao_enable_nonstream"));
+            options->Add(doubaoSecondPass);
             options->Add(
                 optionRow(L"数字格式化", L"将口述数字转换为常用数字格式（ITN）", "voice_input.doubao_enable_itn"));
             options->Add(optionRow(L"标点预测", L"根据语义自动补充标点符号", "voice_input.doubao_enable_punc"));

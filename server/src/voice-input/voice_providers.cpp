@@ -1,6 +1,7 @@
 #include "voice_providers.h"
 
 #include <map>
+#include <nlohmann/json.hpp>
 
 namespace VoiceInput
 {
@@ -62,6 +63,26 @@ std::string Lower(std::string_view value)
 bool IsDoubaoAsrProvider(std::string_view provider)
 {
     return Lower(provider) == "doubao";
+}
+
+nlohmann::json BuildDoubaoRequestOptions(const VoiceInputConfig &config)
+{
+    // Split on silence so the punctuated preedit can refresh before the hotkey is released.
+    constexpr int kEndWindowMs = 800;
+    constexpr int kForceToSpeechMs = 1000;
+    nlohmann::json options = {{"model_name", "bigmodel"},
+                              {"enable_itn", config.doubao_enable_itn},
+                              {"enable_punc", config.doubao_enable_punc},
+                              {"enable_ddc", config.doubao_enable_ddc},
+                              {"show_utterances", false},
+                              {"result_type", "full"},
+                              {"end_window_size", kEndWindowMs},
+                              {"force_to_speech_time", kForceToSpeechMs}};
+    if (config.doubao_enable_nonstream && config.asr_endpoint == kDoubaoEndpointAsync)
+        options["enable_nonstream"] = true;
+    if (!config.doubao_boosting_table_id.empty())
+        options["corpus"] = {{"boosting_table_id", config.doubao_boosting_table_id}};
+    return options;
 }
 
 bool IsLocalAsrProvider(std::string_view provider)
