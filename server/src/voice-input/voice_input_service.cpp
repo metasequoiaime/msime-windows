@@ -1632,10 +1632,7 @@ bool StartRecording()
             PushInlinePreedit(wide);
         };
         if (use_doubao)
-            g_stream_asr = std::make_unique<DoubaoAsrClient>(
-                config.asr_endpoint, VoiceInput::UsesDoubaoLegacyAuth(config), config.asr_app_key, asr_token,
-                config.asr_resource_id, config.doubao_enable_itn, config.doubao_enable_punc, config.doubao_enable_ddc,
-                config.doubao_boosting_table_id, std::move(on_partial));
+            g_stream_asr = std::make_unique<DoubaoAsrClient>(config, asr_token, std::move(on_partial));
         else
             g_stream_asr = std::make_unique<local_asr::StreamingSession>(config.local_asr_model, config.language,
                                                                          std::move(on_partial));

@@ -1,5 +1,6 @@
 #include "doubao_asr_client.h"
 #include "utils/network_proxy.h"
+#include "voice_providers.h"
 
 #include <nlohmann/json.hpp>
 #include <windows.h>
@@ -17,8 +18,6 @@
 namespace
 {
 constexpr std::size_t kPcmChunkBytes = 6400; // 200 ms, 16 kHz, signed 16-bit mono.
-constexpr int kEndWindowMs = 800;            // Silence that finalizes an utterance.
-constexpr int kForceToSpeechMs = 1000;       // Minimum speech before silence may finalize.
 
 struct WinHttpHandle
 {
@@ -311,12 +310,11 @@ HINTERNET ConnectWebSocket(const std::string &endpoint, bool legacy_auth, const 
 }
 } // namespace
 
-DoubaoAsrClient::DoubaoAsrClient(std::string endpoint, bool legacy_auth, std::string app_key, std::string access_key,
-                                 std::string resource_id, bool enable_itn, bool enable_punc, bool enable_ddc,
-                                 std::string boosting_table_id, TranscriptCallback transcript_callback)
-    : endpoint_(std::move(endpoint)), legacy_auth_(legacy_auth), app_key_(std::move(app_key)),
-      access_key_(std::move(access_key)), resource_id_(std::move(resource_id)), enable_itn_(enable_itn),
-      enable_punc_(enable_punc), enable_ddc_(enable_ddc), boosting_table_id_(std::move(boosting_table_id)),
+DoubaoAsrClient::DoubaoAsrClient(const VoiceInputConfig &config, std::string access_key,
+                                 TranscriptCallback transcript_callback)
+    : endpoint_(config.asr_endpoint), legacy_auth_(VoiceInput::UsesDoubaoLegacyAuth(config)),
+      app_key_(config.asr_app_key), access_key_(std::move(access_key)), resource_id_(config.asr_resource_id),
+      request_options_(VoiceInput::BuildDoubaoRequestOptions(config)),
       transcript_callback_(std::move(transcript_callback))
 {
 }
@@ -389,7 +387,12 @@ void DoubaoAsrClient::Cancel()
 std::string DoubaoAsrClient::TestCredentials(const std::string &endpoint, bool legacy_auth, const std::string &app_key,
                                              const std::string &access_key, const std::string &resource_id)
 {
-    DoubaoAsrClient client(endpoint, legacy_auth, app_key, access_key, resource_id, true, true, false, "");
+    VoiceInputConfig config;
+    config.asr_endpoint = endpoint;
+    config.doubao_auth_mode = legacy_auth ? VoiceInput::kDoubaoAuthLegacy : VoiceInput::kDoubaoAuthApiKey;
+    config.asr_app_key = app_key;
+    config.asr_resource_id = resource_id;
+    DoubaoAsrClient client(config, access_key);
     if (!client.Start())
         return "凭据或接口地址不完整。";
     std::vector<float> silence(16000, 0.0f);
@@ -411,20 +414,10 @@ void DoubaoAsrClient::Run()
         return;
     }
 
-    // Split on silence instead of the default semantic split: the latter keeps the last sentence
-    // pending (and unpunctuated) until the audio ends, i.e. until the hotkey is released. The
-    // punctuated text only refreshes the preedit; the composition is still committed on release.
-    nlohmann::json request_options = {{"model_name", "bigmodel"},        {"enable_itn", enable_itn_},
-                                      {"enable_punc", enable_punc_},     {"enable_ddc", enable_ddc_},
-                                      {"show_utterances", false},        {"result_type", "full"},
-                                      {"end_window_size", kEndWindowMs}, {"force_to_speech_time", kForceToSpeechMs}};
-    if (!boosting_table_id_.empty())
-        request_options["corpus"] = {{"boosting_table_id", boosting_table_id_}};
-
     const nlohmann::json request_json = {
         {"user", {{"uid", "metasequoia-ime"}}},
         {"audio", {{"format", "pcm"}, {"codec", "raw"}, {"rate", 16000}, {"bits", 16}, {"channel", 1}}},
-        {"request", std::move(request_options)}};
+        {"request", request_options_}};
     const std::string request_text = request_json.dump();
     std::int32_t sequence = 1;
     if (!SendBinary(websocket.value,

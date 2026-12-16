@@ -3,6 +3,30 @@
 #endif
 #include "voice-input/voice_providers.h"
 #include "tests/includes/test_framework.h"
+#include <nlohmann/json.hpp>
+
+TEST_CASE(doubao_second_pass_is_opt_in_and_only_applies_to_bidirectional_streaming)
+{
+    VoiceInputConfig config;
+    config.asr_provider = "doubao";
+    config.asr_endpoint = VoiceInput::kDoubaoEndpointAsync;
+    config.doubao_boosting_table_id = "example";
+    config.doubao_enable_ddc = true;
+    const auto baseline = VoiceInput::BuildDoubaoRequestOptions(config);
+    REQUIRE(!baseline.contains("enable_nonstream"));
+
+    config.doubao_enable_nonstream = true;
+    const auto request = VoiceInput::BuildDoubaoRequestOptions(config);
+    REQUIRE(request.at("enable_nonstream") == true);
+    REQUIRE(request.at("result_type") == "full");
+    REQUIRE(request.at("enable_ddc") == true);
+    REQUIRE(request.at("corpus").at("boosting_table_id") == "example");
+
+    config.asr_endpoint = VoiceInput::kDoubaoEndpointNostream;
+    REQUIRE(VoiceInput::BuildDoubaoRequestOptions(config) == baseline);
+    config.asr_endpoint = "wss://example.org/custom";
+    REQUIRE(VoiceInput::BuildDoubaoRequestOptions(config) == baseline);
+}
 
 TEST_CASE(voice_providers_resolve_openai_compatible_defaults)
 {

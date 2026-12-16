@@ -39,6 +39,7 @@ struct VoiceInputConfig
     bool doubao_enable_itn = true;
     bool doubao_enable_punc = true;
     bool doubao_enable_ddc = false;
+    bool doubao_enable_nonstream = false;
     std::string doubao_boosting_table_id;
     // OpenAI-compatible transcriptions model. Unused for doubao streaming.
     std::string asr_model;

@@ -2,6 +2,7 @@
 
 #include "config/ime_config.h"
 
+#include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,7 @@ inline constexpr std::string_view kDoubaoEndpointNostream =
 inline constexpr std::string_view kDoubaoEndpointAsync = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async";
 
 bool IsDoubaoAsrProvider(std::string_view provider);
+nlohmann::json BuildDoubaoRequestOptions(const VoiceInputConfig &config);
 // 本机离线识别（sherpa-onnx），不联网、不需要 Token；模型 id 在 voice_input.local_asr_model。
 bool IsLocalAsrProvider(std::string_view provider);
 std::string NormalizeProviderId(std::string_view provider);

@@ -1259,6 +1259,7 @@ bool LoadImeConfig()
         voice.doubao_enable_itn = tbl["voice_input"]["doubao_enable_itn"].value_or(true);
         voice.doubao_enable_punc = tbl["voice_input"]["doubao_enable_punc"].value_or(true);
         voice.doubao_enable_ddc = tbl["voice_input"]["doubao_enable_ddc"].value_or(false);
+        voice.doubao_enable_nonstream = tbl["voice_input"]["doubao_enable_nonstream"].value_or(false);
         voice.doubao_boosting_table_id = tbl["voice_input"]["doubao_boosting_table_id"].value_or(std::string());
         voice.asr_model = tbl["voice_input"]["asr_model"].value_or(std::string());
         voice.local_asr_model = tbl["voice_input"]["local_asr_model"].value_or(std::string("x-asr-zh-en-streaming"));

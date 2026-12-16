@@ -8,9 +8,12 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
 #include <vector>
+
+struct VoiceInputConfig;
 
 // Streams 16 kHz mono PCM to Doubao ASR while the microphone is recording.
 // Finish() sends the protocol's negative final sequence and returns the final transcript.
@@ -19,11 +22,8 @@ class DoubaoAsrClient : public StreamingAsr
   public:
     using TranscriptCallback = std::function<void(const std::string &)>;
 
-    // legacy_auth selects the old console's App ID + Access Token headers. Otherwise the new
-    // console's single API Key is sent as X-Api-Key and app_key is ignored.
-    DoubaoAsrClient(std::string endpoint, bool legacy_auth, std::string app_key, std::string access_key,
-                    std::string resource_id, bool enable_itn, bool enable_punc, bool enable_ddc,
-                    std::string boosting_table_id, TranscriptCallback transcript_callback = {});
+    DoubaoAsrClient(const VoiceInputConfig &config, std::string access_key,
+                    TranscriptCallback transcript_callback = {});
     ~DoubaoAsrClient() override;
 
     DoubaoAsrClient(const DoubaoAsrClient &) = delete;
@@ -46,10 +46,7 @@ class DoubaoAsrClient : public StreamingAsr
     std::string app_key_;
     std::string access_key_;
     std::string resource_id_;
-    bool enable_itn_ = true;
-    bool enable_punc_ = true;
-    bool enable_ddc_ = false;
-    std::string boosting_table_id_;
+    nlohmann::json request_options_;
     TranscriptCallback transcript_callback_;
     std::mutex mutex_;
     std::condition_variable cv_;

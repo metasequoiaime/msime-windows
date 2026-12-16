@@ -199,6 +199,8 @@ bool SetConfiguredVoiceInputBool(const std::string &key, bool value)
         target = &VoiceInputConfig::doubao_enable_punc;
     else if (key == "doubao_enable_ddc")
         target = &VoiceInputConfig::doubao_enable_ddc;
+    else if (key == "doubao_enable_nonstream")
+        target = &VoiceInputConfig::doubao_enable_nonstream;
     else if (key == "notification_sound")
     {
         // Accept settings pages from older installations during a rolling update.
