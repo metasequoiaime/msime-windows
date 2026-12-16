@@ -53,5 +53,71 @@ int main()
         return 9;
     }
 
+    // CommitCandidateAndContinue starts a fresh composition for the remaining
+    // keystrokes after deleting the old presenter. When the session was already
+    // known to be UI-less, BeginUIElement does not re-request the page, so this
+    // path must request it; otherwise ShouldRequestPageAfterBegin already does.
+    if (!ShouldRequestPageAfterCommitContinue(true, false))
+    {
+        return 10;
+    }
+    if (ShouldRequestPageAfterCommitContinue(false, false))
+    {
+        return 11;
+    }
+    if (ShouldRequestPageAfterCommitContinue(true, true))
+    {
+        return 12;
+    }
+    if (ShouldRequestPageAfterCommitContinue(false, true))
+    {
+        return 13;
+    }
+
+    // Normal hosts always refresh the IME-owned candidate window from the worker,
+    // regardless of whether a synchronous UI-less payload or worker push exists.
+    if (ResolveWorkerCandidateAction(true, false, false) != WorkerCandidateAction::RefreshImeWindow)
+    {
+        return 14;
+    }
+    if (ResolveWorkerCandidateAction(true, false, true) != WorkerCandidateAction::RefreshImeWindow)
+    {
+        return 15;
+    }
+    if (ResolveWorkerCandidateAction(true, true, false) != WorkerCandidateAction::RefreshImeWindow)
+    {
+        return 16;
+    }
+    if (ResolveWorkerCandidateAction(true, true, true) != WorkerCandidateAction::RefreshImeWindow)
+    {
+        return 17;
+    }
+
+    // UI-less hosts apply a synchronous UiLessComposition payload when present.
+    if (ResolveWorkerCandidateAction(false, true, false) != WorkerCandidateAction::ApplyUiLessPayload)
+    {
+        return 18;
+    }
+    if (ResolveWorkerCandidateAction(false, true, true) != WorkerCandidateAction::ApplyUiLessPayload)
+    {
+        return 19;
+    }
+
+    // UI-less hosts with no synchronous page defer only when a worker push is
+    // expected (NeedToCreateWord, open-list CompositionRestored, remainder
+    // rebuild, or first-key BeginUIElement discovery).
+    if (ResolveWorkerCandidateAction(false, false, true) != WorkerCandidateAction::DeferToWorkerPush)
+    {
+        return 20;
+    }
+
+    // Without a synchronous page or an expected worker push (reply timeout,
+    // non-UiLessComposition frame, or Zhuyin candidate list closed), clear the
+    // presenter and notify the host so stale candidates do not linger on screen.
+    if (ResolveWorkerCandidateAction(false, false, false) != WorkerCandidateAction::ClearUiLessHost)
+    {
+        return 21;
+    }
+
     return 0;
 }

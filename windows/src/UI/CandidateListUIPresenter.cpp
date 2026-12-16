@@ -853,12 +853,7 @@ HRESULT CCandidateListUIPresenter::_StartCandidateList(TfClientId tfClientId, _I
     if (_requestUiLessPageOnStart)
     {
         _requestUiLessPageOnStart = FALSE;
-        CCompositionProcessorEngine *pEngine = _pTextService ? _pTextService->GetCompositionProcessorEngine() : nullptr;
-        if (!_isShowMode && pEngine && pEngine->GetVirtualKeyLength() > 0)
-        {
-            WriteCandidateUiPayload(0b111111);
-            SendShowCandidateWndEventToUIProcess();
-        }
+        _RequestUiLessCandidatePage();
     }
 
     hr = S_OK;
@@ -1578,6 +1573,16 @@ void CCandidateListUIPresenter::_NotifyUiLessHost()
     _updatedFlags = TF_CLUIE_DOCUMENTMGR | TF_CLUIE_COUNT | TF_CLUIE_SELECTION | TF_CLUIE_STRING | TF_CLUIE_PAGEINDEX |
                     TF_CLUIE_CURRENTPAGE;
     _UpdateUIElement();
+}
+
+void CCandidateListUIPresenter::_RequestUiLessCandidatePage()
+{
+    CCompositionProcessorEngine *pEngine = _pTextService ? _pTextService->GetCompositionProcessorEngine() : nullptr;
+    if (!_isShowMode && pEngine && pEngine->GetVirtualKeyLength() > 0)
+    {
+        WriteCandidateUiPayload(0b111111);
+        SendShowCandidateWndEventToUIProcess();
+    }
 }
 
 void CCandidateListUIPresenter::_LoadUiLessCandidatesFromSharedMemory()

@@ -4,6 +4,7 @@
 #include "EditSession.h"
 #include "MetasequoiaIME.h"
 #include "CandidateListUIPresenter.h"
+#include "CandidateUiLessPolicy.h"
 #include "CompositionProcessorEngine.h"
 #include "MetasequoiaIMEBaseStructure.h"
 #include <debugapi.h>
@@ -451,7 +452,18 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
     {
         pCompositionProcessorEngine->AddVirtualKey(ch);
     }
-    return _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, FANY_IME_NO_REQUEST_ID);
+    const bool wasUiLess = Global::IsUiLessMode();
+    const HRESULT hr = _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, FANY_IME_NO_REQUEST_ID,
+                                                     /*expectWorkerUiLessPush=*/true);
+    if (SUCCEEDED(hr) && _pCandidateListUIPresenter)
+    {
+        const bool imeDrawsElement = _pCandidateListUIPresenter->_IsShowMode() != FALSE;
+        if (CandidateUiLessPolicy::ShouldRequestPageAfterCommitContinue(wasUiLess, imeDrawsElement))
+        {
+            _pCandidateListUIPresenter->_RequestUiLessCandidatePage();
+        }
+    }
+    return hr;
 }
 
 HRESULT CMetasequoiaIME::_HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext,
@@ -627,9 +639,11 @@ Exit:
 //----------------------------------------------------------------------------
 
 HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine,
-                                                       TfEditCookie ec, _In_ ITfContext *pContext, uint64_t requestId)
+                                                       TfEditCookie ec, _In_ ITfContext *pContext, uint64_t requestId,
+                                                       bool expectWorkerUiLessPush)
 {
     HRESULT hr = S_OK;
+    const bool wasUiLessBeforeCandidateStart = Global::IsUiLessMode();
     CMetasequoiaImeArray<CStringRange> readingStrings;
     BOOL isWildcardIncluded = FALSE;
 
@@ -645,6 +659,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
     std::wstring uiLessPreedit;
     FanyImeUiLessPage::Payload uiLessPage;
     bool gotUiLessComposition = false;
+    bool gotUiLessPage = false;
 
     /* 一般来说，readingStrings 数组中只有一个元素，这个元素就是当前输入的拼音 */
 
@@ -666,6 +681,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
             }
             uiLessPreedit = uiLessPage.preedit;
             gotUiLessComposition = true;
+            gotUiLessPage = true;
         }
         else if (receivedData->msg_type == Global::DataFromServerMsgType::Preedit)
         {
@@ -839,32 +855,57 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
     if ((candidateList.Count()))
     {
         hr = _CreateAndStartCandidate(pCompositionProcessorEngine, ec, pContext);
-        if (SUCCEEDED(hr))
+        if (SUCCEEDED(hr) && _pCandidateListUIPresenter)
         {
-            if (gotUiLessComposition && _pCandidateListUIPresenter)
+            const bool imeDrawsElement = _pCandidateListUIPresenter->_IsShowMode() != FALSE;
+            const bool effectiveExpectWorkerPush =
+                expectWorkerUiLessPush ||
+                CandidateUiLessPolicy::ShouldRequestPageAfterBegin(wasUiLessBeforeCandidateStart, imeDrawsElement);
+            switch (CandidateUiLessPolicy::ResolveWorkerCandidateAction(imeDrawsElement, gotUiLessPage,
+                                                                        effectiveExpectWorkerPush))
             {
-                _pCandidateListUIPresenter->_ApplyUiLessPayload(uiLessPage);
-            }
-            if (!gotUiLessComposition)
-            {
+            case CandidateUiLessPolicy::WorkerCandidateAction::RefreshImeWindow:
                 _pCandidateListUIPresenter->_ClearList();
+                _pCandidateListUIPresenter->_SetText(&candidateList, TRUE);
+                break;
+            case CandidateUiLessPolicy::WorkerCandidateAction::ApplyUiLessPayload:
+                // A refusal means a newer page already arrived through the worker push; keep that one.
+                if (_pCandidateListUIPresenter->_ApplyUiLessPayload(uiLessPage))
+                {
+                    _pCandidateListUIPresenter->_NotifyUiLessHost();
+                }
+                break;
+            case CandidateUiLessPolicy::WorkerCandidateAction::DeferToWorkerPush:
+                break;
+            case CandidateUiLessPolicy::WorkerCandidateAction::ClearUiLessHost:
+                _pCandidateListUIPresenter->_ClearList();
+                _pCandidateListUIPresenter->_NotifyUiLessHost();
+                break;
             }
-            _pCandidateListUIPresenter->_SetText(&candidateList, TRUE);
         }
     }
     else if (_pCandidateListUIPresenter)
     {
-        if (gotUiLessComposition)
+        const bool imeDrawsElement = _pCandidateListUIPresenter->_IsShowMode() != FALSE;
+        switch (
+            CandidateUiLessPolicy::ResolveWorkerCandidateAction(imeDrawsElement, gotUiLessPage, expectWorkerUiLessPush))
         {
+        case CandidateUiLessPolicy::WorkerCandidateAction::RefreshImeWindow:
+            _pCandidateListUIPresenter->_ClearList();
+            break;
+        case CandidateUiLessPolicy::WorkerCandidateAction::ApplyUiLessPayload:
             // A refusal means a newer page already arrived through the worker push; keep that one.
             if (_pCandidateListUIPresenter->_ApplyUiLessPayload(uiLessPage))
             {
                 _pCandidateListUIPresenter->_NotifyUiLessHost();
             }
-        }
-        else
-        {
+            break;
+        case CandidateUiLessPolicy::WorkerCandidateAction::DeferToWorkerPush:
+            break;
+        case CandidateUiLessPolicy::WorkerCandidateAction::ClearUiLessHost:
             _pCandidateListUIPresenter->_ClearList();
+            _pCandidateListUIPresenter->_NotifyUiLessHost();
+            break;
         }
     }
     else if (readingStrings.Count() && isWildcardIncluded)
@@ -1059,9 +1100,10 @@ HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfCont
                                                    const CreatingWordPayload &payload)
 {
     std::wstring displayPreedit = payload.display_preedit;
-    if (const auto listOpen = FanyImeZhuyin::DecodePreeditListOpen(displayPreedit))
+    const auto zhuyinListOpen = FanyImeZhuyin::DecodePreeditListOpen(displayPreedit);
+    if (zhuyinListOpen)
     {
-        Global::ZhuyinCandidateListOpen.store(*listOpen, std::memory_order_relaxed);
+        Global::ZhuyinCandidateListOpen.store(*zhuyinListOpen, std::memory_order_relaxed);
     }
 
     GlobalIme::word_for_creating_word = payload.word;
@@ -1135,7 +1177,12 @@ HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfCont
             _SetCompositionDisplayAttributes(ec, pContext, _gaDisplayAttributeConverted);
         return result;
     }
-    return _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, FANY_IME_NO_REQUEST_ID);
+    // Server pushes a follow-up UI-less candidate page for NeedToCreateWord and
+    // CompositionRestored unless the payload explicitly reports that the Zhuyin
+    // candidate list closed (no push follows; TSF must clear the host list).
+    const bool expectWorkerUiLessPush = !zhuyinListOpen.has_value() || *zhuyinListOpen;
+    return _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, FANY_IME_NO_REQUEST_ID,
+                                         expectWorkerUiLessPush);
 }
 
 //+---------------------------------------------------------------------------

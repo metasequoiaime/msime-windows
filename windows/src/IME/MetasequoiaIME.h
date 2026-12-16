@@ -537,7 +537,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
   private:
     // functions for the composition object.
     HRESULT _HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine,
-                                          TfEditCookie ec, _In_ ITfContext *pContext, uint64_t requestId);
+                                          TfEditCookie ec, _In_ ITfContext *pContext, uint64_t requestId,
+                                          bool expectWorkerUiLessPush = false);
     HRESULT _CreateAndStartCandidate(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec,
                                      _In_ ITfContext *pContext);
     HRESULT _HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, uint64_t requestId,

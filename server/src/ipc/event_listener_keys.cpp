@@ -920,6 +920,7 @@ bool EnterDateTimeCandidatePage(const std::string &keyword)
     g_date_time_page_active = true;
     g_date_time_page_keyword = keyword;
     RefreshCandidatePageUi(true);
+    PushUiLessCandidatesToOwner();
     return true;
 }
 
@@ -1126,6 +1127,7 @@ void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activatio
                                        g_inputSession->get_pinyin_sequence_with_cases().size()))
     {
         HideCandidateWindowAndDropItems();
+        PushUiLessCandidatesToOwner();
         return;
     }
 
@@ -1152,6 +1154,7 @@ void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activatio
         }
     }
     RequestShowCandidateWindow();
+    PushUiLessCandidatesToOwner();
 }
 
 // Esc inside the creating-word shape (see HasEscapeCreatingWordShape). TSF is
@@ -1854,6 +1857,10 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                 PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
             }
             send_zhuyin_composition_restored(now_list_open);
+            if (IsUiLessMode() && now_list_open)
+            {
+                PushUiLessCandidatesToOwner();
+            }
             return;
         }
         if (action == FanyImeZhuyin::KeyAction::Input || action == FanyImeZhuyin::KeyAction::ToneOrSpace ||

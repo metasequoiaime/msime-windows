@@ -32,4 +32,56 @@ constexpr bool ShouldRequestPageAfterBegin(bool was_ui_less, bool ime_draws_elem
 {
     return !was_ui_less && !ime_draws_element;
 }
+
+// CommitCandidateAndContinue ends the old composition (and deletes its
+// presenter, which already consumed the 5th-key UiLessComposition reply)
+// before starting a new composition for the remaining keystrokes.
+// When BeginUIElement just discovered UI-less mode (was_ui_less == false),
+// ShouldRequestPageAfterBegin already requests the page; when the session
+// was already known to be UI-less (e.g. TF_TMF_UIELEMENTENABLEDONLY hosts
+// like FF14), BeginUIElement skips that request and this path must ask
+// the Server for the remainder's candidate page once the new composition
+// is live.
+constexpr bool ShouldRequestPageAfterCommitContinue(bool was_ui_less, bool ime_draws_element)
+{
+    return was_ui_less && !ime_draws_element;
+}
+
+// How _HandleCompositionInputWorker updates the candidate presenter after
+// rewriting the composition text.
+enum class WorkerCandidateAction
+{
+    // IME draws its own candidate window: replace local placeholder and notify
+    // the Server candidate UI session.
+    RefreshImeWindow,
+    // Host draws candidates and this edit session received a synchronous
+    // UiLessComposition page: apply it and notify the host when current.
+    ApplyUiLessPayload,
+    // Host draws candidates, no synchronous UI-less page arrived, and a worker
+    // push is expected to supply the authoritative page (e.g. NeedToCreateWord,
+    // CompositionRestored with open candidates, CommitCandidateAndContinue
+    // remainder rebuild, or first-key BeginUIElement discovery): leave the
+    // presenter alone so a page already pushed via UiLessCandidatesChanged is
+    // not wiped out and no empty UpdateUIElement is sent.
+    DeferToWorkerPush,
+    // Host draws candidates, no synchronous UI-less page arrived, and no worker
+    // push is expected (e.g. reply timeout, non-UiLessComposition frame, or
+    // Zhuyin candidate list closed): clear the presenter and notify the host
+    // with an empty list so stale candidates are not left on screen.
+    ClearUiLessHost,
+};
+
+constexpr WorkerCandidateAction ResolveWorkerCandidateAction(bool ime_draws_element, bool got_ui_less_page,
+                                                             bool expect_worker_push)
+{
+    if (ime_draws_element)
+    {
+        return WorkerCandidateAction::RefreshImeWindow;
+    }
+    if (got_ui_less_page)
+    {
+        return WorkerCandidateAction::ApplyUiLessPayload;
+    }
+    return expect_worker_push ? WorkerCandidateAction::DeferToWorkerPush : WorkerCandidateAction::ClearUiLessHost;
+}
 } // namespace CandidateUiLessPolicy
