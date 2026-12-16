@@ -1072,10 +1072,11 @@ VisualPtr BuildShortcutPage(PageContext &context)
             list->Add(RuledRow(RowLabel(rows[i].second), editor, false, i > 0));
         }
         column->Add(std::make_shared<TopRule>(list));
-        // Footnote under the rows: same 22px side inset as the heading and row labels.
+        // Footnote under the rows: same 22px side inset as the heading and row labels. No top
+        // margin, the last row's own padding already separates it.
         auto note = MakeDescription(L"全半角和标点快捷键在中英文状态下均生效。绑定后会占用当前软件的同名快捷键；"
                                     L"标点模式锁定时，仍接收标点快捷键，标点模式保持锁定。");
-        note->SetMargin({22.0f, 12.0f, 22.0f, 18.0f});
+        note->SetMargin({22.0f, 0.0f, 22.0f, 18.0f});
         column->Add(note);
         page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
 
