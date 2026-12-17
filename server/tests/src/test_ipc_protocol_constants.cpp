@@ -82,7 +82,9 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged, 49u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged, 50u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged, 51u);
-    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 51u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseFullwidthChanged, 52u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::JapaneseFullwidthChanged, 53u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 53u);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::FocusSessionReady >
             Global::DataFromServerMsgTypeToTsfWorkerThread::PagingCommaPeriodChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::PipeReady >
@@ -165,8 +167,12 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
             Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged >
             Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged);
+    REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseFullwidthChanged >
+            Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged);
+    REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::JapaneseFullwidthChanged >
+            Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseFullwidthChanged);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown,
-               Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged);
+               Global::DataFromServerMsgTypeToTsfWorkerThread::JapaneseFullwidthChanged);
 }
 
 TEST_CASE(ipc_client_suspension_is_a_distinct_nonterminal_route_reset)

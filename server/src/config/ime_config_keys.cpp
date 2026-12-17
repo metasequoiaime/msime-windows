@@ -291,6 +291,36 @@ bool SetConfiguredFullwidthFollowsLanguage(bool enabled)
     return true;
 }
 
+bool GetConfiguredChineseFullwidth()
+{
+    return g_chinese_fullwidth;
+}
+
+bool SetConfiguredChineseFullwidth(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "fullwidth_chinese", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_chinese_fullwidth = enabled;
+    return true;
+}
+
+bool GetConfiguredJapaneseFullwidth()
+{
+    return g_japanese_fullwidth;
+}
+
+bool SetConfiguredJapaneseFullwidth(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "fullwidth_japanese", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_japanese_fullwidth = enabled;
+    return true;
+}
+
 bool GetConfiguredDiscardSpellingOnBlurEnabled()
 {
     return g_discard_spelling_on_blur_enabled;

@@ -572,12 +572,16 @@ constexpr std::uint32_t DiscardSpellingOnBlurChanged = 49;
 // and commit text unchanged.
 constexpr std::uint32_t ChineseAsciiSpacingChanged = 50;
 // Whether input.fullwidth_follows_language is on. Payload "0"/"1". With "1" the
-// DLL sets the fullwidth compartment from the active language: Chinese/Japanese
-// input is fullwidth and English input is halfwidth; Ctrl+Shift+Space still overrides
-// the current language until the next language switch. Older DLLs drop frames
-// above their MaxKnown and keep their manual character-width compartment.
+// DLL remembers the fullwidth compartment per Chinese/Japanese language and
+// restores that language's value on a switch; English always uses halfwidth.
+// The two values are sent with ChineseFullwidthChanged / JapaneseFullwidthChanged.
+// Older DLLs drop frames above their MaxKnown and keep their manual character-width compartment.
 constexpr std::uint32_t FullwidthFollowsLanguageChanged = 51;
-constexpr std::uint32_t MaxKnown = FullwidthFollowsLanguageChanged;
+// Whether input.fullwidth_chinese is on (the remembered width for Chinese). Payload "0"/"1".
+constexpr std::uint32_t ChineseFullwidthChanged = 52;
+// Whether input.fullwidth_japanese is on (the remembered width for Japanese). Payload "0"/"1".
+constexpr std::uint32_t JapaneseFullwidthChanged = 53;
+constexpr std::uint32_t MaxKnown = JapaneseFullwidthChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

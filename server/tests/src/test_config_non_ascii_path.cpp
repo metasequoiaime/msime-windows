@@ -2560,17 +2560,30 @@ TEST_CASE(fullwidth_follows_language_defaults_off_and_persists)
 
         InitImeConfig();
         REQUIRE(!GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(!GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
         REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = false") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = false") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_japanese = false") != std::string::npos);
 
         REQUIRE(SetConfiguredFullwidthFollowsLanguage(true));
         REQUIRE(GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(SetConfiguredChineseFullwidth(true));
+        REQUIRE(GetConfiguredChineseFullwidth());
+        REQUIRE(SetConfiguredJapaneseFullwidth(false));
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
         REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = true") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = true") != std::string::npos);
         InitImeConfig();
         REQUIRE(GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
 
         WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
         InitImeConfig();
         REQUIRE(!GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(!GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
     }
 
     fs::remove_all(unique_root, ec);

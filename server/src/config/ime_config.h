@@ -805,10 +805,15 @@ bool GetConfiguredSmartPunctuationRepeatToChineseEnabled();
 bool SetConfiguredSmartPunctuationRepeatToChineseEnabled(bool enabled);
 bool GetConfiguredPairedPunctuationEnabled();
 bool SetConfiguredPairedPunctuationEnabled(bool enabled);
-// 全半角跟随语言（input.fullwidth_follows_language）：中文/日文输入用全角，英文用半角；
-// 默认关。经 TSF Worker 消息 FullwidthFollowsLanguageChanged 同步。
+// 按语言记忆全半角（input.fullwidth_follows_language）：开启后切换语言时使用
+// 中文/日文各自的记忆值（默认都是半角），英文始终半角。经 TSF Worker 同步。
 bool GetConfiguredFullwidthFollowsLanguage();
 bool SetConfiguredFullwidthFollowsLanguage(bool enabled);
+// 按语言记忆的宽度值；默认半角。输入中手动切换全半角时会更新对应语言的记忆值。
+bool GetConfiguredChineseFullwidth();
+bool SetConfiguredChineseFullwidth(bool enabled);
+bool GetConfiguredJapaneseFullwidth();
+bool SetConfiguredJapaneseFullwidth(bool enabled);
 // 离开输入（切换窗口、点到输入区外、宿主结束或切走输入法）时是否删掉还没选词的拼音（input.discard_spelling_on_blur）。
 // 默认关：拼音留在原处。经 DiscardSpellingOnBlurChanged 告诉 TSF。
 bool GetConfiguredDiscardSpellingOnBlurEnabled();

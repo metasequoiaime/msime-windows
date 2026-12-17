@@ -441,7 +441,9 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged))
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseFullwidthChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::JapaneseFullwidthChanged))
         {
             bool hasTerminator = false;
             for (const wchar_t ch : buf.data)
@@ -571,6 +573,8 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseFullwidthChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::JapaneseFullwidthChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
@@ -832,6 +836,24 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged)
         {
             Global::FullwidthFollowsLanguageEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+            const HWND ownerWindow = pIME->_msgWndHandle;
+            if (ownerWindow && IsWindow(ownerWindow))
+            {
+                PostMessage(ownerWindow, WM_SyncCharacterWidthFollowsLanguage, 0, 0);
+            }
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseFullwidthChanged)
+        {
+            Global::ChineseFullwidthEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+            const HWND ownerWindow = pIME->_msgWndHandle;
+            if (ownerWindow && IsWindow(ownerWindow))
+            {
+                PostMessage(ownerWindow, WM_SyncCharacterWidthFollowsLanguage, 0, 0);
+            }
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::JapaneseFullwidthChanged)
+        {
+            Global::JapaneseFullwidthEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
             const HWND ownerWindow = pIME->_msgWndHandle;
             if (ownerWindow && IsWindow(ownerWindow))
             {

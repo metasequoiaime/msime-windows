@@ -257,6 +257,8 @@ bool g_smart_punctuation_direct_letter_enabled = false;
 bool g_smart_punctuation_repeat_to_chinese_enabled = false;
 bool g_paired_punctuation_enabled = true;
 bool g_fullwidth_follows_language = false;
+bool g_chinese_fullwidth = false;
+bool g_japanese_fullwidth = false;
 bool g_discard_spelling_on_blur_enabled = false;
 bool g_enumeration_comma_backslash_enabled = true;
 bool g_enumeration_comma_slash_enabled = true;
@@ -1082,6 +1084,8 @@ bool LoadImeConfig()
             tbl["input"]["smart_punctuation_repeat_to_chinese"].value_or(false);
         g_paired_punctuation_enabled = tbl["input"]["paired_punctuation"].value_or(true);
         g_fullwidth_follows_language = tbl["input"]["fullwidth_follows_language"].value_or(false);
+        g_chinese_fullwidth = tbl["input"]["fullwidth_chinese"].value_or(false);
+        g_japanese_fullwidth = tbl["input"]["fullwidth_japanese"].value_or(false);
         g_discard_spelling_on_blur_enabled = tbl["input"]["discard_spelling_on_blur"].value_or(false);
         g_enumeration_comma_backslash_enabled = tbl["input"]["enumeration_comma_backslash"].value_or(true);
         g_enumeration_comma_slash_enabled = tbl["input"]["enumeration_comma_slash"].value_or(true);

@@ -1,13 +1,17 @@
 #pragma once
 
-// input.fullwidth_follows_language: choose the character-width mode from the
-// active language state. -1 means "leave the user's current width untouched".
+// input.fullwidth_follows_language: restore the user's remembered width for
+// Chinese or Japanese. English always uses halfwidth. -1 means "leave the
+// user's current width untouched" (the setting is off).
 namespace FanyCharacterWidthFollowsLanguage
 {
-inline constexpr int WidthModeForLanguage(bool enabled, bool imeOpen)
+inline constexpr int WidthModeForLanguage(bool enabled, bool imeOpen, bool japanese, bool chineseFullwidth,
+                                          bool japaneseFullwidth)
 {
     if (!enabled)
         return -1;
-    return imeOpen ? 1 : 0;
+    if (!imeOpen)
+        return 0;
+    return japanese ? (japaneseFullwidth ? 1 : 0) : (chineseFullwidth ? 1 : 0);
 }
 } // namespace FanyCharacterWidthFollowsLanguage

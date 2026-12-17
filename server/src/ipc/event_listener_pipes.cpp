@@ -875,6 +875,12 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
                 hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::PairedPunctuationChanged,
                 GetConfiguredPairedPunctuationEnabled() ? L"1" : L"0");
             SendToTsfWorkerThreadClientViaNamedpipe(
+                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseFullwidthChanged,
+                GetConfiguredChineseFullwidth() ? L"1" : L"0");
+            SendToTsfWorkerThreadClientViaNamedpipe(
+                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::JapaneseFullwidthChanged,
+                GetConfiguredJapaneseFullwidth() ? L"1" : L"0");
+            SendToTsfWorkerThreadClientViaNamedpipe(
                 hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged,
                 GetConfiguredFullwidthFollowsLanguage() ? L"1" : L"0");
             SendToTsfWorkerThreadClientViaNamedpipe(

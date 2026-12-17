@@ -78,7 +78,9 @@ int main()
     CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
     CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 51);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged);
+    CHECK(FanyImeWorkerReplyType::ChineseFullwidthChanged == 52);
+    CHECK(FanyImeWorkerReplyType::JapaneseFullwidthChanged == 53);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::JapaneseFullwidthChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -313,7 +315,9 @@ int main()
     CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
     CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 51);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged);
+    CHECK(FanyImeWorkerReplyType::ChineseFullwidthChanged == 52);
+    CHECK(FanyImeWorkerReplyType::JapaneseFullwidthChanged == 53);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::JapaneseFullwidthChanged);
     {
         // 中英文间加空格：TSF 处理上屏文字与文档的交界，Server 处理同一次上屏内部。
         namespace Spacing = FanyImeChineseAsciiSpacing;
