@@ -2007,6 +2007,14 @@ VisualPtr BuildInputPage(PageContext &context)
 
     page.AddSection(MakeRow(L"成对标点自动补全", L"输入左侧符号时自动补全右侧符号，并将光标置于中间",
                             Toggle(context, "input.paired_punctuation")));
+    page.AddSection(MakeRow(L"全半角跟随语言",
+                            L"开启后切换到中文/日文时恢复该语言上次使用的全半角，英文保持半角；默认都为半角，"
+                            L"输入中按 Ctrl+Shift+Space 会修改当前语言的记忆",
+                            Toggle(context, "input.fullwidth_follows_language")));
+    page.AddSection(MakeRow(L"中文使用全角", L"「全半角跟随语言」开启时，中文输入使用全角；关闭为半角",
+                            Toggle(context, "input.fullwidth_chinese")));
+    page.AddSection(MakeRow(L"日文使用全角", L"「全半角跟随语言」开启时，日文输入使用全角；关闭为半角",
+                            Toggle(context, "input.fullwidth_japanese")));
     page.AddSection(MakeRow(
         L"默认中英文", L"",
         BindDropdown(context, "input.default_ime_mode", Options({{"chinese", L"中文"}, {"english", L"英文"}}))));

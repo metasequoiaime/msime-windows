@@ -455,6 +455,9 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"smart_punctuation_direct_letter", GetConfiguredSmartPunctuationDirectLetterEnabled()},
             {"smart_punctuation_repeat_to_chinese", GetConfiguredSmartPunctuationRepeatToChineseEnabled()},
             {"paired_punctuation", GetConfiguredPairedPunctuationEnabled()},
+            {"fullwidth_follows_language", GetConfiguredFullwidthFollowsLanguage()},
+            {"fullwidth_chinese", GetConfiguredChineseFullwidth()},
+            {"fullwidth_japanese", GetConfiguredJapaneseFullwidth()},
             {"discard_spelling_on_blur", GetConfiguredDiscardSpellingOnBlurEnabled()},
             {"enumeration_comma_backslash", GetConfiguredEnumerationCommaBackslashEnabled()},
             {"enumeration_comma_slash", GetConfiguredEnumerationCommaSlashEnabled()},
@@ -918,6 +921,12 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredSmartPunctuationRepeatToChineseEnabled(json::value_to<bool>(data.at("value")));
     if (path == "input.paired_punctuation")
         return SetConfiguredPairedPunctuationEnabled(json::value_to<bool>(data.at("value")));
+    if (path == "input.fullwidth_follows_language")
+        return SetConfiguredFullwidthFollowsLanguage(json::value_to<bool>(data.at("value")));
+    if (path == "input.fullwidth_chinese")
+        return SetConfiguredChineseFullwidth(json::value_to<bool>(data.at("value")));
+    if (path == "input.fullwidth_japanese")
+        return SetConfiguredJapaneseFullwidth(json::value_to<bool>(data.at("value")));
     if (path == "input.discard_spelling_on_blur")
         return SetConfiguredDiscardSpellingOnBlurEnabled(json::value_to<bool>(data.at("value")));
     if (path == "input.enumeration_comma_backslash")

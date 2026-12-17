@@ -67,6 +67,8 @@ const DWORD WM_InsertVoiceText = WM_USER + 34;
 const DWORD WM_RejectVoiceInsert = WM_USER + 35;
 // The Server's English-candidates mode changed (wParam 1 = on): re-sync the followed punctuation.
 const DWORD WM_SyncEnglishCandidatesPunctuation = WM_USER + 36;
+// 全半角跟随语言开关变化：按当前 IME 开关同步全角/半角 compartment。
+const DWORD WM_SyncCharacterWidthFollowsLanguage = WM_USER + 37;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -746,6 +748,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _InsertTextToComposition(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString);
     HRESULT _SetCompositionTextAndSelection(TfEditCookie ec, _In_ ITfContext *pContext,
                                             _In_ CStringRange *pstrAddString);
+    std::wstring _ApplyCharacterWidthForCommit(const std::wstring &text);
+    HRESULT _ApplyCharacterWidthToComposition(TfEditCookie ec, _In_ ITfContext *pContext);
 
     BOOL _FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_ ITfRange *pSelection,
                              _Outptr_result_maybenull_ ITfRange **ppRange);

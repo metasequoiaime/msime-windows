@@ -571,7 +571,15 @@ constexpr std::uint32_t DiscardSpellingOnBlurChanged = 49;
 // only where the host exposes no text. Spacing inside one candidate stays on the Server. Older DLLs ignore the opcode
 // and commit text unchanged.
 constexpr std::uint32_t ChineseAsciiSpacingChanged = 50;
-constexpr std::uint32_t MaxKnown = ChineseAsciiSpacingChanged;
+// The remembered per-language fullwidth settings. Payload has three "0"/"1"
+// characters: input.fullwidth_follows_language, input.fullwidth_chinese and
+// input.fullwidth_japanese. With the master on, the DLL restores the active
+// Chinese/Japanese language's value on a switch; English always uses halfwidth.
+// One frame carries all three values because every registration-time Worker
+// message occupies the bounded server-to-TSF pipe before FocusSessionReady.
+// Older DLLs drop frames above their MaxKnown and keep their manual width.
+constexpr std::uint32_t FullwidthFollowsLanguageChanged = 51;
+constexpr std::uint32_t MaxKnown = FullwidthFollowsLanguageChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

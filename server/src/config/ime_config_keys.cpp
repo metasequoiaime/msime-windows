@@ -276,6 +276,61 @@ bool SetConfiguredPairedPunctuationEnabled(bool enabled)
     return true;
 }
 
+bool GetConfiguredFullwidthFollowsLanguage()
+{
+    return g_fullwidth_follows_language;
+}
+
+bool SetConfiguredFullwidthFollowsLanguage(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "fullwidth_follows_language", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_fullwidth_follows_language = enabled;
+    return true;
+}
+
+bool GetConfiguredChineseFullwidth()
+{
+    return g_chinese_fullwidth;
+}
+
+bool SetConfiguredChineseFullwidth(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "fullwidth_chinese", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_chinese_fullwidth = enabled;
+    return true;
+}
+
+bool GetConfiguredJapaneseFullwidth()
+{
+    return g_japanese_fullwidth;
+}
+
+bool SetConfiguredJapaneseFullwidth(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "fullwidth_japanese", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_japanese_fullwidth = enabled;
+    return true;
+}
+
+std::wstring FormatFullwidthFollowsLanguageWorkerPayload()
+{
+    std::wstring payload;
+    payload.reserve(3);
+    payload.push_back(g_fullwidth_follows_language ? L'1' : L'0');
+    payload.push_back(g_chinese_fullwidth ? L'1' : L'0');
+    payload.push_back(g_japanese_fullwidth ? L'1' : L'0');
+    return payload;
+}
+
 bool GetConfiguredDiscardSpellingOnBlurEnabled()
 {
     return g_discard_spelling_on_blur_enabled;

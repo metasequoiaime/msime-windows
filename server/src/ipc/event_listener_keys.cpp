@@ -1453,10 +1453,12 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             GetActiveInputMode() == "japanese", g_key_temporary_japanese_policy, previous_raw.data(),
             previous_raw.size(), Global::Keycode, Global::Wch, Global::ModifiersDown);
     Global::ModifiersDown &= ~FanyImePipeFlags::JapaneseMarkRequest;
-    // The requester's punctuation compartment (bit 0 of its StatusSnapshot). Japanese
-    // marks follow the same half-width/full-width switch as Chinese punctuation.
+    // The requester's punctuation compartment (bit 0 of its StatusSnapshot). With
+    // Chinese punctuation off, Japanese marks stay ASCII as in Chinese mode.
+    // Character width is applied by the TSF when it commits the text, after the
+    // Japanese-specific marks above have already resolved to their fixed glyphs.
     const int requester_status = RecallClientStatusSnapshot(client_id);
-    const bool halfwidth_punctuation = requester_status >= 0 && (requester_status & 1) == 0;
+    const bool ascii_punctuation = requester_status >= 0 && (requester_status & 1) == 0;
     const bool sensitive_field = (Global::ModifiersDown & FanyImePipeFlags::SensitiveField) != 0;
     Global::ModifiersDown &= ~FanyImePipeFlags::SensitiveField;
     NoteAiContextKeySource(client_id, activation_epoch, sensitive_field);
@@ -1621,7 +1623,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     if (standalone_mark)
     {
         Global::candidate_ui.selected_text.assign(
-            1, halfwidth_punctuation ? Global::Wch : FanyImeTemporaryJapanese::JapaneseMark(Global::Wch));
+            1, ascii_punctuation ? Global::Wch : FanyImeTemporaryJapanese::JapaneseMark(Global::Wch));
         Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
         SendCurrentDataToClient(client_id, activation_epoch, request_id);
         return;
@@ -1642,8 +1644,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             return;
         }
         WCHAR punctuation = FanyImeTemporaryJapanese::CandidatePunctuation(Global::Keycode, Global::Wch);
-        // Half-width punctuation keeps the typed ASCII character, as in Chinese mode.
-        if (punctuation && halfwidth_punctuation && Global::Wch >= 0x21 && Global::Wch <= 0x7e)
+        // ASCII punctuation keeps the typed character, as in Chinese mode.
+        if (punctuation && ascii_punctuation && Global::Wch >= 0x21 && Global::Wch <= 0x7e)
             punctuation = Global::Wch;
         if (g_route_japanese_candidate_key && punctuation && !JapaneseKeyTurnsPage(Global::Keycode))
         {

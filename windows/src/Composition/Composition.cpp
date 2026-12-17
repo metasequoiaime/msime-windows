@@ -12,6 +12,7 @@
 #include "Ipc.h"
 #include "char_classify.h"
 #include "stats_collector.h"
+#include "../../../engine/contracts/character_width.h"
 
 namespace
 {
@@ -1716,6 +1717,11 @@ HRESULT CMetasequoiaIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *p
                                              _In_ CStringRange *pstrAddString, bool requireSelection)
 {
     _inlinePreview = InlinePreview::None;
+    const std::wstring commitText = _ApplyCharacterWidthForCommit(
+        std::wstring(pstrAddString->Get(), static_cast<size_t>(pstrAddString->GetLength())));
+    CStringRange convertedCommit;
+    convertedCommit.Set(commitText.c_str(), static_cast<LONG>(commitText.size()));
+    pstrAddString = &convertedCommit;
     HRESULT hr = E_FAIL;
 
     if (_pComposition != nullptr)
@@ -1784,6 +1790,7 @@ HRESULT CMetasequoiaIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *p
 
 HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text)
 {
+    const std::wstring commitText = _ApplyCharacterWidthForCommit(text);
     // 组合里的预编辑不是要上屏的内容：先清空并结束组合，剩下的就是普通的文档写入。
     if (_pComposition != nullptr)
     {
@@ -1802,7 +1809,7 @@ HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfCont
     // 一次提交整段多行文本时，Chromium 系宿主（QQ、Electron 应用）会重排段落。逐行提交，
     // 每行都是一次普通的单行插入，行间换行用文档约定的 CRLF。
     HRESULT hr = S_OK;
-    for (const std::wstring &segment : MultilineCommitSegments(text))
+    for (const std::wstring &segment : MultilineCommitSegments(commitText))
     {
         hr = _WriteTextAtSelection(ec, pContext, segment);
         if (FAILED(hr))
@@ -1813,9 +1820,9 @@ HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfCont
 
     if (SUCCEEDED(hr))
     {
-        MsimeStats::QueueStatisticsEvent(MsimeStats::ClassifyText(text.c_str(), text.size()));
+        MsimeStats::QueueStatisticsEvent(MsimeStats::ClassifyText(commitText.c_str(), commitText.size()));
         // 多行快捷短语按用户写好的原样上屏，不补空格；只记下它的结尾给下一次上屏判断左边。
-        _RememberChineseAsciiSpacingText(text);
+        _RememberChineseAsciiSpacingText(commitText);
     }
     else
     {
@@ -1885,6 +1892,11 @@ HRESULT CMetasequoiaIME::_SetCompositionTextAndSelection(TfEditCookie ec, _In_ I
                                                          _In_ CStringRange *pstrAddString)
 {
     _inlinePreview = InlinePreview::None;
+    const std::wstring commitText = _ApplyCharacterWidthForCommit(
+        std::wstring(pstrAddString->Get(), static_cast<size_t>(pstrAddString->GetLength())));
+    CStringRange convertedCommit;
+    convertedCommit.Set(commitText.c_str(), static_cast<LONG>(commitText.size()));
+    pstrAddString = &convertedCommit;
     if (_pComposition == nullptr)
     {
         return E_FAIL;
@@ -1910,6 +1922,58 @@ HRESULT CMetasequoiaIME::_SetCompositionTextAndSelection(TfEditCookie ec, _In_ I
 
     pRangeComposition->Release();
     return hr;
+}
+
+std::wstring CMetasequoiaIME::_ApplyCharacterWidthForCommit(const std::wstring &text)
+{
+    if (!_pCompositionProcessorEngine || !_pThreadMgr ||
+        _pCompositionProcessorEngine->GetDoubleSingleByteMode(_pThreadMgr, _tfClientId) == FALSE)
+    {
+        return text;
+    }
+    return FanyImeCharacterWidth::ToFullWidth(text);
+}
+
+HRESULT CMetasequoiaIME::_ApplyCharacterWidthToComposition(TfEditCookie ec, _In_ ITfContext *pContext)
+{
+    if (!_pComposition || !pContext || !_pCompositionProcessorEngine || !_pThreadMgr ||
+        _pCompositionProcessorEngine->GetDoubleSingleByteMode(_pThreadMgr, _tfClientId) == FALSE)
+    {
+        return S_OK;
+    }
+
+    ITfRange *pRangeComposition = nullptr;
+    if (FAILED(_pComposition->GetRange(&pRangeComposition)) || pRangeComposition == nullptr)
+    {
+        return S_OK;
+    }
+
+    // The raw spelling is capped far below this; if a host-produced range is
+    // larger, skip rather than write back a truncated composition.
+    constexpr ULONG kMaxCompositionUnits = 4096;
+    std::wstring text(kMaxCompositionUnits + 1, L'\0');
+    ULONG fetched = 0;
+    const HRESULT readResult =
+        SafeRangeGetText(pRangeComposition, ec, 0, text.data(), static_cast<ULONG>(text.size()), &fetched);
+    if (FAILED(readResult) || fetched == 0 || fetched > kMaxCompositionUnits)
+    {
+        pRangeComposition->Release();
+        return S_OK;
+    }
+    text.resize(fetched);
+
+    const std::wstring converted = FanyImeCharacterWidth::ToFullWidth(text);
+    if (converted == text)
+    {
+        pRangeComposition->Release();
+        return S_OK;
+    }
+
+    CStringRange convertedRange;
+    convertedRange.Set(converted.c_str(), static_cast<LONG>(converted.size()));
+    const HRESULT result = _SetCompositionTextAndSelection(ec, pContext, &convertedRange);
+    pRangeComposition->Release();
+    return result;
 }
 
 //+---------------------------------------------------------------------------
