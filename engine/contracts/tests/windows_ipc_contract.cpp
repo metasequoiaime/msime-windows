@@ -1,3 +1,4 @@
+#include "../candidate_select_keys.h"
 #include "../chinese_ascii_spacing.h"
 #include "../date_time_input.h"
 #include "../direct_helpcode.h"
@@ -69,7 +70,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::DateTimeModeChanged == 48);
     CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ChineseAsciiSpacingChanged);
+    CHECK(FanyImeWorkerReplyType::CandidateSelectKeysChanged == 51);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::CandidateSelectKeysChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -303,7 +305,53 @@ int main()
     // 49 是离开时清除未选词拼音的开关；中英文间加空格的同步是 50。
     CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ChineseAsciiSpacingChanged);
+    // 二三候选键的同步是 51。
+    CHECK(FanyImeWorkerReplyType::CandidateSelectKeysChanged == 51);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::CandidateSelectKeysChanged);
+    {
+        // 二三候选键：设置值 → 生效的键 → 载荷，两侧对同一颗键算出同一个序号。
+        namespace Keys = FanyImeCandidateSelectKeys;
+        using Keys::Selection;
+        CHECK(Keys::FlagsFor(Selection{}, true) == 0u);
+        CHECK(Keys::FlagsFor(Selection{true, false, false}, true) == (Keys::kSemicolon | Keys::kQuote));
+        // 全拼没另开单引号时只留分号：单引号仍是隔音符。
+        CHECK(Keys::FlagsFor(Selection{true, false, false}, false) == Keys::kSemicolon);
+        CHECK(Keys::FlagsFor(Selection{false, true, false}, false) == Keys::kShift &&
+              Keys::FlagsFor(Selection{false, false, true}, true) == Keys::kControl);
+        // 三组可以同时开。
+        CHECK(Keys::FlagsFor(Selection{true, true, true}, true) == Keys::kAll);
+        CHECK(Keys::FlagsFor(Selection{true, false, true}, false) == (Keys::kSemicolon | Keys::kControl));
+        CHECK(Keys::ModifierReleaseKey(Keys::kShift | Keys::kControl, true, false) == Keys::kVkLShift &&
+              Keys::ModifierReleaseKey(Keys::kShift | Keys::kControl, false, true) == Keys::kVkRControl);
+        CHECK(Keys::PayloadFor<wchar_t>(0) == L'0' && Keys::PayloadFor<wchar_t>(Keys::kAll) == L'?');
+        for (unsigned flags = 0; flags <= Keys::kAll; ++flags)
+        {
+            CHECK(Keys::IsValidPayload(Keys::PayloadFor<wchar_t>(flags)));
+            CHECK(Keys::FlagsFromPayload(Keys::PayloadFor<wchar_t>(flags)) == flags);
+            CHECK(Keys::FlagsFromPayload(Keys::PayloadFor<char>(flags)) == flags);
+        }
+        // 不认识的载荷当成全关：TSF 不会因为一帧坏数据开始吃键。
+        CHECK(!Keys::IsValidPayload(L'@') && Keys::FlagsFromPayload(L'@') == 0u && Keys::FlagsFromPayload(L'/') == 0u);
+        // 键位与字符都要对上：Shift+; 打出 ':'，Shift+' 打出 '"'，都不是选词键。
+        CHECK(Keys::SlotForKey(0xBAu, ';') == 1 && Keys::SlotForKey(0xDEu, '\'') == 2);
+        CHECK(Keys::SlotForKey(0xBAu, ':') == -1 && Keys::SlotForKey(0xDEu, '"') == -1);
+        CHECK(Keys::SlotForKey('2', '2') == -1 && Keys::SlotForKey(0x10u, 0) == -1);
+        CHECK(Keys::SlotForKey(0xA0u, 0) == 1 && Keys::SlotForKey(0xA1u, 0) == 2);
+        CHECK(Keys::SlotForKey(0xA2u, 0) == 1 && Keys::SlotForKey(0xA3u, 0) == 2);
+        CHECK(Keys::DigitForKey(0xBAu, ';') == '2' && Keys::DigitForKey(0xDEu, '\'') == '3');
+        CHECK(Keys::DigitForKey(0xA1u, 0) == '3' && Keys::DigitForKey(0xBAu, ':') == 0u);
+        CHECK(Keys::IsEnabledCharacterKey(Keys::kSemicolon, 0xBAu, ';') &&
+              !Keys::IsEnabledCharacterKey(Keys::kSemicolon, 0xDEu, '\'') &&
+              Keys::IsEnabledCharacterKey(Keys::kSemicolon | Keys::kQuote, 0xDEu, '\''));
+        CHECK(!Keys::IsEnabledCharacterKey(Keys::kShift, 0xBAu, ';') &&
+              !Keys::IsEnabledCharacterKey(Keys::kAll, 0xA0u, 0));
+        CHECK(Keys::ModifierReleaseKey(Keys::kShift, true, false) == 0xA0u &&
+              Keys::ModifierReleaseKey(Keys::kShift, true, true) == 0xA1u &&
+              Keys::ModifierReleaseKey(Keys::kShift, false, true) == 0u);
+        CHECK(Keys::ModifierReleaseKey(Keys::kControl, false, false) == 0xA2u &&
+              Keys::ModifierReleaseKey(Keys::kControl, false, true) == 0xA3u &&
+              Keys::ModifierReleaseKey(Keys::kSemicolon | Keys::kQuote, true, false) == 0u);
+    }
     {
         // 中英文间加空格：TSF 处理上屏文字与文档的交界，Server 处理同一次上屏内部。
         namespace Spacing = FanyImeChineseAsciiSpacing;
@@ -431,6 +479,15 @@ int main()
             FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeTrilingualInput::CycleRequestMask |
             FanyImePipeFlags::SensitiveField | FanyImePipeFlags::HorizontalArrowSelection |
             FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite)) == 0);
+    // The second/third candidate flag stays clear of every other flag bit.
+    CHECK((FanyImePipeFlags::CandidateSlotSelect & 7u) == 0);
+    CHECK((FanyImePipeFlags::CandidateSlotSelect &
+           (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
+            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeTrilingualInput::CycleRequestMask |
+            FanyImePipeFlags::SensitiveField | FanyImePipeFlags::HorizontalArrowSelection |
+            FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite | FanyImePipeFlags::PagingHelpcodeRewrite |
+            FanyImePipeFlags::JapaneseUnitEditKey | FanyImePipeFlags::JapaneseKanaKey |
+            FanyImePipeFlags::JapaneseMarkRequest)) == 0);
     // Same for the horizontal arrow selection flag, which also stays clear of the sensitive-field bit.
     CHECK((FanyImePipeFlags::HorizontalArrowSelection & 7u) == 0);
     CHECK((FanyImePipeFlags::HorizontalArrowSelection &

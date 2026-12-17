@@ -109,6 +109,23 @@ std::vector<DropdownOption> NumberOptions(int first, int last, const wchar_t *su
 std::wstring Widen(const std::string &text);
 std::string Narrow(const std::wstring &text);
 
+// 分号与双拼辅助码引导键（native_page_helpcode.cpp）。分号当生效的引导键时与二三候选的「; 与 '」互斥，宿主
+// 同样维护这条规则（IsConfiguredSemicolonHelpcodeLeaderInUse），页面这边只是让本地快照立即跟上。
+struct SemicolonLeaderUse
+{
+    bool end = false; // 末尾引导键在用且分给了分号
+    bool mid = false; // 句中引导键式开着且分给了分号
+    // 撤下分号后末尾一个引导键都不剩，末尾辅助码随之不生效。
+    bool lastEndKey = false;
+    bool Any() const
+    {
+        return end || mid;
+    }
+};
+SemicolonLeaderUse SemicolonHelpcodeLeaderUse(const SettingsModel &model);
+// 撤下分号的引导键用途（上面在用的那一边）。
+void ReleaseSemicolonHelpcodeLeader(SettingsModel &model);
+
 using PageFactory = VisualPtr (*)(PageContext &context);
 
 struct PageInfo

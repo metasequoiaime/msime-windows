@@ -769,6 +769,17 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         }
     }
 
+    // 二三候选的 ; '，与同步路径的 IsCandidateSlotCharacterKey 同一条规则，按影子状态算：日语模式下照旧，英文候选模式里
+    // 单引号仍是输入。生效时单引号不再是手动隔音符；分号让给下面的 ing 韵母和辅助码引导键。
+    const bool candidateSlotCharacterKey =
+        shadow.imeOpen &&
+        FanyImeCandidateSelectKeys::IsEnabledCharacterKey(Global::CandidateSelectKeys.load(std::memory_order_relaxed),
+                                                          *classifiedCode, *classifiedWch) &&
+        !FanyImeTemporaryJapanese::IsMode(shadow.japaneseMode, shadow.temporaryJapanesePolicy, shadow.rawInput.data(),
+                                          shadow.rawInput.size()) &&
+        !(*classifiedCode == VK_OEM_7 &&
+          (shadow.temporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0);
+
     _KEYSTROKE_STATE inputState = {};
     WCHAR inputWch = *classifiedWch;
     bool isInputKey = false;
@@ -786,8 +797,9 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
                              .Function == FUNCTION_INPUT;
         }
         if (!isInputKey && shadow.inputLength > 0 &&
-            ((*classifiedWch == L'\'') || (_pCompositionProcessorEngine->IsWildcard() &&
-                                           _pCompositionProcessorEngine->IsWildcardChar(*classifiedWch))))
+            ((*classifiedWch == L'\'' && !candidateSlotCharacterKey) ||
+             (_pCompositionProcessorEngine->IsWildcard() &&
+              _pCompositionProcessorEngine->IsWildcardChar(*classifiedWch))))
         {
             isInputKey = true;
         }
@@ -949,6 +961,11 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
                                              Global::VModeTrigger.load(std::memory_order_relaxed)))
         {
             return setKeyState(CATEGORY_COMPOSING, FUNCTION_PUNCTUATION);
+        }
+        // 二三候选的 ; '：与同步路径一样排在标点顶高亮候选之前。
+        if (candidateSlotCharacterKey)
+        {
+            return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SELECT_BY_NUMBER);
         }
         if (shadow.candidateActive && *classifiedWch != L'\0' &&
             Global::CommitWithHighlightedCandPunc.count(*classifiedWch) > 0)

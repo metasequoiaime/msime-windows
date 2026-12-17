@@ -107,6 +107,12 @@ bool g_english_commit_with_space = true;
 bool g_chinese_ascii_spacing = false;
 // 开着上面那个开关时，把一条候选内部的汉字与 ASCII 字母/数字也隔开。默认关闭。
 bool g_chinese_ascii_spacing_within_word = false;
+// 二三候选键：; 与 '、左右 Shift、左右 Ctrl 三组可以同时开。默认都关，升级用户的分号、单引号、Shift 和 Ctrl 保持原样。
+bool g_second_third_semicolon_quote = false;
+bool g_second_third_shift = false;
+bool g_second_third_ctrl = false;
+// 全拼下单引号是隔音符；开了这项才让它也选第三候选（分号不受影响）。默认关闭。
+bool g_quanpin_quote_selects_third = false;
 // 英文候选模式下在高亮候选下方显示音标与释义。默认开启。
 // 五笔 z 键角色两态：off | wildcard。非法值回落 off（升级用户零变化）。
 std::string g_wubi_z_mode = "off";
@@ -814,6 +820,10 @@ bool LoadImeConfig()
         g_english_commit_with_space = tbl["input"]["english_commit_with_space"].value_or(true);
         g_chinese_ascii_spacing = tbl["input"]["chinese_ascii_spacing"].value_or(false);
         g_chinese_ascii_spacing_within_word = tbl["input"]["chinese_ascii_spacing_within_word"].value_or(false);
+        g_second_third_semicolon_quote = tbl["input"]["second_third_semicolon_quote"].value_or(false);
+        g_second_third_shift = tbl["input"]["second_third_shift"].value_or(false);
+        g_second_third_ctrl = tbl["input"]["second_third_ctrl"].value_or(false);
+        g_quanpin_quote_selects_third = tbl["input"]["quanpin_quote_selects_third"].value_or(false);
         const std::string z_mode = tbl["input"]["wubi_z_mode"].value_or(std::string("off"));
         g_wubi_z_mode = z_mode == "wildcard" ? "wildcard" : "off";
         g_wubi_four_code_auto_commit = tbl["input"]["wubi_four_code_auto_commit"].value_or(true);

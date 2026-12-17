@@ -331,7 +331,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
     switch (message)
     {
     case WM_BareShiftRelease:
-        pIME->_HandleHookedBareShiftRelease(static_cast<UINT>(wParam));
+        pIME->_HandleHookedBareShiftRelease(static_cast<UINT>(wParam), lParam != 0);
         return 0;
 
     case WM_CheckGlobalCompartment: {

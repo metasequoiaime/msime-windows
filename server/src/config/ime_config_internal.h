@@ -168,6 +168,10 @@ extern bool g_enter_learns_english_word;
 extern bool g_english_commit_with_space;
 extern bool g_chinese_ascii_spacing;
 extern bool g_chinese_ascii_spacing_within_word;
+extern bool g_second_third_semicolon_quote;
+extern bool g_second_third_shift;
+extern bool g_second_third_ctrl;
+extern bool g_quanpin_quote_selects_third;
 extern std::string g_wubi_z_mode;
 extern bool g_wubi_four_code_auto_commit;
 extern bool g_wubi_fifth_code_top_commit;
@@ -344,6 +348,9 @@ bool IsHelpcodeSchemaAvailable(const std::string &schema);
 // ime_config_input.cpp：按用户选的行内预编辑样式、「双拼显示全拼」开关和当前方案算出 TSF 实际
 // 使用的样式，写进 GlobalSettings。
 void RefreshEffectiveTsfPreeditStyle();
+// ime_config_input.cpp：辅助码设置写成功之后调用。分号此刻成了生效的引导键而二三候选勾着「; 与 '」时，把后者
+// 取消（两者互斥，后改的一方赢）。
+void ReleaseSecondThirdSemicolonForHelpcode();
 // ime_config_shuangpin.cpp：内置方案直接返回 true；自定义方案重新读文件、解析并登记给引擎，
 // 文件缺失或写错时返回 false，调用方据此回落到小鹤。
 bool LoadShuangpinSchema(const std::string &schema);

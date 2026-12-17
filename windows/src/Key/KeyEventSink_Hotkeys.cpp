@@ -173,7 +173,9 @@ LRESULT CALLBACK CMetasequoiaIME::_BareShiftKeyboardHookProc(int code, WPARAM wP
                     owner->_bareShiftArmed = false;
                     if (shouldPost && owner->_msgWndHandle != nullptr)
                     {
-                        PostMessage(owner->_msgWndHandle, WM_BareShiftRelease, owner->_bareShiftSequence, 0);
+                        // lParam 带上最后松开的是哪一侧，二三候选键用（左 Shift 第二、右 Shift 第三）。
+                        PostMessage(owner->_msgWndHandle, WM_BareShiftRelease, owner->_bareShiftSequence,
+                                    shiftBit == 0x02 ? 1 : 0);
                     }
                 }
             }
@@ -195,12 +197,18 @@ void CMetasequoiaIME::_MarkBareShiftHandled()
     }
 }
 
-void CMetasequoiaIME::_HandleHookedBareShiftRelease(UINT sequence)
+void CMetasequoiaIME::_HandleHookedBareShiftRelease(UINT sequence, bool right)
 {
     if (_bareShiftHook == nullptr || sequence == 0 || sequence != _bareShiftSequence ||
         sequence == _bareShiftHandledSequence || _bareShiftFocusGeneration != _deferredKeyFocusGeneration ||
         !Global::g_connected || _pThreadMgr == nullptr || _pCompositionProcessorEngine == nullptr ||
-        (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0 || !FanyUtils::ReadConfiguredSwitchLanguageHotkeys().shift)
+        (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0)
+    {
+        return;
+    }
+    const bool slotShift =
+        (Global::CandidateSelectKeys.load(std::memory_order_relaxed) & FanyImeCandidateSelectKeys::kShift) != 0;
+    if (!slotShift && !FanyUtils::ReadConfiguredSwitchLanguageHotkeys().shift)
     {
         return;
     }
@@ -224,8 +232,14 @@ void CMetasequoiaIME::_HandleHookedBareShiftRelease(UINT sequence)
         return;
     }
 
+    // 钩子已经做过单按判定；有输入时先当二三候选键，否则才切换中英文（那个开关关着就什么都不做）。
+    const LPARAM slotLParam = static_cast<LPARAM>(
+        static_cast<ULONG_PTR>(right ? FanyImeCandidateSelectKeys::kRightShiftScanCode : 0x2Au) << 16);
     BOOL eaten = FALSE;
-    const bool queued = _QueueInputHotkey(context, Global::MetasequoiaIMEGuidImeModePreserveKey, &eaten);
+    const bool queued =
+        (slotShift && _TryQueueCandidateSlotRelease(context, VK_SHIFT, slotLParam, /*hookVerified=*/true)) ||
+        (FanyUtils::ReadConfiguredSwitchLanguageHotkeys().shift &&
+         _QueueInputHotkey(context, Global::MetasequoiaIMEGuidImeModePreserveKey, &eaten));
     DebugTsfIssue47(L"bare-shift-hook-release", FANY_IME_NO_REQUEST_ID, VK_SHIFT, L'\0', 0, 0, queued ? 1 : 0,
                     _IsComposing(),
                     _pCompositionProcessorEngine ? _pCompositionProcessorEngine->GetVirtualKeyLength() : 0, S_OK);
@@ -403,4 +417,67 @@ bool CMetasequoiaIME::_QueueInputHotkey(_In_ ITfContext *pContext, REFGUID hotke
         _RequestLocalSessionReset(pContext, resetToken);
     }
     return *pIsEaten != FALSE;
+}
+
+bool CMetasequoiaIME::_TryQueueCandidateSlotRelease(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
+                                                    bool hookVerified)
+{
+    const UINT code = LOWORD(wParam);
+    const bool shift = IsShiftVk(code);
+    if (pContext == nullptr || (!shift && !IsControlVk(code)))
+    {
+        return false;
+    }
+    // 单按判定与切换中英文同一份：按下时只有这一个修饰键、之后没按过别的键、500 ms 内松开。超时就不选词，
+    // 判定留给 _MatchModifierReleaseHotkey 照常解除。
+    if (!hookVerified &&
+        (!(shift ? _shiftHotkeyArmed : _ctrlHotkeyArmed) || std::chrono::steady_clock::now() >= _modifierHotkeyExpire))
+    {
+        return false;
+    }
+
+    // 右 Shift 的扫描码是 0x36，右 Ctrl 带扩展位；宿主直接给左右虚拟键码时以键码为准。
+    const bool right = shift ? (code == VK_RSHIFT || ((static_cast<UINT>(lParam) >> 16) & 0xffu) ==
+                                                         FanyImeCandidateSelectKeys::kRightShiftScanCode)
+                             : (code == VK_RCONTROL || (static_cast<ULONG_PTR>(lParam) & 0x01000000u) != 0);
+    const UINT slotVk = FanyImeCandidateSelectKeys::ModifierReleaseKey(
+        Global::CandidateSelectKeys.load(std::memory_order_relaxed), shift, right);
+    // 离线时没有候选权威，排进去的选词只会变成原样上屏，不如照旧切换中英文。
+    if (slotVk == 0 || !Global::g_connected || _serverUnavailableFallbackActive || _IsKeyboardDisabled() ||
+        _pCompositionProcessorEngine == nullptr || _pThreadMgr == nullptr || !_DeferredKeyQueueHasCapacity())
+    {
+        return false;
+    }
+
+    // 「有输入」按排在前面的键都生效之后算（与延迟分类器一致）；没有在途的键时看真实状态。条件与数字选词相同：
+    // 有输入串或列着候选。
+    const bool imeOpen = _deferredKeyProjectionValid
+                             ? _deferredProjectedImeOpen
+                             : _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
+    const bool inputActive =
+        _deferredKeyProjectionValid
+            ? (_deferredProjectedInputLength > 0 || _deferredProjectedCandidateActive)
+            : (_pCompositionProcessorEngine->GetVirtualKeyLength() > 0 || _candidateMode != CANDIDATE_NONE);
+    if (!imeOpen || !inputActive)
+    {
+        return false;
+    }
+
+    // 预先定好的选词键，派发时不再分类（同三语循环的 VK_SHIFT）：_DispatchKeyDown 见到二三候选键码就打上
+    // FanyImePipeFlags::CandidateSlotSelect。
+    _KEYSTROKE_STATE slotState = {};
+    slotState.Category = CATEGORY_CANDIDATE;
+    slotState.Function = FUNCTION_SELECT_BY_NUMBER;
+    if (!_QueueDeferredKeyDown(pContext, slotVk, 0, L'\0', 0, slotState))
+    {
+        return false;
+    }
+    _shiftHotkeyArmed = false;
+    _ctrlHotkeyArmed = false;
+    if (_localSessionResetPending.load(std::memory_order_acquire))
+    {
+        const UINT resetToken = _localSessionResetToken.load(std::memory_order_acquire);
+        _RequestLocalSessionReset(pContext, resetToken);
+    }
+    return true;
 }

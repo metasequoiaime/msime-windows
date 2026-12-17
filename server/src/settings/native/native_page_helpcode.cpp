@@ -521,6 +521,20 @@ void Set(SettingsModel &model, const char *path, bool value)
         model.Update(path, value);
 }
 
+// 「输入」页二三候选的「; 与 '」，与分号引导键互斥。
+constexpr const char *kSecondThirdSemicolon = "input.second_third_semicolon_quote";
+
+// 刚才的改动让分号成了生效的引导键：「; 与 '」让位（宿主同样会取消），notice 里说一声。
+void YieldSecondThirdSemicolon(SettingsModel &model, std::wstring &notice)
+{
+    if (!model.GetBool(kSecondThirdSemicolon) || !SemicolonHelpcodeLeaderUse(model).Any())
+        return;
+    if (!notice.empty())
+        notice += L"\n";
+    notice += L"分号现在是辅助码引导键，已取消「输入」页二三候选里的「; 与 '」，单引号也随之不再选第三候选。";
+    Set(model, kSecondThirdSemicolon, false);
+}
+
 // Switches the end helpcode to `target`. When the mid-sentence one cannot stay on with it, that
 // one goes off first and `notice` says so; it is filled before any write, so the sync after the
 // first write already shows it.
@@ -537,6 +551,7 @@ void ChooseEnd(SettingsModel &model, EndMode target, std::wstring &notice)
     Set(model, kEndEnabled, target != EndMode::Off);
     if (target != EndMode::Off)
         Set(model, kEndDirect, target == EndMode::Trailing);
+    YieldSecondThirdSemicolon(model, notice);
 }
 
 // Switches the mid-sentence helpcode to `target`; see ChooseEnd. The host turns the direct and the
@@ -571,6 +586,7 @@ void ChooseMid(SettingsModel &model, MidMode target, std::wstring &notice)
         Set(model, kMidDirect, false);
         break;
     }
+    YieldSecondThirdSemicolon(model, notice);
 }
 
 std::wstring EndHint(const HelpcodeModes &modes)
@@ -721,9 +737,10 @@ KeyChoices ChoicesFor(const SettingsModel &model, const HelpcodeModes &modes, co
     return choices;
 }
 
-void ApplyKeyChoice(SettingsModel &model, const KeySpec &key, const std::string &value)
+void ApplyKeyChoice(SettingsModel &model, const KeySpec &key, const std::string &value, std::wstring &notice)
 {
     const HelpcodeModes modes = ReadModes(model);
+    notice.clear();
     if (IsDirectMarker(key, modes))
     {
         Set(model, key.kind == KeyKind::Slash ? kDirectSlash : kDirectUppercase, value != "none");
@@ -735,12 +752,14 @@ void ApplyKeyChoice(SettingsModel &model, const KeySpec &key, const std::string 
     {
         Set(model, key.endPath, true);
         Set(model, key.midPath, false);
+        YieldSecondThirdSemicolon(model, notice);
         return;
     }
     if (value == "mid")
     {
         Set(model, key.midPath, true);
         Set(model, key.endPath, false);
+        YieldSecondThirdSemicolon(model, notice);
         return;
     }
     Set(model, key.midPath, false);
@@ -749,7 +768,7 @@ void ApplyKeyChoice(SettingsModel &model, const KeySpec &key, const std::string 
         Set(model, key.endPath, false);
 }
 
-std::wstring KeyNotes(const HelpcodeModes &modes, const std::vector<KeyChoices> &keys)
+std::wstring KeyNotes(const HelpcodeModes &modes, const std::vector<KeyChoices> &keys, bool secondThirdSemicolon)
 {
     std::vector<std::string> values;
     bool lockedEnd = false;
@@ -776,6 +795,11 @@ std::wstring KeyNotes(const HelpcodeModes &modes, const std::vector<KeyChoices> 
     const std::string &uppercase = values[static_cast<size_t>(KeyKind::Uppercase)];
     if (semicolon == "end" || semicolon == "mid")
         add(L"分号在微软、搜狗、紫光双拼里也是 ing 韵母，只在完整音节后才当引导键。");
+    // 分号这一行能选引导键时才提：设成引导键会取消「输入」页的「; 与 '」（YieldSecondThirdSemicolon）。
+    const KeyChoices &semicolonChoices = keys[static_cast<size_t>(KeyKind::Semicolon)];
+    if (secondThirdSemicolon && semicolon == "none" && IsShown(semicolonChoices))
+        add(L"分号现在用来选第二候选（「输入」页二三候选里的「; 与 '」）。把它设成引导键会取消那边的勾选，"
+            L"两种用途只能留一种。");
     if (uppercase == "mid")
         add(modes.end == EndMode::Trailing
                 ? L"大写字母当句中引导键：完整音节后直接敲大写的第一码，相当于反引号加这个字母（如 ulpbXihfa），第二码"
@@ -903,8 +927,9 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
         settings.paddingLeft = 9.0f;
         auto dropdown = std::make_shared<Dropdown>(std::vector<DropdownOption>{KeyOption("none")}, settings);
         const KeySpec *spec = &key;
-        dropdown->SetOnChanged(
-            [model, spec](size_t, const DropdownOption &option) { ApplyKeyChoice(*model, *spec, option.value); });
+        dropdown->SetOnChanged([model, spec, self](size_t, const DropdownOption &option) {
+            ApplyKeyChoice(*model, *spec, option.value, self->noticeText);
+        });
         auto row = std::make_shared<Hideable>(MakeRow(key.label, L"", dropdown, true), false);
         row->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
         keys->Add(row);
@@ -930,7 +955,10 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
                             L"两个辅码按末尾辅助码筛候选；退格删掉这个引导键时恢复原来的输入。前面每一节都要能看成"
                             L"「完整双拼 + 0~2 个辅码」，否则引导键仍当标点。微软、搜狗、紫光双拼里分号跟在字母后面时是"
                             L" ing 韵母，请改用反引号",
-                            BindToggle(context, "helpcode.shuangpin_direct_helpcode_end_trigger")));
+                            BindToggle(context, kDirectEndTrigger, [model, self](bool) {
+                                self->noticeText.clear();
+                                YieldSecondThirdSemicolon(*model, self->noticeText);
+                            })));
     c->endTrigger = std::make_shared<Dimmable>(endTrigger);
     column->Add(c->endTrigger);
 
@@ -976,7 +1004,7 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
             c->keyDropdowns[i]->SetValue(choices.value);
         }
         c->keys->SetVisible(anyKey);
-        const std::wstring notes = KeyNotes(modes, keys);
+        const std::wstring notes = KeyNotes(modes, keys, model->GetBool(kSecondThirdSemicolon));
         c->keyNotes->SetText(notes);
         c->keyNotesBox->SetVisible(!notes.empty());
         const std::wstring warnings = KeyWarnings(modes, keys);
@@ -1059,6 +1087,28 @@ void CALLBACK RefreshTimeout(HWND, UINT, UINT_PTR id, DWORD)
         state.host->ShowToast(L"刷新失败，请稍后重试", false);
 }
 } // namespace
+
+SemicolonLeaderUse SemicolonHelpcodeLeaderUse(const SettingsModel &model)
+{
+    // 与按键分配里分号那一行显示的用途一致（ChoicesFor）。
+    const HelpcodeModes modes = ReadModes(model);
+    const KeySpec &key = kKeys[static_cast<size_t>(KeyKind::Semicolon)];
+    SemicolonLeaderUse use;
+    use.end = EndTriggerKeysInUse(modes) && model.GetBool(key.endPath);
+    use.mid = modes.mid == MidMode::Trigger && model.GetBool(key.midPath);
+    use.lastEndKey = use.end && EndTriggerCount(model) == 1;
+    return use;
+}
+
+void ReleaseSemicolonHelpcodeLeader(SettingsModel &model)
+{
+    const SemicolonLeaderUse use = SemicolonHelpcodeLeaderUse(model);
+    const KeySpec &key = kKeys[static_cast<size_t>(KeyKind::Semicolon)];
+    if (use.end)
+        Set(model, key.endPath, false);
+    if (use.mid)
+        Set(model, key.midPath, false);
+}
 
 VisualPtr BuildHelpcodePage(PageContext &context)
 {
