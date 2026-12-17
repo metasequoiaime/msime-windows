@@ -1724,10 +1724,9 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
 
     if (IsJapaneseBracketCompositionActive(previous_raw))
     {
-        const bool continuesBracketList = Global::Keycode == VK_RETURN || Global::Keycode == VK_ESCAPE ||
-                                          Global::Keycode == VK_BACK || Global::Keycode == VK_DELETE ||
-                                          IsSelectionKey(Global::Keycode) || IsPagingKey(Global::Keycode) ||
-                                          IsCandidateNavigationKey(Global::Keycode);
+        const bool continuesBracketList = Global::Keycode == VK_ESCAPE || Global::Keycode == VK_BACK ||
+                                          Global::Keycode == VK_DELETE || IsSelectionKey(Global::Keycode) ||
+                                          IsPagingKey(Global::Keycode) || IsCandidateNavigationKey(Global::Keycode);
         if (!continuesBracketList)
         {
             // Another printable key typed instead of selecting a bracket
@@ -2047,16 +2046,6 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
             return;
         }
-    }
-    if (IsJapaneseBracketCompositionActive(input_before_key) && Global::Keycode == VK_RETURN &&
-        (Global::ModifiersDown & 0b00000110u) == 0)
-    {
-        // The list has no raw spelling worth committing: a bare '[' is the
-        // one-key candidate sentinel, not text. Enter takes the highlighted
-        // bracket just like Space; Escape and Backspace still cancel.
-        ProcessSelectionKey(VK_SPACE, client_id, activation_epoch);
-        SendCurrentDataToClient(client_id, activation_epoch, request_id);
-        return;
     }
     const bool pinyin_commit =
         FanyImeIpc::IsPinyinCommitKey(Global::Keycode, Global::ModifiersDown) && !input_before_key.empty();
