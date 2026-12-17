@@ -128,3 +128,15 @@ its consumer one reply of the base type; any frame that does not continue the
 text in progress is a broken stream and takes the existing malformed-frame
 reset. A client without the bit gets `OutofRange` for such a selection, and the
 composition stays as it was.
+
+### Japanese bracket candidates
+
+`JapaneseBracketCandidates` (bit 22) is optional. With
+`input.japanese_bracket_candidates` enabled, a supporting Server may answer a
+standalone `[` `]` `{` `}` in full-width Japanese punctuation mode with a fresh
+`CompositionRestored` payload whose remaining raw is that one bracket and whose
+committed word is empty. The reply starts a one-key candidate composition; the
+usual candidate selection path commits the chosen bracket. Only a client that
+can start a Roman Japanese composition from an empty state (an old DLL would
+swallow the reply) advertises the bit. Other clients keep the existing direct
+`CommitExactText` behavior.

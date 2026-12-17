@@ -3,6 +3,7 @@
 #include "../direct_helpcode.h"
 #include "../enumeration_comma.h"
 #include "../ipc_negotiation.h"
+#include "../japanese_bracket_candidates.h"
 #include "../long_commit_text.h"
 #include "../mid_sentence_helpcode.h"
 #include "../paging_helpcode.h"
@@ -177,6 +178,8 @@ int main()
     CHECK(FanyImeReplyType::CommitLongText == 16);
     CHECK(FanyImeReplyType::MaxKnown == FanyImeReplyType::CommitLongText);
     CHECK(FanyImeProtocol::LongCommitText == (1u << 20));
+    CHECK(FanyImeProtocol::JapaneseBracketCandidates == (1u << 22));
+    CHECK((FanyImeProtocol::JapaneseBracketCandidates & FanyImeProtocol::RequiredCapabilities) == 0);
     CHECK(FanyImeLongCommitText::kBaseNormal == FanyImeReplyType::Normal);
     CHECK(FanyImeLongCommitText::kBaseCommitExactText == FanyImeReplyType::CommitExactText);
     CHECK(FanyImeReplyType::TransportUnavailable > FanyImeReplyType::MaxKnown);
@@ -192,6 +195,33 @@ int main()
     CHECK(FanyImeProtocol::AcceptReply(FanyImeProtocol::Reply(cycleHello, newServerForCycle), 22));
     CHECK((FanyImeProtocol::Negotiate(hello, cycleCapabilities).capabilities & FanyImeProtocol::TrilingualCycle) == 0);
     CHECK((FanyImeProtocol::TrilingualCycle & FanyImeProtocol::RequiredCapabilities) == 0);
+
+    {
+        using namespace FanyImeJapaneseBrackets;
+        CHECK(IsCandidateKey('[') && IsCandidateKey('{') && IsCandidateKey(']') && IsCandidateKey('}'));
+        CHECK(!IsCandidateKey('(') && !IsCandidateKey('"'));
+        CHECK(IsOpeningKey('[') && IsOpeningKey('{'));
+        CHECK(IsClosingKey(']') && IsClosingKey('}'));
+        CHECK(CandidatesFor('[').front() == "「");
+        CHECK(CandidatesFor('{').front() == "『");
+        CHECK(CandidatesFor(']').front() == "」");
+        CHECK(CandidatesFor('}').front() == "』");
+        CHECK(CandidatesFor('[').size() == 10);
+        CHECK(ShouldStartCandidates(true, true, false, '['));
+        CHECK(!ShouldStartCandidates(false, true, false, '['));
+        CHECK(!ShouldStartCandidates(true, false, false, '['));
+        CHECK(!ShouldStartCandidates(true, true, true, '['));
+        CHECK(!ShouldStartCandidates(true, true, false, '('));
+
+        const auto bracketsCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::JapaneseBracketCandidates;
+        const auto bracketsHello = FanyImeProtocol::Hello(7, 23, bracketsCapabilities);
+        const auto oldServerForBrackets = FanyImeProtocol::Negotiate(bracketsHello);
+        CHECK(oldServerForBrackets.accepted);
+        CHECK((oldServerForBrackets.capabilities & FanyImeProtocol::JapaneseBracketCandidates) == 0);
+        const auto newServerForBrackets = FanyImeProtocol::Negotiate(bracketsHello, bracketsCapabilities);
+        CHECK(newServerForBrackets.accepted && !newServerForBrackets.legacy);
+        CHECK((newServerForBrackets.capabilities & FanyImeProtocol::JapaneseBracketCandidates) != 0);
+    }
 
     {
         using FanyImeTrilingualInput::Mode;

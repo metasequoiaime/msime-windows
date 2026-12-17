@@ -1,5 +1,6 @@
 #include "Private.h"
 #include "../../../engine/contracts/jis_kana.h"
+#include "../../../engine/contracts/japanese_bracket_candidates.h"
 #include "Globals.h"
 #include "EditSession.h"
 #include "MetasequoiaIME.h"
@@ -14,6 +15,7 @@
 #include "FanyUtils.h"
 #include "Ipc.h"
 #include "CommitCandidateAndContinuePayload.h"
+#include "JapanesePairPunctuation.h"
 #include "MultilineCommit.h"
 #include "PunctuationCommitText.h"
 #include "FanyDefines.h"
@@ -31,24 +33,13 @@ thread_local std::wstring g_toggleImeFallbackBuffer;
 // says nothing about intent and the key itself has to answer.
 bool IsPairedPunctuationClosing(WCHAR ch)
 {
-    // Only a Chinese closing half can close a tracked pair. ASCII halves
-    // (direct-mode ',' '.' ':' or the numpad dot) and unrelated Chinese marks
+    // Only a real closing half can close a tracked pair. ASCII halves
+    // (direct-mode ',' '.' ':' or the numpad dot) and unrelated marks
     // ('。' ':' ';' ...) must return 0: _TryStepOverPairedPunctuation clears
     // the whole stack on mismatch, so feeding it anything but a real closing
     // half silently degrades the step-over convenience for the pair the user
     // is still inside.
-    switch (ch)
-    {
-    case L'”':
-    case L'’':
-    case L'】':
-    case L'》':
-    case L'〉':
-    case L'）':
-        return true;
-    default:
-        return false;
-    }
+    return FanyPairedPunctuation::IsClosing(ch);
 }
 
 WCHAR GetPairedPunctuationStepOverCandidate(WCHAR wch, const std::wstring &resolved)
@@ -1208,8 +1199,12 @@ HRESULT CMetasequoiaIME::_HandleApplyCompositionRestore(TfEditCookie ec, _In_ IT
     {
         return S_OK;
     }
+    const bool startsJapaneseBracketCandidate = !_IsComposing() && parsed.remaining_raw.size() == 1 &&
+                                                parsed.word.empty() &&
+                                                FanyImeJapaneseBrackets::IsCandidateKey(parsed.remaining_raw.front()) &&
+                                                Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     if (!_IsComposing() && !parsed.remaining_raw.empty() &&
-        (GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::JisKana))
+        ((GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::JisKana) || startsJapaneseBracketCandidate))
     {
         _StartComposition(pContext);
         if (!_IsComposing())

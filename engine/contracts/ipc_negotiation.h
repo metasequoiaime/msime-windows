@@ -56,6 +56,12 @@ constexpr std::uint32_t JapaneseUnitEditing = 1u << 19;
 // answered with OutofRange, because an older DLL treats an unknown reply type
 // as a transport fault.
 constexpr std::uint32_t LongCommitText = 1u << 20;
+// Optional: after a standalone [ ] { } in full-width Japanese punctuation
+// mode, the Server may answer with a fresh CompositionRestored payload that
+// starts a one-key bracket-candidate composition. A client must advertise this
+// bit only when it can start a Roman composition from that empty state; older
+// DLLs would swallow the reply and lose the key.
+constexpr std::uint32_t JapaneseBracketCandidates = 1u << 22;
 constexpr bool IsJapaneseModeShortcut(std::uint32_t key, std::uint32_t modifiers)
 {
     return key == 'R' && (modifiers & 7u) == 3u;
