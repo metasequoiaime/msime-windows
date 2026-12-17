@@ -205,6 +205,12 @@ int main()
     CHECK(FanyImeProtocol::AcceptReply(FanyImeProtocol::Reply(cycleHello, newServerForCycle), 22));
     CHECK((FanyImeProtocol::Negotiate(hello, cycleCapabilities).capabilities & FanyImeProtocol::TrilingualCycle) == 0);
     CHECK((FanyImeProtocol::TrilingualCycle & FanyImeProtocol::RequiredCapabilities) == 0);
+    CHECK(FanyImeProtocol::LanguageSwitchTarget == (1u << 21));
+    const auto targetCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::LanguageSwitchTarget;
+    const auto targetHello = FanyImeProtocol::Hello(7, 23, targetCapabilities);
+    CHECK((FanyImeProtocol::Negotiate(targetHello).capabilities & FanyImeProtocol::LanguageSwitchTarget) == 0);
+    CHECK((FanyImeProtocol::Negotiate(targetHello, targetCapabilities).capabilities &
+           FanyImeProtocol::LanguageSwitchTarget) != 0);
 
     {
         using FanyImeTrilingualInput::Mode;
@@ -246,6 +252,36 @@ int main()
         CHECK(FanyImeTrilingualInput::Destination(true, false, false, true) == Mode::English);
         CHECK(FanyImeTrilingualInput::Destination(false, true, false, false) == Mode::Chinese);
         CHECK(FanyImeTrilingualInput::Destination(false, false, false, true) == Mode::Japanese);
+        using Target = FanyImeTrilingualInput::Target;
+        CHECK(std::string_view(FanyImeTrilingualInput::TargetConfigName(Target::Follow)) == "follow");
+        CHECK(std::string_view(FanyImeTrilingualInput::TargetConfigName(Target::ChineseEnglish)) == "chinese_english");
+        CHECK(std::string_view(FanyImeTrilingualInput::TargetConfigName(Target::ChineseJapanese)) ==
+              "chinese_japanese");
+        CHECK(std::string_view(FanyImeTrilingualInput::TargetConfigName(Target::JapaneseEnglish)) ==
+              "japanese_english");
+        CHECK(std::string_view(FanyImeTrilingualInput::TargetConfigName(Target::Cycle)) == "cycle");
+        CHECK(FanyImeTrilingualInput::TargetFromConfigName("chinese_japanese") == Target::ChineseJapanese);
+        CHECK(FanyImeTrilingualInput::TargetFromConfigName("cycle") == Target::Cycle);
+        CHECK(FanyImeTrilingualInput::TargetFromConfigName("unknown") == Target::Follow);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(true, false, Target::ChineseEnglish, false) ==
+              Mode::English);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(false, false, Target::ChineseEnglish, false) ==
+              Mode::Chinese);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(true, true, Target::ChineseEnglish, false) == Mode::Chinese);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(true, false, Target::ChineseJapanese, false) ==
+              Mode::Japanese);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(true, true, Target::ChineseJapanese, false) ==
+              Mode::Chinese);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(false, false, Target::ChineseJapanese, false) ==
+              Mode::Chinese);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(true, true, Target::JapaneseEnglish, false) ==
+              Mode::English);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(false, false, Target::JapaneseEnglish, false) ==
+              Mode::Japanese);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(true, false, Target::JapaneseEnglish, false) ==
+              Mode::Japanese);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(true, false, Target::Cycle, false) == Mode::Japanese);
+        CHECK(FanyImeTrilingualInput::DestinationForTarget(false, false, Target::Follow, true) == Mode::Japanese);
         Mode destination = Mode::Chinese;
         std::wstring text;
         CHECK(FanyImeTrilingualInput::ParsePayload(FanyImeTrilingualInput::BuildPayload(Mode::Japanese, L"你好"),

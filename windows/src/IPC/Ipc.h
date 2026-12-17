@@ -76,6 +76,10 @@ bool UsesDirectHelpcodeEndTrigger();
 bool UsesPagingHelpcodeTrigger();
 bool SupportsCaretStateIndicator();
 bool SupportsTrilingualCycle();
+bool SupportsLanguageSwitchTarget();
+// Configured pair for the language-switch hotkeys. New Servers announce
+// LanguageSwitchTarget; without it the legacy TrilingualCycle/binary setting wins.
+FanyImeTrilingualInput::Target GetEffectiveLanguageSwitchTarget();
 bool SupportsInputStateShortcuts();
 // The Server negotiated FanyImeProtocol::FocusFieldAttestation.
 bool SupportsFocusFieldAttestation();

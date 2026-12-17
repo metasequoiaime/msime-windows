@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 #include "config/ime_config.h"
+#include "engine/contracts/trilingual_input.h"
 
 namespace ime_config_detail
 {
@@ -129,6 +130,7 @@ enum class ActiveInputMode
 extern std::atomic<bool> g_configured_input_mode_japanese;
 extern std::atomic<ActiveInputMode> g_active_input_mode;
 extern std::atomic<bool> g_trilingual_cycle_enabled;
+extern std::atomic<FanyImeTrilingualInput::Target> g_language_switch_target;
 extern std::atomic_bool g_japanese_kana_layout;
 extern std::atomic<bool> g_japanese_edit_by_kana;
 extern std::atomic<japanese::PreeditStyle> g_japanese_inline_style, g_japanese_candidate_style;

@@ -1239,10 +1239,7 @@ void HandleTrilingualCycleKey(uint64_t client_id, uint64_t activation_epoch, uin
     // global CN/EN mode can describe another host. When the switch was turned
     // off while this request was queued, the active language is the configured
     // one again and the request is answered as the binary toggle.
-    Mode destination =
-        FanyImeTrilingualInput::Destination(requester_ime_enabled, requester_japanese,
-                                            GetConfiguredTrilingualCycleEnabled(), GetActiveInputMode() == "japanese");
-
+    Mode destination;
     if (direct)
     {
         // Toggle from the requester's own language, like the cycle above: TSF
@@ -1251,6 +1248,18 @@ void HandleTrilingualCycleKey(uint64_t client_id, uint64_t activation_epoch, uin
         const bool japanese =
             GetConfiguredJapaneseShortcutEnabled() ? !requester_japanese : GetActiveInputMode() == "japanese";
         destination = japanese ? Mode::Japanese : Mode::Chinese;
+    }
+    else if (ClientNegotiatedLanguageSwitchTarget(client_id))
+    {
+        destination = FanyImeTrilingualInput::DestinationForTarget(requester_ime_enabled, requester_japanese,
+                                                                   GetConfiguredLanguageSwitchTarget(),
+                                                                   GetActiveInputMode() == "japanese");
+    }
+    else
+    {
+        destination = FanyImeTrilingualInput::Destination(requester_ime_enabled, requester_japanese,
+                                                          GetConfiguredTrilingualCycleEnabled(),
+                                                          GetActiveInputMode() == "japanese");
     }
     // Match the existing language toggle: retain an already selected word
     // prefix, then commit the remaining raw spelling without choosing or
@@ -1265,7 +1274,10 @@ void HandleTrilingualCycleKey(uint64_t client_id, uint64_t activation_epoch, uin
         const std::string wanted_mode = destination == Mode::Japanese ? "japanese" : "chinese";
         if (wanted_mode != GetActiveInputMode())
         {
-            native_mode_changed = SetActiveInputMode(wanted_mode, direct);
+            native_mode_changed =
+                SetActiveInputMode(wanted_mode, direct,
+                                   ClientNegotiatedLanguageSwitchTarget(client_id) &&
+                                       GetConfiguredLanguageSwitchTarget() != FanyImeTrilingualInput::Target::Follow);
             if (!native_mode_changed)
             {
                 // The switch was turned off after Destination() read it. Never

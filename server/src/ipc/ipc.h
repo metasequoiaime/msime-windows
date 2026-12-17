@@ -137,6 +137,7 @@ bool ClientNegotiatedReverseTemporaryInput(uint64_t client_id);
 bool ClientNegotiatedCaretStateIndicator(uint64_t client_id);
 // Only clients that advertised the dedicated cycle reply can receive it.
 bool ClientNegotiatedTrilingualCycle(uint64_t client_id);
+bool ClientNegotiatedLanguageSwitchTarget(uint64_t client_id);
 bool ClientNegotiatedInputStateShortcuts(uint64_t client_id);
 bool ClientNegotiatedTemporaryJapanese(uint64_t client_id);
 // Whether the client handles the CancelComposition worker opcode (FanyImeProtocol::ServerCompositionCancel).

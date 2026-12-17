@@ -770,9 +770,13 @@ TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_conf
         REQUIRE_EQ(GetActiveInputMode(), std::string("japanese"));
         REQUIRE(SetActiveInputMode("chinese"));
         external_config = ReadText(config_path);
-        const auto cycle_position = external_config.find("trilingual_cycle = true");
+        const auto cycle_position = external_config.find("language_switch_target = \"cycle\"");
         REQUIRE(cycle_position != std::string::npos);
-        external_config.replace(cycle_position, std::string("trilingual_cycle = true").size(),
+        external_config.replace(cycle_position, std::string("language_switch_target = \"cycle\"").size(),
+                                "language_switch_target = \"follow\"");
+        const auto legacy_cycle_position = external_config.find("trilingual_cycle = true");
+        REQUIRE(legacy_cycle_position != std::string::npos);
+        external_config.replace(legacy_cycle_position, std::string("trilingual_cycle = true").size(),
                                 "trilingual_cycle = false");
         WriteText(config_path, external_config);
         InvalidateImeConfigWriteTime();
@@ -815,6 +819,54 @@ TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_conf
         REQUIRE(ReloadImeConfigIfChanged());
         REQUIRE(!GetConfiguredJapaneseShortcutEnabled());
         REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(language_switch_pair_target_round_trips_and_legacy_cycle_migrates)
+{
+    namespace fs = std::filesystem;
+    using Target = FanyImeTrilingualInput::Target;
+    const fs::path unique_root = MakeProfileRoot() / L"language-switch-target";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+    {
+        ScopedConfigLocation location(unique_root);
+        InitImeConfig();
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == Target::Follow);
+        REQUIRE(SetConfiguredLanguageSwitchTarget(Target::ChineseJapanese));
+        const fs::path config_path = GetImeConfigPath();
+        const std::string stored = ReadText(config_path);
+        REQUIRE(stored.find("language_switch_target = \"chinese_japanese\"") != std::string::npos);
+        REQUIRE(stored.find("trilingual_cycle = false") != std::string::npos);
+        REQUIRE(!GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(SetActiveInputMode("japanese", false, true));
+        REQUIRE_EQ(GetActiveInputMode(), std::string("japanese"));
+        InitImeConfig();
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == Target::ChineseJapanese);
+
+        std::string legacy = ReadText(config_path);
+        const auto target_position = legacy.find("language_switch_target = \"chinese_japanese\"");
+        REQUIRE(target_position != std::string::npos);
+        legacy.replace(target_position, std::string("language_switch_target = \"chinese_japanese\"").size(),
+                       "language_switch_target = \"follow\"");
+        const auto cycle_position = legacy.find("trilingual_cycle = false");
+        REQUIRE(cycle_position != std::string::npos);
+        legacy.replace(cycle_position, std::string("trilingual_cycle = false").size(), "trilingual_cycle = true");
+        WriteText(config_path, legacy);
+        InvalidateImeConfigWriteTime();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == Target::Cycle);
+        REQUIRE(GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(SetActiveInputMode("japanese"));
+
+        REQUIRE(SetConfiguredLanguageSwitchTarget(Target::JapaneseEnglish));
+        const std::string updated = ReadText(config_path);
+        REQUIRE(updated.find("language_switch_target = \"japanese_english\"") != std::string::npos);
+        REQUIRE(updated.find("trilingual_cycle = false") != std::string::npos);
     }
 
     fs::remove_all(unique_root, ec);

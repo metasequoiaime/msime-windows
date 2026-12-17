@@ -2,6 +2,7 @@
 #include <Windows.h>
 #include <string>
 #include "../../../engine/contracts/input_state_shortcuts.h"
+#include "../../../engine/contracts/trilingual_input.h"
 
 namespace FanyUtils
 {
@@ -34,6 +35,7 @@ struct SwitchLanguageHotkeys
     // DR Dict candidate lookup chord ([dr_dict]): Ctrl+Shift+Enter looks up the highlighted candidate.
     // Already ANDed with dr_dict.enabled; default off. (The preedit lookup is the Server hook's.)
     bool dr_dict_lookup_candidate = false;
+    FanyImeTrilingualInput::Target language_switch_target = FanyImeTrilingualInput::Target::Follow;
     FanyImeInputStateShortcuts::Snapshot input_state;
 };
 // Read keybindings.switch_language_* (and the [dr_dict] chords) from shared config.toml.

@@ -341,9 +341,9 @@ bool IsCharacterSetInputModeToggle(UINT code, UINT modifiers)
 
 bool IsTrilingualCycleEnabled()
 {
-    return Global::TrilingualCycleEnabled.load(std::memory_order_relaxed) &&
-           (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 && (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 &&
-           SupportsTrilingualCycle();
+    return SupportsTrilingualCycle() && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 &&
+           (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 &&
+           GetEffectiveLanguageSwitchTarget() != FanyImeTrilingualInput::Target::Follow;
 }
 
 void PostOwnerMessageWithSyncFallback(HWND window, UINT message, WPARAM wParam, LPARAM lParam)

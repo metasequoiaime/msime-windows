@@ -193,9 +193,13 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         break;
     case FUNCTION_CYCLE_INPUT_MODE: {
         shadow.temporaryJapanesePolicy = FanyImeTemporaryJapanese::LeaveEnglish(shadow.temporaryJapanesePolicy);
-        const auto destination = code == 'R' ? (shadow.japaneseMode ? FanyImeTrilingualInput::Mode::Chinese
-                                                                    : FanyImeTrilingualInput::Mode::Japanese)
-                                             : FanyImeTrilingualInput::Next(shadow.imeOpen, shadow.japaneseMode);
+        const auto target = GetEffectiveLanguageSwitchTarget();
+        const auto destination =
+            code == 'R'
+                ? (shadow.japaneseMode ? FanyImeTrilingualInput::Mode::Chinese : FanyImeTrilingualInput::Mode::Japanese)
+            : target == FanyImeTrilingualInput::Target::Follow
+                ? FanyImeTrilingualInput::Next(shadow.imeOpen, shadow.japaneseMode)
+                : FanyImeTrilingualInput::DestinationForTarget(shadow.imeOpen, shadow.japaneseMode, target, false);
         const bool wasImeOpen = shadow.imeOpen;
         shadow.imeOpen = destination != FanyImeTrilingualInput::Mode::English;
         if (shadow.imeOpen)

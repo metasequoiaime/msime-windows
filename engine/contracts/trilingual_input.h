@@ -13,9 +13,74 @@ enum class Mode
     English = 2
 };
 
+// The configured destination policy for the language-switch hotkeys.
+// Follow keeps the old two-way native-language/English behavior; the three
+// pairs always stay inside the named languages; Cycle is the old trilingual
+// Chinese → Japanese → English loop.
+enum class Target : std::uint8_t
+{
+    Follow = 0,
+    ChineseEnglish = 1,
+    ChineseJapanese = 2,
+    JapaneseEnglish = 3,
+    Cycle = 4
+};
+
+inline constexpr const char *TargetConfigName(Target target)
+{
+    switch (target)
+    {
+    case Target::Follow:
+        return "follow";
+    case Target::ChineseEnglish:
+        return "chinese_english";
+    case Target::ChineseJapanese:
+        return "chinese_japanese";
+    case Target::JapaneseEnglish:
+        return "japanese_english";
+    case Target::Cycle:
+        return "cycle";
+    }
+    return "follow";
+}
+
+inline constexpr Target TargetFromConfigName(std::string_view name)
+{
+    if (name == "chinese_english")
+        return Target::ChineseEnglish;
+    if (name == "chinese_japanese")
+        return Target::ChineseJapanese;
+    if (name == "japanese_english")
+        return Target::JapaneseEnglish;
+    if (name == "cycle")
+        return Target::Cycle;
+    return Target::Follow;
+}
+
 constexpr Mode Next(bool ime_enabled, bool japanese)
 {
     return !ime_enabled ? Mode::Chinese : japanese ? Mode::English : Mode::Japanese;
+}
+
+// Destination for a language-switch hotkey under the configured target.
+// A fixed pair enters its first-named language when the current mode is outside
+// the pair, then alternates strictly inside the pair.
+constexpr Mode DestinationForTarget(bool ime_enabled, bool japanese, Target target, bool configured_japanese)
+{
+    switch (target)
+    {
+    case Target::ChineseEnglish:
+        return (ime_enabled && !japanese) ? Mode::English : Mode::Chinese;
+    case Target::ChineseJapanese:
+        return (ime_enabled && !japanese) ? Mode::Japanese : Mode::Chinese;
+    case Target::JapaneseEnglish:
+        return (ime_enabled && japanese) ? Mode::English : Mode::Japanese;
+    case Target::Cycle:
+        return Next(ime_enabled, japanese);
+    case Target::Follow:
+    default:
+        return ime_enabled ? Mode::English : configured_japanese ? Mode::Japanese : Mode::Chinese;
+    }
 }
 
 // OR'd into modifiers_down of the Main-pipe KeyEvent that requests a cycle.
@@ -60,7 +125,7 @@ constexpr Mode Destination(bool ime_enabled, bool japanese, bool cycle_enabled, 
     {
         return Next(ime_enabled, japanese);
     }
-    return ime_enabled ? Mode::English : configured_japanese ? Mode::Japanese : Mode::Chinese;
+    return DestinationForTarget(ime_enabled, japanese, Target::Follow, configured_japanese);
 }
 
 inline std::wstring BuildPayload(Mode mode, std::wstring_view text)

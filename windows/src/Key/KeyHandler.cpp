@@ -319,7 +319,8 @@ HRESULT CMetasequoiaIME::_HandleInsertText(TfEditCookie ec, _In_ ITfContext *pCo
     return _HandleCompleteCommitFirst(ec, pContext, requireConfirmedWrite);
 }
 
-HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload)
+HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext *pContext, UINT code,
+                                               const std::wstring &payload)
 {
     FanyImeTrilingualInput::Mode destination;
     std::wstring commitText;
@@ -328,9 +329,14 @@ HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext 
         return E_INVALIDARG;
     }
 
+    const bool imeOpen = _pCompositionProcessorEngine->GetIMEMode(_GetThreadMgr(), _GetClientId()) != FALSE;
+    const bool japanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    const auto target = GetEffectiveLanguageSwitchTarget();
     const auto expectedDestination =
-        FanyImeTrilingualInput::Next(_pCompositionProcessorEngine->GetIMEMode(_GetThreadMgr(), _GetClientId()) != FALSE,
-                                     Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed));
+        code == 'R' ? (japanese ? FanyImeTrilingualInput::Mode::Chinese : FanyImeTrilingualInput::Mode::Japanese)
+        : target == FanyImeTrilingualInput::Target::Follow
+            ? FanyImeTrilingualInput::Next(imeOpen, japanese)
+            : FanyImeTrilingualInput::DestinationForTarget(imeOpen, japanese, target, false);
     // Keep KEYBOARD_OPENCLOSE unchanged while writing and ending composition.
     // Closing it before the commit can make Win32 EDIT/CUAS commit twice.
     if (!commitText.empty())

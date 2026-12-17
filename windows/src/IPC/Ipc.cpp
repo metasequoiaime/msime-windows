@@ -19,6 +19,7 @@
 #include "MetasequoiaIME.h"
 #include <fmt/xchar.h>
 #include "../Utils/PerfTimer.h"
+#include "../Utils/FanyUtils.h"
 
 static thread_local HANDLE hMapFile = nullptr;
 static thread_local void *pBuf = nullptr;
@@ -550,7 +551,7 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
                 FanyImeProtocol::ReverseTemporaryInput | FanyImeProtocol::TemporaryJapaneseLongVowel |
                 FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
                 FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
-                FanyImeProtocol::VerbatimCandidate);
+                FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::LanguageSwitchTarget);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.
@@ -1146,6 +1147,22 @@ bool SupportsTrilingualCycle()
 {
     return hPipe && hPipe != INVALID_HANDLE_VALUE &&
            (negotiatedServerCapabilities & FanyImeProtocol::TrilingualCycle) != 0;
+}
+
+bool SupportsLanguageSwitchTarget()
+{
+    return hPipe && hPipe != INVALID_HANDLE_VALUE &&
+           (negotiatedServerCapabilities & FanyImeProtocol::LanguageSwitchTarget) != 0;
+}
+
+FanyImeTrilingualInput::Target GetEffectiveLanguageSwitchTarget()
+{
+    if (SupportsLanguageSwitchTarget())
+    {
+        return FanyUtils::ReadConfiguredSwitchLanguageHotkeys().language_switch_target;
+    }
+    return Global::TrilingualCycleEnabled.load(std::memory_order_relaxed) ? FanyImeTrilingualInput::Target::Cycle
+                                                                          : FanyImeTrilingualInput::Target::Follow;
 }
 
 bool SupportsInputStateShortcuts()

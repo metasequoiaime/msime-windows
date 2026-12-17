@@ -1382,12 +1382,35 @@ bool GetConfiguredTrilingualCycleEnabled()
 
 bool SetConfiguredTrilingualCycleEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("keybindings", "trilingual_cycle", enabled ? "true" : "false"))
+    if (enabled)
+        return SetConfiguredLanguageSwitchTarget(FanyImeTrilingualInput::Target::Cycle);
+    if (GetConfiguredLanguageSwitchTarget() == FanyImeTrilingualInput::Target::Cycle)
+        return SetConfiguredLanguageSwitchTarget(FanyImeTrilingualInput::Target::Follow);
+    return true;
+}
+
+FanyImeTrilingualInput::Target GetConfiguredLanguageSwitchTarget()
+{
+    return g_language_switch_target.load(std::memory_order_relaxed);
+}
+
+bool SetConfiguredLanguageSwitchTarget(FanyImeTrilingualInput::Target target)
+{
+    if (!WriteConfiguredValue("keybindings", "language_switch_target",
+                              EscapeTomlBasicString(FanyImeTrilingualInput::TargetConfigName(target))))
     {
         return false;
     }
-    if (g_trilingual_cycle_enabled.exchange(enabled, std::memory_order_relaxed) != enabled)
+    if (!WriteConfiguredValue("keybindings", "trilingual_cycle",
+                              target == FanyImeTrilingualInput::Target::Cycle ? "true" : "false"))
+    {
+        return false;
+    }
+    g_trilingual_cycle_enabled.store(target == FanyImeTrilingualInput::Target::Cycle, std::memory_order_relaxed);
+    if (g_language_switch_target.exchange(target, std::memory_order_relaxed) != target)
+    {
         g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
+    }
     RefreshEffectiveTsfPreeditStyle();
     return true;
 }
@@ -1409,10 +1432,12 @@ const std::string &GetActiveInputMode()
     }
 }
 
-bool SetActiveInputMode(const std::string &mode, bool direct_shortcut)
+bool SetActiveInputMode(const std::string &mode, bool direct_shortcut, bool language_target_shortcut)
 {
-    if (!(direct_shortcut ? GetConfiguredJapaneseShortcutEnabled() : GetConfiguredTrilingualCycleEnabled()) ||
-        (mode != "chinese" && mode != "japanese"))
+    const bool native_switch_allowed = direct_shortcut
+                                           ? GetConfiguredJapaneseShortcutEnabled()
+                                           : (GetConfiguredTrilingualCycleEnabled() || language_target_shortcut);
+    if (!native_switch_allowed || (mode != "chinese" && mode != "japanese"))
     {
         return false;
     }

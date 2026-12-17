@@ -213,6 +213,8 @@ TEST_CASE(ipc_focus_field_state_is_an_appended_optional_event)
     REQUIRE_EQ(FanyImePipeEventType::VoiceInsertReceipt, 19u);
     REQUIRE_EQ(FanyImeProtocol::VoiceInsertReceipt, 1u << 11);
     REQUIRE((FanyImeProtocol::RequiredCapabilities & FanyImeProtocol::VoiceInsertReceipt) == 0u);
+    REQUIRE_EQ(FanyImeProtocol::LanguageSwitchTarget, 1u << 21);
+    REQUIRE((FanyImeProtocol::RequiredCapabilities & FanyImeProtocol::LanguageSwitchTarget) == 0u);
     REQUIRE(!FanyImePipeEventType::IsRouteDeactivation(FanyImePipeEventType::FocusFieldState));
     REQUIRE(!FanyImePipeEventType::IsTerminalDeactivation(FanyImePipeEventType::FocusFieldState));
 }

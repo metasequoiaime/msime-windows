@@ -103,7 +103,7 @@ HRESULT CKeyStateCategory::KeyStateHandler(KEYSTROKE_FUNCTION function, KeyHandl
     }
 
     case FUNCTION_CYCLE_INPUT_MODE:
-        return _pTextService->_HandleCycleInputMode(dto.ec, dto.pContext, dto.prefetchedText);
+        return _pTextService->_HandleCycleInputMode(dto.ec, dto.pContext, dto.code, dto.prefetchedText);
 
     case FUNCTION_UPDATE_VOICE_COMPOSITION:
         return _pTextService->_HandleUpdateVoiceComposition(dto.ec, dto.pContext, dto.prefetchedText);

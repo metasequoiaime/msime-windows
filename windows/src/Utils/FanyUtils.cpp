@@ -411,6 +411,8 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
     bool sawShift = false;
     bool sawCtrl = false;
     bool sawCtrlAltSpace = false;
+    bool legacyTrilingualCycle = false;
+    FanyImeTrilingualInput::Target target = FanyImeTrilingualInput::Target::Follow;
     std::string line;
     while (std::getline(input, line))
     {
@@ -481,6 +483,14 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
         {
             result.commit_pinyin_shift_enter = ParseTomlBool(raw, true);
         }
+        else if (key == "trilingual_cycle")
+        {
+            legacyTrilingualCycle = ParseTomlBool(raw, false);
+        }
+        else if (key == "language_switch_target")
+        {
+            target = FanyImeTrilingualInput::TargetFromConfigName(FanyImeKeyChord::TomlString(raw));
+        }
         else if (key == "switch_language" && !sawShift && !sawCtrlAltSpace)
         {
             // Legacy array: switch_language = ["Ctrl+Space", "Shift"]
@@ -497,6 +507,9 @@ SwitchLanguageHotkeys ParseSwitchLanguageHotkeys(const std::filesystem::path &co
     }
     result.input_state = FanyImeInputStateShortcuts::Resolve(values);
     result.dr_dict_lookup_candidate = drDictEnabled && drDictCandidate;
+    if (legacyTrilingualCycle || target == FanyImeTrilingualInput::Target::Cycle)
+        target = FanyImeTrilingualInput::Target::Cycle;
+    result.language_switch_target = target;
     (void)sawCtrl;
     return result;
 }
