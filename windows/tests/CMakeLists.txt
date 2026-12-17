@@ -60,6 +60,11 @@ target_include_directories(test_punctuation_commit_text PRIVATE ../src)
 target_compile_features(test_punctuation_commit_text PRIVATE cxx_std_17)
 add_test(NAME punctuation_commit_text COMMAND test_punctuation_commit_text)
 
+add_executable(test_japanese_pair_punctuation japanese_pair_punctuation.cpp)
+target_include_directories(test_japanese_pair_punctuation PRIVATE ../src)
+target_compile_features(test_japanese_pair_punctuation PRIVATE cxx_std_17)
+add_test(NAME japanese_pair_punctuation COMMAND test_japanese_pair_punctuation)
+
 add_executable(test_candidate_ui_less_policy candidate_ui_less_policy.cpp)
 target_include_directories(test_candidate_ui_less_policy PRIVATE ../src)
 target_compile_features(test_candidate_ui_less_policy PRIVATE cxx_std_17)
