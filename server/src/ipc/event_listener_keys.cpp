@@ -22,6 +22,7 @@
 #include "engine/contracts/trilingual_input.h"
 #include "engine/contracts/jis_kana.h"
 #include "engine/contracts/temporary_japanese_input.h"
+#include "engine/contracts/japanese_bracket_candidates.h"
 #include "engine/japanese/romaji_converter.h"
 #include "engine/contracts/zhuyin_key_policy.h"
 #include "defines/defines.h"
@@ -1402,6 +1403,42 @@ static void HandleJapaneseKanaEdit(uint64_t client_id, uint64_t activation_epoch
     PublishRestoredCompositionCandidates(client_id, activation_epoch);
 }
 
+void StartJapaneseBracketCandidateComposition(const std::string &raw, uint64_t client_id, uint64_t activation_epoch,
+                                              uint64_t request_id)
+{
+    ClearSpecialModeTriggers();
+    g_japanese_bracket_triggered = true;
+    g_japanese_bracket_key = raw.front();
+    if (g_inputSession)
+    {
+        // The Roman scheme strips punctuation from a raw spelling. Keep an
+        // allowed one-character sentinel in the engine for page identity and
+        // candidate expansion, while the TSF payload and composition state
+        // still describe the real bracket the user pressed.
+        g_inputSession->set_pinyin_sequence("q");
+        g_inputSession->set_pinyin_sequence_with_cases("q");
+        g_inputSession->set_caret(std::nullopt);
+        g_inputSession->recompute_candidates();
+    }
+    auto &composition = GlobalIme::composition;
+    composition.clear_creating_word();
+    composition.selection_history.clear();
+    composition.restored_selection_highlight = {};
+    composition.japanese_romaji = true;
+    composition.japanese_kana = false;
+    composition.temporary_japanese = false;
+    composition.segmented_pinyin = raw;
+    composition.raw_input_with_cases = raw;
+    composition.caret_position = raw.size();
+    // Keep the same payload shape as a Roman Japanese key: the DLL derives its
+    // local preedit from the buffer, and the Server owns the candidate page.
+    Global::candidate_ui.selected_text =
+        string_to_wstring(raw) + L'\t' + string_to_wstring(composition.creating_word.prefix_text) + L'\t';
+    Global::MsgTypeToTsf = Global::DataFromServerMsgType::CompositionRestored;
+    SendCurrentDataToClient(client_id, activation_epoch, request_id);
+    PublishRestoredCompositionCandidates(client_id, activation_epoch);
+}
+
 /**
  * @brief
  *
@@ -1620,6 +1657,16 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     }
     if (standalone_mark)
     {
+        if (previous_raw.empty() && !GlobalIme::composition.creating_word.active &&
+            GetConfiguredJapaneseSchema() == "romaji" &&
+            FanyImeJapaneseBrackets::ShouldStartCandidates(GetConfiguredJapaneseBracketCandidates(),
+                                                           ClientNegotiatedJapaneseBracketCandidates(client_id),
+                                                           halfwidth_punctuation, Global::Wch))
+        {
+            StartJapaneseBracketCandidateComposition(std::string(1, static_cast<char>(Global::Wch)), client_id,
+                                                     activation_epoch, request_id);
+            return;
+        }
         Global::candidate_ui.selected_text.assign(
             1, halfwidth_punctuation ? Global::Wch : FanyImeTemporaryJapanese::JapaneseMark(Global::Wch));
         Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
@@ -1672,6 +1719,22 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             }
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
             return;
+        }
+    }
+
+    if (IsJapaneseBracketCompositionActive(previous_raw))
+    {
+        const bool continuesBracketList = Global::Keycode == VK_RETURN || Global::Keycode == VK_ESCAPE ||
+                                          Global::Keycode == VK_BACK || Global::Keycode == VK_DELETE ||
+                                          IsSelectionKey(Global::Keycode) || IsPagingKey(Global::Keycode) ||
+                                          IsCandidateNavigationKey(Global::Keycode);
+        if (!continuesBracketList)
+        {
+            // Another printable key typed instead of selecting a bracket
+            // abandons the one-key bracket list and starts the new composition.
+            // Leaving it beside the sentinel would keep the bracket page stale
+            // and desync its preedit from the candidate list about to be rebuilt.
+            ClearState();
         }
     }
 
@@ -1984,6 +2047,16 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
             return;
         }
+    }
+    if (IsJapaneseBracketCompositionActive(input_before_key) && Global::Keycode == VK_RETURN &&
+        (Global::ModifiersDown & 0b00000110u) == 0)
+    {
+        // The list has no raw spelling worth committing: a bare '[' is the
+        // one-key candidate sentinel, not text. Enter takes the highlighted
+        // bracket just like Space; Escape and Backspace still cancel.
+        ProcessSelectionKey(VK_SPACE, client_id, activation_epoch);
+        SendCurrentDataToClient(client_id, activation_epoch, request_id);
+        return;
     }
     const bool pinyin_commit =
         FanyImeIpc::IsPinyinCommitKey(Global::Keycode, Global::ModifiersDown) && !input_before_key.empty();

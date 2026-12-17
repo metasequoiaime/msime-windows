@@ -131,6 +131,7 @@ extern std::atomic<ActiveInputMode> g_active_input_mode;
 extern std::atomic<bool> g_trilingual_cycle_enabled;
 extern std::atomic_bool g_japanese_kana_layout;
 extern std::atomic<bool> g_japanese_edit_by_kana;
+extern std::atomic<bool> g_japanese_bracket_candidates;
 extern std::atomic<japanese::PreeditStyle> g_japanese_inline_style, g_japanese_candidate_style;
 extern std::string g_character_set;
 extern std::string g_default_ime_mode;

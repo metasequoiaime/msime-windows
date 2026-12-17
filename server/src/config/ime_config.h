@@ -342,6 +342,8 @@ const std::string &GetConfiguredJapaneseSchema();
 bool SetConfiguredJapaneseSchema(const std::string &schema);
 bool GetConfiguredJapaneseEditByKana();
 bool SetConfiguredJapaneseEditByKana(bool enabled);
+bool GetConfiguredJapaneseBracketCandidates();
+bool SetConfiguredJapaneseBracketCandidates(bool enabled);
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window);
 bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value);
 const std::string &GetConfiguredCharacterSet();
