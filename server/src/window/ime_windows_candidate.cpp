@@ -657,9 +657,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const bool previous_smart_punctuation_repeat_to_chinese =
                 GetConfiguredSmartPunctuationRepeatToChineseEnabled();
             const bool previous_paired_punctuation = GetConfiguredPairedPunctuationEnabled();
-            const bool previous_fullwidth_follows_language = GetConfiguredFullwidthFollowsLanguage();
-            const bool previous_chinese_fullwidth = GetConfiguredChineseFullwidth();
-            const bool previous_japanese_fullwidth = GetConfiguredJapaneseFullwidth();
+            const std::wstring previous_fullwidth_follows_language = FormatFullwidthFollowsLanguageWorkerPayload();
             const bool previous_discard_spelling_on_blur = GetConfiguredDiscardSpellingOnBlurEnabled();
             const std::wstring previous_enumeration_comma = FormatEnumerationCommaWorkerPayload();
             const std::wstring previous_horizontal_arrow_selection = FormatHorizontalArrowSelectionWorkerPayload();
@@ -833,23 +831,11 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                         Global::DataFromServerMsgTypeToTsfWorkerThread::PairedPunctuationChanged,
                         GetConfiguredPairedPunctuationEnabled() ? L"1" : L"0");
                 }
-                if (previous_chinese_fullwidth != GetConfiguredChineseFullwidth())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseFullwidthChanged,
-                        GetConfiguredChineseFullwidth() ? L"1" : L"0");
-                }
-                if (previous_japanese_fullwidth != GetConfiguredJapaneseFullwidth())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::JapaneseFullwidthChanged,
-                        GetConfiguredJapaneseFullwidth() ? L"1" : L"0");
-                }
-                if (previous_fullwidth_follows_language != GetConfiguredFullwidthFollowsLanguage())
+                if (previous_fullwidth_follows_language != FormatFullwidthFollowsLanguageWorkerPayload())
                 {
                     BroadcastToTsfWorkerThreadViaNamedpipe(
                         Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged,
-                        GetConfiguredFullwidthFollowsLanguage() ? L"1" : L"0");
+                        FormatFullwidthFollowsLanguageWorkerPayload());
                 }
                 if (previous_discard_spelling_on_blur != GetConfiguredDiscardSpellingOnBlurEnabled())
                 {

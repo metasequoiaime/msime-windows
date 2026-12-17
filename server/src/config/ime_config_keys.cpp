@@ -321,6 +321,16 @@ bool SetConfiguredJapaneseFullwidth(bool enabled)
     return true;
 }
 
+std::wstring FormatFullwidthFollowsLanguageWorkerPayload()
+{
+    std::wstring payload;
+    payload.reserve(3);
+    payload.push_back(g_fullwidth_follows_language ? L'1' : L'0');
+    payload.push_back(g_chinese_fullwidth ? L'1' : L'0');
+    payload.push_back(g_japanese_fullwidth ? L'1' : L'0');
+    return payload;
+}
+
 bool GetConfiguredDiscardSpellingOnBlurEnabled()
 {
     return g_discard_spelling_on_blur_enabled;

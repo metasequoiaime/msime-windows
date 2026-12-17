@@ -814,6 +814,8 @@ bool GetConfiguredChineseFullwidth();
 bool SetConfiguredChineseFullwidth(bool enabled);
 bool GetConfiguredJapaneseFullwidth();
 bool SetConfiguredJapaneseFullwidth(bool enabled);
+// FullwidthFollowsLanguageChanged 的载荷，三位 "0"/"1"：总开关、中文记忆、日文记忆。
+std::wstring FormatFullwidthFollowsLanguageWorkerPayload();
 // 离开输入（切换窗口、点到输入区外、宿主结束或切走输入法）时是否删掉还没选词的拼音（input.discard_spelling_on_blur）。
 // 默认关：拼音留在原处。经 DiscardSpellingOnBlurChanged 告诉 TSF。
 bool GetConfiguredDiscardSpellingOnBlurEnabled();

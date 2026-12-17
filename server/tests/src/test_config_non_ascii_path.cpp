@@ -2565,6 +2565,7 @@ TEST_CASE(fullwidth_follows_language_defaults_off_and_persists)
         REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = false") != std::string::npos);
         REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = false") != std::string::npos);
         REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_japanese = false") != std::string::npos);
+        REQUIRE_EQ(FormatFullwidthFollowsLanguageWorkerPayload(), std::wstring(L"000"));
 
         REQUIRE(SetConfiguredFullwidthFollowsLanguage(true));
         REQUIRE(GetConfiguredFullwidthFollowsLanguage());
@@ -2574,6 +2575,7 @@ TEST_CASE(fullwidth_follows_language_defaults_off_and_persists)
         REQUIRE(!GetConfiguredJapaneseFullwidth());
         REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = true") != std::string::npos);
         REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = true") != std::string::npos);
+        REQUIRE_EQ(FormatFullwidthFollowsLanguageWorkerPayload(), std::wstring(L"110"));
         InitImeConfig();
         REQUIRE(GetConfiguredFullwidthFollowsLanguage());
         REQUIRE(GetConfiguredChineseFullwidth());

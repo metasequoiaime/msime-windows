@@ -752,20 +752,21 @@ void WorkerThread()
                 // that language's remembered value. English reports are ignored
                 // so switching out never overwrites the language we left.
                 const bool fullwidth = fullwidth_state != 0;
+                bool changed = false;
                 if (GetActiveInputMode() == "japanese")
                 {
-                    if (GetConfiguredJapaneseFullwidth() != fullwidth && SetConfiguredJapaneseFullwidth(fullwidth))
-                    {
-                        BroadcastToTsfWorkerThreadViaNamedpipe(
-                            Global::DataFromServerMsgTypeToTsfWorkerThread::JapaneseFullwidthChanged,
-                            fullwidth ? L"1" : L"0");
-                    }
+                    if (GetConfiguredJapaneseFullwidth() != fullwidth)
+                        changed = SetConfiguredJapaneseFullwidth(fullwidth);
                 }
-                else if (GetConfiguredChineseFullwidth() != fullwidth && SetConfiguredChineseFullwidth(fullwidth))
+                else if (GetConfiguredChineseFullwidth() != fullwidth)
+                {
+                    changed = SetConfiguredChineseFullwidth(fullwidth);
+                }
+                if (changed)
                 {
                     BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseFullwidthChanged,
-                        fullwidth ? L"1" : L"0");
+                        Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged,
+                        FormatFullwidthFollowsLanguageWorkerPayload());
                 }
             }
 
