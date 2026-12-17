@@ -40,6 +40,7 @@
 #include "engine/local_modes/symbol_query.h"
 #include "engine/local_modes/jianpin_query.h"
 #include "engine/local_modes/v_mode_query.h"
+#include "engine/contracts/japanese_bracket_candidates.h"
 #include "engine/shuangpin/shuangpin_profile.h"
 #include "mixed/date_time_candidates.h"
 #include "log/candidate_diag_log.h"
@@ -184,6 +185,23 @@ bool IsKaomojiInput(const std::string &raw)
 bool IsSymbolInput(const std::string &raw)
 {
     return IsSymbolCompositionActive(raw) && raw.size() > 1;
+}
+
+std::vector<WordItem> JapaneseBracketCandidateItems()
+{
+    std::vector<WordItem> items;
+    const auto &candidates = FanyImeJapaneseBrackets::CandidatesFor(g_japanese_bracket_key);
+    items.reserve(candidates.size());
+    for (const std::string_view candidate : candidates)
+    {
+        WordItem item;
+        item.pinyin = std::string(1, g_japanese_bracket_key);
+        item.word = std::string(candidate);
+        item.source = CandidateSource::Symbol;
+        item.scheme = SchemeType::JapaneseRomaji;
+        items.push_back(std::move(item));
+    }
+    return items;
 }
 
 bool IsJianpinInput(const std::string &raw)
@@ -1065,6 +1083,10 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
     {
         // Show the typed English immediately; dictionary completions arrive asynchronously.
         items.emplace_back("", current_input.substr(1), 0, CandidateSource::Generated);
+    }
+    else if (IsJapaneseBracketCompositionActive(current_input))
+    {
+        items = JapaneseBracketCandidateItems();
     }
     else if (!g_english_input_mode && IsVModeCompositionActive(current_input))
     {

@@ -549,7 +549,8 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
                 FanyImeProtocol::JapaneseStandaloneMarks | FanyImeProtocol::JapaneseModeShortcut |
                 FanyImeProtocol::ReverseTemporaryInput | FanyImeProtocol::TemporaryJapaneseLongVowel |
                 FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
-                FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText);
+                FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
+                FanyImeProtocol::JapaneseBracketCandidates);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.
