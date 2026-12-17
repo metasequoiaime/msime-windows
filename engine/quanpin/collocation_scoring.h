@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <unordered_map>
+#include <vector>
 
 namespace quanpin
 {
@@ -101,41 +101,135 @@ class CollocationTail
 
 // 搭配分只取决于（尾窗、词、是否句尾）和模型本身，是纯函数：记下来跨假设、跨按键复用。
 // 持有者在换模型或换打分参数时必须 clear()。不是线程安全的，跟词典对象同一条线程用。
+//
+// 每次转移都要查一次，查表本身不能比 .gram 查询还贵：开放寻址，键的字节连续存在一块缓冲里，
+// 查询不拼键、插入不逐条分配。命中一律逐字节核对整个键，哈希碰撞只会多比一次，不会答错。
 class CollocationMemo
 {
   public:
     template <typename Score> double get(std::string_view tail, std::string_view word, bool is_rear, Score &&score)
     {
-        // 复用同一个键缓冲：命中时不分配，只有未命中插入时才拷一份。
-        key_.clear();
-        key_.append(tail).push_back('\x1f');
-        key_.append(word).push_back(is_rear ? '1' : '0');
-        auto found = memo_.find(key_);
-        if (found != memo_.end())
-            return found->second;
-        if (memo_.size() >= kLimit)
-            memo_.clear();
+        const std::uint64_t hash = hash_key(tail, word, is_rear);
+        if (!slots_.empty())
+        {
+            const std::size_t mask = slots_.size() - 1;
+            for (std::size_t i = static_cast<std::size_t>(hash) & mask;; i = (i + 1) & mask)
+            {
+                const Slot &slot = slots_[i];
+                if (slot.tail_size == kEmpty)
+                    break;
+                if (slot.hash == hash && slot.rear == is_rear && matches(slot, tail, word))
+                    return slot.value;
+            }
+        }
         const double value = score(tail, word, is_rear);
-        memo_.emplace(key_, value);
+        insert(hash, tail, word, is_rear, value);
         return value;
     }
 
     void clear()
     {
-        memo_.clear();
+        slots_.clear();
+        bytes_.clear();
+        size_ = 0;
     }
 
     std::size_t size() const
     {
-        return memo_.size();
+        return size_;
     }
 
   private:
     // 一句十几个音节的词格每键约有数千个不同组合，这个上限够连续打好几句不清空，
     // 又把常驻内存压在十来 MB 以内。
     static constexpr std::size_t kLimit = 200000;
-    std::unordered_map<std::string, double> memo_;
-    std::string key_;
+    static constexpr std::uint32_t kEmpty = 0xFFFFFFFFu;
+    static constexpr std::size_t kInitialSlots = 4096;
+
+    struct Slot
+    {
+        std::uint64_t hash = 0;
+        double value = 0;
+        // bytes_ 里 [offset, offset + tail_size) 是尾窗，紧接着 word_size 个字节是词。
+        std::uint32_t offset = 0;
+        std::uint32_t tail_size = kEmpty;
+        std::uint32_t word_size = 0;
+        bool rear = false;
+    };
+
+    static std::uint64_t mix(std::uint64_t hash, std::string_view text)
+    {
+        for (const char c : text)
+            hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+        return hash;
+    }
+
+    static std::uint64_t hash_key(std::string_view tail, std::string_view word, bool is_rear)
+    {
+        std::uint64_t hash = mix(1469598103934665603ull, tail);
+        // 尾窗与词的分界也进哈希：「ab」+「c」与「a」+「bc」是不同的键。
+        hash = (hash ^ (0x100u + tail.size())) * 1099511628211ull;
+        hash = mix(hash, word);
+        hash = (hash ^ (is_rear ? 0x201u : 0x200u)) * 1099511628211ull;
+        // 低位决定槽位，FNV 的低位分布偏弱，再搅一次。
+        hash ^= hash >> 29;
+        hash *= 0xBF58476D1CE4E5B9ull;
+        hash ^= hash >> 32;
+        return hash;
+    }
+
+    bool matches(const Slot &slot, std::string_view tail, std::string_view word) const
+    {
+        return slot.tail_size == tail.size() && slot.word_size == word.size() &&
+               std::string_view(bytes_.data() + slot.offset, slot.tail_size) == tail &&
+               std::string_view(bytes_.data() + slot.offset + slot.tail_size, slot.word_size) == word;
+    }
+
+    void insert(std::uint64_t hash, std::string_view tail, std::string_view word, bool is_rear, double value)
+    {
+        // 键的字节以 32 位偏移记录；超出时整体清掉，和条目数到上限一样。
+        if (size_ >= kLimit || bytes_.size() + tail.size() + word.size() >= kEmpty)
+            clear();
+        if (slots_.empty())
+            slots_.resize(kInitialSlots);
+        else if ((size_ + 1) * 10 > slots_.size() * 7)
+            grow();
+        Slot slot;
+        slot.hash = hash;
+        slot.value = value;
+        slot.offset = static_cast<std::uint32_t>(bytes_.size());
+        slot.tail_size = static_cast<std::uint32_t>(tail.size());
+        slot.word_size = static_cast<std::uint32_t>(word.size());
+        slot.rear = is_rear;
+        bytes_.append(tail);
+        bytes_.append(word);
+        place(slot);
+        ++size_;
+    }
+
+    void place(const Slot &slot)
+    {
+        const std::size_t mask = slots_.size() - 1;
+        std::size_t i = static_cast<std::size_t>(slot.hash) & mask;
+        while (slots_[i].tail_size != kEmpty)
+            i = (i + 1) & mask;
+        slots_[i] = slot;
+    }
+
+    void grow()
+    {
+        std::vector<Slot> old(slots_.size() * 2);
+        old.swap(slots_);
+        for (const Slot &slot : old)
+        {
+            if (slot.tail_size != kEmpty)
+                place(slot);
+        }
+    }
+
+    std::vector<Slot> slots_;
+    std::string bytes_;
+    std::size_t size_ = 0;
 };
 
 } // namespace quanpin
