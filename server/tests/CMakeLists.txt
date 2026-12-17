@@ -121,6 +121,7 @@ set_tests_properties(thread_priority PROPERTIES SKIP_RETURN_CODE 77)
 set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark_model_path.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark_keystroke.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_date_time_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_layout_limits.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_v_mode_query.cpp"
