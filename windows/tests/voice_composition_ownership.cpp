@@ -122,6 +122,10 @@ class CMetasequoiaIME
     HRESULT _AddCharAndFinalize(TfEditCookie, TestContext *, CStringRange *, bool = false);
     HRESULT _InsertTextToComposition(TfEditCookie, TestContext *, CStringRange *);
     HRESULT _SetCompositionTextAndSelection(TfEditCookie, TestContext *, CStringRange *);
+    std::wstring _ApplyCharacterWidthForCommit(const std::wstring &text)
+    {
+        return text;
+    }
     HRESULT _HandleUpdateVoiceComposition(TfEditCookie, TestContext *, const std::wstring &);
     HRESULT _HandleCommitVoiceComposition(TfEditCookie, TestContext *, const std::wstring &);
     HRESULT _HandleCancelVoiceComposition(TfEditCookie, TestContext *);

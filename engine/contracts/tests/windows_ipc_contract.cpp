@@ -1,3 +1,4 @@
+#include "../character_width.h"
 #include "../chinese_ascii_spacing.h"
 #include "../date_time_input.h"
 #include "../direct_helpcode.h"
@@ -61,6 +62,13 @@ int main()
     CHECK((FanyImeProtocol::Negotiate(FanyImeProtocol::Hello(7, 124), rCapabilities).capabilities &
            FanyImeProtocol::TemporaryJapaneseLongVowel) == 0);
     CHECK(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged == 36);
+    CHECK(FanyImeCharacterWidth::ToFullWidth(L"") == L"");
+    CHECK(FanyImeCharacterWidth::ToFullWidth(L"aZ0 !~") == L"ａＺ０　！～");
+    CHECK(FanyImeCharacterWidth::FullWidth(L' ') == L'　');
+    CHECK(FanyImeCharacterWidth::ToFullWidth(L"か「」〜") == L"か「」〜");
+    CHECK(FanyImeTemporaryJapanese::JapaneseMark(L'~') == L'〜');
+    CHECK(FanyImeTemporaryJapanese::CandidatePunctuation(0, L'~') == L'〜');
+    CHECK(FanyImeTemporaryJapanese::JapaneseMark(L'〜') == L'〜');
     CHECK(FanyImeWorkerReplyType::UpdateInstallerReady == 40);
     CHECK(FanyImeWorkerReplyType::InsertVoiceText == 43);
     CHECK(FanyImeWorkerReplyType::PagingHelpcodeKeysChanged == 44);

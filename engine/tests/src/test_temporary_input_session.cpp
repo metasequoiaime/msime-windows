@@ -192,7 +192,8 @@ int run_test()
                                                                                         {')', "）"},
                                                                                         {';', "；"},
                                                                                         {':', "："},
-                                                                                        {'/', "・"}})
+                                                                                        {'/', "・"},
+                                                                                        {'~', "〜"}})
     {
         require(native.handle_punctuation(key).commit == mark, "Incorrect standalone Japanese punctuation.");
         type(native, "ka");

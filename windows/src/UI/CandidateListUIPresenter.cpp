@@ -50,7 +50,8 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
     DWORD_PTR keystrokeBufLen = keyStrokebuffer.GetLength();
     DWORD_PTR candidateLen = keystrokeBufLen;
     CStringRange candidateString(keyStrokebuffer);
-    const std::wstring &pendingCommitCandidate = prefetchedText;
+    const std::wstring pendingCommitCandidate =
+        prefetchedText.empty() ? std::wstring{} : _ApplyCharacterWidthForCommit(prefetchedText);
 
     // _pCandidateListUIPresenter is null in uwp/metro apps; the commit path below does not
     // need it, so there is nothing to branch on here.
@@ -133,13 +134,14 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         {
             // The Server named the exact text to commit: insert that, never the
             // local keystroke buffer, then let the common finalize below finish.
+            std::wstring commitText = _ApplyCharacterWidthForCommit(serverCandidateString);
             GlobalIme::word_for_creating_word = L"";
             GlobalIme::pending_create_word_preedit.clear();
-            if (CommitsOutsideComposition(serverCandidateString))
+            if (CommitsOutsideComposition(commitText))
             {
-                return _CommitMultilineCandidate(ec, pContext, serverCandidateString);
+                return _CommitMultilineCandidate(ec, pContext, commitText);
             }
-            candidateString.Set(serverCandidateString.c_str(), serverCandidateString.length());
+            candidateString.Set(commitText.c_str(), commitText.length());
             hr = _InsertTextToComposition(ec, pContext, &candidateString);
             if (FAILED(hr))
             {
@@ -152,7 +154,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         }
         else if (serverMsgType == Global::DataFromServerMsgType::Normal) // 只有正常情况下才会上屏
         {
-            std::wstring commitText = serverCandidateString;
+            std::wstring commitText = _ApplyCharacterWidthForCommit(serverCandidateString);
             if (commitText.empty() && keystrokeBufLen > 0 && _IsComposing())
             {
                 // The Server cleared its composition but named no text. Commit
@@ -161,7 +163,8 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
                 DebugTsfIssue47(L"commit-empty-candidate-guard", requestId, 0, L'\0', CATEGORY_CANDIDATE,
                                 FUNCTION_FINALIZE_CANDIDATELIST, 1, TRUE,
                                 _pCompositionProcessorEngine->GetVirtualKeyLength(), S_FALSE);
-                commitText = GlobalIme::word_for_creating_word + keyStrokebuffer.ToWString();
+                commitText =
+                    _ApplyCharacterWidthForCommit(GlobalIme::word_for_creating_word + keyStrokebuffer.ToWString());
             }
             GlobalIme::word_for_creating_word = L"";
             GlobalIme::pending_create_word_preedit.clear();
@@ -217,7 +220,8 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalizeForVKReturn(TfEditCookie ec, _I
     // matches the Normal branch of _HandleCandidateFinalize and mirrors the
     // Server, which drops its own creating_word state when the candidate
     // presenter teardown below sends HideCandidateWnd.
-    const std::wstring commitText = GlobalIme::word_for_creating_word + keyStrokebuffer.ToWString();
+    const std::wstring commitText =
+        _ApplyCharacterWidthForCommit(GlobalIme::word_for_creating_word + keyStrokebuffer.ToWString());
     GlobalIme::word_for_creating_word.clear();
     GlobalIme::pending_create_word_preedit.clear();
 

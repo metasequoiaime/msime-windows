@@ -19,6 +19,7 @@
 #include "FanyDefines.h"
 #include "../../../engine/contracts/preedit_caret_map.h"
 #include "../../../engine/contracts/romaji_preedit.h"
+#include "../../../engine/contracts/character_width.h"
 #include "../../../engine/contracts/zhuyin_key_policy.h"
 
 namespace
@@ -387,6 +388,7 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
     {
         return E_INVALIDARG;
     }
+    commitText = _ApplyCharacterWidthForCommit(commitText);
 
     CCompositionProcessorEngine *pCompositionProcessorEngine = _pCompositionProcessorEngine;
     const std::wstring buffer =
@@ -1010,6 +1012,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionFinalize(TfEditCookie ec, _In_ ITfCon
     // the text store. _HandleCancel below owns the exact write cookie and
     // terminates it synchronously; requesting a nested edit session here can
     // legitimately fail with TF_E_SYNCHRONOUS and is redundant.
+    (void)_ApplyCharacterWidthToComposition(ec, pContext);
 
     _HandleCancel(ec, pContext);
 
@@ -1828,9 +1831,9 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
 
     // The create-word selection sits inside the range this replaces but is not
     // part of punctuationStr, so it has to be carried in by hand.
-    const std::wstring punctuationCommitText =
+    const std::wstring punctuationCommitText = _ApplyCharacterWidthForCommit(
         hasActiveComposition ? BuildPunctuationCommitText(GlobalIme::word_for_creating_word, punctuationStr)
-                             : punctuationStr;
+                             : punctuationStr);
     GlobalIme::word_for_creating_word.clear();
     GlobalIme::pending_create_word_preedit.clear();
 
@@ -1906,7 +1909,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionDoubleSingleByte(TfEditCookie ec, _In
 {
     HRESULT hr = S_OK;
 
-    WCHAR fullWidth = Global::FullWidthCharTable[wch - 0x20];
+    const WCHAR fullWidth = FanyImeCharacterWidth::FullWidth(wch);
 
     CStringRange fullWidthString;
     fullWidthString.Set(&fullWidth, 1);
