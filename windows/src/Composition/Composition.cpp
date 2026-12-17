@@ -1233,8 +1233,9 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ IT
     const bool smartEnabled = Global::SmartPunctuationEnabled.load(std::memory_order_relaxed);
     if (function == FUNCTION_SMART_PUNCTUATION_CONVERT)
     {
+        const std::wstring plainSpace = _ApplyCharacterWidthForCommit(L" ");
         CStringRange spaceString;
-        spaceString.Set(L" ", 1);
+        spaceString.Set(plainSpace.c_str(), static_cast<LONG>(plainSpace.size()));
         const auto insertPlainSpace = [&]() -> HRESULT { return _AddCharAndFinalize(ec, pContext, &spaceString); };
 
         if (!smartEnabled || state.kind != SmartPunctuationAction::Kind::ChineseCommitted || state.chineseLeft == 0)
@@ -1318,6 +1319,7 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ IT
         {
             return E_FAIL;
         }
+        chinese = _ApplyCharacterWidthForCommit(chinese);
         CStringRange chineseString;
         chineseString.Set(chinese.c_str(), chinese.length());
         const HRESULT insertHr = _AddCharAndFinalize(ec, pContext, &chineseString);
@@ -1386,6 +1388,7 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationFallback(TfEditCookie ec, _In_ 
         return E_FAIL;
     }
 
+    fallback = _ApplyCharacterWidthForCommit(fallback);
     CStringRange fallbackString;
     fallbackString.Set(fallback.c_str(), fallback.length());
     const HRESULT hr = _AddCharAndFinalize(ec, pContext, &fallbackString);
@@ -1717,11 +1720,6 @@ HRESULT CMetasequoiaIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *p
                                              _In_ CStringRange *pstrAddString, bool requireSelection)
 {
     _inlinePreview = InlinePreview::None;
-    const std::wstring commitText = _ApplyCharacterWidthForCommit(
-        std::wstring(pstrAddString->Get(), static_cast<size_t>(pstrAddString->GetLength())));
-    CStringRange convertedCommit;
-    convertedCommit.Set(commitText.c_str(), static_cast<LONG>(commitText.size()));
-    pstrAddString = &convertedCommit;
     HRESULT hr = E_FAIL;
 
     if (_pComposition != nullptr)
@@ -1790,7 +1788,6 @@ HRESULT CMetasequoiaIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *p
 
 HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text)
 {
-    const std::wstring commitText = _ApplyCharacterWidthForCommit(text);
     // 组合里的预编辑不是要上屏的内容：先清空并结束组合，剩下的就是普通的文档写入。
     if (_pComposition != nullptr)
     {
@@ -1809,7 +1806,7 @@ HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfCont
     // 一次提交整段多行文本时，Chromium 系宿主（QQ、Electron 应用）会重排段落。逐行提交，
     // 每行都是一次普通的单行插入，行间换行用文档约定的 CRLF。
     HRESULT hr = S_OK;
-    for (const std::wstring &segment : MultilineCommitSegments(commitText))
+    for (const std::wstring &segment : MultilineCommitSegments(text))
     {
         hr = _WriteTextAtSelection(ec, pContext, segment);
         if (FAILED(hr))
@@ -1820,9 +1817,9 @@ HRESULT CMetasequoiaIME::_CommitMultilineCandidate(TfEditCookie ec, _In_ ITfCont
 
     if (SUCCEEDED(hr))
     {
-        MsimeStats::QueueStatisticsEvent(MsimeStats::ClassifyText(commitText.c_str(), commitText.size()));
+        MsimeStats::QueueStatisticsEvent(MsimeStats::ClassifyText(text.c_str(), text.size()));
         // 多行快捷短语按用户写好的原样上屏，不补空格；只记下它的结尾给下一次上屏判断左边。
-        _RememberChineseAsciiSpacingText(commitText);
+        _RememberChineseAsciiSpacingText(text);
     }
     else
     {
@@ -1892,11 +1889,6 @@ HRESULT CMetasequoiaIME::_SetCompositionTextAndSelection(TfEditCookie ec, _In_ I
                                                          _In_ CStringRange *pstrAddString)
 {
     _inlinePreview = InlinePreview::None;
-    const std::wstring commitText = _ApplyCharacterWidthForCommit(
-        std::wstring(pstrAddString->Get(), static_cast<size_t>(pstrAddString->GetLength())));
-    CStringRange convertedCommit;
-    convertedCommit.Set(commitText.c_str(), static_cast<LONG>(commitText.size()));
-    pstrAddString = &convertedCommit;
     if (_pComposition == nullptr)
     {
         return E_FAIL;
@@ -1936,8 +1928,10 @@ std::wstring CMetasequoiaIME::_ApplyCharacterWidthForCommit(const std::wstring &
 
 HRESULT CMetasequoiaIME::_ApplyCharacterWidthToComposition(TfEditCookie ec, _In_ ITfContext *pContext)
 {
-    if (!_pComposition || !pContext || !_pCompositionProcessorEngine || !_pThreadMgr ||
-        _pCompositionProcessorEngine->GetDoubleSingleByteMode(_pThreadMgr, _tfClientId) == FALSE)
+    // A voice preview is not keyboard text: its final commit must stay identical
+    // to what the preview showed, so never rewrite the composition for it.
+    if (_inlinePreview == InlinePreview::Voice || !_pComposition || !pContext || !_pCompositionProcessorEngine ||
+        !_pThreadMgr || _pCompositionProcessorEngine->GetDoubleSingleByteMode(_pThreadMgr, _tfClientId) == FALSE)
     {
         return S_OK;
     }

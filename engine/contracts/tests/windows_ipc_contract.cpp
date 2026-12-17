@@ -183,10 +183,13 @@ int main()
     CHECK(FanyImeReplyType::CompositionRestored == 14);
     CHECK(FanyImeReplyType::TrilingualCycle == 15);
     CHECK(FanyImeReplyType::CommitLongText == 16);
-    CHECK(FanyImeReplyType::MaxKnown == FanyImeReplyType::CommitLongText);
+    CHECK(FanyImeReplyType::NormalVerbatim == 17);
+    CHECK(FanyImeReplyType::MaxKnown == FanyImeReplyType::NormalVerbatim);
     CHECK(FanyImeProtocol::LongCommitText == (1u << 20));
+    CHECK(FanyImeProtocol::VerbatimCandidate == (1u << 21));
     CHECK(FanyImeLongCommitText::kBaseNormal == FanyImeReplyType::Normal);
     CHECK(FanyImeLongCommitText::kBaseCommitExactText == FanyImeReplyType::CommitExactText);
+    CHECK(FanyImeLongCommitText::kBaseNormalVerbatim == FanyImeReplyType::NormalVerbatim);
     CHECK(FanyImeReplyType::TransportUnavailable > FanyImeReplyType::MaxKnown);
 
     const auto cycleCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::TrilingualCycle;
@@ -715,6 +718,13 @@ int main()
         const auto only = Long::ParseFrame(single.data());
         CHECK(only.valid && only.first && only.last && only.chunk == L"abc");
         CHECK(only.baseType == Long::kBaseCommitExactText);
+        const auto verbatim = Long::Encode(L"abc", 6, Long::kBaseNormalVerbatim);
+        CHECK(verbatim.size() == 1);
+        std::array<wchar_t, Long::kPacketChars> verbatimSingle{};
+        std::copy(verbatim[0].begin(), verbatim[0].end(), verbatimSingle.begin());
+        const auto verbatimOnly = Long::ParseFrame(verbatimSingle.data());
+        CHECK(verbatimOnly.valid && verbatimOnly.first && verbatimOnly.last && verbatimOnly.chunk == L"abc");
+        CHECK(verbatimOnly.baseType == Long::kBaseNormalVerbatim);
 
         // Frames out of order, from another request or another text are protocol errors.
         auto frameAt = [&](std::size_t index) {

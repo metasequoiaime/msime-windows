@@ -152,10 +152,15 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
                 return hr;
             }
         }
-        else if (serverMsgType == Global::DataFromServerMsgType::Normal) // 只有正常情况下才会上屏
+        else if (serverMsgType == Global::DataFromServerMsgType::Normal ||
+                 serverMsgType == Global::DataFromServerMsgType::NormalVerbatim)
         {
-            std::wstring commitText = _ApplyCharacterWidthForCommit(serverCandidateString);
-            if (commitText.empty() && keystrokeBufLen > 0 && _IsComposing())
+            // NormalVerbatim is Normal candidate text the user authored verbatim
+            // (quick phrases): commit it without character-width conversion.
+            const bool verbatim = serverMsgType == Global::DataFromServerMsgType::NormalVerbatim;
+            std::wstring commitText =
+                verbatim ? serverCandidateString : _ApplyCharacterWidthForCommit(serverCandidateString);
+            if (!verbatim && commitText.empty() && keystrokeBufLen > 0 && _IsComposing())
             {
                 // The Server cleared its composition but named no text. Commit
                 // the local preedit so both sides end the composition with the

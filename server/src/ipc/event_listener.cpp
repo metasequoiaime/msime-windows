@@ -1069,8 +1069,9 @@ bool SendCurrentDataToClient(uint64_t client_id, uint64_t activation_epoch, uint
         Global::MsgTypeToTsf = Global::DataFromServerMsgType::OutofRange;
         msg_type = Global::MsgTypeToTsf;
     }
-    const bool commits_text =
-        msg_type == Global::DataFromServerMsgType::Normal || msg_type == Global::DataFromServerMsgType::CommitExactText;
+    const bool commits_text = msg_type == Global::DataFromServerMsgType::Normal ||
+                              msg_type == Global::DataFromServerMsgType::CommitExactText ||
+                              msg_type == Global::DataFromServerMsgType::NormalVerbatim;
     const bool long_commit =
         commits_text && FanyImeLongCommitText::NeedsLongCommit(::Global::candidate_ui.selected_text);
     if (long_commit && (!ClientNegotiatedLongCommitText(client_id) ||
@@ -1100,7 +1101,8 @@ bool SendCurrentDataToClient(uint64_t client_id, uint64_t activation_epoch, uint
     }
     if (sent &&
         (msg_type == Global::DataFromServerMsgType::Normal ||
-         msg_type == Global::DataFromServerMsgType::CommitExactText) &&
+         msg_type == Global::DataFromServerMsgType::CommitExactText ||
+         msg_type == Global::DataFromServerMsgType::NormalVerbatim) &&
         IsPipeActivationCurrent(client_id, activation_epoch))
     {
         ClearState();

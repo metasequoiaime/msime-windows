@@ -389,9 +389,15 @@ constexpr std::uint32_t TrilingualCycle = 15;
 // arrive back to back with the request id of the reply they make up. Only
 // clients negotiating FanyImeProtocol::LongCommitText may receive this reply.
 constexpr std::uint32_t CommitLongText = 16;
+// A Normal candidate reply whose candidate_string is user-authored verbatim
+// text (a quick phrase): commit it without character-width conversion. The
+// receiver still appends punctuation exactly where it would for Normal. Only
+// clients that negotiated FanyImeProtocol::VerbatimCandidate may receive this
+// reply.
+constexpr std::uint32_t NormalVerbatim = 17;
 // Highest opcode a live Server may send. Local-only sentinels are larger and
 // must never be accepted as a Server frame.
-constexpr std::uint32_t MaxKnown = CommitLongText;
+constexpr std::uint32_t MaxKnown = NormalVerbatim;
 // Local-only result. It is never sent over the pipe and must never be
 // interpreted as candidate text to commit.
 constexpr std::uint32_t TransportUnavailable = static_cast<std::uint32_t>(-1);

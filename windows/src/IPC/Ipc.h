@@ -159,8 +159,9 @@ struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithTimeout(uint64_t 
 // A reply as a commit consumer sees it. A text longer than one packet arrives as
 // a CommitLongText reply (engine/contracts/long_commit_text.h) that the read
 // path has already reassembled; this maps it back to the reply type it stands
-// for (Normal or CommitExactText) and its full text. Any other reply is its own
-// msg_type and candidate_string. Call it on the thread that read the reply.
+// for (Normal, CommitExactText or NormalVerbatim) and its full text. Any other
+// reply is its own msg_type and candidate_string. Call it on the thread that
+// read the reply.
 struct ServerReplyContent
 {
     UINT msgType;

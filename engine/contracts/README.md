@@ -128,3 +128,13 @@ its consumer one reply of the base type; any frame that does not continue the
 text in progress is a broken stream and takes the existing malformed-frame
 reset. A client without the bit gets `OutofRange` for such a selection, and the
 composition stays as it was.
+
+### Verbatim candidate text
+
+`VerbatimCandidate` (bit 21) is optional. The Server answers a committed quick
+phrase with reply `NormalVerbatim` (opcode 17): its `candidate_string` is the
+Normal candidate text, but the user wrote it and the client must commit it
+without character-width conversion. The client still appends punctuation where
+it would for `Normal`. Without the bit the Server keeps sending `Normal`, so an
+older client never receives an unknown opcode. Long verbatim texts keep the
+same reply type as their base type (`long_commit_text.h`).

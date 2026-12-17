@@ -56,6 +56,10 @@ constexpr std::uint32_t JapaneseUnitEditing = 1u << 19;
 // answered with OutofRange, because an older DLL treats an unknown reply type
 // as a transport fault.
 constexpr std::uint32_t LongCommitText = 1u << 20;
+// Optional: the client understands FanyImeReplyType::NormalVerbatim and keeps
+// user-authored candidate text (quick phrases) out of character-width
+// conversion. Without it the Server keeps sending Normal.
+constexpr std::uint32_t VerbatimCandidate = 1u << 21;
 constexpr bool IsJapaneseModeShortcut(std::uint32_t key, std::uint32_t modifiers)
 {
     return key == 'R' && (modifiers & 7u) == 3u;

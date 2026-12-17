@@ -1,6 +1,7 @@
 // Production write/cancel bodies run with an in-memory text store. No windows or installed TIP.
 #include "../src/Composition/InlinePreview.h"
 #include "../../engine/contracts/chinese_ascii_spacing.h"
+#include "../../engine/contracts/character_width.h"
 #include <windows.h>
 #include <msctf.h>
 #include <functional>
@@ -122,9 +123,11 @@ class CMetasequoiaIME
     HRESULT _AddCharAndFinalize(TfEditCookie, TestContext *, CStringRange *, bool = false);
     HRESULT _InsertTextToComposition(TfEditCookie, TestContext *, CStringRange *);
     HRESULT _SetCompositionTextAndSelection(TfEditCookie, TestContext *, CStringRange *);
+    // Voice preview and commit must not call this at all. Returning the
+    // converted text makes a regression show up in the value checks below.
     std::wstring _ApplyCharacterWidthForCommit(const std::wstring &text)
     {
-        return text;
+        return FanyImeCharacterWidth::ToFullWidth(text);
     }
     HRESULT _HandleUpdateVoiceComposition(TfEditCookie, TestContext *, const std::wstring &);
     HRESULT _HandleCommitVoiceComposition(TfEditCookie, TestContext *, const std::wstring &);
