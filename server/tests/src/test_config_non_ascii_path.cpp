@@ -1731,6 +1731,176 @@ TEST_CASE(chinese_ascii_spacing_default_round_trip_and_template)
     REQUIRE(!parsed["input"]["chinese_ascii_spacing_within_word"].value_or(true));
 }
 
+// 二三候选键：三组默认都关、可以同时开、往返落盘；发给 TSF 的载荷按方案算（全拼的单引号要另开，日语和注音一律关）；
+// 出厂模板必须带着这些键，否则升级合并会静默丢弃用户改过的值。
+TEST_CASE(second_third_candidate_keys_default_round_trip_payload_and_template)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = test::TempRoot() / (L"msime-二三候选键测试-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+        InitImeConfig();
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(!GetConfiguredSecondThirdShift());
+        REQUIRE(!GetConfiguredSecondThirdCtrl());
+        REQUIRE(!GetConfiguredQuanpinQuoteSelectsThird());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+
+        SeedTemplate(data_dir);
+        InitImeConfig();
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+
+        // 全拼：分号选第二，单引号仍是隔音符，另开开关后才选第三。
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"1");
+        REQUIRE(SetConfiguredQuanpinQuoteSelectsThird(true));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+
+        // 多选：三组同时开，载荷是各位之和；关掉其中一组只去掉那一组。
+        REQUIRE(SetConfiguredSecondThirdShift(true));
+        REQUIRE(SetConfiguredSecondThirdCtrl(true));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"?");
+        InitImeConfig();
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(GetConfiguredSecondThirdShift());
+        REQUIRE(GetConfiguredSecondThirdCtrl());
+        REQUIRE(GetConfiguredQuanpinQuoteSelectsThird());
+        const std::string saved = ReadText(data_dir / L"config.toml");
+        REQUIRE(saved.find("second_third_semicolon_quote = true") != std::string::npos);
+        REQUIRE(saved.find("second_third_shift = true") != std::string::npos);
+        REQUIRE(saved.find("second_third_ctrl = true") != std::string::npos);
+        REQUIRE(saved.find("quanpin_quote_selects_third = true") != std::string::npos);
+
+        REQUIRE(SetConfiguredQuanpinQuoteSelectsThird(false));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"=");
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(false));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"<");
+        REQUIRE(SetConfiguredSecondThirdShift(false));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"8");
+        REQUIRE(SetConfiguredSecondThirdShift(true));
+        REQUIRE(SetConfiguredSecondThirdCtrl(false));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"4");
+        REQUIRE(SetConfiguredSecondThirdShift(false));
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+
+        // 双拼、五笔的单引号不是隔音符，分号单引号两个都生效，也能和 Shift 一起开。
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nschema = \"shuangpin\"\nsecond_third_semicolon_quote = true\nsecond_third_shift = true\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"7");
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"wubi\"\nsecond_third_semicolon_quote = true\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+
+        // 注音有自己的选字表；日语模式有自己的候选键：都不发。
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nschema = \"zhuyin\"\nsecond_third_shift = true\nsecond_third_ctrl = true\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+        WriteText(data_dir / L"config.toml", "[input]\nmode = \"japanese\"\nschema = \"quanpin\"\n"
+                                             "second_third_semicolon_quote = true\nsecond_third_ctrl = true\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+    }
+
+    fs::remove_all(unique_root, ec);
+
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto parsed = toml::parse(installed);
+    REQUIRE(!parsed["input"]["second_third_semicolon_quote"].value_or(true));
+    REQUIRE(!parsed["input"]["second_third_shift"].value_or(true));
+    REQUIRE(!parsed["input"]["second_third_ctrl"].value_or(true));
+    REQUIRE(!parsed["input"]["quanpin_quote_selects_third"].value_or(true));
+}
+
+// 「; 与 '」与分号辅助码引导键互斥：只在分号真的是生效的引导键时才算冲突；后改的一方赢；手改配置两边都开时
+// 双拼下分号归引导键。
+TEST_CASE(second_third_semicolon_excludes_semicolon_helpcode_leader)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-二三候选分号互斥测试-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+        InitImeConfig();
+        // 双拼，末尾辅助码紧跟式（默认）：分号勾着末尾引导键但不生效，不算冲突，两边都留着。
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"shuangpin\"\n[helpcode]\nshuangpin_helpcode = true\n"
+                                             "shuangpin_helpcode_direct = true\n"
+                                             "shuangpin_helpcode_trigger_semicolon = true\n");
+        InitImeConfig();
+        REQUIRE(!IsConfiguredSemicolonHelpcodeLeaderInUse());
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
+        REQUIRE(GetConfiguredShuangpinHelpcodeTriggerSemicolon());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+
+        // 末尾辅助码切成引导键式，分号成了生效的引导键：「; 与 '」被取消。
+        REQUIRE(SetConfiguredShuangpinHelpcodeDirect(false));
+        REQUIRE(IsConfiguredSemicolonHelpcodeLeaderInUse());
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
+
+        // 反过来勾上「; 与 '」：撤下分号引导键，哪怕它是末尾唯一的引导键。
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
+        REQUIRE(!GetConfiguredShuangpinHelpcodeTriggerSemicolon());
+        REQUIRE(!IsConfiguredSemicolonHelpcodeLeaderInUse());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+        InitImeConfig();
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(!GetConfiguredShuangpinHelpcodeTriggerSemicolon());
+
+        // 把分号重新分给末尾引导键：又轮到「; 与 '」让位；反引号不受影响。
+        REQUIRE(SetConfiguredShuangpinHelpcodeTriggerBacktick(true));
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(SetConfiguredShuangpinHelpcodeTriggerSemicolon(true));
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
+
+        // 句中引导键式：分号分给句中一侧同样互斥，勾「; 与 '」只撤句中那一边。
+        REQUIRE(SetConfiguredShuangpinHelpcodeDirect(true));
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
+        REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeEnabled(true));
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeSemicolon(true));
+        REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
+        REQUIRE(!GetConfiguredShuangpinMidSentenceHelpcodeSemicolon());
+
+        // 手改配置两边都开：双拼下分号归引导键，单引号照旧；全拼不受双拼辅助码影响。
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nschema = \"shuangpin\"\nsecond_third_semicolon_quote = true\n[helpcode]\n"
+                  "shuangpin_helpcode = true\nshuangpin_helpcode_direct = false\n"
+                  "shuangpin_helpcode_trigger_semicolon = true\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"2");
+        WriteText(data_dir / L"config.toml",
+                  "[input]\nschema = \"wubi\"\nsecond_third_semicolon_quote = true\n[helpcode]\n"
+                  "shuangpin_helpcode = true\nshuangpin_helpcode_direct = false\n"
+                  "shuangpin_helpcode_trigger_semicolon = true\n");
+        InitImeConfig();
+        REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 // 顿号自定义：\ 和 / 默认都出顿号，至少留一个（setter 拒绝关掉最后一个，手改成两个都关时按默认读），
 // 往返落盘，出厂模板带着两个键。
 TEST_CASE(enumeration_comma_keys_default_and_keep_at_least_one)

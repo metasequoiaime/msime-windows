@@ -489,6 +489,10 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         {
             validFrame = FanyImeEnumerationComma::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
         }
+        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged)
+        {
+            validFrame = FanyImeCandidateSelectKeys::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
+        }
         if (validFrame && (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
                            buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitVoiceComposition))
         {
@@ -569,6 +573,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
@@ -823,6 +828,11 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged)
         {
             Global::ChineseAsciiSpacingEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged)
+        {
+            Global::CandidateSelectKeys.store(FanyImeCandidateSelectKeys::FlagsFromPayload(buf.data[0]),
+                                              std::memory_order_relaxed);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged)
         {

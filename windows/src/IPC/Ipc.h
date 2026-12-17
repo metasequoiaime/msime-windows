@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../../../engine/contracts/windows_ipc.h"
+#include "../../../engine/contracts/candidate_select_keys.h"
 #include "../../../engine/contracts/direct_helpcode.h"
 #include "../../../engine/contracts/enumeration_comma.h"
 #include "../../../engine/contracts/mid_sentence_helpcode.h"
@@ -365,6 +366,10 @@ inline std::atomic_bool DateTimeModeEnabled{false};
 inline std::atomic_bool DiscardSpellingOnBlurEnabled{false};
 // 中英文间加空格（ChineseAsciiSpacingChanged）。默认关：收到 Server 的值之前上屏文字原样写入。
 inline std::atomic_bool ChineseAsciiSpacingEnabled{false};
+// 二三候选键（CandidateSelectKeysChanged）此刻生效的键，FanyImeCandidateSelectKeys::kSemicolon 等的组合。Server
+// 已按方案 算好（日语、注音为 0，全拼没开单引号选词时不含 kQuote）。默认 0：收不到这个消息的旧 Server 下 ; ' 与左右
+// Shift / Ctrl 照旧。规则见 engine/contracts/candidate_select_keys.h。
+inline std::atomic<unsigned> CandidateSelectKeys{0};
 inline std::atomic_bool JapaneseInputModeEnabled{false};
 inline std::atomic_bool ZhuyinSchemeEnabled{false};
 inline std::atomic_bool ZhuyinCandidateListOpen{false};

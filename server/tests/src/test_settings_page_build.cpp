@@ -206,6 +206,100 @@ TEST_CASE(SettingsSkinPageSwitchesSkinFromTheCard)
     REQUIRE(!cards[0]->IsActive());
 }
 
+namespace
+{
+// Every label on the page that is laid out (shown) and contains `needle`.
+bool PageShowsText(SettingsWindowHarness &window, float height, const std::wstring &needle)
+{
+    for (float y = 0.0f; y < height; y += 3.0f)
+    {
+        for (float x : {120.0f, 300.0f, 500.0f})
+        {
+            auto *label = dynamic_cast<native_settings::Label *>(window.VisualAt(x, y));
+            if (label && label->GetText().find(needle) != std::wstring::npos)
+                return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> ConfigUpdatePaths(const std::vector<std::string> &sent)
+{
+    std::vector<std::string> paths;
+    for (const std::string &raw : sent)
+    {
+        const native_settings::Json message = native_settings::Json::parse(raw, nullptr, false);
+        if (message.is_object() && message.value("type", std::string()) == "configUpdate")
+            paths.push_back(message["data"].value("path", std::string()) + "=" + message["data"]["value"].dump());
+    }
+    return paths;
+}
+} // namespace
+
+// 「; 与 '」与分号辅助码引导键互斥：分号正当引导键时先说明勾选的后果；勾上后撤下分号引导键并提示撤下了什么，
+// 取消勾选后提示消失。
+TEST_CASE(InputPageSecondThirdSemicolonReleasesHelpcodeLeaderAndSaysSo)
+{
+    constexpr float kHeight = 14000.0f;
+    SettingsWindowHarness window(96.0f, {800.0f, kHeight});
+    NullHost host(window.Window());
+    std::vector<std::string> sent;
+    SettingsModel model([&sent](const std::string &message) { sent.push_back(message); });
+    PageContext context(model, host);
+    model.Receive(native_settings::Json{{"type", "configSnapshot"},
+                                        {"data",
+                                         {{"input", {{"schema", "shuangpin"}, {"second_third_semicolon_quote", false}}},
+                                          {"helpcode",
+                                           {{"shuangpin_helpcode", true},
+                                            {"shuangpin_helpcode_direct", false},
+                                            {"shuangpin_helpcode_trigger_backtick", false},
+                                            {"shuangpin_helpcode_trigger_semicolon", true},
+                                            {"shuangpin_helpcode_trigger_uppercase", false}}}}}}
+                      .dump());
+    window.SetRoot(native_settings::BuildInputPage(context));
+    REQUIRE(PageShowsText(window, kHeight, L"勾选「; 与 '」会把分号从引导键里撤下"));
+    REQUIRE(!PageShowsText(window, kHeight, L"已把分号从双拼辅助码的"));
+
+    // 找到「; 与 '」：逐个点没勾的复选框，直到写出它的路径（之前点到的别的项不影响这条规则）。
+    std::vector<native_settings::CheckOption *> checks;
+    for (float y = 0.0f; y < kHeight; y += 4.0f)
+    {
+        auto *check = dynamic_cast<native_settings::CheckOption *>(window.VisualAt(300.0f, y));
+        if (check && std::find(checks.begin(), checks.end(), check) == checks.end())
+            checks.push_back(check);
+    }
+    native_settings::CheckOption *semicolonQuote = nullptr;
+    for (native_settings::CheckOption *check : checks)
+    {
+        if (check->IsChecked())
+            continue;
+        sent.clear();
+        const msimeui::RectF bounds = check->GetBounds();
+        window.Click(bounds.x + bounds.width * 0.5f, bounds.y + bounds.height * 0.5f);
+        const std::vector<std::string> paths = ConfigUpdatePaths(sent);
+        if (!paths.empty() && paths.front() == "input.second_third_semicolon_quote=true")
+        {
+            semicolonQuote = check;
+            break;
+        }
+    }
+    REQUIRE(semicolonQuote != nullptr);
+    const std::vector<std::string> expected = {"input.second_third_semicolon_quote=true",
+                                               "helpcode.shuangpin_helpcode_trigger_semicolon=false"};
+    REQUIRE(ConfigUpdatePaths(sent) == expected);
+    REQUIRE(!model.GetBool("helpcode.shuangpin_helpcode_trigger_semicolon"));
+    REQUIRE(PageShowsText(window, kHeight, L"已把分号从双拼辅助码的末尾引导键里撤下"));
+    REQUIRE(PageShowsText(window, kHeight, L"末尾辅助码现在没有引导键"));
+    REQUIRE(!PageShowsText(window, kHeight, L"勾选「; 与 '」会把分号从引导键里撤下"));
+
+    // 取消勾选：提示消失；分号已不是引导键，也不再说明勾选的后果。
+    const msimeui::RectF bounds = semicolonQuote->GetBounds();
+    window.Click(bounds.x + bounds.width * 0.5f, bounds.y + bounds.height * 0.5f);
+    REQUIRE(!model.GetBool("input.second_third_semicolon_quote"));
+    REQUIRE(!PageShowsText(window, kHeight, L"已把分号从双拼辅助码的"));
+    REQUIRE(!PageShowsText(window, kHeight, L"勾选「; 与 '」会把分号从引导键里撤下"));
+}
+
 TEST_CASE(FloatingToolbarCheckboxesWriteTheirKeysInScreenOrder)
 {
     SettingsWindowHarness window(96.0f, {800.0f, 3000.0f});

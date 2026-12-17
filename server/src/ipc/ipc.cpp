@@ -2041,6 +2041,9 @@ void BroadcastConfiguredInputModeState(uint64_t excluded_input_mode_client_id)
                                            FormatVModeWorkerPayload());
     BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::DateTimeModeChanged,
                                            FormatDateTimeModeWorkerPayload());
+    // 生效的二三候选键随方案变（全拼的单引号、日语和注音为 0）。
+    BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged,
+                                           FormatCandidateSelectKeysWorkerPayload());
     BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::PagingCommaPeriodChanged,
                                            FormatPagingCommaPeriodWorkerPayload());
 }

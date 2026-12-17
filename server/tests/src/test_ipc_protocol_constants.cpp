@@ -82,7 +82,8 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::DateTimeModeChanged, 48u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged, 49u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged, 50u);
-    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 50u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged, 51u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 51u);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::FocusSessionReady >
             Global::DataFromServerMsgTypeToTsfWorkerThread::PagingCommaPeriodChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::PipeReady >
@@ -163,8 +164,10 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
             Global::DataFromServerMsgTypeToTsfWorkerThread::DateTimeModeChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged >
             Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged);
+    REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged >
+            Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown,
-               Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged);
+               Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged);
 }
 
 TEST_CASE(ipc_client_suspension_is_a_distinct_nonterminal_route_reset)

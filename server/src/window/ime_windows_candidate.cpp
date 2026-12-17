@@ -673,6 +673,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const std::wstring previous_v_mode = FormatVModeWorkerPayload();
             const std::wstring previous_date_time_mode = FormatDateTimeModeWorkerPayload();
             const std::wstring previous_chinese_ascii_spacing = FormatChineseAsciiSpacingWorkerPayload();
+            const std::wstring previous_candidate_select_keys = FormatCandidateSelectKeysWorkerPayload();
             const std::wstring previous_mid_sentence_helpcode_uppercase =
                 FormatMidSentenceHelpcodeUppercaseWorkerPayload();
             const std::wstring previous_end_helpcode_triggers = FormatEndHelpcodeTriggersWorkerPayload();
@@ -928,6 +929,12 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                     BroadcastToTsfWorkerThreadViaNamedpipe(
                         Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged,
                         FormatChineseAsciiSpacingWorkerPayload());
+                }
+                if (previous_candidate_select_keys != FormatCandidateSelectKeysWorkerPayload())
+                {
+                    BroadcastToTsfWorkerThreadViaNamedpipe(
+                        Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged,
+                        FormatCandidateSelectKeysWorkerPayload());
                 }
                 if (previous_mid_sentence_helpcode_uppercase != FormatMidSentenceHelpcodeUppercaseWorkerPayload())
                 {

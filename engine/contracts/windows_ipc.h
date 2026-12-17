@@ -190,6 +190,13 @@ constexpr std::uint32_t DirectHelpcodeEndTriggerRewrite = 0x00800000u;
 // only sets it after the Server turned the feature on and CompositionRestore was negotiated; the Server strips it
 // before any key-modifier policy runs.
 constexpr std::uint32_t PagingHelpcodeRewrite = 0x00400000u;
+// KeyEvent only: a second/third candidate key (FanyImeCandidateSelectKeys) the DLL classified as a number selection --
+// ';' or '\'' with the keycode and character as typed, or a bare left/right Shift or Ctrl release sent as VK_LSHIFT /
+// VK_RSHIFT / VK_LCONTROL / VK_RCONTROL. The Server rewrites it to the digit FanyImeCandidateSelectKeys::DigitForKey
+// names, with no character and no modifiers, before any other policy looks at the key, and answers like that digit.
+// The DLL only sets it after the Server sent CandidateSelectKeysChanged; the Server decides by the flag, not by its
+// configuration, so a setting changed while the key is queued cannot split the two sides.
+constexpr std::uint32_t CandidateSlotSelect = 0x00040000u;
 
 // The client will consume an exact text reply even with an empty romaji body.
 constexpr std::uint32_t JapaneseUnitEditKey = 0x00080000u;
@@ -577,7 +584,15 @@ constexpr std::uint32_t DiscardSpellingOnBlurChanged = 49;
 // only where the host exposes no text. Spacing inside one candidate stays on the Server. Older DLLs ignore the opcode
 // and commit text unchanged.
 constexpr std::uint32_t ChineseAsciiSpacingChanged = 50;
-constexpr std::uint32_t MaxKnown = ChineseAsciiSpacingChanged;
+// Which keys select the second and third candidate (input.second_third_semicolon_quote / _shift / _ctrl, any
+// combination). Payload one character, see FanyImeCandidateSelectKeys::PayloadFor: bit 1 ';', bit 2 '\'', bit 4
+// left/right Shift, bit 8 left/right Ctrl, OR'd together; "0" when all are off or the active scheme is Japanese or
+// Zhuyin. While a candidate page is up the DLL classifies
+// such a key as a number selection (after every encoding use of ';' / '\''), sends it with
+// FanyImePipeFlags::CandidateSlotSelect and applies the reply like a digit's. Older DLLs ignore the opcode and keep the
+// keys as punctuation, separator and language toggle.
+constexpr std::uint32_t CandidateSelectKeysChanged = 51;
+constexpr std::uint32_t MaxKnown = CandidateSelectKeysChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;
