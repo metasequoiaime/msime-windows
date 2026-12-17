@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input_session.h"
+#include "model_path_cache.h"
 #include "engine/common/helpcode_utils.h"
 #include "engine/core/input_session.h"
 
@@ -99,4 +100,6 @@ class EngineInputSession : public IInputSession
     metasequoia::InputSession session_;
     std::string helpcode_schema_;
     HelpcodeUtils::SharedKeymap helpcode_keymap_;
+    // 模型路径解析结果，models 子树没有名字变化时逐键复用（见 model_path_cache.h）。
+    ModelPathCache model_paths_;
 };

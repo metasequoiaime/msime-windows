@@ -294,6 +294,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_toolbar.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_write.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/engine_input_session.cpp"
+    "${CMAKE_SOURCE_DIR}/src/session/model_path_cache.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/session_factory.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/common_utils.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/hanzi_pinyin.cpp"
