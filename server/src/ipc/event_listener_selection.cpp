@@ -420,6 +420,11 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                 GetConfiguredChineseAsciiSpacing() && FanyImeIpc::SchemeAllowsChineseAsciiSpacing(curWordItem.scheme),
                 FirstSpellingOfText);
             Global::candidate_ui.selected_text = string_to_wstring(committed_text);
+            if (curWordItem.source == CandidateSource::QuickPhrase && ClientNegotiatedVerbatimCandidate(client_id))
+            {
+                // 快捷短语是用户写好的原样文本，通知 TSF 不要做全半角转换。
+                Global::MsgTypeToTsf = Global::DataFromServerMsgType::NormalVerbatim;
+            }
             // 英文候选模式：空格、数字键、鼠标上屏的英文词后面补一个空格，接着就能打下一个词。
             // 回车（原文上屏）和标点（带标点上屏）不经过这里，不受影响。
             if (g_english_input_mode && GetConfiguredEnglishCommitWithSpace() &&

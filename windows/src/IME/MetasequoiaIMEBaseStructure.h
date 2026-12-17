@@ -116,7 +116,12 @@ enum KEYSTROKE_FUNCTION
     // function above.
     FUNCTION_MOVE_HOME,
     FUNCTION_MOVE_END,
-    FUNCTION_INSERT_VOICE_TEXT
+    FUNCTION_INSERT_VOICE_TEXT,
+
+    // Punctuation commit whose prefetchedText is a verbatim (quick phrase)
+    // candidate. The key's punctuation is still appended, but the candidate
+    // text must not follow the character-width switch.
+    FUNCTION_PUNCTUATION_VERBATIM
 };
 
 //---------------------------------------------------------------------

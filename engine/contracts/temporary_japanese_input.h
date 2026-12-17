@@ -108,9 +108,12 @@ constexpr wchar_t JapaneseMark(std::uint32_t ch)
         return L'』';
     case L'/':
         return L'・';
+    case L'~':
+        return L'〜';
     case L'『':
     case L'』':
     case L'・':
+    case L'〜':
     case L'（':
     case L'）':
     case L'；':

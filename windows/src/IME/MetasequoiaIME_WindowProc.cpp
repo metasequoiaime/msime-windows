@@ -911,11 +911,18 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             if (SUCCEEDED(pDocMgrFocus->GetTop(&pContext)) && pContext)
             {
                 // The Japanese function keys carry the entire conversion, including any
-                // selected prefix. Insert it verbatim without punctuation processing.
+                // selected prefix. Insert it without punctuation processing; unfinished
+                // romaji kept as ASCII still follows the character-width switch.
                 const bool scriptCommit =
                     FanyImeTemporaryJapanese::IsScriptKey(code) && !request.prefetchedText.empty();
-                const bool useDirectPunctuationSession =
-                    !scriptCommit && pIME->_candidateMode == CANDIDATE_NONE && !pIME->_IsComposing();
+                if (scriptCommit)
+                {
+                    request.prefetchedText = pIME->_ApplyCharacterWidthForCommit(request.prefetchedText);
+                }
+                const bool prefetchedVerbatim = request.keystrokeFunction == FUNCTION_PUNCTUATION_VERBATIM;
+                const bool useDirectPunctuationSession = !scriptCommit && !prefetchedVerbatim &&
+                                                         pIME->_candidateMode == CANDIDATE_NONE &&
+                                                         !pIME->_IsComposing();
                 if (useDirectPunctuationSession)
                 {
                     pIME->_RequestDirectPunctuationEditSession(pContext, code, wch, request.requestId,
@@ -928,7 +935,9 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 {
                     _KEYSTROKE_STATE KeystrokeState;
                     KeystrokeState.Category = CATEGORY_COMPOSING;
-                    KeystrokeState.Function = scriptCommit ? FUNCTION_INSERT_TEXT : FUNCTION_PUNCTUATION;
+                    KeystrokeState.Function =
+                        scriptCommit ? FUNCTION_INSERT_TEXT
+                                     : (prefetchedVerbatim ? FUNCTION_PUNCTUATION_VERBATIM : FUNCTION_PUNCTUATION);
                     // No prefetched text and a highlighted candidate is exactly
                     // the condition under which the session reads the commit
                     // reply itself, so this is also the only case where it can
@@ -1133,11 +1142,21 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId, std::move(reply.text),
                                        request.focusToken, request.compositionEpoch, request.deferredReplayToken);
         }
-        else if (reply.msgType == Global::DataFromServerMsgType::Normal)
+        else if (reply.msgType == Global::DataFromServerMsgType::Normal ||
+                 reply.msgType == Global::DataFromServerMsgType::NormalVerbatim)
         {
             if (wch == 0)
             {
                 pIME->_CompleteDeferredKeyReplay(request.deferredReplayToken);
+                break;
+            }
+            if (reply.msgType == Global::DataFromServerMsgType::NormalVerbatim)
+            {
+                // Pass the candidate alone: the punctuation handler appends this
+                // key's punctuation and keeps the candidate width untouched.
+                pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId,
+                                           std::move(reply.text), request.focusToken, request.compositionEpoch,
+                                           request.deferredReplayToken, FUNCTION_PUNCTUATION_VERBATIM);
                 break;
             }
             std::wstring commitText = std::move(reply.text);

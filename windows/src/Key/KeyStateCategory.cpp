@@ -161,6 +161,9 @@ HRESULT CKeyStateCategory::KeyStateHandler(KEYSTROKE_FUNCTION function, KeyHandl
 
     case FUNCTION_PUNCTUATION:
         return HandleKeyPunctuation(dto);
+    case FUNCTION_PUNCTUATION_VERBATIM:
+        return _pTextService->_HandleCompositionPunctuation(dto.ec, dto.pContext, dto.code, dto.wch, dto.requestId,
+                                                            dto.prefetchedText, /*prefetchedVerbatim=*/true);
 
     case FUNCTION_APPLY_COMPOSITION_RESTORE:
         return _pTextService->_HandleApplyCompositionRestore(dto.ec, dto.pContext, dto.prefetchedText);

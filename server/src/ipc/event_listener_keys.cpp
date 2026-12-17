@@ -984,7 +984,7 @@ void HandleTranslationCommitKey(uint64_t client_id, uint64_t activation_epoch, u
     {
         Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
         ui.selected_text = string_to_wstring(CandidateTextForOutput(senses.front()));
-        // Normal/CommitExactText 的回复由 SendCurrentDataToClient 负责收尾（ClearState）。
+        // Normal/CommitExactText/NormalVerbatim 的回复由 SendCurrentDataToClient 负责收尾（ClearState）。
         SendCurrentDataToClient(client_id, activation_epoch, request_id);
         return;
     }
@@ -1467,10 +1467,12 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             GetActiveInputMode() == "japanese", g_key_temporary_japanese_policy, previous_raw.data(),
             previous_raw.size(), Global::Keycode, Global::Wch, Global::ModifiersDown);
     Global::ModifiersDown &= ~FanyImePipeFlags::JapaneseMarkRequest;
-    // The requester's punctuation compartment (bit 0 of its StatusSnapshot). Japanese
-    // marks follow the same half-width/full-width switch as Chinese punctuation.
+    // The requester's punctuation compartment (bit 0 of its StatusSnapshot). With
+    // Chinese punctuation off, Japanese marks stay ASCII as in Chinese mode.
+    // Character width is applied by the TSF when it commits the text, after the
+    // Japanese-specific marks above have already resolved to their fixed glyphs.
     const int requester_status = RecallClientStatusSnapshot(client_id);
-    const bool halfwidth_punctuation = requester_status >= 0 && (requester_status & 1) == 0;
+    const bool ascii_punctuation = requester_status >= 0 && (requester_status & 1) == 0;
     const bool sensitive_field = (Global::ModifiersDown & FanyImePipeFlags::SensitiveField) != 0;
     Global::ModifiersDown &= ~FanyImePipeFlags::SensitiveField;
     NoteAiContextKeySource(client_id, activation_epoch, sensitive_field);
@@ -1635,7 +1637,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     if (standalone_mark)
     {
         Global::candidate_ui.selected_text.assign(
-            1, halfwidth_punctuation ? Global::Wch : FanyImeTemporaryJapanese::JapaneseMark(Global::Wch));
+            1, ascii_punctuation ? Global::Wch : FanyImeTemporaryJapanese::JapaneseMark(Global::Wch));
         Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
         SendCurrentDataToClient(client_id, activation_epoch, request_id);
         return;
@@ -1656,8 +1658,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             return;
         }
         WCHAR punctuation = FanyImeTemporaryJapanese::CandidatePunctuation(Global::Keycode, Global::Wch);
-        // Half-width punctuation keeps the typed ASCII character, as in Chinese mode.
-        if (punctuation && halfwidth_punctuation && Global::Wch >= 0x21 && Global::Wch <= 0x7e)
+        // ASCII punctuation keeps the typed character, as in Chinese mode.
+        if (punctuation && ascii_punctuation && Global::Wch >= 0x21 && Global::Wch <= 0x7e)
             punctuation = Global::Wch;
         if (g_route_japanese_candidate_key && punctuation && !JapaneseKeyTurnsPage(Global::Keycode))
         {
@@ -2173,6 +2175,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             // 挡住（用户决策 3）。
             int committed_index_in_page = -2;
             WordItem committed_item;
+            bool committed_verbatim = false;
             if (highlighted_resolved && metasequoia::local_modes::is_date_time_menu_item(highlighted_item))
             {
                 // 「📅日期」入口不是要上屏的字：高亮停在它上面时，标点带出本页首个候选。
@@ -2181,12 +2184,14 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                 if (ResolveCandidateItem(1, committed_item))
                 {
                     committed_index_in_page = 0;
+                    committed_verbatim = committed_item.source == CandidateSource::QuickPhrase;
                 }
             }
             else if (highlighted_resolved)
             {
                 committed_index_in_page = ui.selected_index_in_page;
                 committed_item = highlighted_item;
+                committed_verbatim = highlighted_item.source == CandidateSource::QuickPhrase;
                 if (word_character_direction != 0)
                 {
                     const auto edge = word_character_direction < 0 ? FanyImeIpc::HanCharacterEdge::First
@@ -2196,8 +2201,14 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                     {
                         Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
                         ui.selected_text = string_to_wstring(*character);
+                        committed_verbatim = false;
                     }
                 }
+            }
+            if (committed_verbatim && ClientNegotiatedVerbatimCandidate(client_id))
+            {
+                // 标点带走的高亮候选是快捷短语时，短语正文保持原样，只转换补上的标点。
+                Global::MsgTypeToTsf = Global::DataFromServerMsgType::NormalVerbatim;
             }
             if (committed_index_in_page >= 0 && !g_english_input_mode &&
                 committed_item.scheme != SchemeType::JapaneseRomaji &&

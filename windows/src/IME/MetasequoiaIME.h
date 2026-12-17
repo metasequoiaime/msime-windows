@@ -339,7 +339,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // plain arrow move and the Server-driven unit jump.
     HRESULT _SetCompositionCaretSelection(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleCompositionPunctuation(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch,
-                                          uint64_t requestId, const std::wstring &prefetchedText);
+                                          uint64_t requestId, const std::wstring &prefetchedText,
+                                          bool prefetchedVerbatim = false);
     // Character immediately before the caret / composition start (0 if unavailable).
     WCHAR _GetPrecedingDocumentChar(TfEditCookie ec, _In_ ITfContext *pContext);
     // The characters immediately before the caret / composition start, oldest
@@ -752,6 +753,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _InsertTextToComposition(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString);
     HRESULT _SetCompositionTextAndSelection(TfEditCookie ec, _In_ ITfContext *pContext,
                                             _In_ CStringRange *pstrAddString);
+    std::wstring _ApplyCharacterWidthForCommit(const std::wstring &text);
+    HRESULT _ApplyCharacterWidthToComposition(TfEditCookie ec, _In_ ITfContext *pContext);
 
     BOOL _FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_ ITfRange *pSelection,
                              _Outptr_result_maybenull_ ITfRange **ppRange);

@@ -820,7 +820,8 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
                    FanyImeProtocol::JapaneseStandaloneMarks | FanyImeProtocol::JapaneseModeShortcut |
                    FanyImeProtocol::ReverseTemporaryInput | FanyImeProtocol::TemporaryJapaneseLongVowel |
                    FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
-                   FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText);
+                   FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
+                   FanyImeProtocol::VerbatimCandidate);
     std::lock_guard lock(g_pipe_clients_mutex);
     auto it = g_pipe_clients.find(hello.client_id);
     if (it == g_pipe_clients.end() || registration_id == 0 || it->second.main_registration_id != registration_id)
@@ -949,6 +950,14 @@ bool ClientNegotiatedLongCommitText(uint64_t client_id)
     const auto it = g_pipe_clients.find(client_id);
     return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
            (it->second.protocol.capabilities & FanyImeProtocol::LongCommitText) != 0;
+}
+
+bool ClientNegotiatedVerbatimCandidate(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::VerbatimCandidate) != 0;
 }
 
 bool ClientNegotiatedVoiceInsertReceipt(uint64_t client_id)

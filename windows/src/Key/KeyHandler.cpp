@@ -19,6 +19,7 @@
 #include "FanyDefines.h"
 #include "../../../engine/contracts/preedit_caret_map.h"
 #include "../../../engine/contracts/romaji_preedit.h"
+#include "../../../engine/contracts/character_width.h"
 #include "../../../engine/contracts/zhuyin_key_policy.h"
 
 namespace
@@ -267,6 +268,7 @@ HRESULT CMetasequoiaIME::_HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *
     {
         // Keyboard OPENCLOSE is still open here when Shift deferred the close.
         // Finalize in place; closing first makes CUAS/Win32 EDIT double-insert.
+        commitString = _ApplyCharacterWidthForCommit(commitString);
         CStringRange commitStringRange;
         commitStringRange.Set(commitString.c_str(), commitString.length());
         const HRESULT hr = _AddCharAndFinalize(ec, pContext, &commitStringRange);
@@ -333,6 +335,7 @@ HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext 
     // Closing it before the commit can make Win32 EDIT/CUAS commit twice.
     if (!commitText.empty())
     {
+        commitText = _ApplyCharacterWidthForCommit(commitText);
         CStringRange commitString;
         commitString.Set(commitText.c_str(), commitText.length());
         // A refused composition write must never fall back to the current
@@ -387,6 +390,7 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
     {
         return E_INVALIDARG;
     }
+    commitText = _ApplyCharacterWidthForCommit(commitText);
 
     CCompositionProcessorEngine *pCompositionProcessorEngine = _pCompositionProcessorEngine;
     const std::wstring buffer =
@@ -444,8 +448,9 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
     {
         // The host refused the nested composition start: keep the letters as direct text rather
         // than dropping input the user typed.
+        const std::wstring remainderText = _ApplyCharacterWidthForCommit(remainder);
         CStringRange remainderRange;
-        remainderRange.Set(remainder.c_str(), remainder.length());
+        remainderRange.Set(remainderText.c_str(), remainderText.length());
         return _AddCharAndFinalize(ec, pContext, &remainderRange);
     }
     pCompositionProcessorEngine->PurgeVirtualKey();
@@ -993,12 +998,13 @@ HRESULT CMetasequoiaIME::_HandleCompositionFinalize(TfEditCookie ec, _In_ ITfCon
 
         candidateLen = _pCandidateListUIPresenter->_GetSelectedCandidateString(&pCandidateString);
 
-        CStringRange candidateString;
-        candidateString.Set(pCandidateString, candidateLen);
-
         if (candidateLen)
         {
             // Finalize character
+            const std::wstring candidateText =
+                _ApplyCharacterWidthForCommit(std::wstring(pCandidateString, candidateLen));
+            CStringRange candidateString;
+            candidateString.Set(candidateText.c_str(), static_cast<LONG>(candidateText.size()));
             hr = _AddCharAndFinalize(ec, pContext, &candidateString);
             if (FAILED(hr))
             {
@@ -1010,6 +1016,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionFinalize(TfEditCookie ec, _In_ ITfCon
     // the text store. _HandleCancel below owns the exact write cookie and
     // terminates it synchronously; requesting a nested edit session here can
     // legitimately fail with TF_E_SYNCHRONOUS and is redundant.
+    (void)_ApplyCharacterWidthToComposition(ec, pContext);
 
     _HandleCancel(ec, pContext);
 
@@ -1659,7 +1666,8 @@ HRESULT CMetasequoiaIME::_HandleCompositionArrowKeySegment(TfEditCookie ec, _In_
 //----------------------------------------------------------------------------
 
 HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch,
-                                                       uint64_t requestId, const std::wstring &prefetchedText)
+                                                       uint64_t requestId, const std::wstring &prefetchedText,
+                                                       bool prefetchedVerbatim)
 {
     HRESULT hr = S_OK;
 
@@ -1670,13 +1678,36 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
     pCompositionProcessorEngine = _pCompositionProcessorEngine;
 
     std::wstring pendingPunctuationCommitText = prefetchedText;
-    const bool hasPendingPunctuationCommitText = !pendingPunctuationCommitText.empty();
+    const bool hasPrefetchedPunctuationText = !pendingPunctuationCommitText.empty();
+    const bool hasPendingPunctuationCommitText = hasPrefetchedPunctuationText && !prefetchedVerbatim;
     std::wstring punctuationStr;
+    std::wstring verbatimCandidateText;
     if (hasPendingPunctuationCommitText)
     {
         // Prefetch already contains the fully resolved commit text (candidate
         // plus punctuation, or a pure punctuation string resolved upstream).
         punctuationStr = std::move(pendingPunctuationCommitText);
+    }
+    else if (prefetchedVerbatim && hasPrefetchedPunctuationText)
+    {
+        // WM_AsyncServerCandidateKey forwards a quick-phrase candidate from a
+        // NormalVerbatim reply. Resolve the key's punctuation the same way its
+        // Normal branch did, but keep the candidate text verbatim.
+        std::wstring candidate = std::move(pendingPunctuationCommitText);
+        verbatimCandidateText = candidate;
+        if (code == VK_DECIMAL)
+        {
+            punctuationStr = candidate + L".";
+        }
+        else if (pCompositionProcessorEngine)
+        {
+            const WCHAR preceding = candidate.empty() ? 0 : candidate.back();
+            punctuationStr = candidate + _ResolveSmartPunctuation(wch, preceding);
+        }
+        else
+        {
+            punctuationStr = std::move(candidate);
+        }
     }
     else if (code == VK_DECIMAL)
     {
@@ -1685,7 +1716,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
         punctuationStr = L".";
     }
 
-    if (!hasPendingPunctuationCommitText && _candidateMode != CANDIDATE_NONE && _pCandidateListUIPresenter)
+    if (!hasPrefetchedPunctuationText && _candidateMode != CANDIDATE_NONE && _pCandidateListUIPresenter)
     {
         //
         // 请求当前高亮候选词；服务端也可能返回以词定字的精确提交文本。
@@ -1723,7 +1754,8 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
             {
                 punctuationStr = std::move(reply.text);
             }
-            else if (reply.msgType != Global::DataFromServerMsgType::Normal)
+            else if (reply.msgType != Global::DataFromServerMsgType::Normal &&
+                     reply.msgType != Global::DataFromServerMsgType::NormalVerbatim)
             {
                 // The Server already updated the authoritative candidate state.
                 // Consuming the response is sufficient; advancing the TSF-side
@@ -1758,11 +1790,15 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
                     const std::wstring resolved = _ResolveSmartPunctuation(wch, preceding);
                     punctuationStr = candidate + (resolved.empty() ? std::wstring(1, wch) : resolved);
                 }
+                if (reply.msgType == Global::DataFromServerMsgType::NormalVerbatim)
+                {
+                    verbatimCandidateText = candidate;
+                }
             }
         }
     }
 
-    if (!hasPendingPunctuationCommitText && punctuationStr.empty() && code != VK_DECIMAL)
+    if (!hasPrefetchedPunctuationText && punctuationStr.empty() && code != VK_DECIMAL)
     {
         // Pure punctuation (no candidate prefix): choose ASCII vs Chinese from
         // the character immediately before the caret / composition.
@@ -1828,9 +1864,24 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
 
     // The create-word selection sits inside the range this replaces but is not
     // part of punctuationStr, so it has to be carried in by hand.
-    const std::wstring punctuationCommitText =
-        hasActiveComposition ? BuildPunctuationCommitText(GlobalIme::word_for_creating_word, punctuationStr)
-                             : punctuationStr;
+    std::wstring punctuationCommitText;
+    if (!verbatimCandidateText.empty())
+    {
+        // Quick phrases are user-authored verbatim text and keep their ASCII
+        // width. Only the create-word prefix and the appended punctuation are
+        // part of the current keyboard commit and follow the width switch.
+        const std::wstring punctuationSuffix = punctuationStr.substr(verbatimCandidateText.size());
+        const std::wstring creatingWordPrefix =
+            hasActiveComposition ? GlobalIme::word_for_creating_word : std::wstring{};
+        punctuationCommitText = _ApplyCharacterWidthForCommit(creatingWordPrefix) + verbatimCandidateText +
+                                _ApplyCharacterWidthForCommit(punctuationSuffix);
+    }
+    else
+    {
+        punctuationCommitText = _ApplyCharacterWidthForCommit(
+            hasActiveComposition ? BuildPunctuationCommitText(GlobalIme::word_for_creating_word, punctuationStr)
+                                 : punctuationStr);
+    }
     GlobalIme::word_for_creating_word.clear();
     GlobalIme::pending_create_word_preedit.clear();
 
@@ -1906,7 +1957,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionDoubleSingleByte(TfEditCookie ec, _In
 {
     HRESULT hr = S_OK;
 
-    WCHAR fullWidth = Global::FullWidthCharTable[wch - 0x20];
+    const WCHAR fullWidth = FanyImeCharacterWidth::FullWidth(wch);
 
     CStringRange fullWidthString;
     fullWidthString.Set(&fullWidth, 1);

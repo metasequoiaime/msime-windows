@@ -20,8 +20,8 @@
 //   flags, generation, base type, chunk..., NUL
 // flags marks the first and last frame, generation is a non-zero value shared
 // by all frames of one text, and base type is the reply type the assembled text
-// stands for (Normal or CommitExactText). The cap keeps a whole text below the
-// ToTsf pipe buffer, so the burst never needs flow control.
+// stands for (Normal, CommitExactText or NormalVerbatim). The cap keeps a whole
+// text below the ToTsf pipe buffer, so the burst never needs flow control.
 namespace FanyImeLongCommitText
 {
 constexpr wchar_t kFlagFirst = 0x1;
@@ -38,15 +38,16 @@ constexpr std::size_t kMaxTextChars = kMaxQuickPhraseChars + 256;
 // Upper bound on frames per text; the ToTsf pipe buffer holds well over this.
 constexpr std::size_t kMaxFrames = (kMaxTextChars + kMaxChunkChars - 1) / kMaxChunkChars;
 
-// Reply types a long text may stand for. These are FanyImeReplyType::Normal and
-// FanyImeReplyType::CommitExactText; repeated here as plain values so this
+// Reply types a long text may stand for. These are FanyImeReplyType::Normal,
+// CommitExactText and NormalVerbatim; repeated here as plain values so this
 // header does not depend on windows_ipc.h.
 constexpr std::uint32_t kBaseNormal = 0;
 constexpr std::uint32_t kBaseCommitExactText = 10;
+constexpr std::uint32_t kBaseNormalVerbatim = 17;
 
 inline bool IsBaseType(std::uint32_t type)
 {
-    return type == kBaseNormal || type == kBaseCommitExactText;
+    return type == kBaseNormal || type == kBaseCommitExactText || type == kBaseNormalVerbatim;
 }
 
 // True when text has to travel as a long commit instead of a single reply.

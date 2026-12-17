@@ -12,6 +12,7 @@
 #include "Ipc.h"
 #include "char_classify.h"
 #include "stats_collector.h"
+#include "../../../engine/contracts/character_width.h"
 
 namespace
 {
@@ -1232,8 +1233,9 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ IT
     const bool smartEnabled = Global::SmartPunctuationEnabled.load(std::memory_order_relaxed);
     if (function == FUNCTION_SMART_PUNCTUATION_CONVERT)
     {
+        const std::wstring plainSpace = _ApplyCharacterWidthForCommit(L" ");
         CStringRange spaceString;
-        spaceString.Set(L" ", 1);
+        spaceString.Set(plainSpace.c_str(), static_cast<LONG>(plainSpace.size()));
         const auto insertPlainSpace = [&]() -> HRESULT { return _AddCharAndFinalize(ec, pContext, &spaceString); };
 
         if (!smartEnabled || state.kind != SmartPunctuationAction::Kind::ChineseCommitted || state.chineseLeft == 0)
@@ -1317,6 +1319,7 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ IT
         {
             return E_FAIL;
         }
+        chinese = _ApplyCharacterWidthForCommit(chinese);
         CStringRange chineseString;
         chineseString.Set(chinese.c_str(), chinese.length());
         const HRESULT insertHr = _AddCharAndFinalize(ec, pContext, &chineseString);
@@ -1385,6 +1388,7 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationFallback(TfEditCookie ec, _In_ 
         return E_FAIL;
     }
 
+    fallback = _ApplyCharacterWidthForCommit(fallback);
     CStringRange fallbackString;
     fallbackString.Set(fallback.c_str(), fallback.length());
     const HRESULT hr = _AddCharAndFinalize(ec, pContext, &fallbackString);
@@ -1910,6 +1914,60 @@ HRESULT CMetasequoiaIME::_SetCompositionTextAndSelection(TfEditCookie ec, _In_ I
 
     pRangeComposition->Release();
     return hr;
+}
+
+std::wstring CMetasequoiaIME::_ApplyCharacterWidthForCommit(const std::wstring &text)
+{
+    if (!_pCompositionProcessorEngine || !_pThreadMgr ||
+        _pCompositionProcessorEngine->GetDoubleSingleByteMode(_pThreadMgr, _tfClientId) == FALSE)
+    {
+        return text;
+    }
+    return FanyImeCharacterWidth::ToFullWidth(text);
+}
+
+HRESULT CMetasequoiaIME::_ApplyCharacterWidthToComposition(TfEditCookie ec, _In_ ITfContext *pContext)
+{
+    // A voice preview is not keyboard text: its final commit must stay identical
+    // to what the preview showed, so never rewrite the composition for it.
+    if (_inlinePreview == InlinePreview::Voice || !_pComposition || !pContext || !_pCompositionProcessorEngine ||
+        !_pThreadMgr || _pCompositionProcessorEngine->GetDoubleSingleByteMode(_pThreadMgr, _tfClientId) == FALSE)
+    {
+        return S_OK;
+    }
+
+    ITfRange *pRangeComposition = nullptr;
+    if (FAILED(_pComposition->GetRange(&pRangeComposition)) || pRangeComposition == nullptr)
+    {
+        return S_OK;
+    }
+
+    // The raw spelling is capped far below this; if a host-produced range is
+    // larger, skip rather than write back a truncated composition.
+    constexpr ULONG kMaxCompositionUnits = 4096;
+    std::wstring text(kMaxCompositionUnits + 1, L'\0');
+    ULONG fetched = 0;
+    const HRESULT readResult =
+        SafeRangeGetText(pRangeComposition, ec, 0, text.data(), static_cast<ULONG>(text.size()), &fetched);
+    if (FAILED(readResult) || fetched == 0 || fetched > kMaxCompositionUnits)
+    {
+        pRangeComposition->Release();
+        return S_OK;
+    }
+    text.resize(fetched);
+
+    const std::wstring converted = FanyImeCharacterWidth::ToFullWidth(text);
+    if (converted == text)
+    {
+        pRangeComposition->Release();
+        return S_OK;
+    }
+
+    CStringRange convertedRange;
+    convertedRange.Set(converted.c_str(), static_cast<LONG>(converted.size()));
+    const HRESULT result = _SetCompositionTextAndSelection(ec, pContext, &convertedRange);
+    pRangeComposition->Release();
+    return result;
 }
 
 //+---------------------------------------------------------------------------
