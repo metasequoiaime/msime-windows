@@ -1,7 +1,8 @@
 // 逐键延迟基准：用真实词库和一份配置，按句子逐个字母敲进 EngineInputSession，量每一键
 // handle_key（含候选重算）的耗时，报告 p50 / p95 / p99 / max，并按输入长度分桶。
 //
-// 用法：MetasequoiaImeServerTests.exe --benchmark-keystroke [--rounds N] [--scheme shuangpin|quanpin]
+// 用法：MetasequoiaImeServerTests.exe --benchmark-keystroke [--rounds N] [--aux]
+// 方案按配置；--aux 给双拼再加一组音节后插了辅码字母的输入，用来压直接辅助码解析器。
 // 数据根目录与配置照常由 METASEQUOIA_IME_DATA_DIR / METASEQUOIA_IME_CONFIG_DIR 决定；
 // 基准会改写 msime.db 的 WAL 状态，不要直接指向正在使用的安装目录，先拷一份。
 #include "config/ime_config.h"
@@ -85,9 +86,13 @@ std::optional<std::string> EncodeShuangpin(const ShuangpinProfile &profile, cons
     return std::nullopt;
 }
 
-std::optional<std::string> EncodeSentence(const std::string &sentence, bool shuangpin, const ShuangpinProfile &profile)
+// aux_seed 非零时在双拼音节后按确定的伪随机序列插 0–2 个字母，模拟直接辅助码（字母不一定是对的
+// 辅码，正好把解析器的各种切法都走一遍）。
+std::optional<std::string> EncodeSentence(const std::string &sentence, bool shuangpin, const ShuangpinProfile &profile,
+                                          unsigned aux_seed = 0)
 {
     std::string keys;
+    unsigned state = aux_seed;
     for (const auto &syllable : SplitSyllables(sentence))
     {
         if (!shuangpin)
@@ -99,6 +104,15 @@ std::optional<std::string> EncodeSentence(const std::string &sentence, bool shua
         if (!code)
             return std::nullopt;
         keys += *code;
+        if (aux_seed == 0)
+            continue;
+        state = state * 1103515245u + 12345u;
+        const unsigned count = (state >> 16) % 4 == 0 ? 2 : (state >> 16) % 4 == 1 ? 1 : 0;
+        for (unsigned k = 0; k < count; ++k)
+        {
+            state = state * 1103515245u + 12345u;
+            keys.push_back(static_cast<char>('a' + (state >> 16) % 26));
+        }
     }
     return keys;
 }
@@ -157,6 +171,19 @@ int RunKeystrokeBenchmark(int argc, char **argv)
             inputs.push_back(*keys);
         else
             std::printf("skip (cannot encode): %s\n", sentence);
+    }
+    // 带辅码字母的变体只对双拼有意义；--aux 打开，默认只测普通输入。
+    bool with_aux = false;
+    for (int i = 1; i < argc; ++i)
+        with_aux = with_aux || std::string(argv[i]) == "--aux";
+    if (shuangpin && with_aux)
+    {
+        unsigned seed = 1;
+        for (const char *sentence : kSentences)
+        {
+            if (auto keys = EncodeSentence(sentence, shuangpin, profile, seed++))
+                inputs.push_back(*keys);
+        }
     }
 
     // 第一轮当作预热（冷缓存、页面载入），单独报告。之后每轮敲句子前先 reset_cache()：真实打字
