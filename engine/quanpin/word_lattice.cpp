@@ -1,9 +1,12 @@
 #include "word_lattice.h"
 #include "latin_words.h"
+#include "collocation_scoring.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <deque>
+#include <memory>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -126,14 +129,16 @@ struct Hyp
     double score = kNegInf;
     int prev_pos = -1;
     int prev_idx = -1;
-    std::string word;
-    std::string key;
+    // 走到这个假设的那条边的词与读音。指向解码期间一直存活的边表，不按假设各拷一份：
+    // 每键要生成上万个假设，逐个拷字符串是解码的大头。
+    const std::string *word = nullptr;
+    const std::string *key = nullptr;
     // Trailing n-gram context of this path. Unused (and left zeroed) when
     // decoding with the heuristic.
     ngram::State state;
     // 路径已累计词文本的尾部（至多 kCollocationTailCodepoints 个码点），供字级
     // 搭配打分用。关闭搭配项时保持为空，不为每个假设白付一次字符串拼接。
-    std::string collocation_tail;
+    CollocationTail collocation_tail;
 };
 
 void keep_beam(std::vector<Hyp> &column, int beam)
@@ -153,82 +158,108 @@ const ngram::LanguageModel *active_model(const WordLatticeOptions &options)
     return nullptr;
 }
 
-std::vector<std::vector<LatticeEdge>> build_graph(const Segments &syllables, const WordLatticeLookup &lookup,
-                                                  const WordLatticeOptions &options)
+// 一行边：从同一个起点出发的全部边，按终点升序排列（逐个跨度依次追加）。用 deque 是为了
+// 跨按键复用：截掉尾部、追加新边都不搬动其余元素，缓存列里的假设指着它们的字符串。
+using EdgeRow = std::deque<LatticeEdge>;
+// 外层同样用 deque：vector 扩容时 MSVC 会逐个拷贝 deque（它的移动构造不是 noexcept），边的地址随之全变。
+using EdgeGraph = std::deque<EdgeRow>;
+
+// 给 out 追加 [start, end) 跨度的全部边，end 取 (first_end - 1, last_end] 并按升序。
+void append_span_edges(EdgeRow &out, const Segments &syllables, size_t start, size_t first_end, size_t last_end,
+                       const WordLatticeLookup &lookup, const WordLatticeOptions &options,
+                       std::unordered_map<std::string, std::vector<LatticeLexeme>> &span_cache)
 {
     const ngram::LanguageModel *model = active_model(options);
+    for (size_t end = first_end; end <= last_end; ++end)
+    {
+        Segments span(syllables.begin() + static_cast<std::ptrdiff_t>(start),
+                      syllables.begin() + static_cast<std::ptrdiff_t>(end));
+        const std::string span_key = join_span(span);
+        std::vector<std::pair<size_t, const LatticeCharConstraint *>> pins;
+        for (const auto &constraint : options.char_constraints)
+        {
+            if (constraint.syllable >= start && constraint.syllable < end && constraint.accept)
+                pins.emplace_back(constraint.syllable - start, &constraint);
+        }
+        std::vector<LatticeLexeme> constrained_rows;
+        if (!pins.empty())
+        {
+            // 受约束的跨度按位置筛，结果与起点有关，不进按拼音共享的 span_cache。
+            const auto &source = options.constrained_lookup ? options.constrained_lookup : lookup;
+            for (auto &row : source(span))
+            {
+                if (lexeme_satisfies(row.value, span.size(), pins))
+                    constrained_rows.push_back(std::move(row));
+            }
+        }
+        auto cached = span_cache.end();
+        if (pins.empty())
+        {
+            cached = span_cache.find(span_key);
+            if (cached == span_cache.end())
+                cached = span_cache.emplace(span_key, lookup(span)).first;
+        }
+        const auto &rows = pins.empty() ? cached->second : constrained_rows;
+        const size_t take = (std::min)(rows.size(), static_cast<size_t>(std::max(0, options.span_limit)));
+        // 先验的分母：跨度内实际参与解码、读音相同的那些行。行数被 span_limit 截断，
+        // 截掉的都是权重最低的尾巴，对和的影响可以忽略。按读音分开求和：模糊音把别的
+        // 读音的行混进同一跨度，算进一个分母会把敲出读音的行的占比压低。
+        std::unordered_map<std::string, std::int64_t> reading_totals;
+        for (size_t i = 0; i < take; ++i)
+            reading_totals[rows[i].key] += rows[i].weight > 0 ? rows[i].weight : 0;
+        for (size_t i = 0; i < take; ++i)
+        {
+            const auto &row = rows[i];
+            if (row.value.empty())
+                continue;
+            LatticeEdge edge;
+            edge.end = end;
+            edge.word = row.value;
+            edge.key = row.key.empty() ? span_key : row.key;
+            edge.weight = row.weight;
+            if (model)
+            {
+                edge.index = model->index(edge.word);
+                edge.base_score = dictionary_tiebreak(edge.weight, options) +
+                                  reading_prior(edge.weight, reading_totals[row.key], options);
+            }
+            else
+            {
+                edge.base_score = heuristic_log_prob(edge.weight, end - start, options);
+            }
+            edge.base_score -= row.penalty;
+            out.push_back(std::move(edge));
+        }
+    }
+}
+
+// 建（或补齐）整张图。kept_end > 0 时 graph 里是上一次解码的图，前 kept_end 个音节与这次相同：
+// 终点不超过 kept_end 的边原样留下，其余截掉重建。结果与从头建图逐边相同、顺序相同。
+void build_graph(EdgeGraph &graph, const Segments &syllables, const WordLatticeLookup &lookup,
+                 const WordLatticeOptions &options, size_t kept_end)
+{
     const size_t n = syllables.size();
-    std::vector<std::vector<LatticeEdge>> graph(n);
     const size_t max_len = static_cast<size_t>(std::max(1, options.max_phrase_syllables));
+    graph.resize(n);
     std::unordered_map<std::string, std::vector<LatticeLexeme>> span_cache;
     for (size_t start = 0; start < n; ++start)
     {
+        EdgeRow &row = graph[start];
         const size_t max_end = (std::min)(n, start + max_len);
-        for (size_t end = start + 1; end <= max_end; ++end)
+        size_t first_end = start + 1;
+        if (start < kept_end)
         {
-            Segments span(syllables.begin() + static_cast<std::ptrdiff_t>(start),
-                          syllables.begin() + static_cast<std::ptrdiff_t>(end));
-            const std::string span_key = join_span(span);
-            std::vector<std::pair<size_t, const LatticeCharConstraint *>> pins;
-            for (const auto &constraint : options.char_constraints)
-            {
-                if (constraint.syllable >= start && constraint.syllable < end && constraint.accept)
-                    pins.emplace_back(constraint.syllable - start, &constraint);
-            }
-            std::vector<LatticeLexeme> constrained_rows;
-            if (!pins.empty())
-            {
-                // 受约束的跨度按位置筛，结果与起点有关，不进按拼音共享的 span_cache。
-                const auto &source = options.constrained_lookup ? options.constrained_lookup : lookup;
-                for (auto &row : source(span))
-                {
-                    if (lexeme_satisfies(row.value, span.size(), pins))
-                        constrained_rows.push_back(std::move(row));
-                }
-            }
-            auto cached = span_cache.end();
-            if (pins.empty())
-            {
-                cached = span_cache.find(span_key);
-                if (cached == span_cache.end())
-                    cached = span_cache.emplace(span_key, lookup(span)).first;
-            }
-            const auto &rows = pins.empty() ? cached->second : constrained_rows;
-            const size_t take = (std::min)(rows.size(), static_cast<size_t>(std::max(0, options.span_limit)));
-            // 先验的分母：跨度内实际参与解码、读音相同的那些行。行数被 span_limit 截断，
-            // 截掉的都是权重最低的尾巴，对和的影响可以忽略。按读音分开求和：模糊音把别的
-            // 读音的行混进同一跨度，算进一个分母会把敲出读音的行的占比压低。
-            std::unordered_map<std::string, std::int64_t> reading_totals;
-            for (size_t i = 0; i < take; ++i)
-                reading_totals[rows[i].key] += rows[i].weight > 0 ? rows[i].weight : 0;
-            for (size_t i = 0; i < take; ++i)
-            {
-                const auto &row = rows[i];
-                if (row.value.empty())
-                    continue;
-                LatticeEdge edge;
-                edge.end = end;
-                edge.word = row.value;
-                edge.key = row.key.empty() ? span_key : row.key;
-                edge.weight = row.weight;
-                if (model)
-                {
-                    edge.index = model->index(edge.word);
-                    edge.base_score = dictionary_tiebreak(edge.weight, options) +
-                                      reading_prior(edge.weight, reading_totals[row.key], options);
-                }
-                else
-                {
-                    edge.base_score = heuristic_log_prob(edge.weight, end - start, options);
-                }
-                edge.base_score -= row.penalty;
-                graph[start].push_back(std::move(edge));
-            }
+            while (!row.empty() && row.back().end > kept_end)
+                row.pop_back();
+            first_end = kept_end + 1;
         }
+        else
+        {
+            row.clear();
+        }
+        append_span_edges(row, syllables, start, first_end, max_end, lookup, options, span_cache);
     }
-    return graph;
 }
-
 size_t utf8_codepoints(const std::string &text)
 {
     size_t n = 0;
@@ -238,28 +269,6 @@ size_t utf8_codepoints(const std::string &text)
             ++n;
     }
     return n;
-}
-
-// 搭配打分的上下文窗口：.gram 的查询键最多编入 8 个码点，尾窗留 8 个足够。
-constexpr size_t kCollocationTailCodepoints = 8;
-
-// 保留字符串末尾至多 n 个 UTF-8 码点。假设 text 是合法 UTF-8（词库行不保证，
-// 但搭配查询遇到乱码最多损失一次命中，不值得为它做完整校验）。
-std::string tail_codepoints(const std::string &text, size_t n)
-{
-    const size_t total = utf8_codepoints(text);
-    if (total <= n)
-        return text;
-    size_t skip = total - n;
-    size_t i = 0;
-    while (i < text.size() && skip > 0)
-    {
-        ++i;
-        --skip;
-        while (i < text.size() && (static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
-            ++i;
-    }
-    return text.substr(i);
 }
 
 bool covers_all_syllables(const WordItem &item, size_t n_syllables)
@@ -301,6 +310,56 @@ size_t generated_sentence_insert_position(const std::vector<WordItem> &candidate
     return insert_at;
 }
 
+// 跨按键复用的解码状态。columns 是上一次解码结束时的全部列（终点列已排序），graph 是那一次的边表，
+// 列里的假设指着边表里的字符串，两者同生同灭。
+struct WordLatticeDecodeCache::State
+{
+    // 影响列内容的全部选项；任何一项不同都整张重解。
+    struct Signature
+    {
+        int beam = 0;
+        int span_limit = 0;
+        int max_phrase_syllables = 0;
+        const ngram::LanguageModel *model = nullptr;
+        double dictionary_tiebreak = 0;
+        double reading_prior = 0;
+        double reading_prior_share = 0;
+        double reading_prior_floor = 0;
+        double unigram_z = 0;
+        double phrase_length_bonus = 0;
+        bool collocation = false;
+        double collocation_weight = 0;
+
+        bool operator==(const Signature &other) const
+        {
+            return beam == other.beam && span_limit == other.span_limit &&
+                   max_phrase_syllables == other.max_phrase_syllables && model == other.model &&
+                   dictionary_tiebreak == other.dictionary_tiebreak && reading_prior == other.reading_prior &&
+                   reading_prior_share == other.reading_prior_share &&
+                   reading_prior_floor == other.reading_prior_floor && unigram_z == other.unigram_z &&
+                   phrase_length_bonus == other.phrase_length_bonus && collocation == other.collocation &&
+                   collocation_weight == other.collocation_weight;
+        }
+    };
+
+    bool valid = false;
+    Signature signature;
+    // 每个音节一个键：音节本身，带约束时再接上约束的 tag。
+    std::vector<std::string> syllable_keys;
+    EdgeGraph graph;
+    std::vector<std::vector<Hyp>> columns;
+};
+
+WordLatticeDecodeCache::WordLatticeDecodeCache() = default;
+WordLatticeDecodeCache::~WordLatticeDecodeCache() = default;
+WordLatticeDecodeCache::WordLatticeDecodeCache(WordLatticeDecodeCache &&) noexcept = default;
+WordLatticeDecodeCache &WordLatticeDecodeCache::operator=(WordLatticeDecodeCache &&) noexcept = default;
+
+void WordLatticeDecodeCache::clear()
+{
+    state_.reset();
+}
+
 std::vector<LatticePath> decode_word_lattice(const Segments &syllables, const WordLatticeLookup &lookup,
                                              const WordLatticeOptions &options)
 {
@@ -309,21 +368,88 @@ std::vector<LatticePath> decode_word_lattice(const Segments &syllables, const Wo
 
     const size_t n = syllables.size();
     const ngram::LanguageModel *model = active_model(options);
-    const auto graph = build_graph(syllables, lookup, options);
-    std::vector<std::vector<Hyp>> columns(n + 1);
-    Hyp start;
-    start.score = 0.0;
-    // Not begin_state(): the shipped sc.lm is built from an ARPA without
-    // <s>/</s>, so a sentence-start context would only carry a word the model
-    // has no n-grams for. Starting from the empty context makes the first word
-    // score as a plain unigram, which is what that model can actually express.
-    if (model)
-        start.state = model->null_state();
-    columns[0].push_back(std::move(start));
+    const bool collocation = options.collocation_scorer && options.collocation_weight > 0.0;
+
+    // 句中辅助码的约束按音节位置筛边，所以它也是音节键的一部分；有约束说不清自己身份时不进缓存。
+    WordLatticeDecodeCache::State *cache = nullptr;
+    const bool constraints_cacheable =
+        std::all_of(options.char_constraints.begin(), options.char_constraints.end(),
+                    [](const LatticeCharConstraint &constraint) { return !constraint.cache_tag.empty(); });
+    WordLatticeDecodeCache::State local;
+    WordLatticeDecodeCache::State::Signature signature;
+    signature.beam = options.beam;
+    signature.span_limit = options.span_limit;
+    signature.max_phrase_syllables = options.max_phrase_syllables;
+    signature.model = model;
+    signature.dictionary_tiebreak = options.dictionary_tiebreak;
+    signature.reading_prior = options.reading_prior;
+    signature.reading_prior_share = options.reading_prior_share;
+    signature.reading_prior_floor = options.reading_prior_floor;
+    signature.unigram_z = options.unigram_z;
+    signature.phrase_length_bonus = options.phrase_length_bonus;
+    signature.collocation = collocation;
+    signature.collocation_weight = collocation ? options.collocation_weight : 0.0;
+    if (options.decode_cache != nullptr && constraints_cacheable)
+    {
+        auto &state = options.decode_cache->state_;
+        if (!state)
+            state = std::make_unique<WordLatticeDecodeCache::State>();
+        cache = state.get();
+    }
+    WordLatticeDecodeCache::State &work = cache != nullptr ? *cache : local;
+
+    // 与上一次解码相同的前 common 个音节：终点不超过它的边不变；终点不超过 reused 的列不变——
+    // 进这些列的边全在相同的音节里，而且它们在前后两次解码里都不是句尾，搭配的句尾项不受影响。
+    std::vector<std::string> syllable_keys(syllables.begin(), syllables.end());
+    for (const auto &constraint : options.char_constraints)
+    {
+        if (constraint.syllable < n && constraint.accept)
+            syllable_keys[constraint.syllable].append(1, '\x1f').append(constraint.cache_tag);
+    }
+    size_t common = 0;
+    if (cache != nullptr && cache->valid && cache->signature == signature)
+    {
+        const size_t limit = (std::min)(cache->syllable_keys.size(), n);
+        while (common < limit && cache->syllable_keys[common] == syllable_keys[common])
+            ++common;
+    }
+    else
+    {
+        work.graph.clear();
+        work.columns.clear();
+    }
+    const size_t old_n = work.syllable_keys.size();
+    // 只有确实共享前缀时才复用列；reused 是最后一个复用的列下标，-1 表示一列都不复用。
+    const std::ptrdiff_t reused =
+        common == 0 ? -1 : static_cast<std::ptrdiff_t>((std::min)({common, old_n - 1, n - 1}));
+    // 一旦开始改写就先作废，中途抛异常也不会留下半新半旧的状态。
+    work.valid = false;
+
+    build_graph(work.graph, syllables, lookup, options, common);
+    const auto &graph = work.graph;
+
+    auto &columns = work.columns;
+    columns.resize(n + 1);
+    for (size_t j = static_cast<size_t>(reused + 1); j <= n; ++j)
+        columns[j].clear();
+    if (reused < 0)
+    {
+        Hyp start;
+        start.score = 0.0;
+        // Not begin_state(): the shipped sc.lm is built from an ARPA without
+        // <s>/</s>, so a sentence-start context would only carry a word the model
+        // has no n-grams for. Starting from the empty context makes the first word
+        // score as a plain unigram, which is what that model can actually express.
+        if (model)
+            start.state = model->null_state();
+        columns[0].push_back(std::move(start));
+    }
 
     for (size_t pos = 0; pos < n; ++pos)
     {
-        keep_beam(columns[pos], options.beam);
+        // 复用的列在上一次解码里已经裁过 beam，内容与顺序都和这次从头算的一样。
+        if (static_cast<std::ptrdiff_t>(pos) > reused)
+            keep_beam(columns[pos], options.beam);
         if (columns[pos].empty())
             continue;
         for (int hi = 0; hi < static_cast<int>(columns[pos].size()); ++hi)
@@ -331,31 +457,36 @@ std::vector<LatticePath> decode_word_lattice(const Segments &syllables, const Wo
             const Hyp &hyp = columns[pos][static_cast<size_t>(hi)];
             for (const auto &edge : graph[pos])
             {
+                // 落进复用列的转移上一次已经算过并留在列里了。边按终点升序，跳过的都在前面。
+                if (static_cast<std::ptrdiff_t>(edge.end) <= reused)
+                    continue;
                 Hyp next;
                 next.score = hyp.score + edge.base_score;
                 if (model)
                     next.score += model->score(hyp.state, edge.index, next.state);
-                if (options.collocation_scorer && options.collocation_weight > 0.0)
+                if (collocation)
                 {
                     // 句尾词把 is_rear 置真：.gram 的「词+$」rear 项据此参与打分。
                     next.score += options.collocation_weight *
-                                  options.collocation_scorer(hyp.collocation_tail, edge.word, edge.end == n);
-                    next.collocation_tail =
-                        tail_codepoints(hyp.collocation_tail + edge.word, kCollocationTailCodepoints);
+                                  options.collocation_scorer(hyp.collocation_tail.view(), edge.word, edge.end == n);
+                    next.collocation_tail = hyp.collocation_tail.extended(edge.word);
                 }
                 next.prev_pos = static_cast<int>(pos);
                 next.prev_idx = hi;
-                next.word = edge.word;
-                next.key = edge.key;
+                next.word = &edge.word;
+                next.key = &edge.key;
                 columns[edge.end].push_back(std::move(next));
             }
         }
     }
 
     auto &final_col = columns[n];
+    std::sort(final_col.begin(), final_col.end(), [](const Hyp &a, const Hyp &b) { return a.score > b.score; });
+    work.syllable_keys = std::move(syllable_keys);
+    work.signature = signature;
+    work.valid = true;
     if (final_col.empty())
         return {};
-    std::sort(final_col.begin(), final_col.end(), [](const Hyp &a, const Hyp &b) { return a.score > b.score; });
     const int take = (std::min)(options.nbest, static_cast<int>(final_col.size()));
 
     std::vector<LatticePath> paths;
@@ -371,8 +502,8 @@ std::vector<LatticePath> decode_word_lattice(const Segments &syllables, const Wo
         while (pos > 0 && idx >= 0)
         {
             const Hyp &h = columns[static_cast<size_t>(pos)][static_cast<size_t>(idx)];
-            path.words.push_back(h.word);
-            keys.push_back(h.key);
+            path.words.push_back(*h.word);
+            keys.push_back(*h.key);
             pos = h.prev_pos;
             idx = h.prev_idx;
         }
@@ -392,7 +523,6 @@ std::vector<LatticePath> decode_word_lattice(const Segments &syllables, const Wo
     }
     return paths;
 }
-
 std::vector<LatticePath> decode_fault_lattice(const size_t slot_count,
                                               const std::vector<std::vector<FaultLatticeEdge>> &edges_by_start,
                                               const WordLatticeOptions &options)
@@ -445,8 +575,8 @@ std::vector<LatticePath> decode_fault_lattice(const size_t slot_count,
                 }
                 next.prev_pos = static_cast<int>(pos);
                 next.prev_idx = static_cast<int>(hi);
-                next.word = edge.word;
-                next.key = edge.key;
+                next.word = &edge.word;
+                next.key = &edge.key;
                 columns[edge.end].push_back(std::move(next));
             }
         }
@@ -471,8 +601,8 @@ std::vector<LatticePath> decode_fault_lattice(const size_t slot_count,
         while (pos > 0 && idx >= 0)
         {
             const Hyp &h = columns[static_cast<size_t>(pos)][static_cast<size_t>(idx)];
-            path.words.push_back(h.word);
-            keys.push_back(h.key);
+            path.words.push_back(*h.word);
+            keys.push_back(*h.key);
             pos = h.prev_pos;
             idx = h.prev_idx;
         }

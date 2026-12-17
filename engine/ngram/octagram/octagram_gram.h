@@ -88,7 +88,7 @@ class GramDb
 
     // 复刻 Octagram::Query。context/word 都是原始 UTF-8；is_rear 对应句尾词的
     // 「词+$」rear 项。stats 可为 null。
-    double query(const std::string &context, const std::string &word, bool is_rear, const GrammarConfig &config,
+    double query(std::string_view context, std::string_view word, bool is_rear, const GrammarConfig &config,
                  QueryStats *stats = nullptr) const;
 
     // gram_encoding.cc 的 UTF-8 压缩编码：ASCII 1 字节、CJK 常用区（0x4000-0xA000）
@@ -102,7 +102,7 @@ class GramDb
   private:
     // octagram 的 GramDb::Lookup：先 traverse 整段上下文，再从落点做
     // commonPrefixSearch。context_encoded 必须是 encode() 的产物。
-    int lookup(const char *context_encoded, const std::string &word_encoded, Match *results) const;
+    int lookup(const char *context_encoded, const char *word_encoded, Match *results) const;
 
     void *file_handle_ = nullptr; // HANDLE，按 void* 存避免在头文件拉 Windows.h
     void *mapping_handle_ = nullptr;

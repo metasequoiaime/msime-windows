@@ -12,6 +12,7 @@
 #include "../core/syllable_helpcode.h"
 #include "../neural/neural_decoder.h"
 #include "../quanpin/lattice_rerank.h"
+#include "../quanpin/collocation_scoring.h"
 #include "../quanpin/prefix_completion.h"
 #include "../quanpin/quanpin_query.h"
 #include "engine/ngram/language_model.h"
@@ -131,6 +132,10 @@ class ShuangpinDictionary
     const ngram::LanguageModel *language_model_ = nullptr;
     // 万象语法模型（octagram .gram），见 QuanpinDictionary::collocation_db_。
     std::shared_ptr<const gram::GramDb> collocation_db_ = nullptr;
+    // 搭配分的跨按键记忆，随 collocation_db_ 与打分参数作废，见 collocation_scoring.h。
+    quanpin::CollocationMemo collocation_memo_;
+    // 整句词格的跨按键解码状态，随 reset_cache 作废，见 WordLatticeDecodeCache。
+    quanpin::WordLatticeDecodeCache lattice_decode_cache_;
     // 神经整句模型，见 QuanpinDictionary::neural_desktop_model_。与全拼共用同一份
     // 进程内缓存（按资源路径），双拼这侧只是各自持一份句柄，开关生效时才载入。
     neural::LazySentenceModel neural_desktop_model_;

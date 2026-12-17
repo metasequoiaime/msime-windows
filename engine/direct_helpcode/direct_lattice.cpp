@@ -1,5 +1,7 @@
 #include "direct_lattice.h"
 
+#include "../quanpin/collocation_scoring.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -13,8 +15,6 @@ namespace direct_helpcode
 namespace
 {
 constexpr double kNegInf = -std::numeric_limits<double>::infinity();
-// 搭配打分的上下文窗口，与 word_lattice.cpp 一致：.gram 的查询键最多编入 8 个码点。
-constexpr std::size_t kCollocationTailCodepoints = 8;
 
 std::vector<std::string> split_utf8_chars(const std::string &text)
 {
@@ -274,84 +274,8 @@ class WordGraphBuilder
     int sequences_ = 0;
 };
 
-// 搭配打分的尾窗。每条状态转移都要生成一个新尾窗，用 std::string 时每次都是堆分配（拼接一次、截断
-// 一次、存进假设一次），是解码的大头。合法 UTF-8 下 8 个码点至多 32 字节，放在定长缓冲里；词库行
-// 不保证是合法 UTF-8，真超出时退回 std::string。截断规则与 word_lattice.cpp 的 tail_codepoints 完全一致。
-class CollocationTail
-{
-  public:
-    std::string_view view() const
-    {
-        return overflow_.empty() ? std::string_view(bytes_.data(), size_) : std::string_view(overflow_);
-    }
-
-    // 等价于 word_lattice.cpp 的 tail_codepoints(view() + word, kCollocationTailCodepoints)。
-    CollocationTail extended(std::string_view word) const
-    {
-        const std::string_view tail = view();
-        const std::size_t total = tail.size() + word.size();
-        CollocationTail next;
-        if (total <= kScratch)
-        {
-            std::array<char, kScratch> scratch;
-            std::copy(tail.begin(), tail.end(), scratch.begin());
-            std::copy(word.begin(), word.end(), scratch.begin() + static_cast<std::ptrdiff_t>(tail.size()));
-            next.assign(keep_tail(std::string_view(scratch.data(), total)));
-        }
-        else
-        {
-            const std::string joined = std::string(tail) + std::string(word);
-            next.assign(keep_tail(joined));
-        }
-        return next;
-    }
-
-  private:
-    static constexpr std::size_t kCapacity = 48;
-    static constexpr std::size_t kScratch = 160;
-
-    // tail_codepoints 的同一套规则：数非续字节当码点，从头跳过多出来的码点。
-    static std::string_view keep_tail(std::string_view text)
-    {
-        std::size_t total = 0;
-        for (unsigned char c : text)
-        {
-            if ((c & 0xC0) != 0x80)
-                ++total;
-        }
-        if (total <= kCollocationTailCodepoints)
-            return text;
-        std::size_t skip = total - kCollocationTailCodepoints;
-        std::size_t i = 0;
-        while (i < text.size() && skip > 0)
-        {
-            ++i;
-            --skip;
-            while (i < text.size() && (static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
-                ++i;
-        }
-        return text.substr(i);
-    }
-
-    void assign(std::string_view text)
-    {
-        if (text.size() <= kCapacity)
-        {
-            std::copy(text.begin(), text.end(), bytes_.begin());
-            size_ = static_cast<std::uint8_t>(text.size());
-            overflow_.clear();
-        }
-        else
-        {
-            size_ = 0;
-            overflow_.assign(text);
-        }
-    }
-
-    std::array<char, kCapacity> bytes_{};
-    std::uint8_t size_ = 0;
-    std::string overflow_;
-};
+// 搭配打分的尾窗：每条状态转移都要生成一个新尾窗，定长缓冲免掉逐次堆分配，见 collocation_scoring.h。
+using quanpin::CollocationTail;
 
 struct Hyp
 {

@@ -11,6 +11,7 @@
 #include "../neural/neural_decoder.h"
 #include "lattice_rerank.h"
 #include "latin_words.h"
+#include "collocation_scoring.h"
 #include "prefix_completion.h"
 #include "quanpin_query.h"
 #include "engine/ngram/language_model.h"
@@ -267,6 +268,10 @@ class QuanpinDictionary
     // shared_ptr 持有：设置侧删除模型包 evict 缓存并清掉这里的引用后，映射即可
     // 释放，被删的文件能被物理清扫。
     std::shared_ptr<const gram::GramDb> collocation_db_ = nullptr;
+    // 搭配分的跨按键记忆，随 collocation_db_ 与打分参数作废，见 collocation_scoring.h。
+    quanpin::CollocationMemo collocation_memo_;
+    // 整句词格的跨按键解码状态，随 reset_cache 作废，见 WordLatticeDecodeCache。
+    quanpin::WordLatticeDecodeCache lattice_decode_cache_;
     // 神经整句模型（chinese-ime-lm），按路径进程内共享、只读。两档可同时参与打分；
     // 缺文件时对应的整句候选不出，不影响其它候选。对应开关第一次生效时才载入，
     // 关着的那档不占内存。快速档随安装包在资源目录；高精度档按需下载，路径由

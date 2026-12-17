@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,6 +73,9 @@ struct LatticeCharConstraint
 {
     size_t syllable = 0;
     std::function<bool(const std::string &hanzi)> accept;
+    // 这条约束的身份（如辅码字母）。非空时解码器把它和音节一起记进跨按键缓存的键，同一个 tag 必须意味着
+    // 同一个 accept；有任何一条约束的 tag 为空，这次解码就不用缓存。
+    std::string cache_tag;
 };
 
 using WordLatticeLookup = std::function<std::vector<LatticeLexeme>(const Segments &span)>;
@@ -96,6 +100,8 @@ using LatticeCollocationScorer =
 // 而不是替一个域错位的量附带做格式转换。数值 = 1/ln(10)，写成字面量是因为
 // std::log 在 C++17 不是 constexpr。
 constexpr double kLnToLog10 = 0.4342944819032518;
+
+class WordLatticeDecodeCache;
 
 struct WordLatticeOptions
 {
@@ -163,6 +169,8 @@ struct WordLatticeOptions
     // 切分里有 t、k 这类单字母段、且它们都能被字母词（latin_words）覆盖时由调用方置位：
     // merge_lattice_candidates 平时只接受全是完整音节的切分，置位后也解这条切分。
     bool allow_latin_segments = false;
+    // 跨按键复用的解码状态，见 WordLatticeDecodeCache。为空时每次从头解码。有句中辅助码约束时不用它。
+    WordLatticeDecodeCache *decode_cache = nullptr;
 };
 
 // Optional second opinion on the decoded n-best, applied before the paths become candidates.
@@ -193,6 +201,33 @@ size_t generated_sentence_insert_position(const std::vector<WordItem> &candidate
 std::vector<LatticePath> decode_word_lattice(const Segments &syllables, const WordLatticeLookup &lookup,
                                              const WordLatticeOptions &options = {});
 
+// 跨按键复用的词格解码状态，由调用方（词典）持有，跟它同一条线程用。
+//
+// 每敲一个键，整句的音节串通常只有末尾一两个音节变了。解码器记下上一次的边表和各列假设：
+// 终点落在相同前缀里的边原样留下，前缀里的列（假设已裁过 beam）原样复用，只重算进入后面
+// 那几列的转移。结果与从头解码逐位相同，每键的工作量从「整句」降到「最后几个音节」。
+//
+// 缓存只按音节串和打分选项（beam、语言模型、权重等）判断能否复用；查询函数和搭配打分函数
+// 背后的数据（词库内容、模糊音、搭配模型与参数）变了，持有者必须 clear()。
+class WordLatticeDecodeCache
+{
+  public:
+    WordLatticeDecodeCache();
+    ~WordLatticeDecodeCache();
+    WordLatticeDecodeCache(WordLatticeDecodeCache &&) noexcept;
+    WordLatticeDecodeCache &operator=(WordLatticeDecodeCache &&) noexcept;
+    WordLatticeDecodeCache(const WordLatticeDecodeCache &) = delete;
+    WordLatticeDecodeCache &operator=(const WordLatticeDecodeCache &) = delete;
+
+    void clear();
+
+    struct State;
+
+  private:
+    friend std::vector<LatticePath> decode_word_lattice(const Segments &syllables, const WordLatticeLookup &lookup,
+                                                        const WordLatticeOptions &options);
+    std::unique_ptr<State> state_;
+};
 // 容错槽位词格的一条边：覆盖槽区间 [start, end)，读音与词条由调用方查好——key 是覆盖
 // 区间的完整合法读音（可展开槽已代入具体音节），penalty 是该读音相对字面槽的手误代价
 // （log10，单位与该区间相同：纠错表目标按 kAutocorrectWeightToLog 折算，句中简拼展开
