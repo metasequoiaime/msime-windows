@@ -101,6 +101,7 @@ TEST_CASE(commit_pinyin_shortcut_upgrade_adds_default_and_preserves_choice)
     // 升级：旧配置没有这个键，出厂模板补上默认值，否则模板缺键会让它每次升级都被丢掉。
     const auto added = toml::parse(MergeConfigIntoTemplate(installed, legacy, legacy));
     REQUIRE(added["keybindings"]["commit_pinyin_shift_enter"].value_or(false));
+    REQUIRE_EQ(added["input"]["fullwidth_follows_language"].value_or(true), false);
     // 用户在设置页关掉过，升级后必须还是关的。
     const std::string disabled = legacy + "commit_pinyin_shift_enter = false\n";
     const auto merged = toml::parse(MergeConfigIntoTemplate(installed, disabled, legacy));

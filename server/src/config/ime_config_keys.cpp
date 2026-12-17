@@ -276,6 +276,21 @@ bool SetConfiguredPairedPunctuationEnabled(bool enabled)
     return true;
 }
 
+bool GetConfiguredFullwidthFollowsLanguage()
+{
+    return g_fullwidth_follows_language;
+}
+
+bool SetConfiguredFullwidthFollowsLanguage(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "fullwidth_follows_language", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_fullwidth_follows_language = enabled;
+    return true;
+}
+
 bool GetConfiguredDiscardSpellingOnBlurEnabled()
 {
     return g_discard_spelling_on_blur_enabled;

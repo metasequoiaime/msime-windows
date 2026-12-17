@@ -139,6 +139,9 @@ class CCompositionProcessorEngine
     // Only an edge re-syncs, so a manual toggle inside the mode survives repeated policy reports.
     void SyncPunctuationWithEnglishCandidates(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
                                               bool englishCandidates);
+    // input.fullwidth_follows_language: CJK input uses fullwidth and English
+    // input uses halfwidth. A no-op while the setting is off.
+    void SyncCharacterWidthWithImeMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL isOpen);
     bool EnglishCandidatesPunctuationApplied() const
     {
         return _englishCandidatesPunctuationApplied;

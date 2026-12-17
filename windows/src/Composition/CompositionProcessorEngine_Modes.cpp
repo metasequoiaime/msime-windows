@@ -4,6 +4,7 @@
 #include "Private.h"
 #include "MetasequoiaIME.h"
 #include "CompositionProcessorEngine.h"
+#include "CharacterWidthFollowsLanguage.h"
 #include "TfInputProcessorProfile.h"
 #include "Globals.h"
 #include "FanyDefines.h"
@@ -355,6 +356,7 @@ void CCompositionProcessorEngine::SetIMEMode(_In_ ITfThreadMgr *pThreadMgr, TfCl
     {
         ReleaseConfiguredImeModeDefense();
         SetKeyboardOpenCompartment(pThreadMgr, tfClientId, bOpen);
+        SyncCharacterWidthWithImeMode(pThreadMgr, tfClientId, bOpen);
         if (_pTextService != nullptr)
         {
             _pTextService->_ClearPairedPunctuationStack();
@@ -418,6 +420,19 @@ void CCompositionProcessorEngine::SyncPunctuationWithImeMode(_In_ ITfThreadMgr *
                                                Global::EnglishCandidatesActive())
                            ? TRUE
                            : FALSE);
+    SyncCharacterWidthWithImeMode(pThreadMgr, tfClientId, isOpen);
+}
+
+void CCompositionProcessorEngine::SyncCharacterWidthWithImeMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
+                                                                BOOL isOpen)
+{
+    const int width = FanyCharacterWidthFollowsLanguage::WidthModeForLanguage(
+        Global::FullwidthFollowsLanguageEnabled.load(std::memory_order_relaxed), isOpen != FALSE);
+    if (width < 0)
+    {
+        return;
+    }
+    SetDoubleSingleByteMode(pThreadMgr, tfClientId, width != 0 ? TRUE : FALSE);
 }
 
 void CCompositionProcessorEngine::SyncPunctuationWithCapsLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
@@ -740,6 +755,7 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
         {
             CompartmentPunctuation._SetCompartmentBOOL(desiredPunctuation);
         }
+        fakeThis->SyncCharacterWidthWithImeMode(pThreadMgr, fakeThis->_tfClientId, isOpen);
 
         if (ownerWindow && IsWindow(ownerWindow))
         {

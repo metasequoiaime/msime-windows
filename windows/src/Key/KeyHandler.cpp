@@ -361,6 +361,8 @@ HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext 
         Global::JapaneseInputModeEnabled.store(destination == FanyImeTrilingualInput::Mode::Japanese,
                                                std::memory_order_relaxed);
     }
+    _pCompositionProcessorEngine->SyncCharacterWidthWithImeMode(_GetThreadMgr(), _GetClientId(),
+                                                                destination != FanyImeTrilingualInput::Mode::English);
     _ClearPairedPunctuationStack();
     // CN <-> JP leaves OPENCLOSE alone, so no compartment callback announces
     // it. Badge every cycle like the binary toggle does; the Server already

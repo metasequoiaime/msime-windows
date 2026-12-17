@@ -440,7 +440,8 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinCandidateListOpenChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged))
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged))
         {
             bool hasTerminator = false;
             for (const wchar_t ch : buf.data)
@@ -569,6 +570,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
@@ -781,6 +783,9 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             if (ownerWindow && IsWindow(ownerWindow))
             {
                 PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
+                // CN↔JP keeps KEYBOARD_OPENCLOSE unchanged but is still a
+                // language switch for the width-follows-language setting.
+                PostMessage(ownerWindow, WM_SyncCharacterWidthFollowsLanguage, 0, 0);
             }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinSchemeChanged)
@@ -823,6 +828,15 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged)
         {
             Global::ChineseAsciiSpacingEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged)
+        {
+            Global::FullwidthFollowsLanguageEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+            const HWND ownerWindow = pIME->_msgWndHandle;
+            if (ownerWindow && IsWindow(ownerWindow))
+            {
+                PostMessage(ownerWindow, WM_SyncCharacterWidthFollowsLanguage, 0, 0);
+            }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged)
         {

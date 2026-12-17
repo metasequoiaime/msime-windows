@@ -77,7 +77,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::DateTimeModeChanged == 48);
     CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ChineseAsciiSpacingChanged);
+    CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 51);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -311,7 +312,8 @@ int main()
     // 49 是离开时清除未选词拼音的开关；中英文间加空格的同步是 50。
     CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ChineseAsciiSpacingChanged);
+    CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 51);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged);
     {
         // 中英文间加空格：TSF 处理上屏文字与文档的交界，Server 处理同一次上屏内部。
         namespace Spacing = FanyImeChineseAsciiSpacing;
