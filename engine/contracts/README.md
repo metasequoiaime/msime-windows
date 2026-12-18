@@ -43,9 +43,10 @@ replay an ambiguously delivered toggle; older peers simply omit the optional bit
 `tests/windows_ipc_contract.cpp` executes wire-layout/upgrade/framing cases on all Engine CI platforms and both Windows TSF architectures.
 
 `TrilingualCycle` is optional. A supporting client advertises its capability and consumes
-the existing configured language hotkeys only while the Server's `TrilingualCycleChanged`
-setting (`[keybindings] trilingual_cycle`) is enabled. After matching a hotkey through the
-existing shortcut handler, the client sends a normalized `VK_SHIFT` whose `modifiers_down`
+the existing configured language hotkeys while the Server's `TrilingualCycleChanged` setting
+(`[keybindings] trilingual_cycle`) is enabled, unless it also negotiated
+`LanguageSwitchTarget` and received a different destination. After matching a hotkey through the existing shortcut handler,
+the client sends a normalized `VK_SHIFT` whose `modifiers_down`
 carries `FanyImeTrilingualInput::EncodeCycleRequest(ime_open, japanese)`: an explicit request
 bit plus the client's own OPENCLOSE and native-language state. A plain `VK_SHIFT` is still the
 binary toggle and is never treated as a cycle, and raw Shift key-down events never request one.
