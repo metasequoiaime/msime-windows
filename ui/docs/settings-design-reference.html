@@ -185,6 +185,18 @@ Error generating stack: `+e.message+`
 [data-rs-color-mode=dark] ._decorator_1mcmt_1 {
   --rs-radio-border-color: rgba(255, 255, 255, 0.36);
 }
+
+/* 未选中单选框的圆圈加粗到 2px（深浅色都是）；选中时是实心主色，不受影响。 */
+._input_1mcmt_1:not(:checked) + ._decorator_1mcmt_1:before {
+  border-width: 2px;
+}
+
+/* 窗口尺寸与原生默认一致：4K（3840x2160、150%）屏上原生窗口看得见的部分是 1417x1144 物理像素，
+   即 944.7x762.7 DIP；这里在 1.1 倍缩放的 #root 里，所以写 859x693。 */
+.window {
+  width: 859px;
+  height: 693px;
+}
 </style>
 </head>
   <body>
