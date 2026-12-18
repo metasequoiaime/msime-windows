@@ -45,6 +45,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
+#include <shellscalingapi.h>
 
 #include <algorithm>
 #include <array>
@@ -57,6 +58,7 @@
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "shcore.lib")
 
 namespace json = boost::json;
 
@@ -2692,15 +2694,33 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     if (!RegisterClassExW(&window_class))
         return 1;
 
-    const UINT dpi = GetDpiForSystem();
-    // The design's 900x710 window at its 1.1 page zoom is 990x781 with a 1px border, which is the
-    // DWM border here: the client is what is inside it. The caption strip belongs to the client
-    // (WM_NCCALCSIZE), so only the side and bottom resize frames are added.
-    const int frame = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-    const int width = MulDiv(988, dpi, 96) + frame * 2;
-    const int height = MulDiv(779, dpi, 96) + frame;
-    const int x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
-    const int y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
+    // 默认窗口占当前屏幕（鼠标所在的那块）宽的 1/3、高的 1/2，居中在它的工作区里。屏幕尺寸和
+    // 窗口尺寸都是该屏的物理像素，按比例取不涉及 DPI；只有保底的最小尺寸（与 WM_GETMINMAXINFO
+    // 的 600x400 DIP 一致）要按该屏的 DPI 换算，免得小屏或高缩放下默认窗口比允许拖到的还小。
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO monitor_info{sizeof(monitor_info)};
+    if (!GetMonitorInfoW(monitor, &monitor_info))
+    {
+        monitor_info.rcMonitor = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+        monitor_info.rcWork = monitor_info.rcMonitor;
+    }
+    UINT dpi_x = 0;
+    UINT dpi_y = 0;
+    const UINT dpi = SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y)) && dpi_x != 0
+                         ? dpi_x
+                         : GetDpiForSystem();
+    const RECT &screen = monitor_info.rcMonitor;
+    const RECT &work = monitor_info.rcWork;
+    const int work_width = work.right - work.left;
+    const int work_height = work.bottom - work.top;
+    const int width =
+        (std::min)((std::max)(static_cast<int>((screen.right - screen.left) / 3), MulDiv(600, dpi, 96)), work_width);
+    const int height =
+        (std::min)((std::max)(static_cast<int>((screen.bottom - screen.top) / 2), MulDiv(400, dpi, 96)), work_height);
+    const int x = work.left + (work_width - width) / 2;
+    const int y = work.top + (work_height - height) / 2;
     HWND hwnd = CreateWindowExW(0, kWindowClass, kWindowTitle, WS_OVERLAPPEDWINDOW, x, y, width, height, nullptr,
                                 nullptr, instance, nullptr);
     if (!hwnd)
