@@ -63,9 +63,8 @@ constexpr std::uint32_t VerbatimCandidate = 1u << 21;
 // Optional: a language-switch request may use the configured two-language
 // target (chinese_english, chinese_japanese, japanese_english) instead of the
 // legacy binary/trilingual behavior. Without it the Server keeps the
-// TrilingualCycle/binary destination it used before. Bit 22 is taken by the
-// pending JapaneseBracketCandidates change; use the next free bit to keep the
-// two capabilities independent when both branches land.
+// TrilingualCycle/binary destination it used before. Bit 22 is held by another
+// in-flight capability; capability bits need not be contiguous.
 constexpr std::uint32_t LanguageSwitchTarget = 1u << 23;
 constexpr bool IsJapaneseModeShortcut(std::uint32_t key, std::uint32_t modifiers)
 {

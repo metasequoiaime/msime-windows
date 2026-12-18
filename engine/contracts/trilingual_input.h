@@ -57,6 +57,23 @@ inline constexpr Target TargetFromConfigName(std::string_view name)
     return Target::Follow;
 }
 
+// Wire payload of LanguageSwitchTargetChanged: one wide character '0'..'4'
+// matching Target's numeric order.
+inline constexpr wchar_t EncodeTargetPayload(Target target)
+{
+    return static_cast<wchar_t>(L'0' + static_cast<int>(target));
+}
+
+inline constexpr bool DecodeTargetPayload(wchar_t payload, Target &target)
+{
+    if (payload < L'0' || payload > L'4')
+    {
+        return false;
+    }
+    target = static_cast<Target>(static_cast<int>(payload - L'0'));
+    return true;
+}
+
 constexpr Mode Next(bool ime_enabled, bool japanese)
 {
     return !ime_enabled ? Mode::Chinese : japanese ? Mode::English : Mode::Japanese;

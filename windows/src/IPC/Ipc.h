@@ -379,6 +379,9 @@ inline std::atomic_bool ZhuyinSchemeEnabled{false};
 inline std::atomic_bool ZhuyinCandidateListOpen{false};
 // Enabled only after a supporting Server sends the persisted setting.
 inline std::atomic_bool TrilingualCycleEnabled{false};
+// Destination policy for language-switch hotkeys, received from the Server
+// (LanguageSwitchTargetChanged). TSF never reads this target from config.toml.
+inline std::atomic<FanyImeTrilingualInput::Target> LanguageSwitchTarget{FanyImeTrilingualInput::Target::Follow};
 inline std::atomic_bool CapsLockEnabled{false};
 
 // The Server's English-candidates mode as last received by this client.

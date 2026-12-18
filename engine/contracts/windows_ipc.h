@@ -592,7 +592,13 @@ constexpr std::uint32_t ChineseAsciiSpacingChanged = 50;
 // FanyImePipeFlags::CandidateSlotSelect and applies the reply like a digit's. Older DLLs ignore the opcode and keep the
 // keys as punctuation, separator and language toggle.
 constexpr std::uint32_t CandidateSelectKeysChanged = 51;
-constexpr std::uint32_t MaxKnown = CandidateSelectKeysChanged;
+// Which destination the language-switch hotkeys use. Payload is one character
+// '0'..'4' in FanyImeTrilingualInput::Target order: follow, chinese_english,
+// chinese_japanese, japanese_english, cycle. Sent only to clients that
+// negotiated FanyImeProtocol::LanguageSwitchTarget; the Server is the single
+// reader of config.toml so AppContainer hosts still receive the target.
+constexpr std::uint32_t LanguageSwitchTargetChanged = 52;
+constexpr std::uint32_t MaxKnown = LanguageSwitchTargetChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

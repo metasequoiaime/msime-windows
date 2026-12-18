@@ -79,7 +79,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
     CHECK(FanyImeWorkerReplyType::CandidateSelectKeysChanged == 51);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::CandidateSelectKeysChanged);
+    CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::LanguageSwitchTargetChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -205,12 +206,27 @@ int main()
     CHECK(FanyImeProtocol::AcceptReply(FanyImeProtocol::Reply(cycleHello, newServerForCycle), 22));
     CHECK((FanyImeProtocol::Negotiate(hello, cycleCapabilities).capabilities & FanyImeProtocol::TrilingualCycle) == 0);
     CHECK((FanyImeProtocol::TrilingualCycle & FanyImeProtocol::RequiredCapabilities) == 0);
-    CHECK(FanyImeProtocol::LanguageSwitchTarget == (1u << 21));
+    CHECK(FanyImeProtocol::LanguageSwitchTarget == (1u << 23));
     const auto targetCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::LanguageSwitchTarget;
     const auto targetHello = FanyImeProtocol::Hello(7, 23, targetCapabilities);
     CHECK((FanyImeProtocol::Negotiate(targetHello).capabilities & FanyImeProtocol::LanguageSwitchTarget) == 0);
     CHECK((FanyImeProtocol::Negotiate(targetHello, targetCapabilities).capabilities &
            FanyImeProtocol::LanguageSwitchTarget) != 0);
+    {
+        using Target = FanyImeTrilingualInput::Target;
+        const Target targets[] = {Target::Follow, Target::ChineseEnglish, Target::ChineseJapanese,
+                                  Target::JapaneseEnglish, Target::Cycle};
+        for (const Target target : targets)
+        {
+            Target parsed = Target::Follow;
+            const wchar_t payload = FanyImeTrilingualInput::EncodeTargetPayload(target);
+            CHECK(payload == static_cast<wchar_t>(L'0' + static_cast<int>(target)));
+            CHECK(FanyImeTrilingualInput::DecodeTargetPayload(payload, parsed) && parsed == target);
+        }
+        Target parsed = Target::Follow;
+        CHECK(!FanyImeTrilingualInput::DecodeTargetPayload(L'5', parsed));
+        CHECK(!FanyImeTrilingualInput::DecodeTargetPayload(L'x', parsed));
+    }
 
     {
         using FanyImeTrilingualInput::Mode;
@@ -354,7 +370,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
     // 二三候选键的同步是 51。
     CHECK(FanyImeWorkerReplyType::CandidateSelectKeysChanged == 51);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::CandidateSelectKeysChanged);
+    CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::LanguageSwitchTargetChanged);
     {
         // 二三候选键：设置值 → 生效的键 → 载荷，两侧对同一颗键算出同一个序号。
         namespace Keys = FanyImeCandidateSelectKeys;

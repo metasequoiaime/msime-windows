@@ -2079,20 +2079,26 @@ void BroadcastToTsfWorkerThreadViaNamedpipe(UINT msg_type, const std::wstring &p
 
 bool SendTrilingualCycleState(uint64_t client_id, uint64_t activation_epoch)
 {
-    // During an upgrade a host can keep an older DLL loaded. It ignores this
-    // opcode anyway, and a client that has not negotiated yet gets the
-    // setting again on activation.
-    if (!ClientNegotiatedTrilingualCycle(client_id))
+    // During an upgrade a host can keep an older DLL loaded. It ignores frames
+    // above its MaxKnown, and a client that has not negotiated yet gets the
+    // settings again on activation.
+    const auto send = [&](std::uint32_t msg_type, const std::wstring &payload) {
+        return activation_epoch != 0
+                   ? SendToTsfWorkerThreadClientViaNamedpipe(client_id, activation_epoch, msg_type, payload)
+                   : SendToTsfWorkerThreadClientViaNamedpipe(client_id, msg_type, payload);
+    };
+    bool sent = false;
+    if (ClientNegotiatedTrilingualCycle(client_id))
     {
-        return false;
+        sent |= send(Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged,
+                     GetConfiguredTrilingualCycleEnabled() ? L"1" : L"0");
     }
-    const std::wstring payload = GetConfiguredTrilingualCycleEnabled() ? L"1" : L"0";
-    return activation_epoch != 0
-               ? SendToTsfWorkerThreadClientViaNamedpipe(
-                     client_id, activation_epoch,
-                     Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged, payload)
-               : SendToTsfWorkerThreadClientViaNamedpipe(
-                     client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged, payload);
+    if (ClientNegotiatedLanguageSwitchTarget(client_id))
+    {
+        sent |= send(Global::DataFromServerMsgTypeToTsfWorkerThread::LanguageSwitchTargetChanged,
+                     std::wstring(1, FanyImeTrilingualInput::EncodeTargetPayload(GetConfiguredLanguageSwitchTarget())));
+    }
+    return sent;
 }
 
 void BroadcastTrilingualCycleState()

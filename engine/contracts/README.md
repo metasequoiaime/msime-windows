@@ -61,13 +61,17 @@ a worker candidate commit or compartment switch for that key, and leaves the req
 the `InputModeChanged` broadcast: the reply is that client's language update.
 Clients that did not negotiate the capability retain their existing language toggle.
 
-`LanguageSwitchTarget` (bit 21) is optional. A supporting client also reads the shared
+`LanguageSwitchTarget` (bit 23) is optional. The Server reads the shared
 `[keybindings] language_switch_target` setting (`follow`, `chinese_english`,
 `chinese_japanese`, `japanese_english`, or `cycle`; legacy `trilingual_cycle = true`
-still means `cycle`) and uses `DestinationForTarget` to project the next keys. When both
-sides negotiated this bit, the Server computes the same destination from that setting
-for a cycle request. Clients without the bit keep the legacy `TrilingualCycle` and binary
-destinations; the old `TrilingualCycleChanged` payload remains the compatibility signal.
+only maps the new key's `follow` value to `cycle`) and sends the resolved destination to
+TSF in Worker `LanguageSwitchTargetChanged` (opcode 52, payload one character `0`..`4`
+in `FanyImeTrilingualInput::Target` order). The DLL projects the next keys with
+`DestinationForTarget` from that Server value instead of reading `config.toml`, so
+AppContainer hosts get the same target. When both sides negotiated this bit, the Server
+computes the same destination for a cycle request. Clients without the bit keep the
+legacy `TrilingualCycle` and binary destinations; the old `TrilingualCycleChanged`
+payload remains their compatibility signal.
 
 `backend/protocol.json` 定义 MSIME-Backend 的可选共通 HTTP 服务 API，详见[后端协议与兼容性](backend/README.md)。
 

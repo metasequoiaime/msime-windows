@@ -1159,7 +1159,7 @@ FanyImeTrilingualInput::Target GetEffectiveLanguageSwitchTarget()
 {
     if (SupportsLanguageSwitchTarget())
     {
-        return FanyUtils::ReadConfiguredSwitchLanguageHotkeys().language_switch_target;
+        return Global::LanguageSwitchTarget.load(std::memory_order_relaxed);
     }
     return Global::TrilingualCycleEnabled.load(std::memory_order_relaxed) ? FanyImeTrilingualInput::Target::Cycle
                                                                           : FanyImeTrilingualInput::Target::Follow;

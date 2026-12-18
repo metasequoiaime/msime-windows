@@ -83,7 +83,8 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged, 49u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged, 50u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged, 51u);
-    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 51u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::LanguageSwitchTargetChanged, 52u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 52u);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::FocusSessionReady >
             Global::DataFromServerMsgTypeToTsfWorkerThread::PagingCommaPeriodChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::PipeReady >
@@ -166,8 +167,10 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
             Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged >
             Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged);
+    REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::LanguageSwitchTargetChanged >
+            Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown,
-               Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged);
+               Global::DataFromServerMsgTypeToTsfWorkerThread::LanguageSwitchTargetChanged);
 }
 
 TEST_CASE(ipc_client_suspension_is_a_distinct_nonterminal_route_reset)
@@ -213,7 +216,7 @@ TEST_CASE(ipc_focus_field_state_is_an_appended_optional_event)
     REQUIRE_EQ(FanyImePipeEventType::VoiceInsertReceipt, 19u);
     REQUIRE_EQ(FanyImeProtocol::VoiceInsertReceipt, 1u << 11);
     REQUIRE((FanyImeProtocol::RequiredCapabilities & FanyImeProtocol::VoiceInsertReceipt) == 0u);
-    REQUIRE_EQ(FanyImeProtocol::LanguageSwitchTarget, 1u << 21);
+    REQUIRE_EQ(FanyImeProtocol::LanguageSwitchTarget, 1u << 23);
     REQUIRE((FanyImeProtocol::RequiredCapabilities & FanyImeProtocol::LanguageSwitchTarget) == 0u);
     REQUIRE(!FanyImePipeEventType::IsRouteDeactivation(FanyImePipeEventType::FocusFieldState));
     REQUIRE(!FanyImePipeEventType::IsTerminalDeactivation(FanyImePipeEventType::FocusFieldState));

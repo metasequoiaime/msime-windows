@@ -776,7 +776,10 @@ bool LoadImeConfig()
             const std::string target_name =
                 tbl["keybindings"]["language_switch_target"].value_or(std::string("follow"));
             FanyImeTrilingualInput::Target target = FanyImeTrilingualInput::TargetFromConfigName(target_name);
-            if (legacy_trilingual_cycle)
+            // Old configs only had trilingual_cycle=true. An explicit new target
+            // is authoritative when it names a behavior other than Follow; the
+            // legacy true still seeds the default Follow value during upgrade.
+            if (legacy_trilingual_cycle && target == FanyImeTrilingualInput::Target::Follow)
                 target = FanyImeTrilingualInput::Target::Cycle;
             const bool trilingual_cycle = target == FanyImeTrilingualInput::Target::Cycle;
             const bool japanese_shortcut = tbl["keybindings"]["toggle_japanese_ctrl_shift_r"].value_or(false);

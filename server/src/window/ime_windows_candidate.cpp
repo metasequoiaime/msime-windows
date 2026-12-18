@@ -620,6 +620,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         {
             const SchemeType previous_input_scheme = GetConfiguredActiveInputScheme();
             const bool previous_trilingual_cycle = GetConfiguredTrilingualCycleEnabled();
+            const auto previous_language_switch_target = GetConfiguredLanguageSwitchTarget();
             const std::string previous_shuangpin_schema = GetConfiguredShuangpinSchema();
             const std::string previous_character_set = GetConfiguredCharacterSet();
             // 译文与音标的显示方式（中文候选、英文候选各一套）：变了就重组当前页。
@@ -712,7 +713,8 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                     BroadcastToTsfWorkerThreadViaNamedpipe(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged,
                                                            FanyNamedPipe::TemporaryJapanesePolicyPayload());
                 if (previous_input_scheme == GetConfiguredActiveInputScheme() &&
-                    previous_trilingual_cycle != GetConfiguredTrilingualCycleEnabled())
+                    (previous_trilingual_cycle != GetConfiguredTrilingualCycleEnabled() ||
+                     previous_language_switch_target != GetConfiguredLanguageSwitchTarget()))
                     BroadcastTrilingualCycleState();
                 if (previous_character_set != GetConfiguredCharacterSet())
                 {

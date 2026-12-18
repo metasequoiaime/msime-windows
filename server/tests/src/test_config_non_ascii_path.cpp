@@ -867,6 +867,21 @@ TEST_CASE(language_switch_pair_target_round_trips_and_legacy_cycle_migrates)
         const std::string updated = ReadText(config_path);
         REQUIRE(updated.find("language_switch_target = \"japanese_english\"") != std::string::npos);
         REQUIRE(updated.find("trilingual_cycle = false") != std::string::npos);
+
+        std::string explicit_pair = updated;
+        const auto pair_position = explicit_pair.find("language_switch_target = \"japanese_english\"");
+        REQUIRE(pair_position != std::string::npos);
+        explicit_pair.replace(pair_position, std::string("language_switch_target = \"japanese_english\"").size(),
+                              "language_switch_target = \"chinese_japanese\"");
+        const auto legacy_true_position = explicit_pair.find("trilingual_cycle = false");
+        REQUIRE(legacy_true_position != std::string::npos);
+        explicit_pair.replace(legacy_true_position, std::string("trilingual_cycle = false").size(),
+                              "trilingual_cycle = true");
+        WriteText(config_path, explicit_pair);
+        InvalidateImeConfigWriteTime();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == Target::ChineseJapanese);
+        REQUIRE(!GetConfiguredTrilingualCycleEnabled());
     }
 
     fs::remove_all(unique_root, ec);
