@@ -1359,6 +1359,12 @@ void ScrollViewer::Render(DeviceResources &deviceResources)
         return;
     }
 
+    const float opacity = AutoHideOpacity(window_ ? window_->GetFrameTime() : NowMs());
+    if (opacity <= 0.0f)
+    {
+        return;
+    }
+
     const RectF trackRect = GetScrollbarTrackRect();
     const RectF thumbRect = GetScrollbarThumbRect();
     const Theme &theme = ThemeManager::GetCurrent();
@@ -1366,8 +1372,10 @@ void ScrollViewer::Render(DeviceResources &deviceResources)
         return color.a > 0.0f ? color : fallback;
     };
     const bool hot = scrollbarDragging_ || (appearance_.hoverThumbOnly ? thumbHovered_ : scrollbarHovered_);
-    ID2D1SolidColorBrush *thumbBrush = deviceResources.GetSolidColorBrush(
-        hot ? pick(appearance_.thumbHoverColor, theme.thumbActive) : pick(appearance_.thumbColor, theme.thumb));
+    D2D1_COLOR_F thumbColor =
+        hot ? pick(appearance_.thumbHoverColor, theme.thumbActive) : pick(appearance_.thumbColor, theme.thumb);
+    thumbColor.a *= opacity;
+    ID2D1SolidColorBrush *thumbBrush = deviceResources.GetSolidColorBrush(thumbColor);
     if (!thumbBrush)
     {
         return;
@@ -1509,6 +1517,7 @@ bool ScrollViewer::OnMouseMove(const POINT &point, WPARAM keyState)
         return hovered;
     }
 
+    NoteUserScroll();
     ApplyScrollOffset(DragThumb(GetVerticalExtent(), GetVerticalTrack(), scrollbarGrip_, dipPoint.y));
     return true;
 }
@@ -1534,6 +1543,7 @@ bool ScrollViewer::OnMouseWheel(const POINT &point, short delta, WPARAM keyState
         return true;
     }
     const float step = WheelScrollDelta(delta, notch);
+    NoteUserScroll();
     if (appearance_.smoothScrollMs <= 0.0)
     {
         ApplyScrollOffset(scrollOffsetY_ + step);
@@ -1621,8 +1631,48 @@ RectF ScrollViewer::GetScrollbarThumbRect() const
 {
     const RectF trackRect = GetScrollbarTrackRect();
     const ThumbSpan thumb = ThumbAt(GetVerticalExtent(), GetVerticalTrack(), scrollOffsetY_);
-    const float x = trackRect.x + trackRect.width - appearance_.thumbRightInset - appearance_.thumbWidth;
-    return {x, thumb.start, appearance_.thumbWidth, thumb.length};
+    const bool wide = appearance_.thumbHoverWidth > 0.0f && (scrollbarHovered_ || scrollbarDragging_);
+    const float width = wide ? appearance_.thumbHoverWidth : appearance_.thumbWidth;
+    const float x = trackRect.x + trackRect.width - appearance_.thumbRightInset - width;
+    return {x, thumb.start, width, thumb.length};
+}
+
+void ScrollViewer::NoteUserScroll()
+{
+    if (!appearance_.autoHide)
+    {
+        return;
+    }
+    lastUserScrollMs_ = NowMs();
+    RefreshViewport();
+}
+
+float ScrollViewer::AutoHideOpacity(double now)
+{
+    if (!appearance_.autoHide)
+    {
+        return 1.0f;
+    }
+    if (scrollbarDragging_ || scrollbarHovered_ || scrollAnimating_)
+    {
+        lastUserScrollMs_ = std::max(lastUserScrollMs_, now);
+    }
+    const double elapsed = now - lastUserScrollMs_;
+    const double fadeEnd = appearance_.autoHideDelayMs + appearance_.autoHideFadeMs;
+    if (elapsed >= fadeEnd)
+    {
+        return 0.0f;
+    }
+    // Keep drawing until the fade is over.
+    if (window_)
+    {
+        window_->RequestAnimationFrame();
+    }
+    if (elapsed <= appearance_.autoHideDelayMs || appearance_.autoHideFadeMs <= 0.0)
+    {
+        return 1.0f;
+    }
+    return static_cast<float>(1.0 - (elapsed - appearance_.autoHideDelayMs) / appearance_.autoHideFadeMs);
 }
 
 bool ScrollViewer::HasVerticalScrollbar() const
@@ -2610,6 +2660,18 @@ ComPtr<IUnknown> ShadowBitmapOwner(ID2D1RenderTarget *target)
 bool ShadowCache::Render(ID2D1RenderTarget *target, const RectF &bounds, float radius, const ShadowPass *passes,
                          size_t count, float scale, float opacity)
 {
+    return RenderImpl(target, bounds, radius, passes, count, nullptr, scale, opacity);
+}
+
+bool ShadowCache::Render(ID2D1RenderTarget *target, const RectF &bounds, float radius, const ShadowPass *passes,
+                         size_t count, const D2D1_COLOR_F &color, float scale, float opacity)
+{
+    return RenderImpl(target, bounds, radius, passes, count, &color, scale, opacity);
+}
+
+bool ShadowCache::RenderImpl(ID2D1RenderTarget *target, const RectF &bounds, float radius, const ShadowPass *passes,
+                             size_t count, const D2D1_COLOR_F *color, float scale, float opacity)
+{
     if (!target || bounds.width <= 0.0f || bounds.height <= 0.0f || count == 0)
     {
         return false;
@@ -2692,6 +2754,12 @@ bool ShadowCache::Render(ID2D1RenderTarget *target, const RectF &bounds, float r
     const ShadowAxisSlices rows = SliceShadowAxis(blurred.height + pad * 2.0f, bounds.height + pad * 2.0f, cut);
     const float originX = bounds.x - pad;
     const float originY = bounds.y - pad;
+    // A colored shadow paints the color through the blurred bitmap's alpha.
+    ComPtr<ID2D1SolidColorBrush> tint;
+    if (color && FAILED(target->CreateSolidColorBrush(*color, tint.GetAddressOf())))
+    {
+        return false;
+    }
     const D2D1_ANTIALIAS_MODE antialias = target->GetAntialiasMode();
     target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
     for (size_t row = 0; row < rows.pieces; ++row)
@@ -2702,7 +2770,14 @@ bool ShadowCache::Render(ID2D1RenderTarget *target, const RectF &bounds, float r
                 D2D1::RectF(columns.source[column], rows.source[row], columns.source[column + 1], rows.source[row + 1]);
             const D2D1_RECT_F dest = D2D1::RectF(originX + columns.dest[column], originY + rows.dest[row],
                                                  originX + columns.dest[column + 1], originY + rows.dest[row + 1]);
-            target->DrawBitmap(bitmap_.Get(), dest, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, source);
+            if (tint)
+            {
+                target->FillOpacityMask(bitmap_.Get(), tint.Get(), D2D1_OPACITY_MASK_CONTENT_GRAPHICS, &dest, &source);
+            }
+            else
+            {
+                target->DrawBitmap(bitmap_.Get(), dest, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, source);
+            }
         }
     }
     target->SetAntialiasMode(antialias);

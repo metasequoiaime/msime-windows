@@ -281,6 +281,13 @@ class ScrollViewer : public Visual
         float wheelStep = 72.0f;
         // Wheel scrolling glides there over this time; 0 jumps.
         double smoothScrollMs = 0.0;
+        // Overlay-style bar: the thumb only shows while the user scrolls (wheel or drag) or the
+        // pointer is on the track, and fades out `autoHideDelayMs` after that ends.
+        bool autoHide = false;
+        double autoHideDelayMs = 1000.0;
+        double autoHideFadeMs = 150.0;
+        // Thumb width while the track is hovered or the thumb dragged; 0 keeps thumbWidth.
+        float thumbHoverWidth = 0.0f;
     };
 
     explicit ScrollViewer(std::shared_ptr<Visual> content);
@@ -318,6 +325,9 @@ class ScrollViewer : public Visual
     RectF GetScrollbarThumbRect() const;
     bool HasVerticalScrollbar() const;
     void UpdateContentLayout();
+    // autoHide: marks user scrolling, and the thumb's opacity at `now` (1 when not auto-hiding).
+    void NoteUserScroll();
+    float AutoHideOpacity(double now);
 
     std::shared_ptr<Visual> content_;
     Appearance appearance_{};
@@ -333,6 +343,8 @@ class ScrollViewer : public Visual
     bool scrollbarDragging_ = false;
     // Where along the thumb the pointer holds it while dragging.
     float scrollbarGrip_ = 0.0f;
+    // autoHide: when the user last scrolled; negative while never.
+    double lastUserScrollMs_ = -1.0e9;
 };
 
 class Grid : public Visual
@@ -438,11 +450,18 @@ class ShadowCache
     // nothing could be drawn (no device context behind `target`).
     bool Render(ID2D1RenderTarget *target, const RectF &bounds, float radius, const ShadowPass *passes, size_t count,
                 float scale = 1.0f, float opacity = 1.0f);
+    // The same shadow painted in `color` instead of black (CSS `box-shadow` with a light
+    // color, e.g. a glow); the passes' alpha still scales it.
+    bool Render(ID2D1RenderTarget *target, const RectF &bounds, float radius, const ShadowPass *passes, size_t count,
+                const D2D1_COLOR_F &color, float scale = 1.0f, float opacity = 1.0f);
     void Reset();
 
   private:
     // What the bitmap can be drawn on: the Direct2D device behind a device context (a
     // drawing surface hands out a new context every frame), else the render target itself.
+    bool RenderImpl(ID2D1RenderTarget *target, const RectF &bounds, float radius, const ShadowPass *passes,
+                    size_t count, const D2D1_COLOR_F *color, float scale, float opacity);
+
     Microsoft::WRL::ComPtr<IUnknown> owner_;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap_;
     // Size of the box the bitmap was blurred for, not of the box drawn now.
