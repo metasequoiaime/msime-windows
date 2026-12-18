@@ -1601,14 +1601,15 @@ VisualPtr BuildInputPage(PageContext &context)
         auto description = std::make_shared<RichText>(kFontCaption, kLineHeightCaption, DWRITE_WORD_WRAPPING_WRAP);
         description->SetSpans(
             {Plain(L"把 UTF-8 编码的 "), Code(L".toml"),
-             Plain(L" 双拼方案文件放进下面的文件夹，点击“刷新方案”后即可在上方双拼方案中选择。 文件里用 "),
+             Plain(L" 双拼方案文件放进下面的文件夹，点击“刷新方案”后即可在上方双拼方案中选择。文件里用 "),
              Code(L"zero_initial_rule"), Plain(L" 选择零声母规则，在 "), Code(L"[initials]"), Plain(L" 和 "),
              Code(L"[finals]"), Plain(L" 中写声母、韵母对应的按键，完整写法见项目文档中的 "),
              Code(L"docs/custom-shuangpin.example.toml"),
-             Plain(L"。 "
+             Plain(L"。"
                    L"有错误的方案会显示为灰色，鼠标悬停可查看原因。修改正在使用的方案文件后，需要切换一次方案或重启输入"
                    L"法才会生效。")});
-        description->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
+        // 标题与说明之间 8px：说明首行的代码块底色比文字行高出一截，按卡片通用的 4px 会贴着标题。
+        description->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         s->shuangpinDirectory = std::make_shared<Label>(L"", CaptionStyle(), TextRole::Muted);
         s->shuangpinDirectory->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         s->shuangpinDirectoryBox = std::make_shared<Hideable>(s->shuangpinDirectory, false);
