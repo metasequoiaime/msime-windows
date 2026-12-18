@@ -33,11 +33,11 @@ class PageCard : public msimeui::Container
   private:
     Style style_ = Style::Section;
     Thickness inner_ = {};
-    msimeui::ShadowCache shadow_;
+    BoxShadow shadow_;
 };
 
-// `.dict-input`: 42px tall, --surface-sunken fill, --control-border, accent border and
-// a 2px accent ring while focused. Text inherits the surrounding font size.
+// Reshaped <TextField>: 28px tall by default (32 with an end-slot control, 36 for size large),
+// outline or faded, primary border while focused.
 class DictInput : public msimeui::Container
 {
   public:
@@ -49,10 +49,12 @@ class DictInput : public msimeui::Container
     void SetOnSubmit(std::function<void()> handler);
     // 多行框：Enter 换行，Ctrl+Enter 提交，高度给三行。
     void SetMultiline(bool multiline);
-    // 单行框的高度（默认 42）：和 34 高的按钮、下拉框排在同一行时设成一样高。
+    // 单行框的高度（默认 28）：和同一行的按钮、下拉框一样高。
     void SetHeight(float height);
-    // A control at the right end of a single-line box, behind a short vertical divider; the
-    // text stops before the divider. The box then draws the chrome around both.
+    // variant="faded": neutral-faded fill without a border.
+    void SetFaded(bool faded);
+    // A control in the end slot of a single-line box; the text stops before it and the box
+    // draws the chrome around both.
     void SetTrailing(VisualPtr trailing);
     const std::shared_ptr<msimeui::TextBox> &Box() const
     {
@@ -68,15 +70,16 @@ class DictInput : public msimeui::Container
 
   private:
     void ApplyAppearance(bool focused);
-    // Where the divider in front of the trailing control is drawn.
+    // Where the text area ends and the end slot begins.
     float DividerX() const;
 
     std::shared_ptr<msimeui::TextBox> box_;
     VisualPtr trailing_;
     SizeF trailingSize_ = {};
     int appliedState_ = -1;
-    float height_ = 42.0f;
+    float height_ = 28.0f;
     bool multiline_ = false;
+    bool faded_ = false;
 };
 
 // `display: grid; gap: 7px; margin-top: 14px` label above an input in `.dict-dialog`.
@@ -87,7 +90,7 @@ std::shared_ptr<Label> MakeDialogTitle(const std::wstring &title);
 // `.dict-table` column layout: a 40px check column, a 64px index column, percentage columns and
 // a 124px action column; what the percentages leave goes to the two fixed text columns in
 // proportion (table-layout: fixed).
-constexpr float kDictCheckColumn = 40.0f;
+constexpr float kDictCheckColumn = 48.0f;
 constexpr float kDictIndexWidth = 64.0f;
 constexpr float kDictActionWidth = 124.0f;
 // A text column keeps this much before its 18px cell padding: below it the cell shows a
@@ -96,7 +99,10 @@ constexpr float kDictMinTextColumn = 76.0f;
 
 struct DictColumns
 {
-    std::array<float, 3> percents = {0.22f, 0.25f, 0.18f};
+    // 编码 28%, 词条 the rest (about 19% at the usual width), 权重 18%.
+    std::array<float, 3> percents = {0.28f, 0.19f, 0.18f};
+    // Space between the 编辑 and 删除 ghost buttons (the quick-phrase table packs them tighter).
+    float actionGap = 16.0f;
     // 0 check column | 1 index | 2..4 text cells | 5 action start | 6 table right edge.
     // Narrow tables drop whole columns (weight, then the code column, then the index) by
     // collapsing their edges; a collapsed cell measures zero or less and draws nothing.

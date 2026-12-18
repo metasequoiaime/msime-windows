@@ -28,9 +28,10 @@ class DictTabs : public msimeui::Visual
         onSelect_ = std::move(handler);
     }
 
+    // <View paddingTop={3.5} paddingInline={4} borderBottom><Tabs variant="borderless" size="large">
     SizeF Measure(const SizeF &availableSize) override
     {
-        return {availableSize.width, 14.0f + 11.0f + TabLineHeight() + 11.0f + 2.0f + CssBorder()};
+        return {availableSize.width, kTop + kTabHeight + CssBorder()};
     }
 
     void Arrange(const RectF &finalRect) override
@@ -42,16 +43,16 @@ class DictTabs : public msimeui::Visual
     {
         const Palette &p = CurrentPalette();
         const float border = CssBorder();
-        FillRect(dr, {bounds_.x, bounds_.y + bounds_.height - border, bounds_.width, border}, p.border);
+        FillRect(dr, {bounds_.x, bounds_.y + bounds_.height - border, bounds_.width, border}, p.borderNeutralFaded);
         for (size_t i = 0; i < labels_.size(); ++i)
         {
             const RectF tab = TabRect(i);
             const bool active = i == selected_;
-            // Chrome sits the system font lower in its line box than DirectWrite does.
-            DrawTextInRect(dr, labels_[i], TabStyle(), {tab.x, tab.y + 1.33f, tab.width, tab.height - 2.0f},
-                           active ? p.text : p.textMuted, true);
+            DrawTextInRect(dr, labels_[i], TabStyle(), {tab.x, tab.y, tab.width, tab.height - 2.0f}, p.fgNeutral, true);
+            // The selection bar runs under the label only, over the list's bottom rule.
             if (active)
-                FillRect(dr, {tab.x, tab.y + tab.height - 2.0f, tab.width, 2.0f}, p.accent);
+                FillRect(dr, {tab.x + kItemPadding, tab.y + tab.height - 2.0f, tab.width - kItemPadding * 2.0f, 2.0f},
+                         p.bgPrimary);
         }
     }
 
@@ -85,27 +86,27 @@ class DictTabs : public msimeui::Visual
     }
 
   private:
-    // Chrome lays the 15px system font out in a ~21.3px line, a little taller than
-    // DirectWrite's natural line (measured against the former web page).
-    static float TabLineHeight()
-    {
-        return std::max(LineHeight(TabStyle()), 21.33f);
-    }
+    static constexpr float kTop = 14.0f;
+    static constexpr float kTabHeight = 44.0f;
+    static constexpr float kItemPadding = 10.0f;
 
+    // body-1 medium labels.
     static TextStyle TabStyle()
     {
-        TextStyle style = ControlStyle();
-        style.size = kFontSectionTitle;
+        TextStyle style = BodyStyle();
+        style.size = kFontDefault;
+        style.weight = kWeightMedium;
         return style;
     }
 
+    // Borderless tabs: the first label lines up with the 16px inset, the items sit back to back.
     RectF TabRect(size_t index) const
     {
-        float x = bounds_.x + 18.0f;
+        float x = bounds_.x + 16.0f - kItemPadding;
         for (size_t i = 0; i < index; ++i)
-            x += MeasureTextWidth(labels_[i], TabStyle()) + 40.0f + 4.0f;
-        const float width = MeasureTextWidth(labels_[index], TabStyle()) + 40.0f;
-        return {x, bounds_.y + 14.0f, width, bounds_.height - 14.0f - CssBorder()};
+            x += MeasureTextWidth(labels_[i], TabStyle()) + kItemPadding * 2.0f;
+        const float width = MeasureTextWidth(labels_[index], TabStyle()) + kItemPadding * 2.0f;
+        return {x, bounds_.y + kTop, width, kTabHeight};
     }
 
     size_t HitTab(const POINT &point) const
@@ -168,7 +169,7 @@ class ExportRow : public msimeui::Container
 };
 
 // 种子词库工具栏：控件统一高度（与 .dict-button 的 34 一致）和控件间距。
-constexpr float kSeedControlHeight = 34.0f;
+constexpr float kSeedControlHeight = 28.0f;
 constexpr float kSeedGap = 8.0f;
 
 class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionaryManager>
@@ -178,9 +179,9 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         : context_(context), entries_(std::move(entries))
     {
         Dropdown::Options options;
-        options.minWidth = 200.0f;
+        // <View width="300px"><Select>
+        options.fixedWidth = 300.0f;
         options.menuAlignLeft = true;
-        options.compact = true;
         options.checkSelected = true;
         sources_ = std::make_shared<Dropdown>(std::vector<DropdownOption>{}, options);
         sources_->SetOnChanged([this](size_t, const DropdownOption &) { SelectSource(); });
@@ -217,12 +218,12 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         auto body = std::make_shared<Column>(0.0f);
 
         auto intro = std::make_shared<Column>(0.0f);
-        intro->SetPadding({22.0f, 18.0f, 22.0f, 16.0f});
+        intro->SetPadding({16.0f, 18.0f, 16.0f, 16.0f});
         intro->Add(
             MakeTitle(L"种子词库", L"导入其他输入法的词库，每次导入形成独立词库，可整库启停，也可逐条修改、删除"));
         auto description =
-            MakeDescription(L"支持 Rime、LibIME（fcitx5）词库，每次导入形成一个独立的词库，与个人词库分开保存。"
-                            L"已有的词条会跳过，名称留空时使用文件名");
+            MakeFadedCaption(L"支持 Rime、LibIME（fcitx5）词库，每次导入形成一个独立的词库，与个人词库分开保存。"
+                             L"已有的词条会跳过，名称留空时使用文件名");
         description->SetMargin({0.0f, 4.0f, 0.0f, 12.0f});
         intro->Add(description);
 
@@ -230,13 +231,15 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         for (const auto &format : ForeignDictionary::Formats())
             options.push_back({format.label, format.id});
         Dropdown::Options settings;
-        settings.minWidth = 200.0f;
+        settings.fixedWidth = 180.0f;
         settings.menuAlignLeft = true;
         settings.checkSelected = true;
         formats_ = std::make_shared<Dropdown>(std::move(options), settings);
         formats_->SetSelectedIndex(0);
         name_ = std::make_shared<DictInput>(kFontBody, L"词库名称（可选，留空使用文件名）");
         name_->SetHeight(kSeedControlHeight);
+        name_->SetFaded(true);
+        name_->SetMaxWidth(260.0f);
         const auto importFile = [this]() {
             if (entries_)
                 entries_->ImportForeign(formats_->GetValue(), Narrow(name_->GetText()));
@@ -248,9 +251,9 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         import->SetOnClick(importFile);
         // 不换行：Row 换行时不分配 grow，输入框就撑不满。两侧定宽控件加起来不到 300，最窄的窗口也放得下。
         auto importRow = std::make_shared<Row>(kSeedGap);
-        importRow->SetAlign(Row::Align::Stretch);
+        importRow->SetAlign(Row::Align::Center);
         importRow->Add(formats_);
-        importRow->Add(name_, 1.0f);
+        importRow->Add(name_);
         importRow->Add(import);
         intro->Add(importRow);
         body->Add(intro);
@@ -260,9 +263,9 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         // .dict-toolbar 的上下留白（20 / 10）在这里收成 14 / 10：上面已经有分隔线隔开。
         // 「删除选中」在表格上方的说明那一行（见 DictionaryPanel::AddTo），这一行只管整个词库。
         auto sourceRow = std::make_shared<Row>(kSeedGap);
-        sourceRow->SetAlign(Row::Align::Stretch);
-        sourceRow->SetPadding({22.0f, 14.0f, 22.0f, 12.0f});
-        sourceRow->Add(sources_, 1.0f);
+        sourceRow->SetAlign(Row::Align::Center);
+        sourceRow->SetPadding({16.0f, 14.0f, 16.0f, 12.0f});
+        sourceRow->Add(sources_);
         sourceRow->Add(toggle_);
         sourceRow->Add(remove_);
         body->Add(sourceRow);
@@ -425,7 +428,7 @@ VisualPtr BuildDictionaryPage(PageContext &context)
     cardBody->Add(tabs);
     panel->AddTo(*cardBody);
     auto card = std::make_shared<PageCard>(cardBody, PageCard::Style::DictCard, Thickness{});
-    page.AddRaw(card, 18.0f);
+    page.AddRaw(card);
 
     // .dict-hans-import-section
     TextStyle hansStyle = SectionTitleStyle();
@@ -440,8 +443,8 @@ VisualPtr BuildDictionaryPage(PageContext &context)
     hansRow->Add(hansTitle, 1.0f);
     hansRow->Add(hansButton);
     auto hansCard =
-        std::make_shared<PageCard>(hansRow, PageCard::Style::Section, Thickness{24.0f, 20.0f, 24.0f, 20.0f});
-    hansCard->SetMargin({0.0f, 0.0f, 0.0f, 18.0f});
+        std::make_shared<PageCard>(hansRow, PageCard::Style::Section, Thickness{16.0f, 16.0f, 16.0f, 16.0f});
+    hansCard->SetMargin({0.0f, 0.0f, 0.0f, kPageGap});
     auto hans = std::make_shared<Hideable>(hansCard);
     page.AddRaw(hans, 0.0f);
 
@@ -489,7 +492,7 @@ VisualPtr BuildDictionaryPage(PageContext &context)
         }
         std::shared_ptr<SeedDictionaryManager> manager_;
     };
-    page.AddRaw(std::make_shared<SeedHolder>(seedCard, seeds), 18.0f);
+    page.AddRaw(std::make_shared<SeedHolder>(seedCard, seeds));
 
     // .dict-export-section: padding-top 18px, padding-bottom 0.
     auto exportBody = std::make_shared<Column>(0.0f);
@@ -504,8 +507,8 @@ VisualPtr BuildDictionaryPage(PageContext &context)
     exportBody->Add(MakeExportRow(L"导出日语用户词库", [panel]() { panel->Export("japanese"); }, 62.0f, true));
     exportBody->Add(MakeExportRow(L"导出英文用户词库", [panel]() { panel->Export("english"); }, 62.0f, true));
     exportBody->Add(MakeExportRow(L"导出字母词用户词库", [panel]() { panel->Export("latin"); }, 62.0f, true));
-    page.AddRaw(std::make_shared<PageCard>(exportBody, PageCard::Style::Section, Thickness{24.0f, 18.0f, 24.0f, 0.0f}),
-                18.0f);
+    page.AddRaw(std::make_shared<PageCard>(exportBody, PageCard::Style::Section, Thickness{16.0f, 16.0f, 16.0f, 0.0f}),
+                kPageGap);
 
     // The panel lives as long as the page; the page visual keeps it alive through the
     // callbacks above, which hold it by value.

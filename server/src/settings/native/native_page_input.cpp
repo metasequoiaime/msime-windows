@@ -1,4 +1,5 @@
 #include "settings/native/native_page_voice_fields.h"
+#include "settings/native/native_settings_icons.h"
 #include "settings/native/native_settings_pages.h"
 
 #include "cloud/bilibili_translation.h"
@@ -102,6 +103,8 @@ struct Span
     DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
     std::function<void()> onClick;
     float marginLeft = 0.0f;
+    // `.code`: a faded rounded box behind the run, 3px wider on each side.
+    bool code = false;
 };
 
 class RichText : public msimeui::Visual
@@ -145,6 +148,8 @@ class RichText : public msimeui::Visual
         for (size_t i = 0; i < spans_.size(); ++i)
         {
             const UINT32 length = static_cast<UINT32>(Text(i).size());
+            if (spans_[i].code)
+                FillCodeBoxes(dr, layout, {bounds_.x, bounds_.y}, {start, length}, spans_[i].size);
             const D2D1_COLOR_F color = spans_[i].color ? spans_[i].color() : CurrentPalette().text;
             if (ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(color))
                 layout->SetDrawingEffect(brush, {start, length});
@@ -198,7 +203,6 @@ class RichText : public msimeui::Visual
     }
 
   private:
-    // A margin-left becomes leading spaces' worth of advance via a narrow no-break space run.
     std::wstring Text(size_t i) const
     {
         return msimeui::DisplayText(spans_[i].text);
@@ -257,6 +261,8 @@ class RichText : public msimeui::Visual
             layout_->SetFontWeight(spans_[i].weight, range);
             if (!spans_[i].family.empty())
                 layout_->SetFontFamilyName(spans_[i].family.c_str(), range);
+            if (spans_[i].code)
+                StyleCodeRun(layout_.Get(), range, spans_[i].size);
             start += range.length;
         }
         if (lineHeight_ > 0.0f)
@@ -289,11 +295,11 @@ std::function<D2D1_COLOR_F()> Muted()
     return [] { return CurrentPalette().textMuted; };
 }
 
-// `<code>` inside a 12px description: the default monospace font for zh-CN pages
-// (NSimSun) at the inherited 12px.
+// `.code` inside a caption: Consolas at .92em on a faded rounded box.
 Span Code(std::wstring text)
 {
-    Span span{std::move(text), kFontCaption, Muted(), L"NSimSun"};
+    Span span{std::move(text), kFontCaption * kCodeFontScale, Muted(), L"Consolas"};
+    span.code = true;
     return span;
 }
 
@@ -305,54 +311,6 @@ Span Plain(std::wstring text)
 // ---------------------------------------------------------------------------------
 // Small layout helpers
 // ---------------------------------------------------------------------------------
-
-// `.section-item-row`: padding 12px 0 with a 1px divider on top.
-class ItemRow : public msimeui::Container
-{
-  public:
-    ItemRow(VisualPtr child, bool last) : msimeui::Container(std::move(child)), last_(last)
-    {
-    }
-
-    SizeF Measure(const SizeF &availableSize) override
-    {
-        padding_ = {0.0f, 12.0f + CssBorder(), 0.0f, last_ ? 0.0f : 12.0f};
-        return msimeui::Container::Measure(availableSize);
-    }
-
-    void Render(msimeui::DeviceResources &dr) override
-    {
-        FillRect(dr, {bounds_.x, bounds_.y, bounds_.width, CssBorder()}, CurrentPalette().divider);
-        msimeui::Container::Render(dr);
-    }
-
-  private:
-    bool last_ = false;
-};
-
-// border-top separated block (`.word-to-character-keys-row`: padding-top 16px).
-class TopRuled : public msimeui::Container
-{
-  public:
-    TopRuled(VisualPtr child, float paddingTop) : msimeui::Container(std::move(child)), paddingTop_(paddingTop)
-    {
-    }
-
-    SizeF Measure(const SizeF &availableSize) override
-    {
-        padding_ = {0.0f, paddingTop_ + CssBorder(), 0.0f, 0.0f};
-        return msimeui::Container::Measure(availableSize);
-    }
-
-    void Render(msimeui::DeviceResources &dr) override
-    {
-        FillRect(dr, {bounds_.x, bounds_.y, bounds_.width, CssBorder()}, CurrentPalette().divider);
-        msimeui::Container::Render(dr);
-    }
-
-  private:
-    float paddingTop_ = 0.0f;
-};
 
 // Plain padded box.
 VisualPtr Padded(VisualPtr child, Thickness padding)
@@ -385,7 +343,7 @@ class OpacityBox : public msimeui::Container
             msimeui::Container::Render(dr);
             return;
         }
-        PushOpacity(dr, 0.45f);
+        PushOpacity(dr, 0.5f);
         msimeui::Container::Render(dr);
         PopOpacity(dr);
     }
@@ -459,91 +417,6 @@ std::shared_ptr<Label> Description(std::wstring text, float marginTop = 4.0f)
     return label;
 }
 
-// `.helpcode-custom-button`: transparent, muted 12px text, 30px tall, 6px radius.
-class GhostButton : public msimeui::Visual
-{
-  public:
-    explicit GhostButton(std::wstring text) : text_(std::move(text))
-    {
-        SetMargin({0.0f, 2.0f, 0.0f, 0.0f});
-    }
-
-    void SetOnClick(std::function<void()> handler)
-    {
-        onClick_ = std::move(handler);
-    }
-
-    SizeF Measure(const SizeF &) override
-    {
-        return {MeasureTextWidth(text_, Style()) + 20.0f + CssBorder() * 2.0f, 30.0f};
-    }
-
-    void Arrange(const RectF &finalRect) override
-    {
-        bounds_ = finalRect;
-    }
-
-    void Render(msimeui::DeviceResources &dr) override
-    {
-        const Palette &p = CurrentPalette();
-        if (hovered_)
-            FillRounded(dr, bounds_, 6.0f, p.buttonSecondaryBg);
-        StrokeRounded(dr, bounds_, 6.0f, p.border, 1.0f);
-        DrawTextInRect(dr, text_, Style(), bounds_, hovered_ ? p.text : p.textMuted, true);
-    }
-
-    bool OnMouseDown(const POINT &point, WPARAM) override
-    {
-        pressed_ = HitSelf(window_, *this, point);
-        return pressed_;
-    }
-
-    bool OnMouseUp(const POINT &point, WPARAM) override
-    {
-        if (!pressed_)
-            return false;
-        pressed_ = false;
-        if (HitSelf(window_, *this, point) && onClick_)
-        {
-            // A handler may tear down the visual that owns onClick_ while it runs.
-            const auto handler = onClick_;
-            handler();
-        }
-        return true;
-    }
-
-    void OnMouseEnter() override
-    {
-        hovered_ = true;
-        InvalidateVisual();
-    }
-
-    void OnMouseLeave() override
-    {
-        hovered_ = false;
-        pressed_ = false;
-        InvalidateVisual();
-    }
-
-    HCURSOR GetCursor() const override
-    {
-        return LoadCursor(nullptr, IDC_HAND);
-    }
-
-  private:
-    static TextStyle Style()
-    {
-        TextStyle style;
-        style.size = kFontCaption;
-        return style;
-    }
-
-    std::wstring text_;
-    bool hovered_ = false;
-    bool pressed_ = false;
-    std::function<void()> onClick_;
-};
-
 // `.credential-test-button`: 12px system font, line-height 1.4, padding 4px 10px, 5px radius.
 class TestButton : public msimeui::Visual
 {
@@ -567,8 +440,8 @@ class TestButton : public msimeui::Visual
 
     SizeF Measure(const SizeF &) override
     {
-        const float width = std::max(64.0f, MeasureTextWidth(text_, Style()) + 20.0f + CssBorder() * 2.0f);
-        return {width, kFontCaption * 1.4f + 8.0f + CssBorder() * 2.0f};
+        // Button variant="outline" size="medium": 28px tall, 12px padding.
+        return {MeasureTextWidth(text_, Style()) + 24.0f, 28.0f};
     }
 
     void Arrange(const RectF &finalRect) override
@@ -581,9 +454,10 @@ class TestButton : public msimeui::Visual
         const Palette &p = CurrentPalette();
         if (busy_)
             PushOpacity(dr, 0.65f);
-        FillRounded(dr, bounds_, 5.0f, hovered_ && !busy_ ? p.buttonSecondaryHover : p.buttonSecondaryBg);
-        StrokeRounded(dr, bounds_, 5.0f, p.controlBorder, 1.0f);
-        DrawTextInRect(dr, text_, Style(), bounds_, p.buttonSecondaryText, true);
+        FillRounded(dr, bounds_, 4.0f,
+                    hovered_ && !busy_ ? Over(p.bgNeutralFaded, p.bgElevationBase) : p.bgElevationBase);
+        StrokeRounded(dr, bounds_, 4.0f, p.borderNeutral, 1.0f);
+        DrawTextInRect(dr, text_, Style(), bounds_, p.fgNeutral, true);
         if (busy_)
             PopOpacity(dr);
     }
@@ -630,8 +504,7 @@ class TestButton : public msimeui::Visual
     static TextStyle Style()
     {
         TextStyle style = ControlStyle();
-        style.size = kFontCaption;
-        style.lineHeight = 1.4f;
+        style.weight = kWeightMedium;
         return style;
     }
 
@@ -717,18 +590,9 @@ class BareRadio : public msimeui::Visual
 };
 
 // ---------------------------------------------------------------------------------
-// `.translation-api-field`: label over a Consolas input on --surface-sunken, with the
-// eye toggle for secrets.
+// A credential field (yy): a caption-1 medium label 8px above a faded TextField in 13px
+// Consolas, with a ghost eye button in the end slot for secrets.
 // ---------------------------------------------------------------------------------
-const char *kEyeShow =
-    R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" )"
-    R"(stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">)"
-    R"(<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.6"/></svg>)";
-const char *kEyeHide =
-    R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" )"
-    R"(stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">)"
-    R"(<path d="m3 3 18 18"/><path d="M10.6 6.1A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-2.2 3"/>)"
-    R"(<path d="M6.2 6.3C3.8 8.1 2.5 12 2.5 12s3.5 6 9.5 6a9 9 0 0 0 3-.5"/></svg>)";
 
 class ApiField : public msimeui::Panel
 {
@@ -736,10 +600,9 @@ class ApiField : public msimeui::Panel
     ApiField(std::wstring label, std::wstring placeholder, bool password, bool readOnly)
         : password_(password), readOnly_(readOnly), placeholder_(placeholder)
     {
-        TextStyle labelStyle;
-        labelStyle.size = kFontCaption;
-        labelStyle.weight = DWRITE_FONT_WEIGHT_MEDIUM;
-        label_ = std::make_shared<Label>(std::move(label), labelStyle, TextRole::Secondary);
+        TextStyle labelStyle = CaptionStyle();
+        labelStyle.weight = kWeightMedium;
+        label_ = std::make_shared<Label>(std::move(label), labelStyle, TextRole::Muted);
         AddChild(label_);
         if (!readOnly_)
         {
@@ -788,7 +651,7 @@ class ApiField : public msimeui::Panel
         labelHeight_ = label.height;
         if (box_)
             box_->MeasureInLayout({InputWidth(availableSize.width), InputHeight()});
-        return {availableSize.width, labelHeight_ + 7.0f + InputHeight()};
+        return {availableSize.width, labelHeight_ + kLabelGap + InputHeight()};
     }
 
     void Arrange(const RectF &finalRect) override
@@ -807,20 +670,16 @@ class ApiField : public msimeui::Panel
         label_->Render(dr);
         const RectF input = InputRect();
         const bool focused = box_ && box_->IsFocused();
+        FillRounded(dr, input, 4.0f, p.bgNeutralFaded);
         if (focused)
-        {
-            // box-shadow: 0 0 0 2px color-mix(accent 20%)
-            FillRounded(dr, Inflate(input, 2.0f), 8.0f, WithAlpha(p.accent, 0.2f));
-        }
-        FillRounded(dr, input, 6.0f, Over(focused ? p.controlBg : p.surfaceSunken, Over(p.cardBg, p.chromeBg)));
-        StrokeRounded(dr, input, 6.0f, focused ? p.accent : p.controlBorder, 1.0f);
+            StrokeRounded(dr, input, 4.0f, p.borderPrimary, 1.0f);
         if (box_)
         {
             box_->Render(dr);
         }
         else
         {
-            const RectF text = {input.x + 12.0f + CssBorder(), input.y, input.width - 24.0f, input.height};
+            const RectF text = {input.x + kPaddingX, input.y, input.width - kPaddingX * 2.0f, input.height};
             if (value_.empty())
                 DrawTextInRect(dr, placeholder_, InputStyle(), text, p.textSubtle);
             else
@@ -830,10 +689,9 @@ class ApiField : public msimeui::Panel
         {
             const RectF eye = EyeRect();
             if (eyeHot_)
-                FillRounded(dr, eye, 5.0f, WithAlpha(p.text, 0.08f));
-            const D2D1_COLOR_F color = eyeHot_ ? p.text : p.textMuted;
-            const std::string markup = TintSvg(revealed_ ? kEyeHide : kEyeShow, color);
-            DrawSvg(dr, markup, {eye.x + 7.0f, eye.y + 7.0f, 18.0f, 18.0f});
+                FillRounded(dr, eye, 4.0f, p.bgNeutralHighlighted);
+            DrawIcon(dr, revealed_ ? icons::kEyeOff : icons::kEye, {eye.x + 5.0f, eye.y + 5.0f, 14.0f, 14.0f},
+                     p.fgNeutral);
         }
     }
 
@@ -903,27 +761,30 @@ class ApiField : public msimeui::Panel
         return style;
     }
 
-    static float InputHeight()
+    static constexpr float kLabelGap = 8.0f;
+    static constexpr float kPaddingX = 10.0f;
+
+    // TextField size medium: 28px, 32px around the 24px end-slot button.
+    float InputHeight() const
     {
-        // padding 10px 12px, 13px Consolas, 1px border
-        return LineHeight(InputStyle()) + 20.0f + CssBorder() * 2.0f;
+        return password_ ? 32.0f : 28.0f;
     }
 
-    // The secret input reserves 42px on the right for the eye button.
+    // The end slot (button, 8px inset, 4px gap) ends the editor before the eye.
     float InputWidth(float width) const
     {
-        return std::max(width - (password_ ? 30.0f : 0.0f), 0.0f);
+        return std::max(width - (password_ ? 8.0f + 24.0f + 4.0f - kPaddingX : 0.0f), 0.0f);
     }
 
     RectF InputRect() const
     {
-        return {bounds_.x, bounds_.y + labelHeight_ + 7.0f, bounds_.width, InputHeight()};
+        return {bounds_.x, bounds_.y + labelHeight_ + kLabelGap, bounds_.width, InputHeight()};
     }
 
     RectF EyeRect() const
     {
         const RectF input = InputRect();
-        return {input.x + input.width - 5.0f - 32.0f, input.y + (input.height - 32.0f) * 0.5f, 32.0f, 32.0f};
+        return {input.x + input.width - 8.0f - 24.0f, input.y + (input.height - 24.0f) * 0.5f, 24.0f, 24.0f};
     }
 
     void ApplyAppearance()
@@ -933,10 +794,10 @@ class ApiField : public msimeui::Panel
         const Palette &p = CurrentPalette();
         appliedLight_ = p.light;
         msimeui::TextBox::Appearance appearance;
-        appearance.cornerRadius = 6.0f;
-        appearance.borderWidth = CssBorder();
-        appearance.paddingX = 12.0f;
-        appearance.paddingY = 10.0f;
+        appearance.cornerRadius = 4.0f;
+        appearance.borderWidth = 0.0f;
+        appearance.paddingX = kPaddingX;
+        appearance.paddingY = std::max((InputHeight() - LineHeight(InputStyle())) * 0.5f, 0.0f);
         appearance.text = p.text;
         appearance.selection = WithAlpha(p.accent, 0.45f);
         appearance.placeholder = p.textSubtle;
@@ -1056,15 +917,14 @@ class CredentialTest
         : context_(context), service_(std::move(service)), config_(std::move(config)), snapshot_(std::move(snapshot))
     {
         button_ = std::make_shared<TestButton>(L"测试配置");
-        TextStyle style = CaptionStyle();
-        style.lineHeight = 1.45f;
-        style.wrap = true;
-        status_ = std::make_shared<Label>(L"", style, TextRole::Muted);
+        status_ = std::make_shared<Label>(L"", CaptionStyle(), TextRole::Muted);
         statusBox_ = std::make_shared<Hideable>(status_, false);
+        // <View direction="row" align="center" gap={3} paddingTop={1}>
         auto row = std::make_shared<Row>(12.0f);
+        row->SetAlign(Row::Align::Center);
         row->Add(button_);
         row->Add(statusBox_, 1.0f);
-        row->SetMargin({0.0f, 14.0f, 0.0f, 0.0f});
+        row->SetPadding({0.0f, 4.0f, 0.0f, 0.0f});
         row_ = row;
         button_->SetOnClick([this]() { Start(); });
         context.OnMessage("apiCredentialTestResult", [this](const Json &message) { OnResult(message); });
@@ -1080,9 +940,9 @@ class CredentialTest
     {
         status_->SetText(text);
         if (kind > 0)
-            status_->SetColor(Hex(0x4CAF72));
+            status_->SetColor(CurrentPalette().fgPositive);
         else if (kind < 0)
-            status_->SetColor(Hex(0xD96767));
+            status_->SetColor(CurrentPalette().fgCritical);
         else
             status_->SetRole(TextRole::Muted);
         statusBox_->SetVisible(!text.empty());
@@ -1214,13 +1074,14 @@ std::vector<Span> NameSpans(const std::wstring &name, const std::wstring &meta, 
                             std::function<void()> onLink)
 {
     std::vector<Span> spans;
-    spans.push_back({name, 13.0f, [] { return CurrentPalette().text; }});
+    // <Text variant="body-2">name <Text caption-1 neutral-faded>meta</Text> <Link>浏览器下载</Link></Text>
+    spans.push_back({name, kFontBody, [] { return CurrentPalette().fgNeutral; }});
     if (!meta.empty())
         spans.push_back({L" " + meta, kFontCaption, Muted()});
     if (showLink)
         spans.push_back({L" 浏览器下载",
                          kFontCaption,
-                         [] { return CurrentPalette().accentStrong; },
+                         [] { return CurrentPalette().fgPrimary; },
                          {},
                          DWRITE_FONT_WEIGHT_NORMAL,
                          std::move(onLink)});
@@ -1235,12 +1096,13 @@ ModelRow MakeModelRow(PageContext &context, const std::string &id, const std::ws
     row.id = id;
     row.url = url;
     SettingsModel *model = &context.model;
-    row.name = std::make_shared<RichText>(13.0f, 0.0f, DWRITE_WORD_WRAPPING_WRAP);
+    row.name = std::make_shared<RichText>(kFontBody, kLineHeightBody, DWRITE_WORD_WRAPPING_WRAP);
     const std::string link = url;
     row.name->SetSpans(NameSpans(name, meta, !link.empty(), [model, link]() { model->Post("openExternalUrl", link); }));
-    auto info = std::make_shared<Column>(0.0f);
+    // <View grow gap={0.5}>: the name line, the status caption 2px under it.
+    auto info = std::make_shared<Column>(2.0f);
     info->Add(row.name);
-    row.status = Description(L"未下载");
+    row.status = Description(L"未下载", 0.0f);
     info->Add(row.status);
 
     auto actions = std::make_shared<Row>(8.0f);
@@ -1252,17 +1114,17 @@ ModelRow MakeModelRow(PageContext &context, const std::string &id, const std::ws
         row.radio->SetOnSelected([model, id]() { model->Update("association.sentence_collocation_model", id); });
         actions->Add(row.radio);
     }
-    row.download = std::make_shared<Button>(L"下载", ButtonKind::Secondary);
+    row.download = std::make_shared<Button>(L"下载", ButtonKind::Soft);
     row.downloadAction = [model, downloadType, data]() { model->Post(downloadType, data); };
     // 待重启时同一个按钮换成「重启」，直接走设置页已有的 restartServer 动作。
     row.restartAction = [model]() { model->Post("restartServer"); };
     row.download->SetOnClick(row.downloadAction);
     actions->Add(row.download);
-    row.import = std::make_shared<Button>(L"导入", ButtonKind::Secondary);
+    row.import = std::make_shared<Button>(L"导入", ButtonKind::Soft);
     row.import->SetOnClick([model, importType, data]() { model->Post(importType, data); });
     row.importBox = std::make_shared<Hideable>(row.import, true);
     actions->Add(row.importBox);
-    auto remove = std::make_shared<Button>(L"删除", ButtonKind::Secondary);
+    auto remove = std::make_shared<Button>(L"删除", ButtonKind::Soft);
     remove->SetOnClick([model, deleteType, data]() { model->Post(deleteType, data); });
     row.removeBox = std::make_shared<Hideable>(remove, false);
     actions->Add(row.removeBox);
@@ -1510,61 +1372,71 @@ struct SentenceSection
 std::shared_ptr<Hideable> AddHideableSection(PageBuilder &page, VisualPtr content, bool visible = true)
 {
     auto section = std::make_shared<Section>(std::move(content));
-    section->SetMargin({0.0f, 0.0f, 0.0f, 18.0f});
+    section->SetMargin({0.0f, 0.0f, 0.0f, kPageGap});
     auto box = std::make_shared<Hideable>(section, visible);
     page.AddRaw(box, 0.0f);
     return box;
 }
 
-// `.content-page-option`: column, margin-top 8px, items separated by .input-option-divider.
-std::shared_ptr<Column> OptionList(const std::vector<VisualPtr> &items, float marginTop = 8.0f)
+// A radio in a divided option list gets the 30px `.option-row` (check boxes already have it).
+VisualPtr OptionRow(VisualPtr item)
+{
+    if (auto radio = std::dynamic_pointer_cast<RadioOption>(item))
+        radio->SetInnerPadding(RadioOption::kListRowPadding);
+    return item;
+}
+
+// <View divided> of `.option-row`s: 30px rows, the separators drawn over each row's last pixel.
+std::shared_ptr<Column> OptionList(const std::vector<VisualPtr> &items)
 {
     auto column = std::make_shared<Column>(0.0f);
-    column->SetMargin({0.0f, marginTop, 0.0f, 0.0f});
     for (size_t i = 0; i < items.size(); ++i)
     {
         if (i > 0)
             column->Add(std::make_shared<Divider>(Divider::Kind::Option));
-        column->Add(items[i]);
+        column->Add(OptionRow(items[i]));
     }
     return column;
 }
 
-std::shared_ptr<RadioOption> PaddedRadio(std::shared_ptr<RadioOption> radio)
+// <View divided> of <View paddingBlock={2}> rows: setting rows 8px above and below.
+std::shared_ptr<Column> DividedRows(const std::vector<VisualPtr> &rows)
 {
-    radio->SetInnerPadding(RadioOption::kListRowPadding);
-    return radio;
+    auto column = std::make_shared<Column>(0.0f);
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        if (i > 0)
+            column->Add(std::make_shared<Divider>(Divider::Kind::Option));
+        auto box = std::make_shared<msimeui::Container>(rows[i]);
+        box->SetPadding({0.0f, 8.0f, 0.0f, 8.0f});
+        column->Add(box);
+    }
+    return column;
 }
 
 std::shared_ptr<Label> DisabledHint()
 {
     TextStyle style;
     style.size = kFontCaption;
-    auto label = std::make_shared<Label>(L"开启总开关后生效", style, TextRole::Muted);
-    label->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
-    return label;
+    style.lineHeight = kLineHeightCaption;
+    return std::make_shared<Label>(L"开启总开关后生效", style, TextRole::Muted);
 }
 
-// `.toggle-section-details .section-header { padding: 2px 0 }`
+// A sub-item setting row (<Z sub>), unpadded; DividedRows gives it its 8px.
 VisualPtr DetailsRow(std::wstring title, std::wstring description, VisualPtr control)
 {
-    return Padded(
-        std::make_shared<SettingRow>(SubBlock(std::move(title), std::move(description), false), std::move(control)),
-        {0.0f, 2.0f, 0.0f, 2.0f});
+    return std::make_shared<SettingRow>(SubBlock(std::move(title), std::move(description)), std::move(control));
 }
 
-// `.frequency-option-row { padding: 10px 0 }`
+// A row of a divided settings list (<View paddingBlock={2}>): 8px above and below.
 VisualPtr FrequencyRow(VisualPtr left, VisualPtr control)
 {
-    return Padded(std::make_shared<SettingRow>(std::move(left), std::move(control)), {0.0f, 10.0f, 0.0f, 10.0f});
+    return Padded(std::make_shared<SettingRow>(std::move(left), std::move(control)), {0.0f, 8.0f, 0.0f, 8.0f});
 }
 
-// `.translation-language-row { padding: 14px 0; gap: 16px }`
 VisualPtr LanguageRow(std::wstring title, std::wstring description, VisualPtr control)
 {
-    auto left = SubBlock(std::move(title), std::move(description));
-    left->SetMargin({0.0f, 0.0f, 6.0f, 0.0f});
-    return Padded(std::make_shared<SettingRow>(left, std::move(control)), {0.0f, 14.0f, 0.0f, 14.0f});
+    return FrequencyRow(SubBlock(std::move(title), std::move(description)), std::move(control));
 }
 
 // The expandable header (`.toggle-section-header`) with its master switch, and the details.
@@ -1578,7 +1450,7 @@ ToggleSection MakeToggleSection(std::wstring title, VisualPtr detailsContent)
 {
     ToggleSection section;
     section.expander = MakeExpander(std::move(title));
-    detailsContent->SetMargin({18.0f, 4.0f, 0.0f, 0.0f});
+    // The details follow the header in the card's own <View gap={2}>, flush left.
     section.details = std::make_shared<Hideable>(detailsContent, false);
     BindExpander(section.expander, section.details);
     return section;
@@ -1600,12 +1472,6 @@ std::shared_ptr<ToggleSwitch> Toggle(PageContext &context, const char *path)
     return BindToggle(context, path);
 }
 
-VisualPtr WithMarginTop(VisualPtr visual, float top)
-{
-    visual->SetMargin({0.0f, top, 0.0f, 0.0f});
-    return visual;
-}
-
 std::vector<DropdownOption> BuiltinShuangpin()
 {
     return Options({{"xiaohe", L"小鹤双拼"},
@@ -1619,13 +1485,16 @@ std::vector<DropdownOption> BuiltinShuangpin()
                     {"pinyinjiajia", L"拼音加加"}});
 }
 
-VisualPtr ItemSetting(std::wstring title, std::wstring description, VisualPtr control, bool first, bool last)
+// A card body (<Card padding={4}><View gap={2}>): its parts 8px apart.
+std::shared_ptr<Column> Card(std::initializer_list<VisualPtr> items)
 {
-    auto row = std::make_shared<ItemRow>(
-        std::make_shared<SettingRow>(SubBlock(std::move(title), std::move(description)), std::move(control)), last);
-    if (first)
-        row->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
-    return row;
+    return Col(items, 8.0f);
+}
+
+// <View borderTop paddingTop={4}>: a rule, then the content 16px below it.
+VisualPtr Ruled(VisualPtr content)
+{
+    return std::make_shared<RuledBox>(std::move(content), 16.0f);
 }
 } // namespace
 
@@ -1649,7 +1518,7 @@ VisualPtr BuildInputPage(PageContext &context)
             model->Update("input.mode", mode);
         });
         auto grid = std::make_shared<TwoColumns>(chinese, japanese);
-        page.AddSection(Col({MakeTitle(L"输入模式"), WithMarginTop(grid, 12.0f)}));
+        page.AddSection(Card({MakeTitle(L"输入模式"), grid}));
     }
 
     // ---- 输入方案 ----
@@ -1665,13 +1534,10 @@ VisualPtr BuildInputPage(PageContext &context)
             model->Update("input.schema", value);
         });
         s->zhuyinSchemeOption = std::make_shared<Hideable>(
-            Col({std::make_shared<Divider>(Divider::Kind::Option), zhuyin}, 8.0f), IsZhuyinDictionaryAvailable());
-        // .input-option-content: margin-top 12px, gap 8px
-        auto options = Col({quanpin, std::make_shared<Divider>(Divider::Kind::Option), shuangpin,
-                            std::make_shared<Divider>(Divider::Kind::Option), wubi, s->zhuyinSchemeOption},
-                           8.0f);
-        options->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
-        s->chineseSections.push_back(AddHideableSection(page, Col({MakeTitle(L"输入方案"), options})));
+            Col({std::make_shared<Divider>(Divider::Kind::Option), OptionRow(zhuyin)}), IsZhuyinDictionaryAvailable());
+        auto options = OptionList({quanpin, shuangpin, wubi});
+        options->Add(s->zhuyinSchemeOption);
+        s->chineseSections.push_back(AddHideableSection(page, Card({MakeTitle(L"输入方案"), options})));
     }
 
     // ---- 候选词调频 ----
@@ -1682,8 +1548,6 @@ VisualPtr BuildInputPage(PageContext &context)
     // 连同各自上面的分隔线一起收起。
     const auto frequencySection = [&context](std::wstring title, std::wstring description, const char *modePath) {
         Dropdown::Options frequency;
-        frequency.minWidth = 110.0f;
-        frequency.menuMinWidth = 110.0f;
         auto trigger = std::make_shared<Hideable>(
             Col({std::make_shared<Divider>(Divider::Kind::Option),
                  FrequencyRow(MakeSubTitle(L"触发频次"),
@@ -1713,8 +1577,7 @@ VisualPtr BuildInputPage(PageContext &context)
         context.OnConfig(
             [sync, model = &context.model, path = std::string(modePath)]() { sync(model->GetString(path)); });
         auto content = Col({FrequencyRow(MakeSubTitle(L"调频方式"), mode), trigger, step});
-        content->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
-        return Col({MakeTitleBlock(std::move(title), std::move(description)), content});
+        return Card({MakeTitleBlock(std::move(title), std::move(description)), content});
     };
     const std::wstring pinyinFrequencyNote =
         L"选中非首选的候选后怎样调整它的位置；全拼与双拼共用同一种调频方式，触发频次与线性调频步长由各方案共用";
@@ -1731,8 +1594,7 @@ VisualPtr BuildInputPage(PageContext &context)
 
     // ---- 自定义双拼 ----
     {
-        // The NSimSun runs make each line box taller than 1.6 x 12px (31 device px at 150%).
-        auto description = std::make_shared<RichText>(kFontCaption, 20.67f / kFontCaption, DWRITE_WORD_WRAPPING_WRAP);
+        auto description = std::make_shared<RichText>(kFontCaption, kLineHeightCaption, DWRITE_WORD_WRAPPING_WRAP);
         description->SetSpans(
             {Plain(L"把 UTF-8 编码的 "), Code(L".toml"),
              Plain(L" 双拼方案文件放进下面的文件夹，点击“刷新方案”后即可在上方双拼方案中选择。 文件里用 "),
@@ -1748,9 +1610,9 @@ VisualPtr BuildInputPage(PageContext &context)
         s->shuangpinDirectoryBox = std::make_shared<Hideable>(s->shuangpinDirectory, false);
         auto left = Col({MakeTitle(L"自定义双拼"), description, s->shuangpinDirectoryBox});
 
-        auto open = std::make_shared<GhostButton>(L"打开目录");
+        auto open = std::make_shared<Button>(L"打开目录");
         open->SetOnClick([model]() { model->Post("openShuangpinDirectory"); });
-        auto refresh = std::make_shared<GhostButton>(L"刷新方案");
+        auto refresh = std::make_shared<Button>(L"刷新方案");
         refresh->SetOnClick([s, model, host]() {
             // Wait for the rescanned snapshot; report a failure if it does not come back.
             PageTimers::Stop(s->shuangpinRefreshTimer);
@@ -1768,7 +1630,7 @@ VisualPtr BuildInputPage(PageContext &context)
         actions->SetAlign(Row::Align::Start);
         actions->Add(open);
         actions->Add(refresh);
-        // .section-header:has(> .helpcode-custom-actions) { align-items: flex-start; gap: 16px }
+        // <View direction="row" gap={4} align="start">: the text, then the buttons 16px after it.
         auto row = std::make_shared<Row>(16.0f);
         row->SetAlign(Row::Align::Start);
         row->Add(left, 1.0f);
@@ -1799,22 +1661,23 @@ VisualPtr BuildInputPage(PageContext &context)
         });
         s->wubiSections.push_back(AddHideableSection(
             page,
-            Col({MakeRow(L"五笔方案", L"", scheme),
-                 ItemSetting(L"拼音混输", L"同一串字母同时给五笔码表和全拼，五笔候选在前",
-                             Toggle(context, "input.wubi_mixed_pinyin"), true, false),
-                 ItemSetting(L"拼音候选显示五笔码",
-                             L"混输时在拼音打出的候选后显示该词的五笔全码（如「中 khk」），边打拼音边看五笔怎么敲；"
-                             L"只改候选窗显示，不影响排序与上屏",
-                             Toggle(context, "input.wubi_code_hint"), false, false),
-                 ItemSetting(L"z 键通配", L"开启后 z 可匹配码表中该位置的任意字母（含首位），常用于首码不确定时起头",
-                             zMode, false, false),
-                 ItemSetting(L"四码唯一时自动上屏",
-                             L"敲满四码且码表只给一个候选时第四键直接上屏，不必再按空格；关闭后候选窗停留，等你选",
-                             Toggle(context, "input.wubi_four_code_auto_commit"), false, false),
-                 ItemSetting(L"第五码将首选上屏",
-                             L"完整四码后再敲字母时上屏首选，并把该字母留作下一组合开头；关闭只在拼音混输开启时生效，"
-                             L"这个字母并入混输串；混输关闭时仍按顶字上屏，不会丢字",
-                             Toggle(context, "input.wubi_fifth_code_top_commit"), false, true)}),
+            DividedRows(
+                {MakeRow(L"五笔方案", L"", scheme),
+                 MakeRow(L"拼音混输", L"同一串字母同时给五笔码表和全拼，五笔候选在前",
+                         Toggle(context, "input.wubi_mixed_pinyin")),
+                 MakeRow(L"拼音候选显示五笔码",
+                         L"混输时在拼音打出的候选后显示该词的五笔全码（如「中 khk」），边打拼音边看五笔怎么敲；"
+                         L"只改候选窗显示，不影响排序与上屏",
+                         Toggle(context, "input.wubi_code_hint")),
+                 MakeRow(L"z 键通配", L"开启后 z 可匹配码表中该位置的任意字母（含首位），常用于首码不确定时起头",
+                         zMode),
+                 MakeRow(L"四码唯一时自动上屏",
+                         L"敲满四码且码表只给一个候选时第四键直接上屏，不必再按空格；关闭后候选窗停留，等你选",
+                         Toggle(context, "input.wubi_four_code_auto_commit")),
+                 MakeRow(L"第五码将首选上屏",
+                         L"完整四码后再敲字母时上屏首选，并把该字母留作下一组合开头；关闭只在拼音混输开启时生效，"
+                         L"这个字母并入混输串；混输关闭时仍按顶字上屏，不会丢字",
+                         Toggle(context, "input.wubi_fifth_code_top_commit"))}),
             false));
     }
 
@@ -1837,8 +1700,7 @@ VisualPtr BuildInputPage(PageContext &context)
             model->Update("input.japanese_schema", value);
         });
         auto options = std::make_shared<TwoColumns>(romaji, kana);
-        s->japaneseSection =
-            AddHideableSection(page, Col({MakeTitle(L"日语方案"), WithMarginTop(options, 12.0f)}), false);
+        s->japaneseSection = AddHideableSection(page, Card({MakeTitle(L"日语方案"), options}), false);
         const auto formats =
             Options({{"kana", L"假名"}, {"segmented", L"罗马字（带分隔符）"}, {"raw", L"罗马字（无分隔符）"}});
         auto displayRows = Col(
@@ -1847,8 +1709,7 @@ VisualPtr BuildInputPage(PageContext &context)
              FrequencyRow(MakeSubTitle(L"候选窗"), BindDropdown(context, "input.japanese_candidate_style", formats)),
              std::make_shared<Divider>(Divider::Kind::Option),
              FrequencyRow(MakeSubTitle(L"按假名移动和删除"), BindToggle(context, "input.japanese_edit_by_kana"))});
-        s->japaneseDisplaySection =
-            AddHideableSection(page, Col({MakeTitle(L"罗马音预编辑"), WithMarginTop(displayRows, 8.0f)}), false);
+        s->japaneseDisplaySection = AddHideableSection(page, Card({MakeTitle(L"罗马音预编辑"), displayRows}), false);
         s->japaneseFrequencySection = AddHideableSection(
             page, frequencySection(L"日语候选词调频", L"", "frequency_adjustment.japanese_mode"), false);
     }
@@ -1856,22 +1717,23 @@ VisualPtr BuildInputPage(PageContext &context)
     // ---- 输入纠错 ----
     // 与模糊音同一种折叠标题，默认收起；它没有总开关，五个开关都在展开的内容里。
     {
-        auto details = Col(
+        auto details = Card(
             {Description(
                  L"全拼输错时按误键类型给出纠正候选，默认关闭；开启后预编辑始终显示原始输入，纠正结果仅出现在候选中",
                  0.0f),
-             ItemSetting(L"乱序纠错", L"相邻字母顺序打错时纠正，如 sahng → shang（上）；默认关闭",
-                         Toggle(context, "quanpin.autocorrect_transposition"), true, false),
-             ItemSetting(L"邻键纠错", L"误触相邻按键时纠正，如 shabg → shang（上）；默认关闭",
-                         Toggle(context, "quanpin.autocorrect_neighbor"), false, false),
-             ItemSetting(L"漏字纠错", L"漏敲一个字母时纠正，如 shng → shang（上）；默认关闭",
-                         Toggle(context, "quanpin.autocorrect_deletion"), false, false),
-             ItemSetting(L"多字纠错", L"多敲一个相邻按键时纠正，如 sjhang → shang（上）；默认关闭",
-                         Toggle(context, "quanpin.autocorrect_insertion"), false, false),
-             ItemSetting(L"显示纠错标记", L"纠错得到的候选末尾显示 * 号，便于和正常候选区分；不影响上屏文字",
-                         Toggle(context, "quanpin.autocorrect_marker"), false, true)});
+             DividedRows(
+                 {DetailsRow(L"乱序纠错", L"相邻字母顺序打错时纠正，如 sahng → shang（上）；默认关闭",
+                             Toggle(context, "quanpin.autocorrect_transposition")),
+                  DetailsRow(L"邻键纠错", L"误触相邻按键时纠正，如 shabg → shang（上）；默认关闭",
+                             Toggle(context, "quanpin.autocorrect_neighbor")),
+                  DetailsRow(L"漏字纠错", L"漏敲一个字母时纠正，如 shng → shang（上）；默认关闭",
+                             Toggle(context, "quanpin.autocorrect_deletion")),
+                  DetailsRow(L"多字纠错", L"多敲一个相邻按键时纠正，如 sjhang → shang（上）；默认关闭",
+                             Toggle(context, "quanpin.autocorrect_insertion")),
+                  DetailsRow(L"显示纠错标记", L"纠错得到的候选末尾显示 * 号，便于和正常候选区分；不影响上屏文字",
+                             Toggle(context, "quanpin.autocorrect_marker"))})});
         auto section = MakeToggleSection(L"输入纠错", details);
-        s->quanpinSections.push_back(AddHideableSection(page, Col({section.expander, section.details})));
+        s->quanpinSections.push_back(AddHideableSection(page, Card({section.expander, section.details})));
     }
 
     // ---- 模糊音 ----
@@ -1893,16 +1755,18 @@ VisualPtr BuildInputPage(PageContext &context)
             finals.push_back(BindCheck(context, label, std::string("input.") + key));
         auto initialList = OptionList(initials);
         auto finalList = OptionList(finals);
-        s->fuzzyRules = {std::make_shared<Dimmable>(initialList), std::make_shared<Dimmable>(finalList)};
+        // The group titles grey out with their lists while the master switch is off.
+        s->fuzzyRules = {std::make_shared<Dimmable>(Card({MakeSubTitle(L"声母"), initialList})),
+                         std::make_shared<Dimmable>(Card({MakeSubTitle(L"韵母"), finalList}))};
         s->fuzzyHint = std::make_shared<Hideable>(DisabledHint(), false);
-        auto details = Col({Description(L"开启后两个读音互相匹配，如输入 zhang 也可命中 zang "
-                                        L"开头的词；全拼与双拼均生效。每页首个模糊音候选只在读音不同的字后显示正确拼写",
-                                        0.0f),
-                            Padded(MakeSubTitle(L"声母"), {0.0f, 2.0f, 0.0f, 2.0f}), s->fuzzyRules[0],
-                            Padded(MakeSubTitle(L"韵母"), {0.0f, 2.0f, 0.0f, 2.0f}), s->fuzzyRules[1], s->fuzzyHint});
+        auto details =
+            Card({Description(L"开启后两个读音互相匹配，如输入 zhang 也可命中 zang "
+                              L"开头的词；全拼与双拼均生效。每页首个模糊音候选只在读音不同的字后显示正确拼写",
+                              0.0f),
+                  s->fuzzyRules[0], s->fuzzyRules[1], s->fuzzyHint});
         auto section = MakeToggleSection(L"模糊音", details);
         s->quanpinSections.push_back(
-            AddHideableSection(page, Col({std::make_shared<SettingRow>(section.expander, master), section.details})));
+            AddHideableSection(page, Card({std::make_shared<SettingRow>(section.expander, master), section.details})));
     }
 
     // ---- 全拼候选词调频 ----
@@ -1911,18 +1775,17 @@ VisualPtr BuildInputPage(PageContext &context)
 
     // ---- 以词定字 ----
     {
-        s->wordKeysBrackets = PaddedRadio(s->wordKeys->Add(L"[ / ]", "brackets"));
-        s->wordKeysMinusEqual = PaddedRadio(s->wordKeys->Add(L"- / =", "minus_equal"));
+        s->wordKeysBrackets = s->wordKeys->Add(L"[ / ]", "brackets");
+        s->wordKeysMinusEqual = s->wordKeys->Add(L"- / =", "minus_equal");
         s->wordKeys->SetValue("brackets");
         s->wordKeysMinusEqual->SetDisabled(true);
         s->wordKeys->SetOnChanged(
             [model](const std::string &value) { model->Update("input.word_to_character_keys", value); });
-        auto keys = std::make_shared<TopRuled>(
-            Col({MakeSubTitle(L"以词定字快捷键"), OptionList({s->wordKeysBrackets, s->wordKeysMinusEqual})}), 16.0f);
-        keys->SetMargin({0.0f, 18.0f, 0.0f, 0.0f});
-        page.AddSection(Col({MakeRow(L"以词定字", L"开启后，按所选键组的左键上屏高亮候选的首个汉字，右键上屏末个汉字",
-                                     Toggle(context, "input.word_to_character")),
-                             keys}));
+        auto keys =
+            Ruled(Card({MakeSubTitle(L"以词定字快捷键"), OptionList({s->wordKeysBrackets, s->wordKeysMinusEqual})}));
+        page.AddSection(Card({MakeRow(L"以词定字", L"开启后，按所选键组的左键上屏高亮候选的首个汉字，右键上屏末个汉字",
+                                      Toggle(context, "input.word_to_character")),
+                              keys}));
     }
 
     // ---- 二三候选 ----
@@ -1938,7 +1801,6 @@ VisualPtr BuildInputPage(PageContext &context)
         auto leaderNote = MakeDescription(L"");
         leaderNote->SetRole(TextRole::Accent);
         auto leaderNoteBox = std::make_shared<Hideable>(leaderNote, false);
-        leaderNoteBox->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         auto releasedNotice = std::make_shared<std::wstring>();
         std::weak_ptr<Dimmable> weakQuote = quoteInQuanpin;
         std::weak_ptr<Label> weakNote = leaderNote;
@@ -1988,13 +1850,13 @@ VisualPtr BuildInputPage(PageContext &context)
                       });
         // 三组键互不冲突，可以同时勾；都不勾就是关闭。
         page.AddSection(
-            Col({MakeTitle(L"二三候选"),
-                 Description(L"有候选时用勾选的键上屏第二、第三个候选，可同时勾选多组。左右 Shift / Ctrl "
-                             L"需单按松开，有输入时不再切换中英文。分号与双拼辅助码的分号引导键只能二选一，"
-                             L"后改的一方生效；微软、搜狗、紫光双拼里分号跟在字母后面时仍是 ing 韵母"),
-                 OptionList({semicolonQuote, BindCheck(context, L"左 / 右 Shift", "input.second_third_shift"),
-                             BindCheck(context, L"左 / 右 Ctrl", "input.second_third_ctrl")}),
-                 leaderNoteBox, std::make_shared<TopRuled>(quoteInQuanpin, 16.0f)}));
+            Card({Col({MakeTitle(L"二三候选"),
+                       Description(L"有候选时用勾选的键上屏第二、第三个候选，可同时勾选多组。左右 Shift / Ctrl "
+                                   L"需单按松开，有输入时不再切换中英文。分号与双拼辅助码的分号引导键只能二选一，"
+                                   L"后改的一方生效；微软、搜狗、紫光双拼里分号跟在字母后面时仍是 ing 韵母")}),
+                  OptionList({semicolonQuote, BindCheck(context, L"左 / 右 Shift", "input.second_third_shift"),
+                              BindCheck(context, L"左 / 右 Ctrl", "input.second_third_ctrl")}),
+                  leaderNoteBox, Ruled(quoteInQuanpin)}));
     }
 
     page.AddSection(MakeRow(L"Esc 保留已选词",
@@ -2023,23 +1885,23 @@ VisualPtr BuildInputPage(PageContext &context)
             if (auto block = weakWithinWord.lock())
                 block->SetDisabled(!spacingModel->GetBool("input.chinese_ascii_spacing"));
         });
-        page.AddSection(Col({MakeRow(L"中英文数字间自动加空格",
-                                     L"上屏时，汉字与紧挨着的英文字母或数字之间自动补一个半角空格，"
-                                     L"光标前后已有的文字也算在内；已有空格或标点的地方不补",
-                                     Toggle(context, "input.chinese_ascii_spacing")),
-                             std::make_shared<Divider>(Divider::Kind::Option), withinWord}));
+        page.AddSection(Card({MakeRow(L"中英文数字间自动加空格",
+                                      L"上屏时，汉字与紧挨着的英文字母或数字之间自动补一个半角空格，"
+                                      L"光标前后已有的文字也算在内；已有空格或标点的地方不补",
+                                      Toggle(context, "input.chinese_ascii_spacing")),
+                              Ruled(withinWord)}));
     }
 
     // ---- 固定标点 ----
     {
-        auto follow = PaddedRadio(s->punctuationLock->Add(L"跟随中英文状态", "follow"));
-        auto chinese = PaddedRadio(s->punctuationLock->Add(L"始终使用中文标点", "chinese"));
-        auto english = PaddedRadio(s->punctuationLock->Add(L"始终使用英文标点", "english"));
+        auto follow = s->punctuationLock->Add(L"跟随中英文状态", "follow");
+        auto chinese = s->punctuationLock->Add(L"始终使用中文标点", "chinese");
+        auto english = s->punctuationLock->Add(L"始终使用英文标点", "english");
         s->punctuationLock->SetValue("follow");
         s->punctuationLock->SetOnChanged(
             [model](const std::string &value) { model->Update("input.punctuation_lock", value); });
-        page.AddSection(Col({MakeTitle(L"固定标点"), Description(L"切换中英文时的标点形态，三者互斥"),
-                             OptionList({follow, chinese, english})}));
+        page.AddSection(Card({Col({MakeTitle(L"固定标点"), Description(L"切换中英文时的标点形态，三者互斥")}),
+                              OptionList({follow, chinese, english})}));
     }
 
     // ---- 顿号自定义 ----
@@ -2048,9 +1910,10 @@ VisualPtr BuildInputPage(PageContext &context)
         for (auto &check : AtLeastOneChecks(context, {{L"\\ 反斜杠", "input.enumeration_comma_backslash"},
                                                       {L"/ 斜杠", "input.enumeration_comma_slash"}}))
             keys.push_back(check);
-        page.AddSection(Col({MakeTitle(L"顿号自定义"),
-                             Description(L"中文标点状态下用哪些键输出顿号「、」，至少保留一个；未勾选的键按原样输出"),
-                             OptionList(keys)}));
+        page.AddSection(
+            Card({Col({MakeTitle(L"顿号自定义"),
+                       Description(L"中文标点状态下用哪些键输出顿号「、」，至少保留一个；未勾选的键按原样输出")}),
+                  OptionList(keys)}));
     }
 
     // ---- 智能标点 ----
@@ -2062,19 +1925,20 @@ VisualPtr BuildInputPage(PageContext &context)
             return toggle;
         };
         s->smartHint = std::make_shared<Hideable>(DisabledHint(), false);
-        auto details = Col({Description(L"中文标点模式下的标点自动转换", 0.0f),
-                            DetailsRow(L"中文标点后按空格转换",
-                                       L"。，！？；：、 以及单独出现的 “ ” 【 】 《 》 （ ） 转为对应英文标点",
-                                       option("input.smart_punctuation_space_convert")),
-                            DetailsRow(L"同键转回中文", L"转换或直出的英文标点，2 秒内再按同一标点键转回中文",
-                                       option("input.smart_punctuation_repeat_to_chinese")),
-                            DetailsRow(L"数字后直出", L"数字后输入 , . : 直接输出英文标点（如 3.14）",
-                                       option("input.smart_punctuation_direct_digit")),
-                            DetailsRow(L"字母后直出", L"字母后输入 , . : 直接输出英文标点",
-                                       option("input.smart_punctuation_direct_letter")),
-                            s->smartHint});
+        auto details =
+            Card({Description(L"中文标点模式下的标点自动转换", 0.0f),
+                  DividedRows({DetailsRow(L"中文标点后按空格转换",
+                                          L"。，！？；：、 以及单独出现的 “ ” 【 】 《 》 （ ） 转为对应英文标点",
+                                          option("input.smart_punctuation_space_convert")),
+                               DetailsRow(L"同键转回中文", L"转换或直出的英文标点，2 秒内再按同一标点键转回中文",
+                                          option("input.smart_punctuation_repeat_to_chinese")),
+                               DetailsRow(L"数字后直出", L"数字后输入 , . : 直接输出英文标点（如 3.14）",
+                                          option("input.smart_punctuation_direct_digit")),
+                               DetailsRow(L"字母后直出", L"字母后输入 , . : 直接输出英文标点",
+                                          option("input.smart_punctuation_direct_letter"))}),
+                  s->smartHint});
         auto section = MakeToggleSection(L"智能标点", details);
-        page.AddSection(Col({std::make_shared<SettingRow>(section.expander, master), section.details}));
+        page.AddSection(Card({std::make_shared<SettingRow>(section.expander, master), section.details}));
     }
 
     page.AddSection(MakeRow(L"成对标点自动补全", L"输入左侧符号时自动补全右侧符号，并将光标置于中间",
@@ -2183,10 +2047,9 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
     TranslationServicePanel *p = &panel;
     SettingsModel *model = &context.model;
     p->context = &context;
+    // by: <View gap={1} paddingTop={2}> of the title and its caption.
     auto heading = [](std::wstring title, std::wstring description) {
-        auto block = MakeTitleBlock(std::move(title), std::move(description));
-        block->SetMargin({0.0f, 14.0f, 0.0f, 0.0f});
-        return block;
+        return Padded(MakeTitleBlock(std::move(title), std::move(description)), {0.0f, 8.0f, 0.0f, 0.0f});
     };
     auto field = [p, model](const char *id, const char *path, std::wstring label, std::wstring placeholder,
                             bool secret) {
@@ -2206,47 +2069,54 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
         auto g = std::make_shared<FieldGrid>();
         for (const auto &[item, wide] : items)
             g->Add(item, wide);
-        g->SetMargin({0.0f, 14.0f, 0.0f, 0.0f});
+        g->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         return g;
     };
 
-    auto tencent = Col(
-        {heading(L"腾讯云 API 凭据", L"用于在线机器翻译，凭据仅保存在本机配置文件中"),
-         grid({{field("tencentTmtSecretId", "tencent_tmt.secret_id", L"SecretId", L"AKID...", false), false},
-               {field("tencentTmtSecretKey", "tencent_tmt.secret_key", L"SecretKey", L"SecretKey", true), false}})});
+    auto tencent =
+        Col({heading(L"腾讯云 API 凭据", L"用于在线机器翻译，凭据仅保存在本机配置文件中"),
+             grid({{field("tencentTmtSecretId", "tencent_tmt.secret_id", L"SecretId", L"AKID...", false), false},
+                   {field("tencentTmtSecretKey", "tencent_tmt.secret_key", L"SecretKey", L"SecretKey", true), false}})},
+            12.0f);
     auto aliyun = Col(
         {heading(L"阿里云 API 凭据", L"在阿里云控制台「AccessKey 管理」中查看，凭据仅保存在本机配置文件中"),
          grid({{field("aliyunAccessKeyId", "aliyun_mt.secret_id", L"AccessKey ID", L"LTAI...", false), false},
                {field("aliyunAccessKeySecret", "aliyun_mt.secret_key", L"AccessKey Secret", L"AccessKey Secret", true),
-                false}})});
+                false}})},
+        12.0f);
     auto niutrans = Col({heading(L"小牛翻译 API 凭据", L"在“控制台—>API应用”中查看，凭据仅保存在本机配置文件中"),
                          grid({{field("niutransAppId", "niutrans.app_id", L"APP ID", L"应用唯一标识", false), false},
-                               {field("niutransApiKey", "niutrans.apikey", L"API Key", L"apikey", true), false}})});
+                               {field("niutransApiKey", "niutrans.apikey", L"API Key", L"apikey", true), false}})},
+                        12.0f);
     auto custom = Col({heading(L"自定义 DeepLX 服务", L"填写完整的 POST 接口地址；API Key 可留空"),
                        grid({{field("customTranslationEndpoint", "custom_translation.endpoint", L"接口地址",
                                     L"https://example.com/translate", false),
                               true},
                              {field("customTranslationApiKey", "custom_translation.api_key",
                                     L"API Key（可选，以 Bearer Token 发送）", L"留空表示不鉴权", true),
-                              true}})});
+                              true}})},
+                      12.0f);
     std::vector<DropdownOption> bilibiliModels;
     for (const auto &info : BilibiliTranslation::Models())
         bilibiliModels.push_back({info.label, info.id});
     Dropdown::Options modelWidth;
-    modelWidth.minWidth = 240.0f;
-    modelWidth.menuMinWidth = 240.0f;
+    modelWidth.fixedWidth = 256.0f;
+    modelWidth.menuMinWidth = 256.0f;
     auto bilibiliModel = BindDropdown(context, "bilibili_translate.model", std::move(bilibiliModels), modelWidth);
-    auto bilibili = Col({heading(L"哔哩哔哩 Index-Translate",
-                                 L"哔哩哔哩开源翻译模型的免费接口，无需注册或填写凭据；本地词库未命中的候选词会发送到 "
-                                 L"index-translate.bilibili.com 翻译"),
-                         std::make_shared<Divider>(Divider::Kind::Option),
-                         LanguageRow(L"翻译模型", L"默认 2B；更大的模型译文通常更准确，响应可能稍慢", bilibiliModel)});
+    auto bilibili =
+        Col({heading(L"哔哩哔哩 Index-Translate",
+                     L"哔哩哔哩开源翻译模型的免费接口，无需注册或填写凭据；本地词库未命中的候选词会发送到 "
+                     L"index-translate.bilibili.com 翻译"),
+             std::make_shared<RuledBox>(
+                 DetailsRow(L"翻译模型", L"默认 2B；更大的模型译文通常更准确，响应可能稍慢", bilibiliModel), 12.0f)},
+            12.0f);
     p->aiSummary = std::make_shared<ApiField>(L"当前服务商与模型", L"未配置", false, true);
     auto ai = Col({heading(L"复用 AI 辅助配置",
                            L"使用「整句与云候选」页 AI 联想里生成式服务商的接口地址、Token 与模型，无需在此重复填写。"
                            L"那边选了「从候选里挑」也照样能用，翻译会用生成式那一家。"
                            L"不依赖「启用 AI 联想」开关，凭据填好就能用于翻译。"),
-                   grid({{p->aiSummary, true}})});
+                   grid({{p->aiSummary, true}})},
+                  12.0f);
     p->providerFields["bilibili"] = std::make_shared<Hideable>(bilibili, true);
     p->providerFields["tencent"] = std::make_shared<Hideable>(tencent, false);
     p->providerFields["aliyun"] = std::make_shared<Hideable>(aliyun, false);
@@ -2254,11 +2124,8 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
     p->providerFields["custom"] = std::make_shared<Hideable>(custom, false);
     p->providerFields["ai"] = std::make_shared<Hideable>(ai, false);
 
-    TextStyle warningStyle;
-    warningStyle.size = kFontCaption;
-    p->warning = std::make_shared<Label>(L"请填写 SecretId 和 SecretKey 后使用云端翻译", warningStyle);
+    p->warning = std::make_shared<Label>(L"请填写 SecretId 和 SecretKey 后使用云端翻译", CaptionStyle());
     p->warning->SetColor(Hex(0xD7A64A));
-    p->warning->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
     p->warningBox = std::make_shared<Hideable>(p->warning, false);
     p->credentialTest = std::make_unique<CredentialTest>(
         context, [p]() { return "translation." + p->provider; }, [p]() { return p->TestConfig(); },
@@ -2275,20 +2142,24 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
         });
     p->view = Col({p->providerFields["bilibili"], p->providerFields["tencent"], p->providerFields["aliyun"],
                    p->providerFields["niutrans"], p->providerFields["custom"], p->providerFields["ai"], p->warningBox,
-                   p->credentialTest->View()});
+                   p->credentialTest->View()},
+                  12.0f);
 }
 } // namespace
 
 VisualPtr BuildTranslationPage(PageContext &context)
 {
+    // Sy: `opacity: .45` over the options while their master switch is off.
+    constexpr float kOffOpacity = 0.45f;
     auto state = std::make_shared<TranslationPage>();
     TranslationPage *s = state.get();
     SettingsModel *model = &context.model;
     PageBuilder page(L"翻译与英文候选");
 
+    // <Select width={36}>
     Dropdown::Options language;
-    language.minWidth = 140.0f;
-    language.menuMinWidth = 140.0f;
+    language.fixedWidth = 144.0f;
+    language.menuMinWidth = 144.0f;
     const auto providerOptions = [] {
         return Options({{"bilibili", L"哔哩哔哩"},
                         {"tencent", L"腾讯云"},
@@ -2301,6 +2172,16 @@ VisualPtr BuildTranslationPage(PageContext &context)
                                      L"自己部署的 DeepLX 兼容接口，或复用 AI 辅助的配置。凭据在下方填写，"
                                      L"中文候选与英文候选选了同一家时共用同一份凭据";
     const auto option = [] { return std::make_shared<Divider>(Divider::Kind::Option); };
+    // A row of the divided <View paddingBlock={2}> list.
+    const auto row = [](std::wstring title, std::wstring description, VisualPtr control) {
+        return Padded(DetailsRow(std::move(title), std::move(description), std::move(control)),
+                      {0.0f, 8.0f, 0.0f, 8.0f});
+    };
+    // The card: the master row, then a rule with the options right below it, faded as a whole
+    // (`opacity: .45`) while the master switch is off.
+    const auto card = [](VisualPtr header, const std::shared_ptr<Dimmable> &options) {
+        return Card({std::move(header), std::make_shared<RuledBox>(options, 0.0f)});
+    };
     // 两边选了同一家时，一边改了凭据，另一边的输入框和提示跟着变。
     s->chinese.onFieldCommitted = [s](const std::string &id, const std::wstring &text) {
         s->english.fields[id]->SetText(text);
@@ -2335,26 +2216,27 @@ VisualPtr BuildTranslationPage(PageContext &context)
                                          s->chinese.Sync();
                                      });
         s->chinesePhoneticsRow = std::make_shared<Hideable>(
-            Col({option(), LanguageRow(L"显示音标", L"在英文译文前显示它的音标，取自 CMU 发音词典（CMUdict）",
-                                       BindToggle(context, "general.candidate_translation_phonetics"))}),
+            Col({option(), row(L"显示音标", L"在英文译文前显示它的音标，取自 CMU 发音词典（CMUdict）",
+                               BindToggle(context, "general.candidate_translation_phonetics"))}),
             true);
         s->chineseOptionsBlock = std::make_shared<Dimmable>(
-            Col({LanguageRow(L"目标语种", L"英语优先使用本地词库；本地未命中时使用所选在线翻译服务", target),
+            Col({row(L"目标语种", L"英语优先使用本地词库；本地未命中时使用所选在线翻译服务", target),
                  s->chinesePhoneticsRow, option(),
-                 LanguageRow(L"显示词性", L"显示译文中的 n.、v. 等词性标记，关闭后仅显示释义",
-                             BindToggle(context, "general.candidate_translation_show_pos")),
+                 row(L"显示词性", L"显示译文中的 n.、v. 等词性标记，关闭后仅显示释义",
+                     BindToggle(context, "general.candidate_translation_show_pos")),
                  option(),
-                 LanguageRow(L"只显示单条释义", L"每个候选只显示第一条译文释义；Ctrl+Enter 仍可选择全部释义上屏",
-                             BindToggle(context, "general.candidate_translation_single_sense")),
-                 option(), LanguageRow(L"在线翻译服务", serviceHint, provider), s->chinese.view}));
+                 row(L"只显示单条释义", L"每个候选只显示第一条译文释义；Ctrl+Enter 仍可选择全部释义上屏",
+                     BindToggle(context, "general.candidate_translation_single_sense")),
+                 option(), row(L"在线翻译服务", serviceHint, provider), s->chinese.view}),
+            kOffOpacity);
         s->translationsToggle = master;
         master->SetOnChanged([s, model](bool on) {
             model->Update("general.candidate_translations", on);
             s->Sync();
         });
         page.AddSection(
-            Col({MakeRow(L"中文候选翻译", L"在候选窗口中把中文候选译成所选语种，每项最多两个简短释义", master),
-                 option(), s->chineseOptionsBlock}));
+            card(MakeRow(L"中文候选翻译", L"在候选窗口中把中文候选译成所选语种，每项最多两个简短释义", master),
+                 s->chineseOptionsBlock));
     }
 
     // ---- 英文候选翻译 ----
@@ -2379,21 +2261,22 @@ VisualPtr BuildTranslationPage(PageContext &context)
                                          s->english.Sync();
                                      });
         s->englishOptionsBlock = std::make_shared<Dimmable>(
-            Col({LanguageRow(L"目标语种", L"中文优先使用本地词库；本地未命中时使用所选在线翻译服务", target), option(),
-                 LanguageRow(L"显示词性", L"显示译文中的 n.、v. 等词性标记，关闭后仅显示释义",
-                             BindToggle(context, "general.english_candidate_translation_show_pos")),
+            Col({row(L"目标语种", L"中文优先使用本地词库；本地未命中时使用所选在线翻译服务", target), option(),
+                 row(L"显示词性", L"显示译文中的 n.、v. 等词性标记，关闭后仅显示释义",
+                     BindToggle(context, "general.english_candidate_translation_show_pos")),
                  option(),
-                 LanguageRow(L"只显示单条释义", L"每个候选只显示第一条译文释义；Ctrl+Enter 仍可选择全部释义上屏",
-                             BindToggle(context, "general.english_candidate_translation_single_sense")),
-                 option(), LanguageRow(L"在线翻译服务", serviceHint, provider), s->english.view}));
+                 row(L"只显示单条释义", L"每个候选只显示第一条译文释义；Ctrl+Enter 仍可选择全部释义上屏",
+                     BindToggle(context, "general.english_candidate_translation_single_sense")),
+                 option(), row(L"在线翻译服务", serviceHint, provider), s->english.view}),
+            kOffOpacity);
         s->englishTranslationsToggle = master;
         master->SetOnChanged([s, model](bool on) {
             model->Update("general.english_candidate_translations", on);
             s->Sync();
         });
-        page.AddSection(Col({MakeRow(L"英文候选翻译",
-                                     L"把英文候选模式（Ctrl+Shift+E）的候选和中文候选里混输的英文译成所选语种", master),
-                             option(), s->englishOptionsBlock}));
+        page.AddSection(card(
+            MakeRow(L"英文候选翻译", L"把英文候选模式（Ctrl+Shift+E）的候选和中文候选里混输的英文译成所选语种", master),
+            s->englishOptionsBlock));
     }
 
     // ---- 英文候选模式 ----
@@ -2440,17 +2323,20 @@ void AddSentenceSection(PageBuilder &page, PageContext &context)
     {
         // 按需下载的模型：紧贴在各自开关下面，标题带折叠箭头，默认折叠。标题比上面开关的标题小一号，
         // 读起来是那个开关的附属项。
+        // <View paddingBottom={2.5}>: a sub expander; open, its details sit 18px in, 4px below it,
+        // 6px apart and 10px above whatever follows.
         auto downloadSection = [](std::wstring title, std::wstring description, const ModelRow &row) {
-            TextStyle titleStyle = SubItemTitleStyle();
-            titleStyle.size = 13.0f;
-            auto expander = MakeExpander(std::move(title), titleStyle);
-            auto list = Col({row.view}, 10.0f);
-            list->SetMargin({0.0f, 6.0f, 0.0f, 0.0f});
-            auto body = Col({MakeDescription(std::move(description)), list});
-            body->SetMargin({18.0f, 4.0f, 10.0f, 0.0f});
-            auto details = std::make_shared<Hideable>(body, false);
+            auto expander = MakeExpander(std::move(title), true);
+            auto body = Col({Description(std::move(description), 0.0f), row.view}, 6.0f);
+            auto details = std::make_shared<Hideable>(Padded(body, {18.0f, 4.0f, 0.0f, 10.0f}), false);
             BindExpander(expander, details);
             return Padded(Col({expander, details}), {0.0f, 0.0f, 0.0f, 10.0f});
+        };
+        // <View paddingBlock={2.5}><Z sub /></View>
+        const auto sentenceRow = [](std::wstring title, std::wstring description, VisualPtr control) {
+            return Padded(
+                std::make_shared<SettingRow>(SubBlock(std::move(title), std::move(description)), std::move(control)),
+                {0.0f, 10.0f, 0.0f, 10.0f});
         };
 
         s->lattice = MakeModelRow(context, "", L"词格语言模型 sc.lm", L"约 35 MB · LGPL-2.1", "", false,
@@ -2473,67 +2359,65 @@ void AddSentenceSection(PageBuilder &page, PageContext &context)
                             s->neural);
         s->neuralToggle = BindToggle(context, "association.sentence_neural_desktop");
 
+        // <View paddingBlock={2.5} gap={1}>: title, caption, then the models 10px apart, 6px lower.
         s->collocationList = std::make_shared<Column>(10.0f);
         s->collocationList->SetMargin({0.0f, 6.0f, 0.0f, 0.0f});
-        auto collocationBlock =
-            Col({MakeSubTitle(L"octagram 语法模型（八股文，需先下载）"),
-                 MakeDescription(
-                     L"内置目录里的模型包各自下载、状态独立，激活其中一个用于整句加成；默认未选择任何模型"
-                     L"（整句加成保持关闭），下载后单选激活，可随时切换或删除。应用内下载较慢时，可点「浏览器下载」"
-                     L"用浏览器下好，再点「导入」选中该 .gram 文件；也可以在「高级」页设置网络代理"),
-                 s->collocationList});
-        collocationBlock->SetMargin({0.0f, 0.0f, 10.0f, 0.0f});
+        auto collocationBlock = Col(
+            {MakeSubTitle(L"octagram 语法模型（八股文，需先下载）"),
+             Description(L"内置目录里的模型包各自下载、状态独立，激活其中一个用于整句加成；默认未选择任何模型"
+                         L"（整句加成保持关闭），下载后单选激活，可随时切换或删除。应用内下载较慢时，可点「浏览器下载」"
+                         L"用浏览器下好，再点「导入」选中该 .gram 文件；也可以在「高级」页设置网络代理",
+                         0.0f),
+             s->collocationList},
+            4.0f);
         s->collocationToggle = BindToggle(context, "association.sentence_collocation_enabled");
 
-        auto content = Col(
-            {FrequencyRow(SubBlock(L"Trigram 模型整句", L"本地生成，下载模型后可用：使用三元语言模型生成整句候选"),
-                          s->latticeToggle),
-             latticeSection,
-             FrequencyRow(SubBlock(L"Unigram 模型整句", L"本地生成，使用一元语言模型生成整句候选"),
-                          Toggle(context, "association.sentence_google")),
-             FrequencyRow(
-                 SubBlock(
+        auto content =
+            Col({sentenceRow(L"Trigram 模型整句", L"本地生成，下载模型后可用：使用三元语言模型生成整句候选",
+                             s->latticeToggle),
+                 latticeSection,
+                 sentenceRow(L"Unigram 模型整句", L"本地生成，使用一元语言模型生成整句候选",
+                             Toggle(context, "association.sentence_google")),
+                 sentenceRow(
                      L"神经网络模型整句（效果优先）",
-                     L"本地生成，下载模型后可用：结合已上屏的前文，从内部生成的最多 12 个备选句中选择，处理时间较长"),
-                 s->neuralToggle),
-             neuralSection,
-             FrequencyRow(SubBlock(L"神经网络模型整句（速度优先）",
-                                   L"本地生成，使用轻量模型从最多 12 个备选句中选择；两种模式可同时独立给出结果"),
-                          Toggle(context, "association.sentence_neural_keyboard")),
-             FrequencyRow(
-                 SubBlock(
+                     L"本地生成，下载模型后可用：结合已上屏的前文，从内部生成的最多 12 个备选句中选择，处理时间较长",
+                     s->neuralToggle),
+                 neuralSection,
+                 sentenceRow(L"神经网络模型整句（速度优先）",
+                             L"本地生成，使用轻量模型从最多 12 个备选句中选择；两种模式可同时独立给出结果",
+                             Toggle(context, "association.sentence_neural_keyboard")),
+                 sentenceRow(
                      L"上文词库重排（实验）",
-                     L"使用轻量神经模型，根据本次输入的上文调整单字和词组顺序，例如“冬天会下大”后输入 xue 优先选“雪”"),
-                 Toggle(context, "association.context_candidate_rerank")),
-             FrequencyRow(SubBlock(L"长词前缀补全",
-                                   L"本地处理，首选已有 4 个字以上时，把词库里以它开头的最可能的长词放在第二位，例如"
-                                   L"“中华人民”补出“中华人民共和国”；下载万象或 Trigram 模型后排得更准"),
-                          Toggle(context, "association.prefix_completion")),
-             FrequencyRow(SubBlock(L"去重后补充次选",
-                                   L"本地处理，某个模型的首选与已有候选重复时，显示该模型排名最高的下一条不同结果"),
-                          Toggle(context, "association.sentence_show_next_on_duplicate")),
-             FrequencyRow(SubBlock(L"显示整句来源标签",
-                                   L"本地处理，在整句候选后显示〔Trigram〕〔Unigram〕〔神经D〕〔神经K〕〔万象〕"
-                                   L"〔八股〕〔墨奇〕等来源标签"),
-                          Toggle(context, "association.sentence_source_badge")),
-             Padded(collocationBlock, {0.0f, 10.0f, 0.0f, 10.0f}),
-             FrequencyRow(
-                 SubBlock(L"octagram 语法整句",
-                          L"本地生成，下载模型后可用：一并接入该模型的全部能力——解码时按字级搭配分选出更准的首选，"
-                          L"并把搭配紧密的整句提到前面，以所选模型自己的来源行显示（万象〔万象〕、八股文〔"
-                          L"八股〕、白霜〔墨奇〕）"),
-                 s->collocationToggle),
-             // 这一节里唯一联网的一项。它跟 AI 联想无关：不要 Token，也不用选服务商，
-             // 默认还开着，所以必须留一个能点得到的地方。
-             FrequencyRow(
-                 SubBlock(L"云候选",
-                          L"联网，把当前的全拼（双拼会先还原成全拼，日文输入时是罗马字）发送到 Google 的 inputtools "
-                          L"服务换取一个候选。对方会收到拼音、你的 IP 地址和请求元数据，不会收到已上屏的文字、"
-                          L"词库或设置。默认开启，无需账号；需要走代理时在「高级」页设置。"),
-                 Toggle(context, "general.cloud_candidates"))});
+                     L"使用轻量神经模型，根据本次输入的上文调整单字和词组顺序，例如“冬天会下大”后输入 xue 优先选“雪”",
+                     Toggle(context, "association.context_candidate_rerank")),
+                 sentenceRow(L"长词前缀补全",
+                             L"本地处理，首选已有 4 个字以上时，把词库里以它开头的最可能的长词放在第二位，例如"
+                             L"“中华人民”补出“中华人民共和国”；下载万象或 Trigram 模型后排得更准",
+                             Toggle(context, "association.prefix_completion")),
+                 sentenceRow(L"去重后补充次选",
+                             L"本地处理，某个模型的首选与已有候选重复时，显示该模型排名最高的下一条不同结果",
+                             Toggle(context, "association.sentence_show_next_on_duplicate")),
+                 sentenceRow(L"显示整句来源标签",
+                             L"本地处理，在整句候选后显示〔Trigram〕〔Unigram〕〔神经D〕〔神经K〕〔万象〕"
+                             L"〔八股〕〔墨奇〕等来源标签",
+                             Toggle(context, "association.sentence_source_badge")),
+                 Padded(collocationBlock, {0.0f, 10.0f, 0.0f, 10.0f}),
+                 sentenceRow(L"octagram 语法整句",
+                             L"本地生成，下载模型后可用：一并接入该模型的全部能力——解码时按字级搭配分选出更准的首选，"
+                             L"并把搭配紧密的整句提到前面，以所选模型自己的来源行显示（万象〔万象〕、八股文〔"
+                             L"八股〕、白霜〔墨奇〕）",
+                             s->collocationToggle),
+                 // 这一节里唯一联网的一项。它跟 AI 联想无关：不要 Token，也不用选服务商，
+                 // 默认还开着，所以必须留一个能点得到的地方。
+                 sentenceRow(L"云候选",
+                             L"联网，把当前的全拼（双拼会先还原成全拼，日文输入时是罗马字）发送到 Google 的 inputtools "
+                             L"服务换取一个候选。对方会收到拼音、你的 IP 地址和请求元数据，不会收到已上屏的文字、"
+                             L"词库或设置。默认开启，无需账号；需要走代理时在「高级」页设置。",
+                             Toggle(context, "general.cloud_candidates"))});
+        // <View paddingTop={2}> under the title block, on top of the card's gap.
         content->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         page.AddSection(
-            Col({MakeTitleBlock(L"整句与云候选", L"输入多个拼音音节时，额外提供整句或云端给出的候选"), content}));
+            Card({MakeTitleBlock(L"整句与云候选", L"输入多个拼音音节时，额外提供整句或云端给出的候选"), content}));
     }
 
     context.OnConfig([s, state, model, host, &context]() {

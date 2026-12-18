@@ -241,24 +241,19 @@ VisualPtr BuildToolsPage(PageContext &context)
     // 快捷短语(K 模式): .dict-card.quick-phrase-card
     auto panel = std::make_shared<DictionaryPanel>(context, DictionaryPanel::Kind::Quick);
     {
-        auto body = std::make_shared<Column>(0.0f);
+        // <Card>: the title row, the toolbar, the caption, the bordered table and the pager, 8px apart.
+        auto body = std::make_shared<Column>(8.0f);
         auto heading = std::make_shared<TopAlignedRow>(
             QuickTitleBlock(L"快捷短语(K 模式)",
                             L"中文模式下按 Shift+K，再输入编码即可调用快捷短语。要让快捷短语直接混进"
                             L"候选，见上方「候选混输」"),
             BindToggle(context, "utility.quick_phrase"), 2.0f);
-        // .quick-phrase-heading { padding: 20px 24px 4px }
-        heading->SetMargin({24.0f, 20.0f, 24.0f, 4.0f});
         body->Add(heading);
         panel->AddTo(*body);
-        page.AddRaw(std::make_shared<PageCard>(body, PageCard::Style::DictCard, Thickness{}), 18.0f);
+        page.AddSection(body);
     }
-    // .quick-phrase-export-section: padding 4px 24px, row min-height 42px without a divider.
-    page.AddRaw(
-        std::make_shared<PageCard>(MakeExportRow(
-                                       L"导出快捷短语用户词库", [panel]() { panel->Export("quick"); }, 42.0f, false),
-                                   PageCard::Style::Section, Thickness{24.0f, 4.0f, 24.0f, 4.0f}),
-        18.0f);
+    // <Card>: the label and the 导出 button in one row.
+    page.AddSection(MakeExportRow(L"导出快捷短语用户词库", [panel]() { panel->Export("quick"); }, 0.0f, false));
 
     page.AddSection(
         MakeRow(L"日期与时间快捷输入(T 模式)",

@@ -11,19 +11,26 @@ namespace native_settings
 {
 namespace
 {
-constexpr float kDot = 6.0f;
-constexpr float kGap = 6.0f;
+// Reshaped Badge, rounded, variant faded, size medium: 25px tall, 8px padding, the
+// caption-1 medium label, a 1px inset ring in the faded border color.
 constexpr float kPaddingX = 8.0f;
-constexpr float kHeight = 22.0f;
+constexpr float kHeight = 25.0f;
 
-D2D1_COLOR_F DotColor(const std::string &kind, const Palette &p)
+struct BadgeColors
 {
-    // 与 StatusText 的三档语义一致；颜色取调色板里的危险色与强调色，深色主题下也不会掉对比度。
+    D2D1_COLOR_F fill;
+    D2D1_COLOR_F ring;
+    D2D1_COLOR_F text;
+};
+
+// 与 StatusText 的三档语义一致：成功是 positive，失败是 critical，其余（待保存、未启用）是 warning。
+BadgeColors ColorsFor(const std::string &kind, const Palette &p)
+{
     if (kind == "success")
-        return Hex(0x4CAF72);
+        return {p.bgPositiveFaded, p.borderPositiveFaded, p.fgPositive};
     if (kind == "error")
-        return p.dangerText;
-    return p.textMuted;
+        return {p.bgCriticalFaded, p.borderCriticalFaded, p.fgCritical};
+    return {p.bgWarningFaded, p.borderWarningFaded, p.fgWarning};
 }
 } // namespace
 
@@ -31,6 +38,8 @@ StatusPill::StatusPill(std::wstring text, std::string kind) : text_(std::move(te
 {
     TextStyle style;
     style.size = kFontCaption;
+    style.lineHeight = kLineHeightCaption;
+    style.weight = kWeightMedium;
     layout_.Set(text_, style);
 }
 
@@ -56,7 +65,7 @@ SizeF StatusPill::Measure(const SizeF &availableSize)
         return {0.0f, 0.0f};
     }
     const SizeF text = layout_.Measure(availableSize.width);
-    measuredWidth_ = std::min(kPaddingX * 2.0f + kDot + kGap + text.width, availableSize.width);
+    measuredWidth_ = std::min(kPaddingX * 2.0f + text.width, availableSize.width);
     return {measuredWidth_, kHeight};
 }
 
@@ -69,20 +78,12 @@ void StatusPill::Render(msimeui::DeviceResources &dr)
 {
     if (text_.empty() || bounds_.width <= 0.0f)
         return;
-    const Palette &p = CurrentPalette();
-    FillRounded(dr, bounds_, kHeight * 0.5f, p.surfaceSubtle);
-    StrokeRounded(dr, bounds_, kHeight * 0.5f, p.border, 1.0f);
-    // 指示点，垂直居中。
-    const D2D1_COLOR_F dot = DotColor(kind_, p);
-    if (ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(dot))
-    {
-        const D2D1_POINT_2F center =
-            D2D1::Point2F(bounds_.x + kPaddingX + kDot * 0.5f, bounds_.y + bounds_.height * 0.5f);
-        dr.GetRenderTarget()->FillEllipse(D2D1::Ellipse(center, kDot * 0.5f, kDot * 0.5f), brush);
-    }
-    const float textLeft = bounds_.x + kPaddingX + kDot + kGap;
+    const BadgeColors colors = ColorsFor(kind_, CurrentPalette());
+    const float radius = bounds_.height * 0.5f;
+    FillRounded(dr, bounds_, radius, colors.fill);
+    StrokeRounded(dr, bounds_, radius, colors.ring, 1.0f);
+    const float textLeft = bounds_.x + kPaddingX;
     const float width = std::max(bounds_.x + bounds_.width - kPaddingX - textLeft, 0.0f);
-    layout_.Draw(dr, {textLeft, bounds_.y + (bounds_.height - LineHeight(layout_.Style())) * 0.5f}, p.textSecondary,
-                 width);
+    layout_.Draw(dr, {textLeft, bounds_.y + (bounds_.height - LineHeight(layout_.Style())) * 0.5f}, colors.text, width);
 }
 } // namespace native_settings

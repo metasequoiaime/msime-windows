@@ -36,18 +36,17 @@ class FeedbackIcon : public msimeui::Visual
     std::wstring text_;
 };
 
-// `.feedback-link` / `.feedback-body code`: 12px Consolas, single line with ellipsis.
+// The channel detail: caption-1 in the mono font, single line with ellipsis.
 class MonoLine : public msimeui::Visual
 {
   public:
     MonoLine(std::wstring text, std::function<void()> onClick) : onClick_(std::move(onClick))
     {
-        layout_.Set(std::move(text), MonoStyle(12.0f));
-        SetMargin({0.0f, 9.0f, 0.0f, 0.0f});
+        layout_.Set(std::move(text), MonoStyle(11.5f));
     }
     SizeF Measure(const SizeF &availableSize) override
     {
-        return {availableSize.width, LineHeight(MonoStyle(12.0f))};
+        return {availableSize.width, LineHeight(MonoStyle(11.5f))};
     }
     void Arrange(const RectF &finalRect) override
     {
@@ -122,23 +121,24 @@ class MonoLine : public msimeui::Visual
 
 CssButton::Style FeedbackActionStyle()
 {
-    // .feedback-action: padding 7px 11px, radius 6px, 12px inherited font.
+    // <Button variant="outline" size="small">
     CssButton::Style style;
-    style.paddingX = 11.0f;
-    style.paddingY = 7.0f;
-    style.fontSize = 12.0f;
+    style.compact = true;
     return style;
 }
 
-// `.document-note`: bold label, then the muted text wrapping beside it (gap 16px).
+// The closing note card: caption-1 bold label, then the faded caption wrapping beside it (gap 16px).
 class DocumentNote : public msimeui::Panel
 {
   public:
     DocumentNote(std::wstring title, std::wstring text)
     {
-        TextStyle titleStyle = DocStyle(12.0f, DWRITE_FONT_WEIGHT_BOLD, 1.6f);
+        TextStyle titleStyle = CaptionStyle();
+        titleStyle.weight = DWRITE_FONT_WEIGHT_BOLD;
         title_ = MakeLabel(std::move(title), titleStyle, TextRole::Primary);
-        text_ = MakeLabel(std::move(text), DocStyle(12.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.6f, true), TextRole::Muted);
+        TextStyle textStyle = CaptionStyle();
+        textStyle.wrap = true;
+        text_ = MakeLabel(std::move(text), textStyle, TextRole::Muted);
         AddChild(title_);
         AddChild(text_);
     }
@@ -179,7 +179,7 @@ VisualPtr BuildFeedbackPage(PageContext &context)
 
     auto hero = std::make_shared<PaddedSection>(
         MakeDocumentHero(L"反馈与交流", L"告诉我们你的想法", L"遇到问题或有功能建议时，可以通过以下渠道提交和交流。"),
-        Thickness{28.0f, 26.0f, 28.0f, 26.0f});
+        Thickness{24.0f, 20.0f, 24.0f, 20.0f});
     page.AddRaw(hero);
 
     struct Channel
@@ -203,13 +203,13 @@ VisualPtr BuildFeedbackPage(PageContext &context)
     };
     for (const Channel &channel : channels)
     {
-        auto body = std::make_shared<Column>(0.0f);
-        TextStyle titleStyle = DocStyle(13.0f, static_cast<DWRITE_FONT_WEIGHT>(550));
+        // <View gap={2}>: body-2 semibold title, caption-1 text, caption-1 mono detail.
+        auto body = std::make_shared<Column>(8.0f);
+        TextStyle titleStyle = DocStyle(13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         body->Add(MakeLabel(channel.title, titleStyle, TextRole::Primary));
-        auto paragraph =
-            MakeLabel(channel.text, DocStyle(12.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.7f, true), TextRole::Muted);
-        paragraph->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
-        body->Add(paragraph);
+        TextStyle textStyle = CaptionStyle();
+        textStyle.wrap = true;
+        body->Add(MakeLabel(channel.text, textStyle, TextRole::Muted));
         std::function<void()> linkClick;
         if (channel.url)
         {
@@ -244,6 +244,7 @@ VisualPtr BuildFeedbackPage(PageContext &context)
         }
 
         auto row = std::make_shared<Row>(18.0f);
+        row->SetAlign(Row::Align::Center);
         row->Add(std::make_shared<FeedbackIcon>(channel.icon));
         row->Add(body, 1.0f);
         row->Add(action);

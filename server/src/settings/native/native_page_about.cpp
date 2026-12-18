@@ -290,8 +290,9 @@ class AboutMark : public msimeui::Visual
     void Render(msimeui::DeviceResources &dr) override
     {
         const Palette &p = CurrentPalette();
-        FillRounded(dr, bounds_, 11.0f, p.surfaceSunken);
-        StrokeRounded(dr, bounds_, 11.0f, p.border, 1.0f);
+        // <View borderRadius="large" border borderColor="neutral-faded" backgroundColor="neutral-faded">
+        FillRounded(dr, bounds_, 8.0f, Over(p.bgNeutralFaded, p.bgElevationBase));
+        StrokeRounded(dr, bounds_, 8.0f, p.borderNeutralFaded, 1.0f);
         logo_.Arrange({bounds_.x + 10.0f, bounds_.y + 10.0f, 32.0f, 32.0f});
         logo_.Render(dr);
     }
@@ -693,10 +694,11 @@ VisualPtr BuildAboutPage(PageContext &context)
 
     // .about-hero: mark, then eyebrow / title / text, gap 20px. The eyebrow is uppercased.
     auto heroRow = std::make_shared<Row>(20.0f);
+    heroRow->SetAlign(Row::Align::Center);
     heroRow->Add(std::make_shared<AboutMark>());
     heroRow->Add(MakeDocumentHero(L"METASEQUOIA IME", L"水杉 IME", L"为现代 Windows 桌面体验打造的开放中文输入法。"),
                  1.0f);
-    page.AddRaw(std::make_shared<PaddedSection>(heroRow, Thickness{28.0f, 26.0f, 28.0f, 26.0f}));
+    page.AddRaw(std::make_shared<PaddedSection>(heroRow, Thickness{24.0f, 20.0f, 24.0f, 20.0f}));
 
     // .about-links: no vertical padding, rows of 66px.
     auto state = std::make_shared<AboutState>();
@@ -704,24 +706,19 @@ VisualPtr BuildAboutPage(PageContext &context)
     {
         auto left = std::make_shared<Column>(0.0f);
         left->Add(MakeLabel(L"当前版本", DocStyle(13.0f, DWRITE_FONT_WEIGHT_MEDIUM), TextRole::Primary));
-        auto version = MakeLabel(Widen(kShownVersion), DocStyle(12.0f), TextRole::Muted);
-        version->SetMargin({0.0f, 5.0f, 0.0f, 0.0f});
+        auto version = MakeLabel(Widen(kShownVersion), CaptionStyle(), TextRole::Muted);
+        version->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         left->Add(version);
-        state->status = MakeLabel(L"", DocStyle(11.0f), TextRole::Muted);
+        state->status = MakeLabel(L"", CaptionStyle(), TextRole::Muted);
         state->status->SetMinHeight(16.0f);
         state->statusBox = std::make_shared<Hideable>(state->status, false);
-        state->statusBox->SetMargin({0.0f, 3.0f, 0.0f, 0.0f});
+        state->statusBox->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         left->Add(state->statusBox);
-        // .about-update-button: padding 7px 13px, fully rounded, 12px; border-strong on
-        // hover and pressed down 1px, like .default-ime-button.
+        // <Button variant="outline" rounded size="small">
         CssButton::Style style;
-        style.paddingX = 13.0f;
-        style.paddingY = 7.0f;
-        style.radius = 99.0f;
-        style.fontSize = 12.0f;
+        style.compact = true;
+        style.rounded = true;
         style.transitionMs = 150.0;
-        style.pressShift = true;
-        style.disabledOpacity = 0.65f;
         state->check = std::make_shared<CssButton>(L"检查更新", style);
         PageContext *ctx = &context;
         std::weak_ptr<AboutState> weak = state;
@@ -738,12 +735,12 @@ VisualPtr BuildAboutPage(PageContext &context)
         auto left = std::make_shared<Column>(0.0f);
         left->Add(MakeLabel(L"自动下载更新", DocStyle(13.0f, DWRITE_FONT_WEIGHT_MEDIUM), TextRole::Primary));
         auto detail = MakeLabel(L"发现新版本时由输入法后台下载并校验，下载完成后在这里提示安装，不会弹窗打扰",
-                                DocStyle(12.0f), TextRole::Muted);
-        detail->SetMargin({0.0f, 5.0f, 0.0f, 0.0f});
+                                CaptionStyle(), TextRole::Muted);
+        detail->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         left->Add(detail);
         // 后台进度：Server 每收到一块数据就更新一次 progress.txt，这里定时读。
         // 页面不显示时定时器也会继续跑，但只读一个小文件，不值得为它做启停。
-        auto progressLabel = MakeLabel(L"", DocStyle(11.0f), TextRole::Muted);
+        auto progressLabel = MakeLabel(L"", CaptionStyle(), TextRole::Muted);
         auto progressBox = std::make_shared<Hideable>(progressLabel, false);
         progressBox->SetMargin({0.0f, 3.0f, 0.0f, 0.0f});
         left->Add(progressBox);
@@ -753,13 +750,9 @@ VisualPtr BuildAboutPage(PageContext &context)
         CssButton::Style installStyle;
         installStyle.look = CssButton::Look::Accent;
         // 比「检查更新」小一号：它挂在说明文字下面，是行内的次级动作。
-        installStyle.paddingX = 10.0f;
-        installStyle.paddingY = 3.0f;
-        installStyle.radius = 99.0f;
-        installStyle.fontSize = 11.0f;
+        installStyle.compact = true;
+        installStyle.rounded = true;
         installStyle.transitionMs = 150.0;
-        installStyle.pressShift = true;
-        installStyle.disabledOpacity = 0.65f;
         state->install = std::make_shared<CssButton>(L"立即安装", installStyle);
         {
             PageContext *ctx = &context;
@@ -858,14 +851,14 @@ VisualPtr BuildAboutPage(PageContext &context)
         titleRow->SetAlign(Row::Align::End);
         titleRow->Add(title);
         if (documents[i].detail)
-            titleRow->Add(MakeLabel(documents[i].detail, DocStyle(12.0f), TextRole::Muted));
+            titleRow->Add(MakeLabel(documents[i].detail, CaptionStyle(), TextRole::Muted));
         auto arrow = MakeLabel(L"↗", DocStyle(16.0f), TextRole::Muted);
         auto row = std::make_shared<AboutRow>(titleRow, arrow, i + 1 == std::size(documents));
         const std::string url = documents[i].url;
         row->SetOnClick([openUrl, url]() { openUrl(url); }, title);
         links->Add(row);
     }
-    auto linksSection = std::make_shared<PaddedSection>(links, Thickness{24.0f, 0.0f, 24.0f, 0.0f});
+    auto linksSection = std::make_shared<PaddedSection>(links, Thickness{20.0f, 0.0f, 20.0f, 0.0f});
     page.AddRaw(linksSection);
     // The button's handler only holds the state weakly (the state holds the button), so
     // the page has to own it or the first click finds it gone.

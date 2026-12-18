@@ -199,6 +199,43 @@ void StrokeRounded(msimeui::DeviceResources &dr, const RectF &rect, float radius
         target->DrawRoundedRectangle(D2D1::RoundedRect(ToD2D(inner), r, r), brush, width);
 }
 
+void StyleCodeRun(IDWriteTextLayout *layout, DWRITE_TEXT_RANGE range, float fontSize)
+{
+    if (!layout || range.length == 0)
+        return;
+    layout->SetFontFamilyName(L"Consolas", range);
+    layout->SetFontSize(fontSize, range);
+    ComPtr<IDWriteTextLayout1> layout1;
+    if (FAILED(layout->QueryInterface(IID_PPV_ARGS(layout1.GetAddressOf()))))
+        return;
+    constexpr float kPadding = 3.0f;
+    const UINT32 last = range.startPosition + range.length - 1;
+    layout1->SetCharacterSpacing(kPadding, range.length == 1 ? kPadding : 0.0f, 0.0f, {range.startPosition, 1});
+    if (range.length > 1)
+        layout1->SetCharacterSpacing(0.0f, kPadding, 0.0f, {last, 1});
+}
+void FillCodeBoxes(msimeui::DeviceResources &dr, IDWriteTextLayout *layout, PointF origin, DWRITE_TEXT_RANGE range,
+                   float fontSize)
+{
+    if (!layout || range.length == 0)
+        return;
+    UINT32 count = 0;
+    layout->HitTestTextRange(range.startPosition, range.length, origin.x, origin.y, nullptr, 0, &count);
+    if (count == 0)
+        return;
+    std::vector<DWRITE_HIT_TEST_METRICS> runs(count);
+    if (FAILED(layout->HitTestTextRange(range.startPosition, range.length, origin.x, origin.y, runs.data(), count,
+                                        &count)))
+        return;
+    // The inline box is Consolas' content area (1.2em), a little below the middle of the line.
+    const float boxHeight = fontSize * 1.2f;
+    for (UINT32 i = 0; i < count; ++i)
+    {
+        const DWRITE_HIT_TEST_METRICS &run = runs[i];
+        const float top = run.top + (run.height - boxHeight) * 0.5f + 0.3f;
+        FillRounded(dr, {run.left, top, run.width, boxHeight}, 4.0f, CurrentPalette().bgNeutralFaded);
+    }
+}
 void DrawLine(msimeui::DeviceResources &dr, PointF from, PointF to, const D2D1_COLOR_F &color, float width)
 {
     ID2D1RenderTarget *target = dr.GetRenderTarget();
@@ -751,6 +788,8 @@ void Label::Render(msimeui::DeviceResources &dr)
     D2D1_COLOR_F color = role_ == TextRole::Custom ? color_ : RoleColor(role_);
     if (hovered_ && hoverColor_.a > 0.0f)
         color = hoverColor_;
+    if (InDisabledSubtree())
+        color = CurrentPalette().fgDisabled;
     color.a *= opacity_;
     layout_.Draw(dr, {bounds_.x, bounds_.y}, color, bounds_.width);
 }
@@ -874,11 +913,87 @@ std::shared_ptr<Label> MakeDescription(std::wstring text)
     return label;
 }
 
+std::shared_ptr<Label> MakeFadedCaption(std::wstring text)
+{
+    return std::make_shared<Label>(std::move(text), CaptionStyle(), TextRole::Muted);
+}
+
 // ---------------------------------------------------------------------------------
 // Layout
 // ---------------------------------------------------------------------------------
-Column::Column(float gap) : msimeui::StackPanel(gap)
+Column::Column(float gap) : msimeui::StackPanel(gap), gap_(gap)
 {
+}
+
+namespace
+{
+// A hidden Hideable is `display: none`: no box, so no gap either.
+bool IsCollapsed(const msimeui::Visual &child)
+{
+    const auto *hideable = dynamic_cast<const Hideable *>(&child);
+    return hideable && !hideable->IsVisible();
+}
+} // namespace
+
+void Column::SetHorizontalContentAlignment(msimeui::HorizontalAlignment alignment)
+{
+    alignment_ = alignment;
+    InvalidateMeasure();
+}
+
+SizeF Column::Measure(const SizeF &availableSize)
+{
+    const Thickness padding = GetPadding();
+    const SizeF inner = {std::max(0.0f, availableSize.width - padding.left - padding.right),
+                         std::max(0.0f, availableSize.height - padding.top - padding.bottom)};
+    sizes_.clear();
+    float width = 0.0f;
+    float height = 0.0f;
+    bool any = false;
+    for (const auto &child : children_)
+    {
+        const SizeF size = child->MeasureInLayout(inner);
+        sizes_.push_back(size);
+        width = std::max(width, size.width);
+        if (IsCollapsed(*child))
+            continue;
+        height += size.height + (any ? gap_ : 0.0f);
+        any = true;
+    }
+    return {std::min(width + padding.left + padding.right, availableSize.width), height + padding.top + padding.bottom};
+}
+
+void Column::Arrange(const RectF &finalRect)
+{
+    bounds_ = finalRect;
+    const Thickness padding = GetPadding();
+    const float x = finalRect.x + padding.left;
+    const float width = std::max(0.0f, finalRect.width - padding.left - padding.right);
+    float y = finalRect.y + padding.top;
+    bool any = false;
+    for (size_t i = 0; i < children_.size() && i < sizes_.size(); ++i)
+    {
+        const float height = sizes_[i].height;
+        const bool collapsed = IsCollapsed(*children_[i]);
+        if (!collapsed && any)
+            y += gap_;
+        float childX = x;
+        float childWidth = width;
+        if (alignment_ != msimeui::HorizontalAlignment::Stretch)
+        {
+            childWidth = std::min(sizes_[i].width, width);
+            if (alignment_ == msimeui::HorizontalAlignment::Trailing)
+                childX = x + width - childWidth;
+            else if (alignment_ == msimeui::HorizontalAlignment::Center)
+                childX = x + (width - childWidth) * 0.5f;
+        }
+        children_[i]->ArrangeInLayout({childX, y, childWidth, height});
+        if (!collapsed)
+        {
+            y += height;
+            any = true;
+        }
+    }
 }
 
 Column &Column::Add(VisualPtr child)
@@ -1176,8 +1291,17 @@ msimeui::Visual *Hideable::FindFirstFocusableDescendant()
     return visible_ ? msimeui::Container::FindFirstFocusableDescendant() : nullptr;
 }
 
-Dimmable::Dimmable(VisualPtr child, float disabledOpacity)
-    : msimeui::Container(std::move(child)), opacity_(disabledOpacity)
+namespace
+{
+int g_disabledSubtree = 0;
+}
+
+bool InDisabledSubtree()
+{
+    return g_disabledSubtree > 0;
+}
+
+Dimmable::Dimmable(VisualPtr child, float opacity) : msimeui::Container(std::move(child)), opacity_(opacity)
 {
 }
 
@@ -1196,9 +1320,16 @@ void Dimmable::Render(msimeui::DeviceResources &dr)
         msimeui::Container::Render(dr);
         return;
     }
-    PushOpacity(dr, opacity_);
+    if (opacity_ > 0.0f)
+    {
+        PushOpacity(dr, opacity_);
+        msimeui::Container::Render(dr);
+        PopOpacity(dr);
+        return;
+    }
+    ++g_disabledSubtree;
     msimeui::Container::Render(dr);
-    PopOpacity(dr);
+    --g_disabledSubtree;
 }
 
 msimeui::Visual *Dimmable::FindVisualAt(const PointF &point)
@@ -1234,15 +1365,15 @@ void Spacer::Render(msimeui::DeviceResources &)
 // ---------------------------------------------------------------------------------
 // Page structure
 // ---------------------------------------------------------------------------------
-Section::Section(VisualPtr child) : msimeui::Container(std::move(child))
+Section::Section(VisualPtr child, float padding) : msimeui::Container(std::move(child)), inset_(padding)
 {
 }
 
 SizeF Section::Measure(const SizeF &availableSize)
 {
-    // <Card padding={4}>: 16px inside the box; the border is an overlay (::before) and
-    // takes no room.
-    padding_ = {16.0f, 16.0f, 16.0f, 16.0f};
+    // <Card padding={4}>: 16px inside the box (unless the card names another); the border
+    // is an overlay (::before) and takes no room.
+    padding_ = {inset_, inset_, inset_, inset_};
     return msimeui::Container::Measure(availableSize);
 }
 
@@ -1263,6 +1394,24 @@ void Section::Render(msimeui::DeviceResources &dr)
     msimeui::Container::Render(dr);
 }
 
+RuledBox::RuledBox(VisualPtr child, float paddingTop) : msimeui::Container(std::move(child)), paddingTop_(paddingTop)
+{
+}
+
+SizeF RuledBox::Measure(const SizeF &availableSize)
+{
+    padding_ = {0.0f, paddingTop_, 0.0f, 0.0f};
+    return msimeui::Container::Measure(availableSize);
+}
+
+void RuledBox::Render(msimeui::DeviceResources &dr)
+{
+    // The border is the ::before overlay: it paints over the top pixel and takes no room.
+    const float scale = DpiOf(dr) / 96.0f;
+    const float top = std::round(bounds_.y * scale) / scale;
+    FillRect(dr, {bounds_.x, top, bounds_.width, CssBorder()}, CurrentPalette().borderNeutralFaded);
+    msimeui::Container::Render(dr);
+}
 Divider::Divider(Kind kind) : kind_(kind)
 {
     if (kind_ == Kind::Section)
@@ -1271,6 +1420,10 @@ Divider::Divider(Kind kind) : kind_(kind)
 
 SizeF Divider::Measure(const SizeF &availableSize)
 {
+    // Reshaped's divided lists (<View divided>) draw the separator over the last pixel of the
+    // row above it, so option rows keep their 30px pitch; only the card divider takes room.
+    if (kind_ == Kind::Option)
+        return {availableSize.width, 0.0f};
     return {availableSize.width, CssBorder(1.0f)};
 }
 
@@ -1284,7 +1437,8 @@ void Divider::Render(msimeui::DeviceResources &dr)
     const Palette &p = CurrentPalette();
     const float pixel = CssBorder(1.0f);
     const float scale = DpiOf(dr) / 96.0f;
-    const float top = std::round(bounds_.y * scale) / scale;
+    const float y = kind_ == Kind::Option ? bounds_.y - pixel : bounds_.y;
+    const float top = std::round(y * scale) / scale;
     const D2D1_COLOR_F color = kind_ == Kind::Section ? p.borderNeutralFaded : p.borderDivider;
     ID2D1RenderTarget *target = dr.GetRenderTarget();
     if (ID2D1SolidColorBrush *brush = target ? dr.GetSolidColorBrush(color) : nullptr)
@@ -1338,14 +1492,13 @@ void SettingRow::Render(msimeui::DeviceResources &dr)
 
 VisualPtr MakeTitleBlock(std::wstring title, std::wstring description, bool subItem)
 {
+    // The design's row text (<View gap={1}>): title, then the faded caption 4px below.
     auto column = std::make_shared<Column>(0.0f);
     column->Add(subItem ? MakeSubTitle(std::move(title), description) : MakeTitle(std::move(title), description));
     if (!description.empty())
     {
-        auto desc = MakeDescription(std::move(description));
-        if (subItem)
-            desc->SetMargin({0.0f, 0.0f, 0.0f, 0.0f});
-        column->Add(desc);
+        // <View gap={1}>: 4px under the title, sub item or not.
+        column->Add(MakeDescription(std::move(description)));
     }
     return column;
 }
@@ -1420,11 +1573,20 @@ VisualPtr PageBuilder::Build()
 
 std::shared_ptr<Column> MakeRows(const std::vector<VisualPtr> &rows)
 {
+    // <View divided> of rows with paddingBlock={2}: each row 8px above and below its rule. A
+    // lone row is the card's only child and keeps the card's own 16px inset.
     auto column = std::make_shared<Column>(0.0f);
+    const bool divided = rows.size() > 1;
     for (size_t i = 0; i < rows.size(); ++i)
     {
         if (i > 0)
-            column->Add(std::make_shared<Divider>());
+        {
+            auto divider = std::make_shared<Divider>();
+            divider->SetMargin({});
+            column->Add(divider);
+        }
+        if (divided)
+            rows[i]->SetMargin({0.0f, 8.0f, 0.0f, 8.0f});
         column->Add(rows[i]);
     }
     return column;
@@ -1487,13 +1649,14 @@ void ToggleSwitch::Render(msimeui::DeviceResources &dr)
     // Reshaped Switch, size medium: a 30x16 pill, neutral off and primary on (disabled grey
     // either way), with a 12px white thumb 2px in that carries the raised shadow.
     const RectF track = {bounds_.x, bounds_.y + (bounds_.height - kHeight) * 0.5f, kWidth, kHeight};
-    const D2D1_COLOR_F fill = disabled_ ? p.bgDisabled : msimeui::LerpColor(p.bgNeutral, p.bgPrimary, t);
+    const bool disabled = disabled_ || InDisabledSubtree();
+    const D2D1_COLOR_F fill = disabled ? p.bgDisabled : msimeui::LerpColor(p.bgNeutral, p.bgPrimary, t);
     FillRounded(dr, track, kHeight * 0.5f, fill);
 
     constexpr float kThumb = 12.0f;
     const float inset = (kHeight - kThumb) * 0.5f;
     const RectF thumb = {track.x + inset + (kWidth - kThumb - inset * 2.0f) * t, track.y + inset, kThumb, kThumb};
-    const float opacity = disabled_ ? 0.8f : 1.0f;
+    const float opacity = disabled ? 0.8f : 1.0f;
     shadow_.Render(dr, thumb, kThumb * 0.5f, p.shadowRaised, 2, opacity);
     FillRounded(dr, thumb, kThumb * 0.5f, WithAlpha(D2D1::ColorF(1.0f, 1.0f, 1.0f), opacity));
 }
@@ -2302,13 +2465,13 @@ SizeF Dropdown::Measure(const SizeF &availableSize)
                             kEmbeddedChevronGap + kEmbeddedChevronBox + settings_.paddingRight;
         return {std::min(std::max(width, settings_.minWidth), availableSize.width), LineHeight(LabelStyle()) + 8.0f};
     }
-    // Reshaped Select, size medium: 26px tall, at least 128px wide, the 12px label 10px in and
-    // the 12px arrows 8px from the end, 8px apart; the toggle grows with a longer label.
-    const float labelWidth = settings_.searchable ? 132.0f : MeasureTextWidth(CurrentLabel(), LabelStyle());
-    float width = kSelectPaddingLeft + labelWidth + kSelectArrowGap + kSelectArrow + kSelectPaddingRight;
-    width = std::max({width, settings_.minWidth, kSelectMinWidth});
-    if (settings_.fixedWidth > 0.0f)
-        width = settings_.fixedWidth;
+    // Reshaped Select, size medium: 26px tall, the 12px label 10px in and the 12px arrows 8px
+    // from the end, 8px apart. The design gives every select a fixed width (<View width={32}>,
+    // 128px, unless the page names another) and clamps a longer label.
+    // A negative fixed width is `width="100%"`: the select fills its container.
+    float width = settings_.fixedWidth > 0.0f   ? settings_.fixedWidth
+                  : settings_.fixedWidth < 0.0f ? availableSize.width
+                                                : kSelectMinWidth;
     if (search_)
         search_->MeasureInLayout({132.0f, LineHeight(ControlStyle())});
     return {std::min(width, availableSize.width), kSelectHeight};
@@ -2370,9 +2533,10 @@ void Dropdown::Render(msimeui::DeviceResources &dr)
         return;
     }
     const Palette &p = CurrentPalette();
+    const bool disabled = disabled_ || InDisabledSubtree();
     // elevation-base fill, neutral border (primary while open), radius 4px; disabled greys out.
-    const D2D1_COLOR_F fill = disabled_ ? p.bgDisabledFaded : p.bgElevationBase;
-    const D2D1_COLOR_F border = disabled_ ? p.borderDisabled : (open_ ? p.borderPrimary : p.borderNeutral);
+    const D2D1_COLOR_F fill = disabled ? p.bgDisabledFaded : p.bgElevationBase;
+    const D2D1_COLOR_F border = disabled ? p.borderDisabled : (open_ ? p.borderPrimary : p.borderNeutral);
     FillRounded(dr, bounds_, kSelectRadius, fill);
     StrokeRounded(dr, bounds_, kSelectRadius, border, CssBorder());
 
@@ -2400,11 +2564,11 @@ void Dropdown::Render(msimeui::DeviceResources &dr)
         DrawTextInRect(dr, CurrentLabel(), LabelStyle(),
                        {bounds_.x + kSelectPaddingLeft, bounds_.y,
                         std::max(0.0f, arrowX - kSelectArrowGap - bounds_.x - kSelectPaddingLeft), bounds_.height},
-                       disabled_ ? p.fgDisabled : p.fgNeutral);
+                       disabled ? p.fgDisabled : p.fgNeutral);
     }
     DrawIcon(dr, icons::kSelectArrows,
              {arrowX, bounds_.y + (bounds_.height - kSelectArrow) * 0.5f, kSelectArrow, kSelectArrow},
-             disabled_ ? p.fgDisabled : p.fgNeutralFaded);
+             disabled ? p.fgDisabled : p.fgNeutralFaded);
 }
 
 void Dropdown::Attach(msimeui::Window *window)
@@ -2652,22 +2816,23 @@ void CheckOption::Arrange(const RectF &finalRect)
 void CheckOption::Render(msimeui::DeviceResources &dr)
 {
     const Palette &p = CurrentPalette();
+    const bool disabled = disabled_ || InDisabledSubtree();
     const RectF box = {bounds_.x, bounds_.y + (bounds_.height - kBox) * 0.5f, kBox, kBox};
     constexpr float kRadius = 4.0f;
     if (checked_)
     {
-        FillRounded(dr, box, kRadius, disabled_ ? p.bgDisabled : p.bgPrimary);
-        DrawIcon(dr, icons::kCheck, box, disabled_ ? p.fgDisabled : p.onPrimary);
+        FillRounded(dr, box, kRadius, disabled ? p.bgDisabled : p.bgPrimary);
+        DrawIcon(dr, icons::kCheck, box, disabled ? p.fgDisabled : p.onPrimary);
     }
     else
     {
-        FillRounded(dr, box, kRadius, disabled_ ? p.bgDisabledFaded : p.bgElevationBase);
-        StrokeRounded(dr, box, kRadius, disabled_ ? p.borderDisabled : p.borderNeutral, CssBorder());
+        FillRounded(dr, box, kRadius, disabled ? p.bgDisabledFaded : p.bgElevationBase);
+        StrokeRounded(dr, box, kRadius, disabled ? p.borderDisabled : p.borderNeutral, CssBorder());
     }
     const float textX = box.x + kBox + kGap;
     const float width = std::max(bounds_.x + bounds_.width - textX, 0.0f);
     const SizeF label = text_.Measure(width);
-    text_.Draw(dr, {textX, bounds_.y + (bounds_.height - label.height) * 0.5f}, disabled_ ? p.fgDisabled : p.fgNeutral,
+    text_.Draw(dr, {textX, bounds_.y + (bounds_.height - label.height) * 0.5f}, disabled ? p.fgDisabled : p.fgNeutral,
                width);
 }
 bool CheckOption::IsFocusable() const
@@ -2782,23 +2947,24 @@ void RadioOption::Arrange(const RectF &finalRect)
 void RadioOption::Render(msimeui::DeviceResources &dr)
 {
     const Palette &p = CurrentPalette();
+    const bool disabled = disabled_ || InDisabledSubtree();
     const RectF inner = Deflate(bounds_, inner_);
     const RectF dot = {inner.x, inner.y + (inner.height - kDot) * 0.5f, kDot, kDot};
     if (checked_)
     {
         // A white center inside a 4px (device-snapped) primary ring.
         FillRounded(dr, dot, kDot * 0.5f, D2D1::ColorF(1.0f, 1.0f, 1.0f));
-        StrokeRounded(dr, dot, kDot * 0.5f, disabled_ ? p.bgDisabled : p.bgPrimary, CssBorder(4.0f));
+        StrokeRounded(dr, dot, kDot * 0.5f, disabled ? p.bgDisabled : p.bgPrimary, CssBorder(4.0f));
     }
     else
     {
-        FillRounded(dr, dot, kDot * 0.5f, disabled_ ? p.bgDisabledFaded : p.bgElevationBase);
-        StrokeRounded(dr, dot, kDot * 0.5f, disabled_ ? p.borderDisabled : p.borderNeutral, CssBorder());
+        FillRounded(dr, dot, kDot * 0.5f, disabled ? p.bgDisabledFaded : p.bgElevationBase);
+        StrokeRounded(dr, dot, kDot * 0.5f, disabled ? p.borderDisabled : p.borderNeutral, CssBorder());
     }
     const float textX = dot.x + kDot + kGap;
     const float width = std::max(inner.x + inner.width - textX, 0.0f);
     const SizeF label = text_.Measure(width);
-    text_.Draw(dr, {textX, inner.y + (inner.height - label.height) * 0.5f}, disabled_ ? p.fgDisabled : p.fgNeutral,
+    text_.Draw(dr, {textX, inner.y + (inner.height - label.height) * 0.5f}, disabled ? p.fgDisabled : p.fgNeutral,
                width);
 }
 bool RadioOption::IsFocusable() const
@@ -2984,12 +3150,12 @@ void Button::Arrange(const RectF &finalRect)
 D2D1_COLOR_F Button::FillColor() const
 {
     const Palette &p = CurrentPalette();
-    const bool hot = (hovered_ || pressed_) && !disabled_;
+    const bool hot = (hovered_ || pressed_) && !(disabled_ || InDisabledSubtree());
     switch (kind_)
     {
     case ButtonKind::Primary:
         // variant solid, color primary.
-        if (disabled_)
+        if ((disabled_ || InDisabledSubtree()))
             return p.bgDisabled;
         return hot ? p.bgPrimaryHighlighted : p.bgPrimary;
     case ButtonKind::Link:
@@ -3000,7 +3166,7 @@ D2D1_COLOR_F Button::FillColor() const
         [[fallthrough]];
     default:
         // variant outline: elevation-base, with neutral-faded laid over it under the pointer.
-        if (disabled_)
+        if ((disabled_ || InDisabledSubtree()))
             return p.bgDisabledFaded;
         return hot ? msimeui::LerpColor(p.bgElevationBase, WithAlpha(p.bgNeutralFaded, 1.0f), p.bgNeutralFaded.a)
                    : p.bgElevationBase;
@@ -3016,20 +3182,20 @@ D2D1_COLOR_F Button::BorderColor() const
     case ButtonKind::Link:
         return D2D1::ColorF(0, 0.0f);
     case ButtonKind::Danger:
-        return disabled_ ? p.borderDisabled : p.borderCriticalFaded;
+        return (disabled_ || InDisabledSubtree()) ? p.borderDisabled : p.borderCriticalFaded;
     case ButtonKind::Soft:
         if (active_)
             return p.borderPrimaryFaded;
         [[fallthrough]];
     default:
-        return disabled_ ? p.borderDisabled : p.borderNeutral;
+        return (disabled_ || InDisabledSubtree()) ? p.borderDisabled : p.borderNeutral;
     }
 }
 
 D2D1_COLOR_F Button::TextColor() const
 {
     const Palette &p = CurrentPalette();
-    if (disabled_)
+    if ((disabled_ || InDisabledSubtree()))
         return p.fgDisabled;
     switch (kind_)
     {
@@ -3398,7 +3564,7 @@ void NumberStepper::SetDisabled(bool disabled)
 
 SizeF NumberStepper::Measure(const SizeF &)
 {
-    return {kButton + kValueWidth + kButton, 28.0f};
+    return {kWidth, kHeight};
 }
 
 void NumberStepper::Arrange(const RectF &finalRect)
@@ -3410,39 +3576,44 @@ int NumberStepper::HitPart(const PointF &point) const
 {
     if (!Contains(bounds_, point))
         return 2;
-    if (point.x < bounds_.x + kButton)
-        return -1;
-    if (point.x >= bounds_.x + bounds_.width - kButton)
-        return 1;
-    return 0;
+    if (point.x < bounds_.x + bounds_.width - kButton)
+        return 0;
+    return point.y < bounds_.y + bounds_.height * 0.5f ? 1 : -1;
 }
 
 void NumberStepper::Render(msimeui::DeviceResources &dr)
 {
-    // In the look of the TextField: elevation-base fill, neutral border, radius 4px; the − and +
-    // ends take neutral-faded under the pointer.
+    // TextField look: elevation-base fill, neutral border, 4px radius. The end slot holds the
+    // increase (top) and decrease (bottom) halves behind a rule; a half takes neutral-faded
+    // under the pointer.
     const Palette &p = CurrentPalette();
     constexpr float kRadius = 4.0f;
+    constexpr float kIcon = 12.0f;
     const float border = CssBorder();
     FillRounded(dr, bounds_, kRadius, disabled_ ? p.bgDisabledFaded : p.bgElevationBase);
-    const RectF minus = {bounds_.x, bounds_.y, kButton, bounds_.height};
-    const RectF plus = {bounds_.x + bounds_.width - kButton, bounds_.y, kButton, bounds_.height};
+    const float slotX = bounds_.x + bounds_.width - kButton;
+    const float half = bounds_.height * 0.5f;
+    const RectF plus = {slotX, bounds_.y, kButton, half};
+    const RectF minus = {slotX, bounds_.y + half, kButton, half};
     const bool canMinus = value_ > minimum_ && !disabled_;
     const bool canPlus = value_ < maximum_ && !disabled_;
-    if (hovered_ == -1 && canMinus)
-        FillRounded(dr, Inflate(minus, -border), kRadius - border, p.bgNeutralFaded);
     if (hovered_ == 1 && canPlus)
-        FillRounded(dr, Inflate(plus, -border), kRadius - border, p.bgNeutralFaded);
-    TextStyle sign = ControlStyle();
-    sign.size = 14.0f;
-    DrawTextInRect(dr, L"−", sign, minus, canMinus ? p.fgNeutral : p.fgDisabled, true);
-    DrawTextInRect(dr, L"+", sign, plus, canPlus ? p.fgNeutral : p.fgDisabled, true);
+        FillRect(dr, Inflate(plus, -border), p.bgNeutralFaded);
+    if (hovered_ == -1 && canMinus)
+        FillRect(dr, Inflate(minus, -border), p.bgNeutralFaded);
+    const auto iconBox = [kIcon](const RectF &part) {
+        return RectF{part.x + (part.width - kIcon) * 0.5f, part.y + (part.height - kIcon) * 0.5f, kIcon, kIcon};
+    };
+    DrawIcon(dr, icons::kChevronUp, iconBox(plus), canPlus ? p.fgNeutral : p.fgDisabled);
+    DrawIcon(dr, icons::kChevronDown, iconBox(minus), canMinus ? p.fgNeutral : p.fgDisabled);
     const D2D1_COLOR_F line = disabled_ ? p.borderDisabled : p.borderNeutral;
-    FillRect(dr, {minus.x + minus.width - border, bounds_.y, border, bounds_.height}, line);
-    FillRect(dr, {plus.x, bounds_.y, border, bounds_.height}, line);
-    DrawTextInRect(dr, std::to_wstring(value_) + suffix_, ControlStyle(),
-                   {minus.x + minus.width, bounds_.y, kValueWidth, bounds_.height},
-                   disabled_ ? p.fgDisabled : p.fgNeutral, true);
+    FillRect(dr, {slotX, bounds_.y, border, bounds_.height}, line);
+    FillRect(dr, {slotX, bounds_.y + half - border * 0.5f, kButton, border}, line);
+    TextStyle value = ControlStyle();
+    value.weight = kWeightRegular;
+    DrawTextInRect(dr, std::to_wstring(value_) + suffix_, value,
+                   {bounds_.x + 10.0f, bounds_.y, std::max(slotX - bounds_.x - 10.0f, 0.0f), bounds_.height},
+                   disabled_ ? p.fgDisabled : p.fgNeutral, false);
     StrokeRounded(dr, bounds_, kRadius, line, border);
 }
 void NumberStepper::Change(int value)
@@ -3531,12 +3702,18 @@ bool NumberStepper::OnKeyDown(WPARAM key, LPARAM)
 // ---------------------------------------------------------------------------------
 Expander::Expander(std::wstring title, bool subItem)
 {
-    title_.Set(std::move(title), subItem ? SubItemTitleStyle() : SectionTitleStyle());
+    // variant "title": body-1 bold; variant "sub": body-2 medium with a 14px chevron.
+    TextStyle style = subItem ? BodyStyle() : SectionTitleStyle();
+    if (subItem)
+        style.weight = kWeightMedium;
+    title_.Set(std::move(title), style);
+    chevron_ = subItem ? 14.0f : 16.0f;
 }
 
 Expander::Expander(std::wstring title, const TextStyle &style)
 {
     title_.Set(std::move(title), style);
+    chevron_ = style.size < kFontSectionTitle ? 14.0f : 16.0f;
 }
 
 void Expander::SetOnToggled(std::function<void(bool expanded)> handler)
@@ -3562,9 +3739,10 @@ bool Expander::IsExpanded() const
 
 SizeF Expander::Measure(const SizeF &availableSize)
 {
-    // .expander: the 16px chevron, 8px gap, the title; 2px above and below.
-    const SizeF title = title_.Measure(std::max(availableSize.width - 24.0f, 0.0f));
-    return {std::min(24.0f + title.width, availableSize.width), std::max(title.height, 16.0f) + 4.0f};
+    // .expander: the chevron, 8px gap, the title; 2px above and below.
+    const float inset = chevron_ + 8.0f;
+    const SizeF title = title_.Measure(std::max(availableSize.width - inset, 0.0f));
+    return {std::min(inset + title.width, availableSize.width), std::max(title.height, chevron_) + 4.0f};
 }
 
 void Expander::Arrange(const RectF &finalRect)
@@ -3575,20 +3753,22 @@ void Expander::Arrange(const RectF &finalRect)
 void Expander::Render(msimeui::DeviceResources &dr)
 {
     const Palette &p = CurrentPalette();
-    const float textWidth = std::max(bounds_.width - 24.0f, 0.0f);
+    const float inset = chevron_ + 8.0f;
+    const float textWidth = std::max(bounds_.width - inset, 0.0f);
     const SizeF title = title_.Measure(textWidth);
-    title_.Draw(dr, {bounds_.x + 24.0f, bounds_.y + (bounds_.height - title.height) * 0.5f}, p.fgNeutral, textWidth);
+    title_.Draw(dr, {bounds_.x + inset, bounds_.y + (bounds_.height - title.height) * 0.5f}, p.fgNeutral, textWidth);
     const double now = window_ ? window_->GetFrameTime() : msimeui::NowMs();
     const float t = rotation_.Value(now);
     if (rotation_.IsRunning(now) && window_)
         window_->RequestAnimationFrame();
     // lucide chevron-right, turned 90deg while open.
-    const RectF chevron = {bounds_.x, bounds_.y + (bounds_.height - 16.0f) * 0.5f, 16.0f, 16.0f};
+    const RectF chevron = {bounds_.x, bounds_.y + (bounds_.height - chevron_) * 0.5f, chevron_, chevron_};
     ID2D1RenderTarget *target = dr.GetRenderTarget();
     D2D1_MATRIX_3X2_F previous;
     target->GetTransform(&previous);
     if (t > 0.0f)
-        target->SetTransform(D2D1::Matrix3x2F::Rotation(90.0f * t, D2D1::Point2F(chevron.x + 8.0f, chevron.y + 8.0f)) *
+        target->SetTransform(D2D1::Matrix3x2F::Rotation(
+                                 90.0f * t, D2D1::Point2F(chevron.x + chevron_ * 0.5f, chevron.y + chevron_ * 0.5f)) *
                              previous);
     DrawIcon(dr, icons::kChevronRight, chevron, p.fgNeutral);
     target->SetTransform(previous);

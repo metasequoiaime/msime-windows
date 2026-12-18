@@ -41,21 +41,33 @@ std::wstring Trim(std::wstring text)
 
 std::shared_ptr<Label> Description(std::wstring text)
 {
-    return MakeDescription(std::move(text));
+    return MakeFadedCaption(std::move(text));
 }
 
+// <Button color="primary"> / <Button variant="outline">, medium.
 CssButton::Style DefaultImeButtonStyle(bool primary)
 {
-    // .default-ime-button: min-width 92px, padding 7px 14px, 13px, radius 6px.
     CssButton::Style style;
     style.look = primary ? CssButton::Look::Accent : CssButton::Look::Secondary;
-    style.minWidth = 92.0f;
-    style.paddingX = 14.0f;
-    style.paddingY = 7.0f;
-    style.fontSize = 13.0f;
+    style.minWidth = 0.0f;
     style.transitionMs = 150.0;
-    style.pressShift = true;
     return style;
+}
+
+// <Card>: children 8px apart (the card itself comes from PageBuilder::AddSection).
+std::shared_ptr<Column> CardColumn()
+{
+    return std::make_shared<Column>(8.0f);
+}
+
+// <View gap={1}>: the card title over its captions, 4px apart.
+std::shared_ptr<Column> TitleBlock(std::wstring title, std::initializer_list<std::wstring> captions)
+{
+    auto column = std::make_shared<Column>(4.0f);
+    column->Add(MakeTitle(std::move(title)));
+    for (const auto &caption : captions)
+        column->Add(MakeFadedCaption(caption));
+    return column;
 }
 
 // `.default-ime-status[data-kind]`
@@ -71,12 +83,16 @@ void SetStatus(Label &label, const std::wstring &message, const char *kind)
 }
 
 // `label.network-proxy-server`: 12px/500 caption over the input, gap 7px, max 360px.
-std::shared_ptr<Column> FieldWithCaption(const std::wstring &caption, const std::shared_ptr<StyledInput> &input)
+std::shared_ptr<Column> FieldWithCaption(const std::wstring &caption, const std::shared_ptr<StyledInput> &input,
+                                         bool capWidth = true)
 {
-    auto column = std::make_shared<Column>(7.0f);
-    column->Add(MakeLabel(caption, DocStyle(12.0f, DWRITE_FONT_WEIGHT_MEDIUM), TextRole::Secondary));
+    TextStyle style = CaptionStyle();
+    style.weight = DWRITE_FONT_WEIGHT_MEDIUM;
+    auto column = std::make_shared<Column>(6.0f);
+    column->Add(MakeLabel(caption, style, TextRole::Muted));
     column->Add(input);
-    column->SetMaxWidth(360.0f);
+    if (capWidth)
+        column->SetMaxWidth(360.0f);
     return column;
 }
 
@@ -262,13 +278,13 @@ VisualPtr BuildAdvancedPage(PageContext &context)
 
     // 默认输入法
     {
-        auto left = std::make_shared<Column>(0.0f);
+        auto left = std::make_shared<Column>(4.0f);
         left->Add(MakeTitle(L"默认输入法"));
         left->Add(
             Description(L"设为默认后，水杉输入法会排在系统设置「语言和区域 → "
                         L"中文（简体）」键盘列表的第一位，切到中文时直接使用水杉输入法。不会改动语言顺序和界面语言"));
         state->defaultStatus = Description(L"正在检查…");
-        state->defaultStatus->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
+        state->defaultStatus->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         left->Add(state->defaultStatus);
         state->setDefault = std::make_shared<CssButton>(L"设为默认", DefaultImeButtonStyle(true));
         state->setDefault->SetDisabled(true);
@@ -277,9 +293,10 @@ VisualPtr BuildAdvancedPage(PageContext &context)
         actions->Add(state->setDefault);
         actions->Add(system);
         auto row = std::make_shared<Row>(20.0f);
+        row->SetAlign(Row::Align::Center);
         row->Add(left, 1.0f);
         row->Add(actions);
-        page.AddSection(row)->SetMargin({0.0f, 0.0f, 0.0f, 24.0f});
+        page.AddSection(row);
 
         std::weak_ptr<AdvancedState> weak = state;
         const auto post = [model, weak](const std::string &action) {
@@ -326,17 +343,17 @@ VisualPtr BuildAdvancedPage(PageContext &context)
 
     // 输入法图标（Win+Space 切换列表里的那个）
     {
-        auto column = std::make_shared<Column>(0.0f);
-        column->Add(MakeTitle(L"输入法图标", L"Win+Space 切换输入法时显示的图标"));
-        column->Add(Description(L"按 Win+Space 切换输入法、以及系统设置「语言和区域」键盘列表里显示的水杉图标。"
-                                L"更换需要管理员权限"));
+        auto column = CardColumn();
+        auto heading = std::make_shared<Column>(4.0f);
+        heading->Add(MakeTitle(L"输入法图标", L"Win+Space 切换输入法时显示的图标"));
+        heading->Add(Description(L"按 Win+Space 切换输入法、以及系统设置「语言和区域」键盘列表里显示的水杉图标。"
+                                 L"更换需要管理员权限"));
         // Windows caches the profile icon in explorer; nothing short of restarting it picks up the new file.
-        auto restartHint = Description(L"应用后需要重启 Windows 资源管理器才会显示新图标；也可以注销后重新登录");
-        restartHint->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
-        column->Add(restartHint);
+        heading->Add(Description(L"应用后需要重启 Windows 资源管理器才会显示新图标；也可以注销后重新登录"));
+        column->Add(heading);
         auto tiles = std::make_shared<Row>(24.0f);
         tiles->SetWrap(true, 12.0f);
-        tiles->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
+        tiles->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         const auto makeTile = [](std::shared_ptr<BitmapImage> image, std::shared_ptr<RadioOption> radio) {
             auto tile = std::make_shared<Column>(6.0f);
             image->SetHorizontalAlignment(msimeui::HorizontalAlignment::Leading);
@@ -366,14 +383,13 @@ VisualPtr BuildAdvancedPage(PageContext &context)
         state->iconApply->SetDisabled(true);
         state->iconImport = std::make_shared<CssButton>(L"选择图片…", DefaultImeButtonStyle(false));
         auto actions = std::make_shared<Row>(8.0f);
-        actions->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
+        actions->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         actions->Add(state->iconApply);
         actions->Add(state->iconImport);
         column->Add(actions);
         state->iconStatus = Description(L"正在检查…");
-        state->iconStatus->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         column->Add(state->iconStatus);
-        page.AddSection(column)->SetMargin({0.0f, 0.0f, 0.0f, 24.0f});
+        page.AddSection(column);
 
         std::weak_ptr<AdvancedState> weak = state;
         const auto refreshApply = [weak]() {
@@ -452,13 +468,12 @@ VisualPtr BuildAdvancedPage(PageContext &context)
 
     // 游戏兼容
     {
-        auto column = std::make_shared<Column>(0.0f);
-        column->Add(MakeTitle(L"游戏兼容（伪装名称 实验性）"));
-        column->Add(Description(L"部分游戏（CS2、Dota 2）使用白名单，只允许固定几个输入法使用；不在名单里无法使用"));
-        column->Add(Description(L"功能不稳定：已知问题包括，上屏后的第一下退格会被游戏吞掉（游戏那边的行为）。"
-                                L"建议保持默认「拼音输入法」，或者改成任意大厂输入法的名称。"));
+        auto column = CardColumn();
+        column->Add(TitleBlock(L"游戏兼容（伪装名称 实验性）",
+                               {L"部分游戏（CS2、Dota 2）使用白名单，只允许固定几个输入法使用；不在名单里无法使用",
+                                L"功能不稳定：已知问题包括，上屏后的第一下退格会被游戏吞掉（游戏那边的行为）。"
+                                L"建议保持默认「拼音输入法」，或者改成任意大厂输入法的名称。"}));
         state->compatEnabled = std::make_shared<CheckOption>(L"启用游戏兼容名称");
-        state->compatEnabled->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         state->compatEnabled->SetHorizontalAlignment(msimeui::HorizontalAlignment::Leading);
         column->Add(state->compatEnabled);
         state->compatName = std::make_shared<StyledInput>(L"拼音输入法", 12.0f);
@@ -469,14 +484,12 @@ VisualPtr BuildAdvancedPage(PageContext &context)
         auto row = std::make_shared<Row>(20.0f);
         row->SetAlign(Row::Align::End);
         row->SetJustify(Row::Justify::SpaceBetween);
-        row->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
-        row->Add(field);
+        row->Add(field, 1.0f);
         row->Add(state->compatApply);
         column->Add(row);
         state->compatStatus = Description(L"正在检查…");
-        state->compatStatus->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         column->Add(state->compatStatus);
-        page.AddSection(column)->SetMargin({0.0f, 0.0f, 0.0f, 24.0f});
+        page.AddSection(column);
 
         std::weak_ptr<AdvancedState> weak = state;
         state->compatEnabled->SetOnChanged([weak](bool checked) {
@@ -556,11 +569,9 @@ VisualPtr BuildAdvancedPage(PageContext &context)
 
     // 网络代理
     {
-        auto column = std::make_shared<Column>(0.0f);
-        column->Add(MakeTitle(L"网络代理"));
-        column->Add(Description(L"云输入、语法模型下载、AI 联想、翻译和语音识别等联网功能共用"));
+        auto column = CardColumn();
+        column->Add(TitleBlock(L"网络代理", {L"云输入、语法模型下载、AI 联想、翻译和语音识别等联网功能共用"}));
         auto options = std::make_shared<Column>(0.0f);
-        options->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         const std::pair<const char *, const wchar_t *> modes[] = {
             {"system", L"跟随系统代理设置"}, {"none", L"不使用代理（直连）"}, {"custom", L"使用自定义 HTTP 代理"}};
         for (size_t i = 0; i < std::size(modes); ++i)
@@ -576,10 +587,9 @@ VisualPtr BuildAdvancedPage(PageContext &context)
         column->Add(options);
         state->proxyServer = std::make_shared<StyledInput>(L"127.0.0.1:7890", 12.0f);
         auto field = FieldWithCaption(L"代理地址", state->proxyServer);
-        field->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
+        field->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
         column->Add(field);
         state->proxyStatus = Description(kProxyHint);
-        state->proxyStatus->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         column->Add(state->proxyStatus);
         page.AddSection(column);
 

@@ -1,4 +1,5 @@
 #include "settings/native/native_page_dictionary_panel.h"
+#include "settings/native/native_settings_icons.h"
 
 #include "engine/contracts/long_commit_text.h"
 #include "ipc/candidate_display_text.h"
@@ -26,9 +27,8 @@ namespace
 {
 constexpr size_t kNone = static_cast<size_t>(-1);
 constexpr size_t kPageSize = 100; // DICTIONARY_PAGE_SIZE
-// DictInput's trailing control: the gap on each side of it, and half the divider's height.
-constexpr float kTrailingInset = 5.0f;
-constexpr float kDividerHalfHeight = 10.0f;
+// DictInput's end-slot control sits 3px inside the field's border.
+constexpr float kTrailingInset = 3.0f;
 
 // 上一页的起点；第一页停在 0。
 size_t PreviousPageOffset(size_t offset)
@@ -36,54 +36,48 @@ size_t PreviousPageOffset(size_t offset)
     return offset >= kPageSize ? offset - kPageSize : 0;
 }
 
-// Table cells inherit the body's 16px.
+// Table cells: body-2.
 TextStyle CellStyle()
 {
-    TextStyle style;
-    style.size = kFontDefault;
+    TextStyle style = BodyStyle();
+    style.size = kFontBody;
+    style.lineHeight = kLineHeightBody;
     return style;
 }
 
 TextStyle HeaderStyle()
 {
     TextStyle style = CellStyle();
-    style.weight = DWRITE_FONT_WEIGHT_MEDIUM;
+    style.weight = kWeightBold;
     return style;
 }
 
-// `.dict-row-action` is a <button> without `font: inherit`: system font at 13.333px.
+// The row actions are <Button size="small" variant="ghost">: 12px medium label.
 TextStyle ActionStyle()
 {
     TextStyle style = ControlStyle();
-    style.size = 13.333f;
+    style.weight = kWeightMedium;
     return style;
 }
 
-constexpr float kCheckSize = 18.0f;
+constexpr float kCheckSize = 16.0f;
+// <Table.Cell>: 12px on every side; the check column has 16px at the sides.
+constexpr float kCellPadding = 12.0f;
+constexpr float kCheckInset = 16.0f;
+constexpr float kActionHeight = 26.0f;
 
-// 表格里的勾选框，外观与 CheckOption 一致：18px 圆角框、2px 边框、勾选时实心加白勾。
+// 表格里的勾选框，外观与 CheckOption 一致：16px 圆角框，未勾选时 1px 边框，勾选时实心加勾。
 void DrawCheckbox(msimeui::DeviceResources &dr, const RectF &box, bool checked, bool hot)
 {
     const Palette &p = CurrentPalette();
     if (checked)
     {
-        FillRounded(dr, box, 2.0f, p.checkboxChecked);
-        StrokeRounded(dr, box, 2.0f, p.checkboxChecked, 2.0f);
-        ID2D1RenderTarget *target = dr.GetRenderTarget();
-        if (ID2D1SolidColorBrush *white = dr.GetSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f)))
-        {
-            const PointF center = {box.x + 2.0f + 4.0f + 3.0f, box.y + 2.0f + 1.0f + 5.5f};
-            D2D1_MATRIX_3X2_F previous;
-            target->GetTransform(&previous);
-            target->SetTransform(D2D1::Matrix3x2F::Rotation(45.0f) * D2D1::Matrix3x2F::Translation(center.x, center.y) *
-                                 previous);
-            target->FillRectangle(D2D1::RectF(1.0f, -5.5f, 3.0f, 5.5f), white);
-            target->FillRectangle(D2D1::RectF(-3.0f, 3.5f, 3.0f, 5.5f), white);
-            target->SetTransform(previous);
-        }
+        FillRounded(dr, box, 4.0f, p.bgPrimary);
+        DrawIcon(dr, icons::kCheck, box, p.onPrimary);
         return;
     }
-    StrokeRounded(dr, box, 2.0f, hot ? p.checkboxBorderHover : p.checkboxBorder, 2.0f);
+    FillRounded(dr, box, 4.0f, p.bgElevationBase);
+    StrokeRounded(dr, box, 4.0f, hot ? p.fgNeutralFaded : p.borderNeutral, CssBorder());
 }
 
 // Single-line text clipped with an ellipsis (text-overflow: ellipsis).
@@ -261,15 +255,13 @@ SizeF PageCard::Measure(const SizeF &availableSize)
 
 void PageCard::Render(msimeui::DeviceResources &dr)
 {
+    // The same <Card> as Section: both styles now share its look; only the padding differs.
     const Palette &p = CurrentPalette();
-    const bool dict = style_ == Style::DictCard;
-    const float radius = dict ? 12.0f : 8.0f;
-    msimeui::ShadowPass passes[2] = {};
-    for (int i = 0; i < p.cardShadowCount; ++i)
-        passes[i] = {p.cardShadow[i].sigma, p.cardShadow[i].alpha, 0.0f, p.cardShadow[i].offsetY};
-    shadow_.Render(dr.GetRenderTarget(), bounds_, radius, passes, static_cast<size_t>(p.cardShadowCount));
-    FillRounded(dr, bounds_, radius, dict ? p.cardBgSolid : Over(p.cardBg, p.chromeBg));
-    StrokeRounded(dr, bounds_, radius, dict ? p.borderStrong : p.border, 1.0f);
+    constexpr float kRadius = 10.0f;
+    const RectF box = bounds_;
+    shadow_.Render(dr, box, kRadius, p.shadowOutline, std::size(p.shadowOutline));
+    FillRounded(dr, box, kRadius, p.bgElevationBase);
+    StrokeRounded(dr, box, kRadius, p.borderNeutralFaded, 1.0f);
     msimeui::Container::Render(dr);
 }
 
@@ -278,7 +270,7 @@ void PageCard::Render(msimeui::DeviceResources &dr)
 // ---------------------------------------------------------------------------------
 DictInput::DictInput(float fontSize, std::wstring placeholder)
 {
-    box_ = std::make_shared<msimeui::TextBox>(42.0f, std::move(placeholder));
+    box_ = std::make_shared<msimeui::TextBox>(height_, std::move(placeholder));
     box_->SetMultiline(false);
     box_->SetFontSize(fontSize);
     box_->SetPlaceholderFontSize(fontSize);
@@ -309,7 +301,7 @@ void DictInput::SetMultiline(bool multiline)
 {
     box_->SetMultiline(multiline);
     multiline_ = multiline;
-    height_ = multiline ? 96.0f : 42.0f;
+    height_ = multiline ? 96.0f : 28.0f;
     box_->SetPreferredHeight(height_);
     appliedState_ = -1;
     InvalidateMeasure();
@@ -321,7 +313,15 @@ void DictInput::SetHeight(float height)
         return;
     height_ = height;
     box_->SetPreferredHeight(height_);
+    appliedState_ = -1;
     InvalidateMeasure();
+}
+
+void DictInput::SetFaded(bool faded)
+{
+    faded_ = faded;
+    appliedState_ = -1;
+    InvalidateVisual();
 }
 
 void DictInput::ApplyAppearance(bool focused)
@@ -332,16 +332,15 @@ void DictInput::ApplyAppearance(bool focused)
         return;
     appliedState_ = state;
     msimeui::TextBox::Appearance appearance;
-    appearance.cornerRadius = 8.0f;
+    // <TextField>: 4px radius, 10px (large: 12px) side padding; outline (elevation-base fill,
+    // neutral border) or faded (neutral-faded fill, no border); primary border while focused.
+    appearance.cornerRadius = 4.0f;
     appearance.borderWidth = CssBorder();
-    // Single line: padding 0 13px inside the 1px border, the line centered vertically.
-    // Multi-line: padding 10px 11px, so the first line sits where the single-line boxes'
-    // text does (about 10px under the border) instead of against the top border.
-    appearance.paddingX = (multiline_ ? 11.0f : 13.0f) + CssBorder();
-    appearance.paddingY = multiline_ ? 10.0f + CssBorder() : 0.0f;
-    appearance.fill = focused ? p.controlBg : p.surfaceSunken;
-    appearance.border = p.controlBorder;
-    appearance.focusBorder = p.accent;
+    appearance.paddingX = (height_ >= 36.0f ? 12.0f : 10.0f) + CssBorder();
+    appearance.paddingY = multiline_ ? 6.0f + CssBorder() : 0.0f;
+    appearance.fill = faded_ ? Over(p.bgNeutralFaded, p.bgElevationBase) : p.bgElevationBase;
+    appearance.border = faded_ ? appearance.fill : p.borderNeutral;
+    appearance.focusBorder = p.borderPrimary;
     appearance.text = p.text;
     appearance.selection = WithAlpha(p.accent, 0.45f);
     appearance.placeholder = p.textSubtle;
@@ -370,14 +369,14 @@ SizeF DictInput::Measure(const SizeF &availableSize)
         return {availableSize.width, height_};
     }
     trailingSize_ = trailing_->MeasureInLayout({availableSize.width * 0.5f, height_});
-    const float textWidth = std::max(availableSize.width - trailingSize_.width - kTrailingInset * 2.0f, 0.0f);
+    const float textWidth = std::max(availableSize.width - trailingSize_.width - kTrailingInset - CssBorder(), 0.0f);
     box_->MeasureInLayout({textWidth, height_});
     return {availableSize.width, height_};
 }
 
 float DictInput::DividerX() const
 {
-    return bounds_.x + bounds_.width - CssBorder() - kTrailingInset - trailingSize_.width - kTrailingInset;
+    return bounds_.x + bounds_.width - CssBorder() - kTrailingInset - trailingSize_.width;
 }
 
 void DictInput::Arrange(const RectF &finalRect)
@@ -390,7 +389,7 @@ void DictInput::Arrange(const RectF &finalRect)
     bounds_ = finalRect;
     const float divider = DividerX();
     box_->ArrangeInLayout({bounds_.x, bounds_.y, std::max(divider - bounds_.x, 0.0f), bounds_.height});
-    trailing_->ArrangeInLayout({divider + kTrailingInset, bounds_.y + (bounds_.height - trailingSize_.height) * 0.5f,
+    trailing_->ArrangeInLayout({divider, bounds_.y + (bounds_.height - trailingSize_.height) * 0.5f,
                                 trailingSize_.width, trailingSize_.height});
 }
 
@@ -399,24 +398,16 @@ void DictInput::Render(msimeui::DeviceResources &dr)
     const Palette &p = CurrentPalette();
     const bool focused = box_->IsFocused();
     ApplyAppearance(focused);
-    if (focused)
-    {
-        // box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 22%, transparent)
-        FillRounded(dr, Inflate(bounds_, 2.0f), 10.0f, WithAlpha(p.accent, 0.22f));
-    }
     if (!trailing_)
     {
         box_->Render(dr);
         return;
     }
-    // The chrome TextBox would draw for `.dict-input`, around the text and the trailing control.
-    FillRounded(dr, bounds_, 8.0f, focused ? p.controlBg : p.surfaceSunken);
-    StrokeRounded(dr, bounds_, 8.0f, focused ? p.accent : p.controlBorder, CssBorder());
+    // The chrome TextBox would draw, around the text and the end-slot control.
+    const D2D1_COLOR_F fill = faded_ ? Over(p.bgNeutralFaded, p.bgElevationBase) : p.bgElevationBase;
+    FillRounded(dr, bounds_, 4.0f, fill);
+    StrokeRounded(dr, bounds_, 4.0f, focused ? p.borderPrimary : (faded_ ? fill : p.borderNeutral), CssBorder());
     box_->Render(dr);
-    const float divider = DividerX();
-    const float middle = bounds_.y + bounds_.height * 0.5f;
-    DrawLine(dr, {divider, middle - kDividerHalfHeight}, {divider, middle + kDividerHalfHeight}, p.controlBorder,
-             CssBorder());
     trailing_->Render(dr);
 }
 
@@ -599,7 +590,7 @@ void DictTableHeader::SetAllSelected(bool selected)
 RectF DictTableHeader::CheckRect() const
 {
     const float top = bounds_.y + (bounds_.height - kCheckSize) * 0.5f;
-    return {bounds_.x + (kDictCheckColumn - kCheckSize) * 0.5f, top, kCheckSize, kCheckSize};
+    return {bounds_.x + kCheckInset, top, kCheckSize, kCheckSize};
 }
 
 bool DictTableHeader::HitCheck(const PointF &point) const
@@ -616,8 +607,8 @@ void DictTableHeader::SetSelectable(bool selectable)
 
 SizeF DictTableHeader::Measure(const SizeF &availableSize)
 {
-    // border-top of the wrap + 13px padding + line + 13px padding + border-bottom
-    return {availableSize.width, CssBorder() + 13.0f + LineHeight(HeaderStyle()) + 13.0f + CssBorder()};
+    // top rule + 12px padding + line + 12px padding + bottom rule
+    return {availableSize.width, CssBorder() + kCellPadding + LineHeight(HeaderStyle()) + kCellPadding + CssBorder()};
 }
 
 void DictTableHeader::Arrange(const RectF &finalRect)
@@ -629,23 +620,21 @@ void DictTableHeader::Render(msimeui::DeviceResources &dr)
 {
     const Palette &p = CurrentPalette();
     const float border = CssBorder();
-    FillRect(dr, bounds_, p.tableHeaderBg);
-    FillRect(dr, {bounds_.x, bounds_.y, bounds_.width, border}, p.border);
-    FillRect(dr, {bounds_.x, bounds_.y + bounds_.height - border, bounds_.width, border}, p.tableBorder);
+    FillRect(dr, {bounds_.x, bounds_.y, bounds_.width, border}, p.borderNeutralFaded);
+    FillRect(dr, {bounds_.x, bounds_.y + bounds_.height - border, bounds_.width, border}, p.borderNeutralFaded);
     const float width = std::max(bounds_.width - reserve_, 0.0f);
     const auto edges = columns_.Edges(width);
     const RectF row = {bounds_.x, bounds_.y + border, width, bounds_.height - border * 2.0f};
     if (selectable_)
         DrawCheckbox(dr, CheckRect(), allSelected_, hovered_);
-    DrawCell(dr, L"No.", HeaderStyle(), {row.x + edges[1] + 10.0f, row.y, edges[2] - edges[1] - 20.0f, row.height},
-             p.textMuted, true);
+    DrawCell(dr, L"No.", HeaderStyle(),
+             {row.x + edges[1] + kCellPadding, row.y, edges[2] - edges[1] - kCellPadding * 2.0f, row.height}, p.text,
+             false);
     for (size_t i = 0; i < 4; ++i)
     {
-        // th:last-child { padding-left: 26px }
-        const float left = row.x + edges[i + 2] + (i == 3 ? 26.0f : 18.0f);
-        const float right = row.x + edges[i + 3] - 18.0f;
-        DrawCell(dr, labels_[i], HeaderStyle(), {left, row.y, std::max(right - left, 0.0f), row.height}, p.textMuted,
-                 false);
+        const float left = row.x + edges[i + 2] + kCellPadding;
+        const float right = row.x + edges[i + 3] - kCellPadding;
+        DrawCell(dr, labels_[i], HeaderStyle(), {left, row.y, std::max(right - left, 0.0f), row.height}, p.text, false);
     }
 }
 
@@ -790,13 +779,14 @@ void DictTableBody::NotifySelection()
 
 float DictTableBody::RowHeight() const
 {
-    return 13.0f + LineHeight(CellStyle()) + 13.0f + CssBorder();
+    // The tallest cell is the 26px ghost button.
+    return kCellPadding + std::max(LineHeight(CellStyle()), kActionHeight) + kCellPadding + CssBorder();
 }
 
 SizeF DictTableBody::Measure(const SizeF &availableSize)
 {
     if (rows_.empty())
-        return {availableSize.width, 48.0f + LineHeight(CellStyle()) + 48.0f + CssBorder()};
+        return {availableSize.width, 24.0f + LineHeight(CellStyle()) + 24.0f + CssBorder()};
     return {availableSize.width, RowHeight() * static_cast<float>(rows_.size())};
 }
 
@@ -808,16 +798,15 @@ void DictTableBody::Arrange(const RectF &finalRect)
 RectF DictTableBody::ActionRect(size_t row, bool remove) const
 {
     const auto edges = columns_.Edges(bounds_.width);
-    const float lineHeight = LineHeight(ActionStyle());
     const float editWidth = MeasureTextWidth(L"编辑", ActionStyle()) + 16.0f;
     const float removeWidth = MeasureTextWidth(L"删除", ActionStyle()) + 16.0f;
-    const float height = lineHeight + 8.0f;
+    const float height = kActionHeight;
     const float top = bounds_.y + RowHeight() * static_cast<float>(row);
     const float y = top + (RowHeight() - CssBorder() - height) * 0.5f;
     const float width = remove ? removeWidth : editWidth;
     const float left = bounds_.x + edges[5];
     const float right = bounds_.x + edges[6];
-    float x = left + 18.0f + (remove ? editWidth : 0.0f);
+    float x = left + kCellPadding + (remove ? editWidth + columns_.actionGap : 0.0f);
     // 表窄到操作列被压完时，按钮不能照旧按列起点摆：钳回表内，否则会被画到表外裁掉。
     if (x + width > right)
         x = std::max(left, right - width);
@@ -827,8 +816,7 @@ RectF DictTableBody::ActionRect(size_t row, bool remove) const
 RectF DictTableBody::CheckRect(size_t row) const
 {
     const float top = bounds_.y + RowHeight() * static_cast<float>(row);
-    return {bounds_.x + (kDictCheckColumn - kCheckSize) * 0.5f, top + (RowHeight() - CssBorder() - kCheckSize) * 0.5f,
-            kCheckSize, kCheckSize};
+    return {bounds_.x + kCheckInset, top + (RowHeight() - CssBorder() - kCheckSize) * 0.5f, kCheckSize, kCheckSize};
 }
 
 void DictTableBody::Render(msimeui::DeviceResources &dr)
@@ -839,8 +827,8 @@ void DictTableBody::Render(msimeui::DeviceResources &dr)
     {
         const float height = bounds_.height;
         DrawCell(dr, empty_, CellStyle(), {bounds_.x + 48.0f, bounds_.y, bounds_.width - 96.0f, height - border},
-                 p.textSubtle, true);
-        FillRect(dr, {bounds_.x, bounds_.y + height - border, bounds_.width, border}, p.tableBorder);
+                 p.fgNeutralFaded, true);
+        FillRect(dr, {bounds_.x, bounds_.y + height - border, bounds_.width, border}, p.borderNeutralFaded);
         return;
     }
     const auto edges = columns_.Edges(bounds_.width);
@@ -854,11 +842,12 @@ void DictTableBody::Render(msimeui::DeviceResources &dr)
         if (!readOnly_)
             DrawCheckbox(dr, CheckRect(r), IsSelected(r), hoveredCheck_ == r);
         DrawCell(dr, std::to_wstring(firstIndex_ + r + 1), CellStyle(),
-                 {row.x + edges[1] + 10.0f, row.y, edges[2] - edges[1] - 20.0f, textHeight}, p.textMuted, true);
+                 {row.x + edges[1] + kCellPadding, row.y, edges[2] - edges[1] - kCellPadding * 2.0f, textHeight},
+                 p.fgNeutralFaded, false);
         for (size_t c = 0; c < 3; ++c)
         {
-            const float left = row.x + edges[c + 2] + 18.0f;
-            const float right = row.x + edges[c + 3] - 18.0f;
+            const float left = row.x + edges[c + 2] + kCellPadding;
+            const float right = row.x + edges[c + 3] - kCellPadding;
             DrawCell(dr, rows_[r][c], CellStyle(), {left, row.y, std::max(right - left, 0.0f), textHeight}, p.text,
                      false);
         }
@@ -866,14 +855,14 @@ void DictTableBody::Render(msimeui::DeviceResources &dr)
         {
             if (readOnly_)
                 break;
+            // <Button size="small" variant="ghost" color="primary|critical">
             const RectF action = ActionRect(r, remove);
             const bool hot = hovered_.first == r && hovered_.second == remove;
-            D2D1_COLOR_F color = p.textMuted;
             if (hot)
-                color = remove ? p.dangerHover : p.text;
-            DrawCell(dr, remove ? L"删除" : L"编辑", ActionStyle(), action, color, true);
+                FillRounded(dr, action, 4.0f, remove ? p.bgCriticalFaded : p.bgPrimaryFaded);
+            DrawCell(dr, remove ? L"删除" : L"编辑", ActionStyle(), action, remove ? p.fgCritical : p.fgPrimary, true);
         }
-        FillRect(dr, {row.x, row.y + rowHeight - border, row.width, border}, p.tableBorder);
+        FillRect(dr, {row.x, row.y + rowHeight - border, row.width, border}, p.borderNeutralFaded);
     }
 }
 
@@ -1142,6 +1131,23 @@ std::wstring PageStatus(size_t offset, size_t count, size_t total)
                  : L"没有结果，共计 " + std::to_wstring(total) + L" 条";
 }
 
+namespace
+{
+// <Table border>: a rounded neutral-faded frame over the table; the header's top rule sits
+// under the frame's own top edge.
+class TableFrame : public msimeui::Container
+{
+  public:
+    explicit TableFrame(VisualPtr child) : msimeui::Container(std::move(child))
+    {
+    }
+    void Render(msimeui::DeviceResources &dr) override
+    {
+        msimeui::Container::Render(dr);
+        StrokeRounded(dr, bounds_, 4.0f, CurrentPalette().borderNeutralFaded, CssBorder());
+    }
+};
+} // namespace
 DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     : context_(context), kind_(kind), dictionary_(kind == Kind::Quick  ? "quick"
                                                   : kind == Kind::Seed ? "seeds"
@@ -1152,7 +1158,10 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
 {
     DictColumns columns;
     if (kind_ == Kind::Quick)
+    {
         columns.percents = {0.20f, 0.34f, 0.15f};
+        columns.actionGap = 4.0f;
+    }
     search_ = std::make_shared<DictInput>(kFontDefault, kind_ == Kind::Quick ? L"输入编码" : L"");
     search_->SetOnSubmit([this]() { Query(0, true); });
     // 清空搜索框就回到默认视图。输入过程中不查，否则每敲一个键都要打一次库。
@@ -1164,12 +1173,9 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     if (kind_ == Kind::Quick)
     {
         Dropdown::Options options;
-        options.embedded = true;
+        // <Select width={28}> in the TextField's end slot.
         options.checkSelected = true;
-        options.minWidth = 0.0f;
-        options.paddingLeft = 8.0f;
-        options.paddingRight = 8.0f;
-        options.menuMinWidth = 112.0f;
+        options.fixedWidth = 112.0f;
         match_ = std::make_shared<Dropdown>(
             std::vector<DropdownOption>{{L"前缀匹配", "prefix"}, {L"精确匹配", "exact"}}, options);
         match_->SetValue("prefix");
@@ -1182,9 +1188,15 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
             }
         });
         search_->SetTrailing(match_);
+        search_->SetHeight(32.0f);
     }
-    TextStyle hint;
-    hint.size = 13.0f;
+    else
+    {
+        // <TextField size="large" variant="faded">
+        search_->SetFaded(true);
+        search_->SetHeight(36.0f);
+    }
+    TextStyle hint = CaptionStyle();
     hint.wrap = true;
     hint_ = std::make_shared<Label>(
         kind_ == Kind::Quick ? L"编码只能包含英文字母；触发键 K "
@@ -1193,8 +1205,8 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
                                L"单行输入框会忽略换行"
                              : L"",
         hint, TextRole::Muted);
-    // .dict-hint { padding: 0 22px 16px }
-    hint_->SetMargin({22.0f, 0.0f, 22.0f, 16.0f});
+    // The full-bleed dictionary card insets it 16px; the quick-phrase card's gap spaces it.
+    hint_->SetMargin(kind_ == Kind::Quick ? Thickness{} : Thickness{16.0f, 0.0f, 16.0f, 16.0f});
     if (kind_ == Kind::Dictionary)
         dictionaryHint_ = std::make_shared<Hideable>(hint_, true);
     header_ = std::make_shared<DictTableHeader>(columns);
@@ -1240,8 +1252,7 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     scroll_ = std::make_shared<DictTableScroll>(body_, context_.host);
     scroll_->SetOnScrollbarReserve([this](float reserve) { header_->SetScrollbarReserve(reserve); });
 
-    TextStyle status;
-    status.size = kFontDefault;
+    TextStyle status = CellStyle();
     status_ = std::make_shared<Label>(L"", status);
     first_ = std::make_shared<Button>(L"首页", ButtonKind::Neutral);
     previous_ = std::make_shared<Button>(L"上一页", ButtonKind::Neutral);
@@ -1294,25 +1305,35 @@ void DictionaryPanel::AddTo(Column &column)
             panel->EnsureLoaded();
     });
     // 种子词库没有搜索、批量导入和新增：来源的选择、启停和「删除选中」在 SeedDictionaryManager 的工具栏里。
+    const bool quick = kind_ == Kind::Quick;
     if (kind_ != Kind::Seed)
     {
-        // `.dict-toolbar` 拆成两行：搜索框和「查询」一行，表格级操作一行。原来五个控件挤在一行，
-        // 最窄窗口（设置窗最小 600 DIP，工具栏内宽只剩 330 上下）放不下，`Row` 又不裁剪，
-        // 末尾的按钮会被压成 0 宽或越过卡片边框。操作那一行还允许换行，再窄也不会溢出去。
+        // 搜索框和「查询」一行，表格级操作一行；操作那一行允许换行，最窄的窗口里也不会溢出卡片。
         auto toolbar = std::make_shared<Column>(10.0f);
-        // .dict-toolbar { padding: 20px 22px 10px }
-        toolbar->SetPadding({22.0f, 20.0f, 22.0f, 10.0f});
+        // 快捷短语卡片：<View gap={2.5} paddingTop={2}>，卡片自己的 16px 内边距之内。
+        // 词库卡片通栏：<View gap={2.5} paddingInline={4} paddingTop={5} paddingBottom={2.5}>。
+        if (quick)
+            toolbar->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
+        else
+            toolbar->SetPadding({16.0f, 20.0f, 16.0f, 10.0f});
         auto searchRow = std::make_shared<Row>(10.0f);
+        searchRow->SetAlign(Row::Align::Center);
         auto searchButton = std::make_shared<Button>(L"查询", ButtonKind::Neutral);
         searchButton->SetOnClick([this]() { Query(0, true); });
+        // 词库卡片 <View width="360px">：搜索框仍按 grow 吃剩余宽度（窄窗口里先让「查询」站住），
+        // 整行封顶到 360 + 间距 + 按钮宽，宽窗口里搜索框就停在 360。
         searchRow->Add(search_, 1.0f);
         searchRow->Add(searchButton);
+        if (!quick)
+        {
+            searchRow->SetMaxWidth(360.0f + 10.0f + searchButton->Measure({10000.0f, 10000.0f}).width);
+            searchRow->SetHorizontalAlignment(msimeui::HorizontalAlignment::Leading);
+        }
         auto actions = std::make_shared<Row>(10.0f);
         actions->SetWrap(true, 10.0f);
         auto importButton = std::make_shared<Button>(L"批量导入", ButtonKind::Neutral);
         importButton->SetOnClick([this]() { Import("import"); });
-        auto addButton =
-            std::make_shared<Button>(kind_ == Kind::Quick ? L"新增短语" : L"新增词条", ButtonKind::Primary);
+        auto addButton = std::make_shared<Button>(quick ? L"新增短语" : L"新增词条", ButtonKind::Primary);
         addButton->SetOnClick([this]() { OpenDialog(nullptr); });
         actions->Add(importButton);
         actions->Add(removeSelected_);
@@ -1330,26 +1351,36 @@ void DictionaryPanel::AddTo(Column &column)
         // 种子词库：说明在左、「删除选中」在右，同一行贴着表格，勾选和批量删除挨在一起。
         hint_->SetMargin({});
         auto hintRow = std::make_shared<Row>(16.0f);
-        hintRow->SetPadding({22.0f, 0.0f, 22.0f, 12.0f});
+        hintRow->SetAlign(Row::Align::Center);
+        hintRow->SetPadding({16.0f, 0.0f, 16.0f, 12.0f});
         hintRow->Add(hint_, 1.0f);
         hintRow->Add(removeSelected_);
         column.Add(hintRow);
     }
-    column.Add(header_);
-    column.Add(scroll_);
 
-    // .dict-pagination { gap: 8px; margin: 12px 0; padding: 0 18px }
+    // 快捷短语的表格是卡片里一块带边框的 <Table border>；词库卡片里的表格通栏，上下各一条分隔线。
     auto pager = std::make_shared<Row>(8.0f);
-    pager->SetPadding({18.0f, 0.0f, 18.0f, 0.0f});
-    pager->SetMargin({0.0f, 12.0f, 0.0f, 12.0f});
+    pager->SetAlign(Row::Align::Center);
     pager->Add(status_, 1.0f);
     pager->Add(first_);
     pager->Add(previous_);
     pager->Add(next_);
     pager->Add(last_);
+    if (quick)
+    {
+        auto table = std::make_shared<Column>(0.0f);
+        table->Add(header_);
+        table->Add(scroll_);
+        column.Add(std::make_shared<TableFrame>(table));
+        column.Add(pager);
+        return;
+    }
+    column.Add(header_);
+    column.Add(scroll_);
+    // <View direction="row" align="center" gap={2} paddingInline={4} paddingBlock={3}>
+    pager->SetPadding({16.0f, 12.0f, 16.0f, 12.0f});
     column.Add(pager);
 }
-
 void DictionaryPanel::EnsureLoaded()
 {
     if (loaded_)
