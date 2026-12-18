@@ -2515,7 +2515,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
         RECT client{};
         GetClientRect(hwnd, &client);
         const bool light = g_settings_light;
-        HBRUSH brush = CreateSolidBrush(light ? RGB(243, 243, 243) : RGB(32, 32, 32));
+        // --rs-color-background-page-faded, the window color of the settings design.
+        HBRUSH brush = CreateSolidBrush(light ? RGB(248, 248, 248) : RGB(32, 32, 32));
         FillRect(reinterpret_cast<HDC>(w_param), &client, brush);
         DeleteObject(brush);
         return 1;
@@ -2692,8 +2693,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         return 1;
 
     const UINT dpi = GetDpiForSystem();
-    const int width = MulDiv(900, dpi, 96);
-    const int height = MulDiv(710, dpi, 96);
+    // The design's 900x710 window at its 1.1 page zoom, as client area: the caption strip belongs
+    // to the client (WM_NCCALCSIZE), so only the side and bottom resize frames are added.
+    const int frame = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    const int width = MulDiv(990, dpi, 96) + frame * 2;
+    const int height = MulDiv(781, dpi, 96) + frame;
     const int x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
     const int y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
     HWND hwnd = CreateWindowExW(0, kWindowClass, kWindowTitle, WS_OVERLAPPEDWINDOW, x, y, width, height, nullptr,

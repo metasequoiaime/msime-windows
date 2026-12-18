@@ -315,7 +315,7 @@ VisualPtr BuildSyncPage(PageContext &context)
             if (i > 0)
                 options->Add(std::make_shared<Divider>(Divider::Kind::Option));
             auto radio = state->backend.Add(modes[i].second, modes[i].first);
-            radio->SetInnerPadding({4.0f, 8.0f, 4.0f, 8.0f});
+            radio->SetInnerPadding(RadioOption::kListRowPadding);
             radio->SetHorizontalAlignment(msimeui::HorizontalAlignment::Leading);
             options->Add(radio);
         }

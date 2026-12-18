@@ -621,9 +621,9 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             column->Add(heading);
             modeGroup = std::make_shared<RadioGroup>();
             auto generate = modeGroup->Add(L"生成式", "generate");
-            generate->SetInnerPadding({4.0f, 8.0f, 4.0f, 8.0f});
+            generate->SetInnerPadding(RadioOption::kListRowPadding);
             auto select = modeGroup->Add(L"从候选里挑", "select");
-            select->SetInnerPadding({4.0f, 8.0f, 4.0f, 8.0f});
+            select->SetInnerPadding(RadioOption::kListRowPadding);
             modeGroup->SetValue("generate");
             modeGroup->SetOnChanged([this](const std::string &value) { SwitchMode(value); });
             auto group = std::make_shared<Column>(2.0f);

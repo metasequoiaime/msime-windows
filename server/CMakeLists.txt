@@ -655,6 +655,7 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/native/native_settings_bindings.cpp"
     "./src/settings/native/native_settings_controls.cpp"
     "./src/settings/native/native_settings_controls.h"
+    "./src/settings/native/native_settings_icons.h"
     "./src/settings/native/native_settings_model.cpp"
     "./src/settings/native/native_settings_model.h"
     "./src/settings/native/native_settings_pages.h"

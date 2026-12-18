@@ -52,9 +52,8 @@ class HoverTextBox : public msimeui::TextBox
     std::function<void(bool hovered)> onHoverChanged_;
 };
 
-// The Fluent AutoSuggestBox field: a 4px-rounded box with the sunken bottom edge, an accent
-// underline while focused, the search glyph on the right and a clear button in front of it while
-// there is text to clear.
+// The sidebar's search field, a Reshaped small TextField: a 28px box with the search icon at its
+// start, a primary ring while focused and a clear button at its end while there is text to clear.
 class SearchField : public msimeui::Visual
 {
   public:
@@ -91,7 +90,6 @@ class SearchField : public msimeui::Visual
 
   private:
     RectF GlyphRect() const;
-    void RenderBottomEdge(msimeui::DeviceResources &dr, const D2D1_COLOR_F &color, float thickness);
 
     std::shared_ptr<HoverTextBox> box_;
     std::function<void(const std::wstring &)> onChanged_;

@@ -1532,7 +1532,7 @@ std::shared_ptr<Column> OptionList(const std::vector<VisualPtr> &items, float ma
 
 std::shared_ptr<RadioOption> PaddedRadio(std::shared_ptr<RadioOption> radio)
 {
-    radio->SetInnerPadding({4.0f, 8.0f, 4.0f, 8.0f});
+    radio->SetInnerPadding(RadioOption::kListRowPadding);
     return radio;
 }
 
