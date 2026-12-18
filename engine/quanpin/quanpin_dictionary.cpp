@@ -1189,13 +1189,18 @@ std::vector<WordItem> QuanpinDictionary::query_series(const std::string &raw_inp
         // query() 是自然对数域，乘 kLnToLog10 换到词格的 log10 域；六参数来自配置。
         if (has_collocation)
         {
-            lattice_options.collocation_scorer = [db = collocation_db_,
-                                                  config = sentence_association_.collocation_grammar](
-                                                     std::string_view tail, std::string_view word, bool is_rear) {
-                return db->query(std::string(tail), std::string(word), is_rear, config) * quanpin::kLnToLog10;
-            };
+            // 跨按键记忆：下一键的词格与这一键几乎重合，见 collocation_scoring.h。
+            lattice_options.collocation_scorer =
+                [db = collocation_db_, config = sentence_association_.collocation_grammar,
+                 memo = &collocation_memo_](std::string_view tail, std::string_view word, bool is_rear) {
+                    return memo->get(tail, word, is_rear, [&](std::string_view t, std::string_view w, bool rear) {
+                        return db->query(t, w, rear, config) * quanpin::kLnToLog10;
+                    });
+                };
             lattice_options.collocation_weight = sentence_association_.collocation_weight;
         }
+        // 每键只重算末尾几个音节，见 WordLatticeDecodeCache。
+        lattice_options.decode_cache = &lattice_decode_cache_;
         if (sentence_association_.word_lattice || !neural_rerankers.empty() || lattice_options.include_collocation_best)
         {
             quanpin::merge_lattice_candidates(result, segments, lattice_lookup(lattice_options.span_limit),
@@ -2632,6 +2637,9 @@ void QuanpinDictionary::reset_cache()
     lattice_best_path_cache_.clear();
     lattice_span_cache_.clear();
     prefix_completion_cache_.clear();
+    // 搭配分本身不随词库变，但与直接辅助码解析器的记忆同一节奏清，常驻内存不跨输入无限攒。
+    collocation_memo_.clear();
+    lattice_decode_cache_.clear();
     latin_words_stale_ = true;
 }
 
@@ -2701,14 +2709,19 @@ void QuanpinDictionary::set_sentence_association(const SentenceAssociationOption
     // 打字闸门每段输入只翻效果档的模型路径：那种改动只影响 series_cache_，
     // 别把逐前缀词库和词格缓存一起清掉。
     const bool series_only = sentence_association_.differs_only_in_effect_tier_model(options);
+    const bool grammar_changed = !(sentence_association_.collocation_grammar == options.collocation_grammar);
     sentence_association_ = options;
     // 模型路径随开关一起变更时才重新解析：进程内按路径共享（shared_gram_db），
     // 重复解析只是查一次表，路径无效时拿到 valid()==false 的实例，词格静默降级。
     // 路径是宿主下发的 UTF-8，必须显式按 UTF-8 转，隐式转换走 ANSI 代码页。
-    collocation_db_ =
+    auto collocation_db =
         sentence_association_.collocation_model.empty()
             ? nullptr
             : gram::shared_gram_db(metasequoia::path_from_utf8(sentence_association_.collocation_model.c_str()));
+    // 记下的搭配分是按模型和打分参数算的，两者任一变了就作废。
+    if (collocation_db != collocation_db_ || grammar_changed)
+        collocation_memo_.clear();
+    collocation_db_ = std::move(collocation_db);
     // 高精度档模型的路径同样随选项下发（模型按需下载，不在资源目录）。重建句柄只是丢掉
     // 已解析的指针，模型本身由 shared_sentence_model 按路径持有，重排线程手里的指针不失效。
     neural_desktop_model_ = neural::LazySentenceModel(sentence_association_.neural_desktop_model);

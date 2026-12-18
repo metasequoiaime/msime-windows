@@ -74,9 +74,8 @@ class Resolver
     std::unordered_map<std::string, std::vector<quanpin::LatticeLexeme>> span_cache_;
     // 跨按键复用的词边：见 WordEdgeMemo。
     WordEdgeMemo word_memo_;
-    // 搭配分（尾窗 + 词 + 是否句尾 → 分数），整句打分选项变了随 reset_cache 一起清。
-    std::unordered_map<std::string, double> collocation_memo_;
-    std::string collocation_key_;
+    // 上一次整句解码的列，下一键逐列核对后复用：见 DecodeCache。
+    DecodeCache decode_cache_;
     // resolution_cache_ 里的切分是按这组四码标记解出来的。
     SpellingOptions spelling_options_;
     std::unordered_map<std::string, Resolution> resolution_cache_;

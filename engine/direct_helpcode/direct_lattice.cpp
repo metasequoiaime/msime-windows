@@ -1,5 +1,7 @@
 #include "direct_lattice.h"
 
+#include "../quanpin/collocation_scoring.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -13,8 +15,6 @@ namespace direct_helpcode
 namespace
 {
 constexpr double kNegInf = -std::numeric_limits<double>::infinity();
-// 搭配打分的上下文窗口，与 word_lattice.cpp 一致：.gram 的查询键最多编入 8 个码点。
-constexpr std::size_t kCollocationTailCodepoints = 8;
 
 std::vector<std::string> split_utf8_chars(const std::string &text)
 {
@@ -274,84 +274,8 @@ class WordGraphBuilder
     int sequences_ = 0;
 };
 
-// 搭配打分的尾窗。每条状态转移都要生成一个新尾窗，用 std::string 时每次都是堆分配（拼接一次、截断
-// 一次、存进假设一次），是解码的大头。合法 UTF-8 下 8 个码点至多 32 字节，放在定长缓冲里；词库行
-// 不保证是合法 UTF-8，真超出时退回 std::string。截断规则与 word_lattice.cpp 的 tail_codepoints 完全一致。
-class CollocationTail
-{
-  public:
-    std::string_view view() const
-    {
-        return overflow_.empty() ? std::string_view(bytes_.data(), size_) : std::string_view(overflow_);
-    }
-
-    // 等价于 word_lattice.cpp 的 tail_codepoints(view() + word, kCollocationTailCodepoints)。
-    CollocationTail extended(std::string_view word) const
-    {
-        const std::string_view tail = view();
-        const std::size_t total = tail.size() + word.size();
-        CollocationTail next;
-        if (total <= kScratch)
-        {
-            std::array<char, kScratch> scratch;
-            std::copy(tail.begin(), tail.end(), scratch.begin());
-            std::copy(word.begin(), word.end(), scratch.begin() + static_cast<std::ptrdiff_t>(tail.size()));
-            next.assign(keep_tail(std::string_view(scratch.data(), total)));
-        }
-        else
-        {
-            const std::string joined = std::string(tail) + std::string(word);
-            next.assign(keep_tail(joined));
-        }
-        return next;
-    }
-
-  private:
-    static constexpr std::size_t kCapacity = 48;
-    static constexpr std::size_t kScratch = 160;
-
-    // tail_codepoints 的同一套规则：数非续字节当码点，从头跳过多出来的码点。
-    static std::string_view keep_tail(std::string_view text)
-    {
-        std::size_t total = 0;
-        for (unsigned char c : text)
-        {
-            if ((c & 0xC0) != 0x80)
-                ++total;
-        }
-        if (total <= kCollocationTailCodepoints)
-            return text;
-        std::size_t skip = total - kCollocationTailCodepoints;
-        std::size_t i = 0;
-        while (i < text.size() && skip > 0)
-        {
-            ++i;
-            --skip;
-            while (i < text.size() && (static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
-                ++i;
-        }
-        return text.substr(i);
-    }
-
-    void assign(std::string_view text)
-    {
-        if (text.size() <= kCapacity)
-        {
-            std::copy(text.begin(), text.end(), bytes_.begin());
-            size_ = static_cast<std::uint8_t>(text.size());
-            overflow_.clear();
-        }
-        else
-        {
-            size_ = 0;
-            overflow_.assign(text);
-        }
-    }
-
-    std::array<char, kCapacity> bytes_{};
-    std::uint8_t size_ = 0;
-    std::string overflow_;
-};
+// 搭配打分的尾窗：每条状态转移都要生成一个新尾窗，定长缓冲免掉逐次堆分配，见 collocation_scoring.h。
+using quanpin::CollocationTail;
 
 struct Hyp
 {
@@ -364,18 +288,151 @@ struct Hyp
     CollocationTail collocation_tail;
 };
 
-void keep_beam(std::vector<Hyp> &column, int beam)
+// 推进到某列、尚未剪枝的候选：只带打分和语言模型状态，搭配尾窗等剪枝后幸存了再算。
+// 剪枝只看分数，候选与完整假设的推入顺序、分数逐个相同，partial_sort 排出的幸存者和先后也就相同。
+struct Cand
+{
+    double score = kNegInf;
+    int prev_pos = -1;
+    int prev_idx = -1;
+    const WordEdge *edge = nullptr;
+    ngram::State state;
+};
+
+template <typename T> void keep_beam(std::vector<T> &column, int beam)
 {
     if (static_cast<int>(column.size()) <= beam)
         return;
     std::partial_sort(column.begin(), column.begin() + beam, column.end(),
-                      [](const Hyp &a, const Hyp &b) { return a.score > b.score; });
+                      [](const T &a, const T &b) { return a.score > b.score; });
     column.resize(static_cast<std::size_t>(beam));
+}
+
+using WordGraph = std::vector<std::vector<WordEdge>>;
+
+// 影响打分、却不体现在词边内容里的选项。词边本身（分数、词、键）逐项比对，不进签名。
+struct DecodeSignature
+{
+    int beam = 0;
+    const ngram::LanguageModel *model = nullptr;
+    bool collocation = false;
+    double collocation_weight = 0;
+
+    bool operator==(const DecodeSignature &other) const
+    {
+        return beam == other.beam && model == other.model && collocation == other.collocation &&
+               collocation_weight == other.collocation_weight;
+    }
+};
+
+bool same_scoring(const WordEdge &a, const WordEdge &b)
+{
+    // spellings 只决定输出的切分，不参与打分；复用时假设会改指到新图里位置相同的那条边，输出照新图来。
+    return a.placeholder == b.placeholder && a.base_score == b.base_score && a.index == b.index && a.word == b.word &&
+           a.key == b.key;
+}
+
+// 每个终点上的边按原顺序排好（稳定排序），终点相同的边的相对先后就是它们推进同一列的先后。
+std::vector<std::size_t> order_by_end(const std::vector<WordEdge> &edges)
+{
+    std::vector<std::size_t> order(edges.size());
+    for (std::size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
+    std::stable_sort(order.begin(), order.end(),
+                     [&](std::size_t a, std::size_t b) { return edges[a].end < edges[b].end; });
+    return order;
+}
+} // namespace
+
+struct DecodeCache::State
+{
+    bool valid = false;
+    DecodeSignature signature;
+    std::size_t n = 0;
+    WordGraph words;
+    std::vector<bool> skip;
+    // rear[e]：终点 e 之后只剩分隔符（搭配打分的「句尾」）。
+    std::vector<bool> rear;
+    // 列 0..n-1 是剪枝后的完整假设；末列不剪枝，原样留成候选。
+    std::vector<std::vector<Hyp>> columns;
+    std::vector<Cand> final_column;
+};
+
+DecodeCache::DecodeCache() : state_(std::make_unique<State>())
+{
+}
+DecodeCache::~DecodeCache() = default;
+DecodeCache::DecodeCache(DecodeCache &&) noexcept = default;
+DecodeCache &DecodeCache::operator=(DecodeCache &&) noexcept = default;
+
+void DecodeCache::clear()
+{
+    if (state_)
+        *state_ = State{};
+}
+
+namespace
+{
+// 能原样复用的最大列号 P：列 0..P 的全部入边与上次相同。列 p 的入边来自所有 q < p 的列：
+// q 的分隔符直通（只到 q+1）和 q 上终点为 p 的词边（内容、先后、句尾标记）。返回 0 表示只有起点列可用。
+std::size_t reusable_prefix(const DecodeCache::State &old, const WordGraph &words, const std::vector<bool> &skip,
+                            const std::vector<bool> &rear, std::size_t n,
+                            std::unordered_map<const WordEdge *, const WordEdge *> &remap)
+{
+    std::size_t limit = (std::min)(old.n, n);
+    // 上次的末列没剪枝，这次若不是末列就要剪：只在两次长度相同时才可能整列复用到末列。
+    if (old.n != n && limit == n)
+        limit = n - 1;
+    for (std::size_t q = 0; q < limit; ++q)
+    {
+        if (old.skip[q] != skip[q])
+        {
+            limit = q;
+            break;
+        }
+        const auto &old_edges = old.words[q];
+        const auto &new_edges = words[q];
+        const auto old_order = order_by_end(old_edges);
+        const auto new_order = order_by_end(new_edges);
+        std::size_t i = 0;
+        std::size_t j = 0;
+        // 逐个终点比对，终点超过 limit 的边推进的是要重算的列，不必比。
+        while (true)
+        {
+            const std::size_t old_end = i < old_order.size() ? old_edges[old_order[i]].end : SIZE_MAX;
+            const std::size_t new_end = j < new_order.size() ? new_edges[new_order[j]].end : SIZE_MAX;
+            const std::size_t end = (std::min)(old_end, new_end);
+            if (end > limit)
+                break;
+            bool same = old_end == new_end && old.rear[end] == rear[end];
+            std::size_t i2 = i;
+            std::size_t j2 = j;
+            while (i2 < old_order.size() && old_edges[old_order[i2]].end == end)
+                ++i2;
+            while (j2 < new_order.size() && new_edges[new_order[j2]].end == end)
+                ++j2;
+            same = same && i2 - i == j2 - j;
+            for (std::size_t k = 0; same && k < i2 - i; ++k)
+                same = same_scoring(old_edges[old_order[i + k]], new_edges[new_order[j + k]]);
+            if (!same)
+            {
+                // 终点 end 这一列的入边变了：它和它之后的列都要重算。
+                limit = end - 1;
+                break;
+            }
+            for (std::size_t k = 0; k < i2 - i; ++k)
+                remap[&old_edges[old_order[i + k]]] = &new_edges[new_order[j + k]];
+            i = i2;
+            j = j2;
+        }
+    }
+    return limit;
 }
 } // namespace
 
 std::optional<DecodedPath> decode_best_path(const SpellingGraph &graph, const SpanLookup &lookup,
-                                            const CharAccept &accept, const DecodeOptions &options, WordEdgeMemo *memo)
+                                            const CharAccept &accept, const DecodeOptions &options, WordEdgeMemo *memo,
+                                            DecodeCache *cache)
 {
     if (graph.empty() || graph.size == 0)
         return std::nullopt;
@@ -383,72 +440,159 @@ std::optional<DecodedPath> decode_best_path(const SpellingGraph &graph, const Sp
     const std::size_t n = graph.size;
     const ngram::LanguageModel *model = active_model(options);
     const bool collocation = options.collocation_scorer && options.collocation_weight > 0.0;
-    const auto words = WordGraphBuilder(graph, lookup, accept, options, memo).build();
+    WordGraph words = WordGraphBuilder(graph, lookup, accept, options, memo).build();
 
+    DecodeSignature signature;
+    signature.beam = options.beam;
+    signature.model = model;
+    signature.collocation = collocation;
+    signature.collocation_weight = collocation ? options.collocation_weight : 0.0;
+    std::vector<bool> skip(graph.skip.begin(), graph.skip.begin() + static_cast<std::ptrdiff_t>(n));
+    std::vector<bool> rear(n + 1);
+    for (std::size_t end = 0; end <= n; ++end)
+        rear[end] = next_spelling_position(graph, end) == n;
+
+    // columns[p]：列 p 剪枝后的完整假设；pending[p]：推进到列 p、还没剪枝的候选。
+    // 每列在轮到它推进出边之前剪枝并补全，任一时刻一列只在其中一边有内容。
     std::vector<std::vector<Hyp>> columns(n + 1);
-    Hyp start;
-    start.score = 0.0;
-    // 与 decode_word_lattice 一样从空上下文起步，见那边的注释。
-    if (model)
-        start.state = model->null_state();
-    columns[0].push_back(std::move(start));
+    std::vector<std::vector<Cand>> pending(n + 1);
+    // 列 0..reused 原样取自上次解码，不再推进它们之间的转移。
+    std::size_t reused = 0;
+    DecodeCache::State *state = cache ? cache->state_.get() : nullptr;
+    if (state && state->valid && state->signature == signature)
+    {
+        std::unordered_map<const WordEdge *, const WordEdge *> remap;
+        reused = reusable_prefix(*state, words, skip, rear, n, remap);
+        bool remapped = true;
+        const auto relink = [&](const WordEdge *&edge) {
+            if (!edge)
+                return;
+            const auto found = remap.find(edge);
+            if (found == remap.end())
+            {
+                remapped = false;
+                return;
+            }
+            edge = found->second;
+        };
+        for (std::size_t pos = 0; reused > 0 && remapped && pos <= reused; ++pos)
+        {
+            // 上次的末列没剪枝、留的是候选；它只可能是复用前缀的最后一列。
+            if (pos == state->n)
+            {
+                pending[pos] = std::move(state->final_column);
+                for (auto &cand : pending[pos])
+                    relink(cand.edge);
+            }
+            else
+            {
+                columns[pos] = std::move(state->columns[pos]);
+                for (auto &hyp : columns[pos])
+                    relink(hyp.edge);
+            }
+        }
+        if (!remapped)
+        {
+            // 按构造不会发生；万一发生就放弃复用，整句照常从头解。
+            reused = 0;
+            for (auto &column : columns)
+                column.clear();
+            for (auto &column : pending)
+                column.clear();
+        }
+    }
+    if (state)
+        state->valid = false;
+    if (reused == 0)
+    {
+        Hyp start;
+        start.score = 0.0;
+        // 与 decode_word_lattice 一样从空上下文起步，见那边的注释。
+        if (model)
+            start.state = model->null_state();
+        columns[0].push_back(std::move(start));
+    }
 
     for (std::size_t pos = 0; pos < n; ++pos)
     {
-        keep_beam(columns[pos], options.beam);
+        // 剪枝并补全：幸存的候选才拷贝搭配尾窗（复用来的已剪枝列 pending 为空，原样不动）。
+        if (!pending[pos].empty())
+        {
+            keep_beam(pending[pos], options.beam);
+            auto &column = columns[pos];
+            column.reserve(pending[pos].size());
+            for (auto &cand : pending[pos])
+            {
+                const Hyp &parent =
+                    columns[static_cast<std::size_t>(cand.prev_pos)][static_cast<std::size_t>(cand.prev_idx)];
+                Hyp hyp;
+                hyp.score = cand.score;
+                hyp.prev_pos = cand.prev_pos;
+                hyp.prev_idx = cand.prev_idx;
+                hyp.edge = cand.edge;
+                hyp.state = cand.state;
+                // 关闭搭配项时尾窗始终为空，不为每个假设白拷一次。
+                if (!cand.edge || (collocation && cand.edge->placeholder))
+                    hyp.collocation_tail = parent.collocation_tail;
+                else if (collocation)
+                    hyp.collocation_tail = parent.collocation_tail.extended(cand.edge->word);
+                column.push_back(std::move(hyp));
+            }
+            pending[pos].clear();
+        }
         if (columns[pos].empty())
             continue;
         for (int hi = 0; hi < static_cast<int>(columns[pos].size()); ++hi)
         {
             const Hyp &hyp = columns[pos][static_cast<std::size_t>(hi)];
-            if (graph.skip[pos])
+            if (graph.skip[pos] && pos + 1 > reused)
             {
-                Hyp next = hyp;
+                Cand next;
+                next.score = hyp.score;
                 next.prev_pos = static_cast<int>(pos);
                 next.prev_idx = hi;
-                next.edge = nullptr;
-                columns[pos + 1].push_back(std::move(next));
+                next.state = hyp.state;
+                pending[pos + 1].push_back(next);
             }
             for (const auto &edge : words[pos])
             {
-                Hyp next;
+                // 推进复用列的转移上次已经做过，结果就在那些列里。
+                if (edge.end <= reused)
+                    continue;
+                Cand next;
                 next.score = hyp.score + edge.base_score;
                 if (edge.placeholder || !model)
                     next.state = hyp.state;
-                // 关闭搭配项时尾窗始终为空，不为每个假设白拷一次。
-                if (collocation && edge.placeholder)
-                    next.collocation_tail = hyp.collocation_tail;
                 if (!edge.placeholder)
                 {
                     if (model)
                         next.score += model->score(hyp.state, edge.index, next.state);
                     if (collocation)
-                    {
-                        const bool is_rear = next_spelling_position(graph, edge.end) == n;
-                        next.score += options.collocation_weight *
-                                      options.collocation_scorer(hyp.collocation_tail.view(), edge.word, is_rear);
-                        next.collocation_tail = hyp.collocation_tail.extended(edge.word);
-                    }
+                        next.score +=
+                            options.collocation_weight *
+                            options.collocation_scorer(hyp.collocation_tail.view(), edge.word, rear[edge.end]);
                 }
                 next.prev_pos = static_cast<int>(pos);
                 next.prev_idx = hi;
                 next.edge = &edge;
-                columns[edge.end].push_back(std::move(next));
+                pending[edge.end].push_back(next);
             }
         }
     }
 
-    const auto &final_col = columns[n];
+    const auto &final_col = pending[n];
     if (final_col.empty())
         return std::nullopt;
     const auto best = std::max_element(final_col.begin(), final_col.end(),
-                                       [](const Hyp &a, const Hyp &b) { return a.score < b.score; });
+                                       [](const Cand &a, const Cand &b) { return a.score < b.score; });
 
     DecodedPath path;
     path.log_prob = best->score;
     std::vector<const WordEdge *> edges;
-    int pos = static_cast<int>(n);
-    int idx = static_cast<int>(std::distance(final_col.begin(), best));
+    if (best->edge)
+        edges.push_back(best->edge);
+    int pos = best->prev_pos;
+    int idx = best->prev_idx;
     while (pos > 0 && idx >= 0)
     {
         const Hyp &hyp = columns[static_cast<std::size_t>(pos)][static_cast<std::size_t>(idx)];
@@ -471,6 +615,19 @@ std::optional<DecodedPath> decode_best_path(const SpellingGraph &graph, const Sp
         }
         for (const auto *spelling : edge->spellings)
             path.syllables.push_back(*spelling);
+    }
+
+    if (state)
+    {
+        // 外层 vector 整体移交，内层的词边不搬家，假设里指向它们的指针在缓存里仍然有效。
+        state->signature = signature;
+        state->n = n;
+        state->words = std::move(words);
+        state->skip = std::move(skip);
+        state->rear = std::move(rear);
+        state->columns = std::move(columns);
+        state->final_column = std::move(pending[n]);
+        state->valid = true;
     }
     return path;
 }

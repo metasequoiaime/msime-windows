@@ -5,6 +5,7 @@
 #include "tests/includes/test_utf8_path.h"
 #include "src/config/ime_config.h"
 #include "src/session/engine_input_session.h"
+#include "src/session/model_path_cache.h"
 #include "src/settings/collocation_model.h"
 
 #include <Windows.h>
@@ -249,6 +250,69 @@ TEST_CASE(collocation_path_resolution_treats_empty_as_unselected)
     REQUIRE(ResolveCollocationModelPath("zh-moqi").empty());
     REQUIRE(ResolveCollocationModelPath(collocation::kRecommendedModelId).find("wanxiang-lts-zh-hans") !=
             std::string::npos);
+}
+
+// 逐键缓存不能改变「模型落位、删除后下一次按键即生效」：每次变化之后紧接着的那一轮
+// Revalidate 就必须看到新结果，中间不留任何等待。
+TEST_CASE(model_path_cache_sees_every_change_on_the_next_apply)
+{
+    ScopedCollocationEnvironment env;
+    const std::filesystem::path models = env.models_dir();
+    const std::filesystem::path model_dir = models / L"zh-moqi";
+    std::error_code ec;
+    {
+        ModelPathCache cache;
+        // models 目录还不存在：监视建不起来，照旧逐次解析。
+        REQUIRE(!std::filesystem::exists(models));
+        cache.Revalidate();
+        REQUIRE(cache.Collocation("zh-moqi").empty());
+        SeedModelFile(models, L"zh-moqi");
+        cache.Revalidate();
+        REQUIRE(!cache.Collocation("zh-moqi").empty());
+        cache.Revalidate();
+        REQUIRE(!cache.Collocation("zh-moqi").empty());
+        REQUIRE(cache.Collocation("").empty());
+
+        // 下载器的落位方式：同目录 .part 原子改名。
+        std::filesystem::remove(model_dir / L"zh-moqi.gram", ec);
+        REQUIRE(!ec);
+        cache.Revalidate();
+        REQUIRE(cache.Collocation("zh-moqi").empty());
+        {
+            std::ofstream part(model_dir / L"zh-moqi.gram.part", std::ios::binary | std::ios::trunc);
+            REQUIRE(static_cast<bool>(part));
+            part << "gram";
+        }
+        cache.Revalidate();
+        REQUIRE(cache.Collocation("zh-moqi").empty());
+        std::filesystem::rename(model_dir / L"zh-moqi.gram.part", model_dir / L"zh-moqi.gram", ec);
+        REQUIRE(!ec);
+        cache.Revalidate();
+        REQUIRE(!cache.Collocation("zh-moqi").empty());
+
+        // 删除整个包目录（设置页删除模型的做法）。
+        std::filesystem::remove_all(model_dir, ec);
+        REQUIRE(!ec);
+        cache.Revalidate();
+        REQUIRE(cache.Collocation("zh-moqi").empty());
+
+        // 被监视的 models 目录本身也删得掉，删掉后重建同样立即可见。
+        SeedModelFile(models, L"zh-moqi");
+        cache.Revalidate();
+        REQUIRE(!cache.Collocation("zh-moqi").empty());
+        std::filesystem::remove_all(models, ec);
+        REQUIRE(!ec);
+        REQUIRE(!std::filesystem::exists(models));
+        cache.Revalidate();
+        REQUIRE(cache.Collocation("zh-moqi").empty());
+        SeedModelFile(models, L"zh-moqi");
+        cache.Revalidate();
+        REQUIRE(!cache.Collocation("zh-moqi").empty());
+
+        // 换 id 按新 id 解析，换回来同样正确。
+        REQUIRE(cache.Collocation("missing").empty());
+        REQUIRE(!cache.Collocation("zh-moqi").empty());
+    }
 }
 
 TEST_CASE(collocation_download_sources_prefer_mirror_with_primary_fallback)

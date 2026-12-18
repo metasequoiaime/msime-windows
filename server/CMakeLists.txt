@@ -348,6 +348,7 @@ set(SRC_FILES
     "./src/skin/candidate_skin_catalog.cpp"
     "./src/skin/candidate_skin_catalog.h"
     "./src/session/engine_input_session.cpp"
+    "./src/session/model_path_cache.cpp"
     "./src/session/engine_input_session.h"
     "./src/session/input_cadence.cpp"
     "./src/session/input_cadence.h"

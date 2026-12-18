@@ -58,6 +58,7 @@ EngineInputSession::EngineInputSession(SchemeType scheme, const ShuangpinProfile
 
 void EngineInputSession::ApplyConfiguration()
 {
+    model_paths_.Revalidate();
     const auto scheme = session_.scheme();
     if (scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin)
     {
@@ -103,7 +104,7 @@ void EngineInputSession::ApplyConfiguration()
     // 不解析，省一次 stat。
     auto prefix_completion = GetConfiguredPrefixCompletionOptions();
     if (prefix_completion.enabled)
-        prefix_completion.collocation_model = ResolveCollocationModelPath(GetConfiguredAssocSentenceCollocationModel());
+        prefix_completion.collocation_model = model_paths_.Collocation(GetConfiguredAssocSentenceCollocationModel());
     session_.set_prefix_completion_options(prefix_completion);
     // 整句候选来源与去重补位选项，每次击键重读，改设置立即生效。
     SentenceAssociationOptions association;
@@ -117,7 +118,7 @@ void EngineInputSession::ApplyConfiguration()
     association.neural_desktop = GetConfiguredAssocSentenceNeuralDesktop();
     // 高精度档模型按需下载：效果档生效时才去盘上找（每次击键都会走到这里），没下载时路径为空。
     association.neural_desktop_model = EffectiveNeuralDesktop(association.neural_desktop, TypingInProgress())
-                                           ? ResolveNeuralDesktopModelPath()
+                                           ? model_paths_.NeuralDesktop()
                                            : std::string();
     association.neural_keyboard = GetConfiguredAssocSentenceNeuralKeyboard();
     association.context_candidate_rerank = GetConfiguredAssocContextCandidateRerank();
@@ -127,7 +128,7 @@ void EngineInputSession::ApplyConfiguration()
     // 免得词典层拿空路径做无谓解析。
     const bool collocation_enabled = GetConfiguredAssocSentenceCollocationEnabled();
     association.collocation_model =
-        collocation_enabled ? ResolveCollocationModelPath(GetConfiguredAssocSentenceCollocationModel()) : std::string();
+        collocation_enabled ? model_paths_.Collocation(GetConfiguredAssocSentenceCollocationModel()) : std::string();
     association.collocation_weight = GetConfiguredAssocSentenceCollocationWeight();
     association.collocation_rerank = collocation_enabled && !association.collocation_model.empty();
     // octagram 六参数（万象现行默认），随配置下发；这些键不进设置页，只由配置文件调。
@@ -142,7 +143,7 @@ void EngineInputSession::ApplyConfiguration()
     // 环境把 sc.lm 放在资源目录里，那份同样算在。
     if (association.any_sentence_source())
     {
-        association.language_model = ResolveLatticeLanguageModelPath();
+        association.language_model = model_paths_.LatticeLanguageModel();
         if (association.word_lattice && association.language_model.empty())
         {
             std::error_code error;

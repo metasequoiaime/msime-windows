@@ -5,6 +5,7 @@
 #include "../quanpin/quanpin_query.h"
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -69,8 +70,32 @@ struct CachedWord
 };
 using WordEdgeMemo = std::unordered_map<std::string, std::vector<CachedWord>>;
 
+// 上一次解码的词边与 beam 列，跨按键复用。多敲一个键时拼写图会整体重建（全局剪枝可能改掉前面的边），
+// 所以不按输入前缀假定，而是逐列核对：某一列的全部入边（起点列、边的内容与先后、分隔符直通、
+// 是否句尾）与上次逐项相同时，这一列连同剪枝结果原样复用，只为后面的列重新推进，结果与不缓存逐位一致。
+// 打分函数的行为由调用方担保：词库、码表、语言模型或搭配打分变了要 clear()（Resolver::reset_cache）。
+class DecodeCache
+{
+  public:
+    DecodeCache();
+    ~DecodeCache();
+    DecodeCache(DecodeCache &&) noexcept;
+    DecodeCache &operator=(DecodeCache &&) noexcept;
+    DecodeCache(const DecodeCache &) = delete;
+    DecodeCache &operator=(const DecodeCache &) = delete;
+
+    void clear();
+
+    struct State;
+
+  private:
+    std::unique_ptr<State> state_;
+    friend std::optional<DecodedPath> decode_best_path(const SpellingGraph &, const SpanLookup &, const CharAccept &,
+                                                       const DecodeOptions &, WordEdgeMemo *, DecodeCache *);
+};
+
 std::optional<DecodedPath> decode_best_path(const SpellingGraph &graph, const SpanLookup &lookup,
                                             const CharAccept &accept, const DecodeOptions &options = {},
-                                            WordEdgeMemo *memo = nullptr);
+                                            WordEdgeMemo *memo = nullptr, DecodeCache *cache = nullptr);
 
 } // namespace direct_helpcode

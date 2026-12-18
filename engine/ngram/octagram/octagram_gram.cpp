@@ -57,6 +57,100 @@ inline double scale_value(int value)
 
 } // namespace
 
+namespace
+{
+// 单个码点的编码至多占 6 字节（变长前缀 1 + 7bit 组至多 5）。
+constexpr size_t kMaxEncodedBytesPerCodepoint = 6;
+
+// 按 gram_encoding.cc 的规则编码一个码点，经 sink(char) 逐字节输出。encode() 与查询路径的
+// 定长缓冲共用这一份，两边的字节必须完全一致，否则查询键对不上 Trie。
+template <typename Sink> void encode_codepoint(uint32_t u, Sink &&sink)
+{
+    if (u < 0x80)
+    {
+        // 编码串里不允许出现 NUL（要当 C 字符串用），0 被转成 0xE0 占位。
+        sink(u == 0 ? static_cast<char>(0xE0) : static_cast<char>(u));
+    }
+    else if (u >= 0x4000 && u < 0xA000)
+    {
+        // CJK 常用区压成 2 字节：首字节平移进 0x4080-0xA07F，避开 ASCII 与
+        // 0xE0 变长前缀。
+        if ((u & 0xFF) == 0)
+        {
+            sink(static_cast<char>(0xE1));
+            sink(static_cast<char>((u >> 8) + 0x40));
+        }
+        else
+        {
+            sink(static_cast<char>((u >> 8) + 0x40));
+            sink(static_cast<char>(u & 0xFF));
+        }
+    }
+    else
+    {
+        int bits = 32;
+        while (bits > 0 && (u & 0xFE000000) == 0)
+        {
+            bits -= 7;
+            u <<= 7;
+        }
+        int bytes_to_encode = (bits + 6) / 7;
+        sink(static_cast<char>(0xE0 | bytes_to_encode));
+        while (bytes_to_encode > 0)
+        {
+            --bytes_to_encode;
+            sink(static_cast<char>(((u >> 25) & 0x7F) | 0x80));
+            u <<= 7;
+        }
+    }
+}
+
+// 查询路径的定长编码缓冲：输入至多 kMaxEncodedUnicode 个码点，放得下全部字节和结尾 NUL，
+// 每次查询不再为上下文和词各分配一个 std::string。
+struct EncodedKey
+{
+    char bytes[GramDb::kMaxEncodedUnicode * kMaxEncodedBytesPerCodepoint + 1];
+    size_t size = 0;
+
+    // utf8 的码点数必须不超过 kMaxEncodedUnicode，调用方先用 first/last 截好。
+    explicit EncodedKey(std::string_view utf8)
+    {
+        size_t i = 0;
+        while (i < utf8.size())
+            encode_codepoint(next_codepoint(utf8, i), [this](char c) { bytes[size++] = c; });
+        bytes[size] = '\0';
+    }
+};
+
+// first_codepoints / last_codepoints 的零拷贝版本：返回的是原串的子视图。
+std::string_view first_codepoints_view(std::string_view utf8, size_t n)
+{
+    size_t seen = 0;
+    size_t i = 0;
+    while (i < utf8.size() && seen < n)
+    {
+        next_codepoint(utf8, i);
+        ++seen;
+    }
+    return utf8.substr(0, i);
+}
+
+std::string_view last_codepoints_view(std::string_view utf8, size_t total, size_t n)
+{
+    if (total <= n)
+        return utf8;
+    size_t skip = total - n;
+    size_t i = 0;
+    while (i < utf8.size() && skip > 0)
+    {
+        next_codepoint(utf8, i);
+        --skip;
+    }
+    return utf8.substr(i);
+}
+
+} // namespace
+
 // ---- gram_encoding.cc 的移植 ------------------------------------------------
 
 std::string GramDb::encode(std::string_view utf8)
@@ -65,46 +159,7 @@ std::string GramDb::encode(std::string_view utf8)
     out.reserve(utf8.size());
     size_t i = 0;
     while (i < utf8.size())
-    {
-        uint32_t u = next_codepoint(utf8, i);
-        if (u < 0x80)
-        {
-            // 编码串里不允许出现 NUL（要当 C 字符串用），0 被转成 0xE0 占位。
-            out.push_back(u == 0 ? static_cast<char>(0xE0) : static_cast<char>(u));
-        }
-        else if (u >= 0x4000 && u < 0xA000)
-        {
-            // CJK 常用区压成 2 字节：首字节平移进 0x4080-0xA07F，避开 ASCII 与
-            // 0xE0 变长前缀。
-            if ((u & 0xFF) == 0)
-            {
-                out.push_back(static_cast<char>(0xE1));
-                out.push_back(static_cast<char>((u >> 8) + 0x40));
-            }
-            else
-            {
-                out.push_back(static_cast<char>((u >> 8) + 0x40));
-                out.push_back(static_cast<char>(u & 0xFF));
-            }
-        }
-        else
-        {
-            int bits = 32;
-            while (bits > 0 && (u & 0xFE000000) == 0)
-            {
-                bits -= 7;
-                u <<= 7;
-            }
-            int bytes_to_encode = (bits + 6) / 7;
-            out.push_back(static_cast<char>(0xE0 | bytes_to_encode));
-            while (bytes_to_encode > 0)
-            {
-                --bytes_to_encode;
-                out.push_back(static_cast<char>(((u >> 25) & 0x7F) | 0x80));
-                u <<= 7;
-            }
-        }
-    }
+        encode_codepoint(next_codepoint(utf8, i), [&out](char c) { out.push_back(c); });
     return out;
 }
 
@@ -245,17 +300,17 @@ bool GramDb::open(const std::filesystem::path &file)
     return true;
 }
 
-int GramDb::lookup(const char *context_encoded, const std::string &word_encoded, Match *results) const
+int GramDb::lookup(const char *context_encoded, const char *word_encoded, Match *results) const
 {
     size_t node_pos = 0;
     size_t key_pos = 0;
     trie_.traverse(context_encoded, node_pos, key_pos);
     if (key_pos == std::strlen(context_encoded))
-        return static_cast<int>(trie_.commonPrefixSearch(word_encoded.c_str(), results, kMaxResults, 0, node_pos));
+        return static_cast<int>(trie_.commonPrefixSearch(word_encoded, results, kMaxResults, 0, node_pos));
     return 0;
 }
 
-double GramDb::query(const std::string &context, const std::string &word, bool is_rear, const GrammarConfig &config,
+double GramDb::query(std::string_view context, std::string_view word, bool is_rear, const GrammarConfig &config,
                      QueryStats *stats) const
 {
     double result = config.non_collocation_penalty;
@@ -271,23 +326,26 @@ double GramDb::query(const std::string &context, const std::string &word, bool i
     if (n < 1)
         return result;
 
-    const std::string context_tail = last_codepoints(context, static_cast<size_t>(n));
-    int remaining_windows = codepoint_count(context_tail);
-    const std::string context_query = encode(context_tail);
-    const std::string word_head = first_codepoints(word, static_cast<size_t>(n));
+    // 每次击键要查上万次，这里不分配：截取是原串的子视图，编码进栈上的定长缓冲。
+    const std::string_view context_tail =
+        last_codepoints_view(context, codepoint_count(context), static_cast<size_t>(n));
+    int remaining_windows = static_cast<int>(codepoint_count(context_tail));
+    const EncodedKey context_query(context_tail);
+    const std::string_view word_head = first_codepoints_view(word, static_cast<size_t>(n));
     const int word_head_len = static_cast<int>(codepoint_count(word_head));
-    const std::string word_query = encode(word_head);
+    const EncodedKey word_query(word_head);
+    const std::string_view word_query_view(word_query.bytes, word_query.size);
 
-    const char *context_ptr = context_query.c_str();
+    const char *context_ptr = context_query.bytes;
     for (; remaining_windows > 0; --remaining_windows, context_ptr = next_unicode(context_ptr))
     {
         ++s.context_windows;
         Match matches[kMaxResults];
-        const int num = lookup(context_ptr, word_query, matches);
+        const int num = lookup(context_ptr, word_query.bytes, matches);
         if (num <= 0)
             continue;
         ++s.matched_windows;
-        const bool at_window_start = context_ptr == context_query.c_str();
+        const bool at_window_start = context_ptr == context_query.bytes;
         for (int i = 0; i < num; ++i)
         {
             ++s.matches;
@@ -295,9 +353,9 @@ double GramDb::query(const std::string &context, const std::string &word, bool i
             const double scaled = scale_value(match.value);
             if (scaled > s.best_value)
                 s.best_value = scaled;
-            const int match_len = static_cast<int>(unicode_length(word_query, match.length));
+            const int match_len = static_cast<int>(unicode_length(word_query_view, match.length));
             const int collocation_len = remaining_windows + match_len;
-            const bool whole_query = at_window_start && match.length == word_query.size();
+            const bool whole_query = at_window_start && match.length == word_query.size;
             const double penalty = (collocation_len >= config.collocation_min_length || whole_query)
                                        ? config.collocation_penalty
                                        : config.weak_collocation_penalty;
@@ -313,7 +371,7 @@ double GramDb::query(const std::string &context, const std::string &word, bool i
         if (word_head_len == static_cast<int>(codepoint_count(word)))
         {
             Match matches[kMaxResults];
-            if (lookup(word_query.c_str(), "$", matches) > 0)
+            if (lookup(word_query.bytes, "$", matches) > 0)
             {
                 const double candidate = scale_value(matches[0].value) + config.rear_penalty;
                 if (candidate > result)

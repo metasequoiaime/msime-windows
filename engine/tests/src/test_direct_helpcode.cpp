@@ -1,5 +1,6 @@
 #include "../../core/input_session.h"
 #include "../../core/data_path.h"
+#include "../../direct_helpcode/direct_lattice.h"
 #include "../../direct_helpcode/spelling_graph.h"
 #include "../../shuangpin/shuangpin_profile.h"
 #include "test_directory_cleanup.h"
@@ -8,13 +9,16 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // 双拼直接辅助码（万象式）。夹具用小鹤双拼：shi = ui。辅助码表（lantian 槽位）：
@@ -253,6 +257,99 @@ void run_spelling_graph_tests()
     }
 }
 
+std::uint64_t mix(const std::string &text)
+{
+    std::uint64_t hash = 1469598103934665603ull;
+    for (const char character : text)
+        hash = (hash ^ static_cast<unsigned char>(character)) * 1099511628211ull;
+    return hash;
+}
+
+bool same_path(const std::optional<direct_helpcode::DecodedPath> &a,
+               const std::optional<direct_helpcode::DecodedPath> &b)
+{
+    if (a.has_value() != b.has_value())
+        return false;
+    if (!a)
+        return true;
+    if (a->sentence != b->sentence || a->key != b->key || a->words != b->words || a->log_prob != b->log_prob ||
+        a->complete != b->complete || a->syllables.size() != b->syllables.size())
+        return false;
+    for (std::size_t i = 0; i < a->syllables.size(); ++i)
+    {
+        const auto &x = a->syllables[i];
+        const auto &y = b->syllables[i];
+        if (x.begin != y.begin || x.end != y.end || x.code != y.code || x.quanpin != y.quanpin || x.first != y.first ||
+            x.second != y.second || x.kind != y.kind)
+            return false;
+    }
+    return true;
+}
+
+// 跨按键复用解码列（DecodeCache）必须与每次从头解码逐位一致：前进、退格、换串都比一遍。词库、辅码和
+// 搭配分都是确定的伪随机，故意制造大量同分，同分时谁先谁后也要一致。
+void run_decode_cache_tests()
+{
+    const ShuangpinProfile &profile = GetXiaoheShuangpinProfile();
+    const direct_helpcode::AuxPredicate has_aux = [](const std::string &quanpin, char first, char second) {
+        return mix(quanpin + first + second) % 3 != 0;
+    };
+    static const char *const kChars[] = {"的", "一", "是", "不", "了", "人", "我", "在"};
+    const direct_helpcode::SpanLookup lookup = [](const quanpin::Segments &span, bool constrained) {
+        const std::string key = quanpin::join_segments(span);
+        std::vector<quanpin::LatticeLexeme> rows;
+        const std::size_t count = 1 + mix(key) % (constrained ? 6 : 3);
+        for (std::size_t row = 0; row < count; ++row)
+        {
+            quanpin::LatticeLexeme lexeme;
+            lexeme.key = key;
+            for (std::size_t i = 0; i < span.size(); ++i)
+                lexeme.value += kChars[mix(key + std::to_string(row * 31 + i)) % 8];
+            // 权重只取四档，同分很多。
+            lexeme.weight = static_cast<std::int64_t>(100 * (1 + mix(key + "w" + std::to_string(row)) % 4));
+            rows.push_back(std::move(lexeme));
+        }
+        return rows;
+    };
+    const direct_helpcode::CharAccept accept = [](const std::string &hanzi, char first, char second) {
+        return mix(hanzi + first + second) % 3 != 0;
+    };
+    direct_helpcode::DecodeOptions options;
+    options.beam = 6;
+    options.collocation_weight = 0.7;
+    options.collocation_scorer = [](std::string_view tail, std::string_view word, bool is_rear) {
+        return -static_cast<double>(tail.size() % 5) * 0.25 - static_cast<double>(word.size() % 7) * 0.125 -
+               (is_rear ? 0.5 : 0.0);
+    };
+
+    const char *const kTyped[] = {"uiauiqwomfjntmqugsrsk", "uiuiuiuiuiuiuiui", "womfjntmqugsrskqeb'ge",
+                                  "uiab/uiwohdkeyiqbgkm", "nihkwmzdaoledoui"};
+    direct_helpcode::DecodeCache cache;
+    direct_helpcode::WordEdgeMemo memo;
+    std::size_t decodes = 0;
+    const auto check = [&](const std::string &typed) {
+        const auto graph = direct_helpcode::build_spelling_graph(typed, profile, has_aux);
+        const auto fresh = direct_helpcode::decode_best_path(graph, lookup, accept, options);
+        const auto reused = direct_helpcode::decode_best_path(graph, lookup, accept, options, &memo, &cache);
+        ++decodes;
+        if (!same_path(fresh, reused))
+            throw std::runtime_error("The decode cache changed the result for '" + typed + "'.");
+    };
+    for (const char *typed : kTyped)
+    {
+        const std::string text = typed;
+        for (std::size_t length = 1; length <= text.size(); ++length)
+            check(text.substr(0, length));
+        for (std::size_t length = text.size() - 1; length >= 1; --length)
+            check(text.substr(0, length));
+    }
+    // 换了打分选项：缓存必须作废而不是沿用旧列。
+    options.beam = 3;
+    for (std::size_t length = 1; length <= 12; ++length)
+        check(std::string(kTyped[0]).substr(0, length));
+    require(decodes > 100, "The decode cache test did not run.");
+}
+
 void prepare_fixture(const std::filesystem::path &directory)
 {
     write_file(directory / "helpcodes" / "helpcode.txt", "石=ab\n狮=qa\n事=yb\n实=tb\n时=rc\n世=ss\n");
@@ -417,6 +514,7 @@ void run_session_tests()
 int run()
 {
     run_spelling_graph_tests();
+    run_decode_cache_tests();
 
     const auto unique_suffix = std::to_string(std::chrono::high_resolution_clock::now().time_since_epoch().count());
     const std::filesystem::path data_directory =
