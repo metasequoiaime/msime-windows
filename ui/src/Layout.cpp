@@ -653,7 +653,13 @@ SizeF Visual::MeasureInLayout(const SizeF &availableSize)
         return measuredOuterSize_;
     }
 
-    const SizeF innerAvailable = DeflateSize(availableSize, margin_);
+    SizeF innerAvailable = DeflateSize(availableSize, margin_);
+    // max-width 也约束子元素的排版空间：否则面板按整行宽度分配了 grow 子项，
+    // 自身宽度却在下面被夹小，排出来的子项会越过自己的右边界。
+    if (maxWidth_ >= 0.0f)
+    {
+        innerAvailable.width = std::min(innerAvailable.width, std::max(maxWidth_, minWidth_));
+    }
     desiredSize_ = Measure(innerAvailable);
     if (HasExplicitWidth())
     {
