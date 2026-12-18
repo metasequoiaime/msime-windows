@@ -2958,7 +2958,7 @@ void RadioOption::Render(msimeui::DeviceResources &dr)
     else
     {
         FillRounded(dr, dot, kDot * 0.5f, disabled ? p.bgDisabledFaded : p.bgElevationBase);
-        StrokeRounded(dr, dot, kDot * 0.5f, disabled ? p.borderDisabled : p.radioBorder, CssBorder());
+        StrokeRounded(dr, dot, kDot * 0.5f, disabled ? p.borderDisabled : p.radioBorder, CssBorder(2.0f));
     }
     const float textX = dot.x + kDot + kGap;
     const float width = std::max(inner.x + inner.width - textX, 0.0f);
