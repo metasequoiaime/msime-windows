@@ -560,7 +560,7 @@ class BareRadio : public msimeui::Visual
         else
         {
             FillRounded(dr, dot, kDot * 0.5f, disabled ? p.bgDisabledFaded : p.bgElevationBase);
-            StrokeRounded(dr, dot, kDot * 0.5f, disabled ? p.borderDisabled : p.borderNeutral, CssBorder());
+            StrokeRounded(dr, dot, kDot * 0.5f, disabled ? p.borderDisabled : p.radioBorder, CssBorder());
         }
     }
     bool OnMouseDown(const POINT &point, WPARAM) override

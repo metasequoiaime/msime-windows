@@ -207,6 +207,8 @@ Palette MakeDark()
     p.closeHover = Hex(0xC42B1C);
     p.closeActive = Hex(0xA72216);
     DeriveLegacy(p);
+    // 未选中单选框的圆圈：设计稿的 border-neutral（12% 白）在深色底上几乎看不见，单独加深。
+    p.radioBorder = Rgba(255, 255, 255, 0.36f);
     return p;
 }
 
