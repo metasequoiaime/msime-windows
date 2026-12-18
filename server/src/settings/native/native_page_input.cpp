@@ -1153,7 +1153,7 @@ struct InputPage
     bool japaneseRomaji = true;
     std::string mode = "chinese";
     std::string schema = "quanpin";
-    std::shared_ptr<RadioGroup> modeGroup = std::make_shared<RadioGroup>();
+    std::shared_ptr<Dropdown> modeSelect;
     std::shared_ptr<RadioGroup> schemeGroup = std::make_shared<RadioGroup>();
     std::shared_ptr<Hideable> zhuyinSchemeOption;
     std::shared_ptr<RadioGroup> japaneseGroup = std::make_shared<RadioGroup>();
@@ -1507,18 +1507,22 @@ VisualPtr BuildInputPage(PageContext &context)
     HostServices *host = &context.host;
     PageBuilder page(L"输入");
 
-    // ---- 输入模式 ----
+    // ---- 输入语言 ----
+    // 和下面的「双拼方案」同一种行：标题在左、下拉在右。切换后中文 / 日文各自的分区跟着显示或收起。
     {
-        auto chinese = s->modeGroup->Add(L"中文", "chinese");
-        auto japanese = s->modeGroup->Add(L"日文", "japanese");
-        s->modeGroup->SetValue("chinese");
-        s->modeGroup->SetOnChanged([s, model](const std::string &mode) {
+        Dropdown::Options settings;
+        settings.paddingLeft = 9.0f;
+        settings.minWidth = 110.0f;
+        settings.menuMinWidth = 110.0f;
+        s->modeSelect = std::make_shared<Dropdown>(Options({{"chinese", L"中文"}, {"japanese", L"日文"}}), settings);
+        s->modeSelect->SetValue("chinese");
+        s->modeSelect->SetOnChanged([s, model](size_t, const DropdownOption &option) {
+            const std::string &mode = option.value;
             s->mode = mode;
             s->SyncSections();
             model->Update("input.mode", mode);
         });
-        auto grid = std::make_shared<TwoColumns>(chinese, japanese);
-        page.AddSection(Card({MakeTitle(L"输入模式"), grid}));
+        page.AddSection(MakeRow(L"输入语言", L"", s->modeSelect));
     }
 
     // ---- 输入方案 ----
@@ -1957,7 +1961,7 @@ VisualPtr BuildInputPage(PageContext &context)
     context.OnConfig([s, state, model, host]() {
         (void)state;
         const std::string mode = model->GetString("input.mode") == "japanese" ? "japanese" : "chinese";
-        s->modeGroup->SetValue(mode);
+        s->modeSelect->SetValue(mode);
         s->mode = mode;
         const std::string schema = model->GetString("input.schema");
         if (schema == "quanpin" || schema == "shuangpin" || schema == "wubi" || schema == "zhuyin")
