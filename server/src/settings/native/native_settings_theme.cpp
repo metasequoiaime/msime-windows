@@ -14,162 +14,222 @@ namespace native_settings
 {
 namespace
 {
-Palette MakeDark()
+// The fields the older code reads, pointed at the design tokens.
+void DeriveLegacy(Palette &p)
+{
+    p.accent = p.bgPrimary;
+    p.accentStrong = p.bgPrimaryHighlighted;
+    p.accentSoft = p.bgPrimaryFaded;
+    p.accentSoftBorder = p.borderPrimaryFaded;
+    p.chromeBg = p.bgPageFaded;
+    p.sidebarHover = p.bgNeutralFaded;
+    p.itemActiveHover = p.bgNeutral;
+    p.text = p.fgNeutral;
+    p.textSecondary = p.fgNeutral;
+    p.textMuted = p.fgNeutralFaded;
+    p.textSubtle = p.fgNeutralFaded;
+    p.sidebarItem = p.fgNeutral;
+    p.border = p.borderNeutralFaded;
+    p.borderStrong = p.borderNeutral;
+    p.cardBg = p.bgElevationBase;
+    p.cardBgSolid = p.bgElevationBase;
+    p.surfaceRaised = p.bgElevationRaised;
+    p.surfaceSunken = p.bgNeutralFaded;
+    p.surfaceSubtle = p.bgNeutralFaded;
+    p.dropdownBg = p.bgElevationBase;
+    p.dropdownMenuBg = p.bgElevationOverlay;
+    p.dropdownMenuBorder = p.borderNeutralFaded;
+    p.dropdownMenuHighlight = {0.0f, 0.0f, 0.0f, 0.0f};
+    p.dropdownItem = p.fgNeutral;
+    p.dropdownItemHover = p.bgNeutralFaded;
+    p.controlBg = p.bgElevationBase;
+    p.controlBorder = p.borderNeutral;
+    p.buttonSecondaryBg = p.bgElevationBase;
+    p.buttonSecondaryHover = Over(p.bgNeutralFaded, p.bgElevationBase);
+    p.buttonSecondaryText = p.fgNeutral;
+    p.tableHeaderBg = p.bgNeutralFaded;
+    p.tableBorder = p.borderNeutralFaded;
+    p.dangerText = p.fgCritical;
+    p.dangerHover = p.bgCriticalHighlighted;
+    p.divider = p.borderDivider;
+    p.titlebarBtnHover = p.bgNeutralFaded;
+    p.titlebarBtnActive = p.bgNeutral;
+    p.tooltipBg = p.bgElevationOverlay;
+    p.tooltipBorder = p.borderNeutralFaded;
+    p.tooltipText = p.fgNeutral;
+    p.toggleOff = p.bgNeutral;
+    p.toggleOn = p.bgPrimary;
+    p.skinPreviewStageBg = p.bgNeutralFaded;
+    p.toastBg = p.bgElevationOverlay;
+    p.toastBorder = p.borderNeutralFaded;
+    p.toastText = p.fgNeutral;
+    // The overlay scrollbar thumb: foreground-neutral at 40%, 55% under the pointer.
+    p.scrollbarThumb = WithAlpha(p.fgNeutral, 0.4f);
+    p.scrollbarThumbHover = WithAlpha(p.fgNeutral, 0.55f);
+    p.checkboxBorder = p.borderNeutral;
+    p.checkboxBorderHover = p.borderNeutral;
+    p.checkboxChecked = p.bgPrimary;
+    p.radioBorder = p.borderNeutral;
+    // Card shadow as the older gaussian passes, for the few places that still use them.
+    p.cardShadow[0] = {1.0f, p.shadowOutline[0].color.a, p.shadowOutline[0].y};
+    p.cardShadow[1] = {1.5f, p.shadowOutline[1].color.a, p.shadowOutline[1].y};
+    p.cardShadowCount = p.light ? 2 : 0;
+    p.menuShadow[0] = {p.shadowOverlay[0].blur * 0.5f, p.shadowOverlay[0].color.a, p.shadowOverlay[0].y};
+    p.menuShadow[1] = {p.shadowOverlay[1].blur * 0.5f, p.shadowOverlay[1].color.a, p.shadowOverlay[1].y};
+}
+
+Palette MakeDesignDark()
 {
     Palette p;
     p.light = false;
-    p.accent = Hex(0x8E8CD8);
-    p.accentStrong = Hex(0x6B69D6);
-    p.accentSoft = Rgba(142, 140, 216, 0.16f);
-    p.accentSoftBorder = Rgba(142, 140, 216, 0.25f);
-    p.chromeBg = Hex(0x202020);
-    p.sidebarHover = Rgba(255, 255, 255, 0.08f);
-    p.itemActiveHover = Rgba(255, 255, 255, 0.06f);
-    p.text = Hex(0xF3F3F3);
-    p.textSecondary = Hex(0xC8C8C8);
-    p.textMuted = Hex(0xA0A0A0);
-    p.textSubtle = Hex(0x888888);
-    p.sidebarItem = Hex(0xE6E6E6);
-    p.border = Rgba(255, 255, 255, 0.08f);
-    p.borderStrong = Rgba(255, 255, 255, 0.12f);
-    p.cardBg = Rgba(38, 38, 38, 0.5f);
-    p.cardBgSolid = Hex(0x242424);
-    p.surfaceRaised = Hex(0x2D2D2D);
-    p.surfaceSunken = Rgba(255, 255, 255, 0.045f);
-    p.surfaceSubtle = Rgba(255, 255, 255, 0.035f);
-    p.dropdownBg = Rgba(45, 45, 45, 0.85f);
-    p.dropdownMenuBg = Rgba(50, 50, 54, 0.98f);
-    p.dropdownMenuBorder = Rgba(255, 255, 255, 0.19f);
-    p.dropdownMenuHighlight = Rgba(255, 255, 255, 0.07f);
-    p.dropdownItem = Hex(0xEEEEEE);
-    p.dropdownItemHover = Rgba(142, 140, 216, 0.2f);
-    p.controlBg = Rgba(45, 45, 45, 0.8f);
-    p.controlBorder = Rgba(255, 255, 255, 0.12f);
-    p.buttonSecondaryBg = Hex(0x3B3B3B);
-    p.buttonSecondaryHover = Hex(0x484848);
-    p.buttonSecondaryText = Hex(0xFFFFFF);
+    p.fgNeutral = Hex(0xF2F2F2);
+    p.fgNeutralFaded = Hex(0xABABAB);
+    p.fgDisabled = Hex(0x555555);
+    p.fgPrimary = Hex(0x65A7FF);
+    p.fgCritical = Hex(0xFF7A7E);
+    p.fgPositive = Hex(0x76C28B);
+    p.fgWarning = Hex(0xEA9C00);
+    p.bgPage = Hex(0x1F1F1F);
+    p.bgPageFaded = Hex(0x202020);
+    p.bgElevationBase = Hex(0x2B2B2B);
+    p.bgElevationRaised = Hex(0x2F2F2F);
+    p.bgElevationOverlay = Hex(0x333333);
+    p.bgNeutral = Hex(0x3A3A3A);
+    p.bgNeutralFaded = Rgba(255, 255, 255, 0.039f);
+    p.bgNeutralHighlighted = Hex(0x424242);
+    p.bgDisabled = Hex(0x333333);
+    p.bgDisabledFaded = Hex(0x282828);
+    p.bgPrimary = Hex(0x2F68DF);
+    p.bgPrimaryFaded = Hex(0x1A1F29);
+    p.bgPrimaryHighlighted = Hex(0x3C76EF);
+    p.bgCritical = Hex(0xCA4951);
+    p.bgCriticalFaded = Hex(0x271C1C);
+    p.bgCriticalHighlighted = Hex(0xD9565D);
+    p.bgPositive = Hex(0x357C4C);
+    p.bgPositiveFaded = Hex(0x1C211D);
+    p.bgWarning = Hex(0xFCB200);
+    p.bgWarningFaded = Hex(0x241E16);
+    p.borderNeutral = Rgba(255, 255, 255, 0.122f);
+    p.borderNeutralFaded = Rgba(255, 255, 255, 0.078f);
+    p.borderDivider = Rgba(255, 255, 255, 0.043f);
+    p.borderDisabled = Rgba(255, 255, 255, 0.059f);
+    p.borderPrimary = Hex(0x4C88FF);
+    p.borderPrimaryFaded = Hex(0x292E38);
+    p.borderCritical = Hex(0xED696E);
+    p.borderCriticalFaded = Hex(0x362B2A);
+    p.borderPositiveFaded = Hex(0x2A2F2B);
+    p.borderWarningFaded = Hex(0x332D24);
+    p.onPrimary = Hex(0xFFFFFF);
+    // 0 -1px 2px -.5px #ffffff0f, 0 -1px 3px -1px #ffffff0d
+    p.shadowOutline[0] = {0.0f, -1.0f, 2.0f, -0.5f, Rgba(255, 255, 255, 0.059f)};
+    p.shadowOutline[1] = {0.0f, -1.0f, 3.0f, -1.0f, Rgba(255, 255, 255, 0.051f)};
+    // 0 8px 12px -4px #00000014, 0 -1.5px 2px -1px #ffffff1a
+    p.shadowRaised[0] = {0.0f, 8.0f, 12.0f, -4.0f, Rgba(0, 0, 0, 0.078f)};
+    p.shadowRaised[1] = {0.0f, -1.5f, 2.0f, -1.0f, Rgba(255, 255, 255, 0.102f)};
+    // 0 16px 24px -4px, 0 8px 12px -4px, 0 8px 6px -4px, all #0000000f
+    p.shadowOverlay[0] = {0.0f, 16.0f, 24.0f, -4.0f, Rgba(0, 0, 0, 0.059f)};
+    p.shadowOverlay[1] = {0.0f, 8.0f, 12.0f, -4.0f, Rgba(0, 0, 0, 0.059f)};
+    p.shadowOverlay[2] = {0.0f, 8.0f, 6.0f, -4.0f, Rgba(0, 0, 0, 0.059f)};
+    return p;
+}
+
+Palette MakeDesignLight()
+{
+    Palette p;
+    p.light = true;
+    p.fgNeutral = Hex(0x1F1F1F);
+    p.fgNeutralFaded = Hex(0x6E6F6F);
+    p.fgDisabled = Hex(0x8F8F8F);
+    p.fgPrimary = Hex(0x0C55EF);
+    p.fgCritical = Hex(0xC30A32);
+    p.fgPositive = Hex(0x147D41);
+    p.fgWarning = Hex(0xA74E00);
+    p.bgPage = Hex(0xFFFFFF);
+    p.bgPageFaded = Hex(0xF8F8F8);
+    p.bgElevationBase = Hex(0xFFFFFF);
+    p.bgElevationRaised = Hex(0xFFFFFF);
+    p.bgElevationOverlay = Hex(0xFFFFFF);
+    p.bgNeutral = Hex(0xEBEBEB);
+    p.bgNeutralFaded = Rgba(0, 0, 0, 0.031f);
+    p.bgNeutralHighlighted = Hex(0xE2E2E2);
+    p.bgDisabled = Hex(0xEEEEEE);
+    p.bgDisabledFaded = Hex(0xF8F8F8);
+    p.bgPrimary = Hex(0x1860FA);
+    p.bgPrimaryFaded = Hex(0xF1F9FF);
+    p.bgPrimaryHighlighted = Hex(0x014CE7);
+    p.bgCritical = Hex(0xDC3246);
+    p.bgCriticalFaded = Hex(0xFFF4F3);
+    p.bgCriticalHighlighted = Hex(0xC71335);
+    p.bgPositive = Hex(0x238649);
+    p.bgPositiveFaded = Hex(0xEFFDF2);
+    p.bgWarning = Hex(0xFFAE00);
+    p.bgWarningFaded = Hex(0xFFF6DB);
+    p.borderNeutral = Rgba(0, 0, 0, 0.122f);
+    p.borderNeutralFaded = Rgba(0, 0, 0, 0.078f);
+    p.borderDivider = Rgba(0, 0, 0, 0.043f);
+    p.borderDisabled = Rgba(0, 0, 0, 0.059f);
+    p.borderPrimary = Hex(0x0752EC);
+    p.borderPrimaryFaded = Hex(0xE4ECF9);
+    p.borderCritical = Hex(0xCE1F3B);
+    p.borderCriticalFaded = Hex(0xF8E6E6);
+    p.borderPositiveFaded = Hex(0xE2EFE5);
+    p.borderWarningFaded = Hex(0xFAE9CE);
+    p.onPrimary = Hex(0xFFFFFF);
+    // 0 1px 2px -.5px #0000000f, 0 2px 3px -1px #0000000f
+    p.shadowOutline[0] = {0.0f, 1.0f, 2.0f, -0.5f, Rgba(0, 0, 0, 0.059f)};
+    p.shadowOutline[1] = {0.0f, 2.0f, 3.0f, -1.0f, Rgba(0, 0, 0, 0.059f)};
+    // 0 8px 12px -4px #00000014, 0 1px 2px 0 #0000001a
+    p.shadowRaised[0] = {0.0f, 8.0f, 12.0f, -4.0f, Rgba(0, 0, 0, 0.078f)};
+    p.shadowRaised[1] = {0.0f, 1.0f, 2.0f, 0.0f, Rgba(0, 0, 0, 0.102f)};
+    // 0 16px 24px -4px, 0 8px 12px -4px, 0 4px 6px -2px, all #0000000f
+    p.shadowOverlay[0] = {0.0f, 16.0f, 24.0f, -4.0f, Rgba(0, 0, 0, 0.059f)};
+    p.shadowOverlay[1] = {0.0f, 8.0f, 12.0f, -4.0f, Rgba(0, 0, 0, 0.059f)};
+    p.shadowOverlay[2] = {0.0f, 4.0f, 6.0f, -2.0f, Rgba(0, 0, 0, 0.059f)};
+    return p;
+}
+
+Palette MakeDark()
+{
+    Palette p = MakeDesignDark();
+    // Not in the design: kept from the former page.
     p.kbdBg = Hex(0x303030);
     p.kbdBorder = Hex(0x505050);
     p.kbdBorderBottom = Hex(0x656565);
     p.kbdText = Hex(0xE6E6E6);
     p.kbdShadow = Rgba(255, 255, 255, 0.08f);
-    p.tableHeaderBg = Hex(0x292929);
-    p.tableBorder = Hex(0x343434);
-    p.dangerText = Hex(0xE8B4B4);
-    p.dangerHover = Hex(0xFF7777);
-    p.divider = Hex(0x908F8F, static_cast<float>(0x16) / 255.0f);
-    p.titlebarBtnHover = Rgba(255, 255, 255, 0.06f);
-    p.titlebarBtnActive = Rgba(255, 255, 255, 0.12f);
-    p.tooltipBg = Rgba(22, 22, 22, 0.95f);
-    p.tooltipBorder = Rgba(255, 255, 255, 0.12f);
-    p.tooltipText = Hex(0xF3F3F3);
-    p.toggleOff = Hex(0x555555);
-    p.toggleOn = Hex(0x8E8CD8);
-    p.skinPreviewStageBg = Rgba(18, 18, 18, 0.13f);
     p.overlayBg = Rgba(0, 0, 0, 0.55f);
-    p.toastBg = Hex(0x2B2B2B);
-    p.toastBorder = Hex(0x484848);
-    p.toastText = Hex(0xF3F3F3);
     p.candBg = Hex(0x202020);
     p.candBorder = Hex(0x9B9B9B, static_cast<float>(0x2E) / 255.0f);
     p.candText = Hex(0xE9E8E8);
     p.candNum = Hex(0xE9E8E8, static_cast<float>(0x9D) / 255.0f);
     p.candHover = Hex(0x414141);
     p.candSelected = Hex(0x3E3E3E, static_cast<float>(0xB9) / 255.0f);
-    p.scrollbarThumb = Rgba(180, 180, 180, 0.28f);
-    p.scrollbarThumbHover = Rgba(220, 220, 220, 0.45f);
-    p.checkboxBorder = Hex(0x8A8886);
-    p.checkboxBorderHover = Hex(0xC8C6C4);
-    p.checkboxChecked = Hex(0x8E8CD8, static_cast<float>(0xA7) / 255.0f);
-    p.radioBorder = Hex(0x616161);
     p.closeHover = Hex(0xC42B1C);
     p.closeActive = Hex(0xA72216);
-    // 0 1px 4px rgba(0, 0, 0, 0.25)
-    p.cardShadow[0] = {2.0f, 0.25f, 1.0f};
-    p.cardShadowCount = 1;
-    // 0 18px 42px rgba(0, 0, 0, 0.58), 0 5px 14px rgba(0, 0, 0, 0.42)
-    p.menuShadow[0] = {21.0f, 0.58f, 18.0f};
-    p.menuShadow[1] = {7.0f, 0.42f, 5.0f};
+    DeriveLegacy(p);
+    // 未选中单选框的圆圈：设计稿的 border-neutral（12% 白）在深色底上几乎看不见，单独加深。
+    p.radioBorder = Rgba(255, 255, 255, 0.36f);
     return p;
 }
 
 Palette MakeLight()
 {
-    Palette p;
-    p.light = true;
-    p.accent = Hex(0x6F6BC7);
-    p.accentStrong = Hex(0x5B57B8);
-    p.accentSoft = Rgba(111, 107, 199, 0.12f);
-    p.accentSoftBorder = Rgba(111, 107, 199, 0.22f);
-    p.chromeBg = Hex(0xF3F3F3);
-    p.sidebarHover = Rgba(0, 0, 0, 0.04f);
-    p.itemActiveHover = Rgba(0, 0, 0, 0.06f);
-    p.text = Hex(0x242424);
-    p.textSecondary = Hex(0x424242);
-    p.textMuted = Hex(0x616161);
-    p.textSubtle = Hex(0x757575);
-    p.sidebarItem = Hex(0x242424);
-    p.border = Rgba(0, 0, 0, 0.08f);
-    p.borderStrong = Rgba(0, 0, 0, 0.12f);
-    p.cardBg = Hex(0xFFFFFF);
-    p.cardBgSolid = Hex(0xFFFFFF);
-    p.surfaceRaised = Hex(0xFFFFFF);
-    p.surfaceSunken = Hex(0xF5F5F5);
-    p.surfaceSubtle = Hex(0xF7F7F7);
-    p.dropdownBg = Hex(0xFFFFFF);
-    p.dropdownMenuBg = Hex(0xFFFFFF);
-    p.dropdownMenuBorder = Rgba(0, 0, 0, 0.17f);
-    p.dropdownMenuHighlight = Rgba(255, 255, 255, 0.9f);
-    p.dropdownItem = Hex(0x242424);
-    p.dropdownItemHover = Rgba(111, 107, 199, 0.12f);
-    p.controlBg = Hex(0xFFFFFF);
-    p.controlBorder = Rgba(0, 0, 0, 0.14f);
-    p.buttonSecondaryBg = Hex(0xF0F0F0);
-    p.buttonSecondaryHover = Hex(0xE5E5E5);
-    p.buttonSecondaryText = Hex(0x242424);
+    Palette p = MakeDesignLight();
     p.kbdBg = Hex(0xF5F5F5);
     p.kbdBorder = Hex(0xD1D1D1);
     p.kbdBorderBottom = Hex(0xBDBDBD);
     p.kbdText = Hex(0x242424);
     p.kbdShadow = Rgba(0, 0, 0, 0.06f);
-    p.tableHeaderBg = Hex(0xF7F7F7);
-    p.tableBorder = Rgba(0, 0, 0, 0.08f);
-    p.dangerText = Hex(0xB42318);
-    p.dangerHover = Hex(0x912018);
-    p.divider = Rgba(0, 0, 0, 0.08f);
-    p.titlebarBtnHover = Rgba(0, 0, 0, 0.05f);
-    p.titlebarBtnActive = Rgba(0, 0, 0, 0.08f);
-    p.tooltipBg = Rgba(255, 255, 255, 0.98f);
-    p.tooltipBorder = Rgba(0, 0, 0, 0.1f);
-    p.tooltipText = Hex(0x242424);
-    p.toggleOff = Hex(0xC8C8C8);
-    p.toggleOn = Hex(0x8E8CD8);
-    p.skinPreviewStageBg = Rgba(0, 0, 0, 0.03f);
     p.overlayBg = Rgba(0, 0, 0, 0.35f);
-    p.toastBg = Hex(0xFFFFFF);
-    p.toastBorder = Rgba(0, 0, 0, 0.12f);
-    p.toastText = Hex(0x242424);
     p.candBg = Hex(0xFFFFFF);
     p.candBorder = Rgba(0, 0, 0, 0.12f);
     p.candText = Hex(0x1A1A1A);
     p.candNum = Rgba(26, 26, 26, 0.55f);
     p.candHover = Hex(0xECECEC);
     p.candSelected = Hex(0xE8E8E8);
-    p.scrollbarThumb = Rgba(0, 0, 0, 0.28f);
-    p.scrollbarThumbHover = Rgba(0, 0, 0, 0.45f);
-    p.checkboxBorder = Hex(0x8A8886);
-    p.checkboxBorderHover = Hex(0x605E5C);
-    p.checkboxChecked = Hex(0x8E8CD8, static_cast<float>(0xA7) / 255.0f);
-    p.radioBorder = Hex(0x616161);
     p.closeHover = Hex(0xC42B1C);
     p.closeActive = Hex(0xA72216);
-    // 0 1px 2px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.06)
-    p.cardShadow[0] = {1.0f, 0.04f, 1.0f};
-    p.cardShadow[1] = {1.5f, 0.06f, 1.0f};
-    p.cardShadowCount = 2;
-    // 0 18px 38px rgba(30, 30, 40, 0.2), 0 4px 12px rgba(30, 30, 40, 0.12)
-    p.menuShadow[0] = {19.0f, 0.2f, 18.0f};
-    p.menuShadow[1] = {6.0f, 0.12f, 4.0f};
+    DeriveLegacy(p);
     return p;
 }
 
@@ -288,7 +348,9 @@ bool IsFontInstalled(const std::wstring &family)
 const std::wstring &UiFontFamily()
 {
     static const std::wstring family = [] {
-        for (const wchar_t *candidate : {L"Noto Sans SC", L"Microsoft YaHei", L"Segoe UI Variable", L"Segoe UI"})
+        // --rs-font-family-body of the design reference.
+        for (const wchar_t *candidate : {L"Noto Sans SC", L"PingFang SC", L"Microsoft YaHei UI", L"Microsoft YaHei",
+                                         L"Segoe UI Variable", L"Segoe UI"})
         {
             if (IsFontInstalled(candidate))
                 return std::wstring(candidate);

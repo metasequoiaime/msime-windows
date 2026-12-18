@@ -45,16 +45,17 @@ std::shared_ptr<Label> MakeLabel(std::wstring text, TextStyle style, TextRole ro
 
 VisualPtr MakeDocumentHero(const std::wstring &eyebrow, const std::wstring &title, const std::wstring &text)
 {
-    auto column = std::make_shared<Column>(0.0f);
-    TextStyle eyebrowStyle = DocStyle(11.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    eyebrowStyle.letterSpacing = 11.0f * 0.08f;
-    auto eyebrowLabel = MakeLabel(eyebrow, eyebrowStyle, TextRole::Accent);
-    eyebrowLabel->SetMargin({0.0f, 0.0f, 0.0f, 7.0f});
-    column->Add(eyebrowLabel);
-    column->Add(MakeLabel(title, DocStyle(18.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextRole::Primary));
-    auto paragraph = MakeLabel(text, DocStyle(12.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.7f, true), TextRole::Muted);
-    paragraph->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
-    column->Add(paragraph);
+    // <View gap={1}>: caption-1 bold primary eyebrow (0.08em tracking), featured-5 bold
+    // title, caption-1 neutral-faded text.
+    auto column = std::make_shared<Column>(4.0f);
+    TextStyle eyebrowStyle = CaptionStyle();
+    eyebrowStyle.weight = DWRITE_FONT_WEIGHT_BOLD;
+    eyebrowStyle.letterSpacing = eyebrowStyle.size * 0.08f;
+    column->Add(MakeLabel(eyebrow, eyebrowStyle, TextRole::Accent));
+    column->Add(MakeLabel(title, DocStyle(18.0f, DWRITE_FONT_WEIGHT_BOLD), TextRole::Primary));
+    TextStyle textStyle = CaptionStyle();
+    textStyle.wrap = true;
+    column->Add(MakeLabel(text, textStyle, TextRole::Muted));
     return column;
 }
 
@@ -102,14 +103,24 @@ void CssButton::SetDisabled(bool disabled)
     InvalidateVisual();
 }
 
+namespace
+{
+// Reshaped Button, size medium: 28px tall, 12px padding, the 12px medium label, 4px radius.
+// The pages' old per-rule sizes give way to it; only the look (solid primary, outline,
+// outline critical) and a design-given minimum width remain.
+TextStyle CssButtonText()
+{
+    TextStyle style = ControlStyle();
+    style.weight = kWeightMedium;
+    return style;
+}
+} // namespace
+
 SizeF CssButton::Measure(const SizeF &availableSize)
 {
-    const TextStyle style = DocStyle(style_.fontSize);
-    const float border = CssBorder();
-    const float width =
-        std::max(style_.minWidth, MeasureTextWidth(text_, style) + style_.paddingX * 2.0f + border * 2.0f);
-    const float height = LineHeight(style) + style_.paddingY * 2.0f + border * 2.0f;
-    return {std::min(width, availableSize.width), height};
+    const float padding = style_.compact ? 16.0f : 24.0f;
+    const float width = std::max(style_.minWidth, MeasureTextWidth(text_, CssButtonText()) + padding);
+    return {std::min(width, availableSize.width), style_.compact ? 26.0f : 28.0f};
 }
 
 void CssButton::Arrange(const RectF &finalRect)
@@ -120,51 +131,43 @@ void CssButton::Arrange(const RectF &finalRect)
 void CssButton::Render(msimeui::DeviceResources &dr)
 {
     const Palette &p = CurrentPalette();
-    const bool hot = hovered_ && !disabled_;
-    D2D1_COLOR_F fill = p.buttonSecondaryBg;
-    D2D1_COLOR_F border = style_.controlBorder ? p.controlBorder : p.border;
-    D2D1_COLOR_F text = p.text;
+    const bool hot = (hovered_ || pressed_) && !disabled_;
+    const D2D1_COLOR_F outlineFill = hot ? Over(p.bgNeutralFaded, p.bgElevationBase) : p.bgElevationBase;
+    D2D1_COLOR_F fill = outlineFill;
+    D2D1_COLOR_F border = p.borderNeutral;
+    D2D1_COLOR_F text = p.fgNeutral;
     switch (style_.look)
     {
     case Look::Secondary:
-        fill = hot ? p.buttonSecondaryHover : p.buttonSecondaryBg;
-        if (hot && style_.transitionMs > 0.0 && !style_.controlBorder)
-            border = p.borderStrong;
-        text = style_.controlBorder ? p.buttonSecondaryText : p.text;
         break;
     case Look::Accent:
-        fill = hot ? p.accent : p.accentStrong;
-        border = D2D1::ColorF(0, 0.0f);
-        text = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
-        break;
     case Look::StatsPrimary:
-        fill = hot ? p.accentStrong : p.accent;
-        border = p.accent;
-        text = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
+        fill = hot ? p.bgPrimaryHighlighted : p.bgPrimary;
+        border = D2D1::ColorF(0, 0.0f);
+        text = p.onPrimary;
         break;
     case Look::StatsDanger:
-        fill = hot ? p.buttonSecondaryHover : p.buttonSecondaryBg;
-        border = Rgba(255, 119, 119, hot ? 0.55f : 0.35f);
-        text = hot ? p.dangerHover : p.dangerText;
+        border = p.borderCriticalFaded;
+        text = p.fgCritical;
         break;
+    }
+    if (disabled_)
+    {
+        const bool solid = style_.look == Look::Accent || style_.look == Look::StatsPrimary;
+        fill = solid ? p.bgDisabled : p.bgDisabledFaded;
+        border = solid ? D2D1::ColorF(0, 0.0f) : p.borderDisabled;
+        text = p.fgDisabled;
     }
     fill_.SetTarget(fill, window_);
     border_.SetTarget(border, window_);
     text_color_.SetTarget(text, window_);
-
-    if (disabled_)
-        PushOpacity(dr, style_.disabledOpacity);
-    RectF box = bounds_;
-    if (style_.pressShift && pressed_ && hovered_)
-        box.y += 1.0f;
-    const float radius = std::min(style_.radius, box.height * 0.5f);
-    FillRounded(dr, box, radius, fill_.Value(window_));
-    StrokeRounded(dr, box, radius, border_.Value(window_), 1.0f);
-    DrawTextInRect(dr, text_, DocStyle(style_.fontSize), box, text_color_.Value(window_), true);
-    if (disabled_)
-        PopOpacity(dr);
+    const float radius = style_.rounded ? bounds_.height * 0.5f : 4.0f;
+    FillRounded(dr, bounds_, radius, fill_.Value(window_));
+    const D2D1_COLOR_F stroke = border_.Value(window_);
+    if (stroke.a > 0.0f)
+        StrokeRounded(dr, bounds_, radius, stroke, 1.0f);
+    DrawTextInRect(dr, text_, CssButtonText(), bounds_, text_color_.Value(window_), true);
 }
-
 bool CssButton::IsFocusable() const
 {
     return !disabled_;
@@ -247,9 +250,10 @@ void RichParagraph::Render(msimeui::DeviceResources &dr)
     {
         const DWRITE_TEXT_RANGE range = {links_[i].start, links_[i].length};
         const bool hot = static_cast<int>(i) == hovered_;
-        if (ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(hot ? p.accentStrong : p.accent))
+        // Reshaped Link：primary 色、常驻下划线，悬停加深。
+        if (ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(hot ? p.accentStrong : p.fgPrimary))
             layout->SetDrawingEffect(brush, range);
-        layout->SetUnderline(hot ? TRUE : FALSE, range);
+        layout->SetUnderline(TRUE, range);
     }
     layout_.Draw(dr, {bounds_.x, bounds_.y}, color_ ? color_() : p.textSecondary, bounds_.width);
     for (const Range &link : links_)
@@ -420,6 +424,7 @@ void StyledInput::SetDisabled(bool disabled)
 {
     disabled_ = disabled;
     box_->SetEnabled(!disabled);
+    appliedTheme_ = -1;
     InvalidateVisual();
 }
 
@@ -447,23 +452,25 @@ void StyledInput::ApplyAppearance()
     const Palette &p = CurrentPalette();
     appliedTheme_ = p.light ? 1 : 0;
     msimeui::TextBox::Appearance appearance;
-    appearance.cornerRadius = 6.0f;
+    // TextField size="medium" (outline): elevation-base fill, neutral border, 4px radius,
+    // 28px tall; primary border while focused, critical while invalid, disabled tones when off.
+    appearance.cornerRadius = 4.0f;
     appearance.borderWidth = CssBorder();
-    appearance.paddingX = 12.0f;
-    appearance.paddingY = 10.0f;
-    appearance.fill = focused_ ? p.controlBg : p.surfaceSunken;
-    appearance.border = invalid_ ? p.dangerText : p.controlBorder;
-    appearance.focusBorder = p.accent;
-    appearance.text = p.text;
+    appearance.paddingX = 10.0f;
+    appearance.paddingY = std::max((28.0f - LineHeight(DocStyle(fontSize_))) * 0.5f - CssBorder(), 0.0f);
+    appearance.fill = disabled_ ? Over(p.bgDisabledFaded, p.bgElevationBase) : p.bgElevationBase;
+    appearance.border = invalid_ ? p.borderCritical : (disabled_ ? p.borderDisabled : p.borderNeutral);
+    appearance.focusBorder = p.borderPrimary;
+    appearance.text = disabled_ ? p.fgDisabled : p.text;
     appearance.selection = WithAlpha(p.accent, 0.45f);
-    appearance.placeholder = p.textSubtle;
+    appearance.placeholder = disabled_ ? p.fgDisabled : p.textSubtle;
     appearance.fontFamily = UiFontFamily();
     box_->SetAppearance(appearance);
 }
 
 SizeF StyledInput::Measure(const SizeF &availableSize)
 {
-    const float height = LineHeight(DocStyle(fontSize_)) + 20.0f + CssBorder() * 2.0f;
+    const float height = 28.0f;
     box_->SetPreferredHeight(height);
     box_->MeasureInLayout({availableSize.width, height});
     return {availableSize.width, height};
@@ -479,18 +486,7 @@ void StyledInput::Render(msimeui::DeviceResources &dr)
 {
     if (appliedTheme_ != (CurrentPalette().light ? 1 : 0))
         ApplyAppearance();
-    if (disabled_)
-        PushOpacity(dr, 0.45f);
-    if (focused_)
-    {
-        // box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 20%, transparent)
-        FillRounded(dr, Inflate(bounds_, 2.0f), 8.0f, WithAlpha(CurrentPalette().accent, 0.2f));
-        // The ring is outside the box only; restore the card under the translucent fill.
-        FillRounded(dr, bounds_, 6.0f, Over(CurrentPalette().cardBg, CurrentPalette().chromeBg));
-    }
     box_->Render(dr);
-    if (disabled_)
-        PopOpacity(dr);
 }
 
 // ---------------------------------------------------------------------------------

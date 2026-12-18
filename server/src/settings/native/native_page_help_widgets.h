@@ -52,6 +52,10 @@ class CssButton : public msimeui::Visual
         // `:active { transform: translateY(1px) }`.
         bool pressShift = false;
         float disabledOpacity = 0.5f;
+        // <Button size="small">: 26px tall, 8px side padding (medium is 28px, 12px).
+        bool compact = false;
+        // <Button rounded>: fully rounded ends instead of the 4px radius.
+        bool rounded = false;
     };
 
     CssButton(std::wstring text, Style style);

@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Page builders of the Direct2D settings window, one per sidebar entry. They were ported
@@ -130,14 +131,15 @@ using PageFactory = VisualPtr (*)(PageContext &context);
 
 struct PageInfo
 {
-    const char *id;       // data-target of the sidebar item
-    const wchar_t *title; // sidebar label
-    const wchar_t *icon;  // assets/sidebar/<icon>
+    const char *id;        // page id, also what --about / --voice and NavigateTo name
+    const wchar_t *title;  // sidebar label
+    std::string_view icon; // sidebar icon markup (native_settings_icons.h)
+    const wchar_t *group;  // sidebar group heading the page sits under
     PageFactory build;
 };
 
-// Sidebar order, as in partials/sidebar.html except that 输入 now comes before 外观. The
-// first entry is the page the window opens on.
+// Sidebar order and grouping of the design reference (输入 / 个性化 / 工具 / 数据 / 支持 / 其他).
+// The first entry is the page the window opens on.
 const std::vector<PageInfo> &Pages();
 
 VisualPtr BuildAppearancePage(PageContext &context);

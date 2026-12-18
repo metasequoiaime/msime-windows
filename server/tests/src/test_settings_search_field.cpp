@@ -19,6 +19,9 @@ struct SearchFieldScene
     {
         field = std::make_shared<SearchField>();
         field->SetOnChanged([this](const std::wstring &text) { reported.push_back(text); });
+        // The field takes the width it is given and the overlay hands it the whole window, so
+        // without this its end (and the clear button there) would lie past the window's edge.
+        field->SetMargin({0.0f, 0.0f, 40.0f, 0.0f});
         auto root = std::make_shared<msimeui::OverlayPanel>();
         root->AddChildAt(field, 20.0f, 20.0f);
         harness.SetRoot(root);

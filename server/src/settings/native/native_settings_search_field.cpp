@@ -1,5 +1,7 @@
 #include "settings/native/native_settings_search_field.h"
 
+#include "settings/native/native_settings_icons.h"
+
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Window.h"
 
@@ -9,14 +11,16 @@ namespace native_settings
 {
 namespace
 {
-constexpr float kHeight = 32.0f;
+// Reshaped TextField, size small: 28px tall, radius 4px, the 13px search icon 8px in and the text
+// at 27px (icon + 6px gap).
+constexpr float kHeight = 28.0f;
 constexpr float kRadius = 4.0f;
-constexpr float kTextInset = 11.0f;
-constexpr float kGlyphWidth = 32.0f;
-constexpr float kClearSize = 24.0f;
+constexpr float kTextInset = 27.0f;
+constexpr float kGlyphSize = 13.0f;
+constexpr float kGlyphInset = 8.0f;
+constexpr float kClearSize = 20.0f;
 
-// Segoe Fluent Icons code points.
-constexpr wchar_t kGlyphSearch[] = L"\xE721";
+// Segoe Fluent Icons code point.
 constexpr wchar_t kGlyphClear[] = L"\xE894";
 
 void DrawGlyph(msimeui::DeviceResources &dr, const wchar_t *glyph, float size, const RectF &box,
@@ -75,8 +79,9 @@ SearchField::SearchField()
 {
     box_ = std::make_shared<HoverTextBox>(kHeight, L"搜索设置");
     box_->SetChromeVisible(false);
-    box_->SetFontSize(kFontBody);
-    box_->SetPlaceholderFontSize(kFontBody);
+    // 12px/18px, the controls' text size.
+    box_->SetFontSize(12.0f);
+    box_->SetPlaceholderFontSize(12.0f);
     box_->SetOnHoverChanged([this](bool hovered) {
         boxHovered_ = hovered;
         InvalidateVisual();
@@ -147,36 +152,37 @@ SizeF SearchField::Measure(const SizeF &availableSize)
 void SearchField::Arrange(const RectF &finalRect)
 {
     bounds_ = finalRect;
-    const float right = ClearVisible() ? ClearRect().x : GlyphRect().x;
+    const float right = ClearVisible() ? ClearRect().x : bounds_.x + bounds_.width - kGlyphInset;
     box_->ArrangeInLayout({bounds_.x + kTextInset, bounds_.y, std::max(0.0f, right - bounds_.x - kTextInset), kHeight});
 }
 
 void SearchField::Render(msimeui::DeviceResources &dr)
 {
     const Palette &p = CurrentPalette();
-    const FluentColors &c = Fluent(p);
     if (themedLight_ != (p.light ? 1 : 0))
     {
         themedLight_ = p.light ? 1 : 0;
         msimeui::TextBox::Appearance appearance;
         appearance.borderWidth = 0.0f;
         appearance.paddingX = 0.0f;
-        appearance.paddingY = (kHeight - LineHeight(BodyStyle())) * 0.5f;
+        appearance.paddingY = (kHeight - 18.0f) * 0.5f;
         appearance.fontFamily = UiFontFamily();
-        appearance.text = p.text;
-        appearance.placeholder = p.textMuted;
-        appearance.selection = WithAlpha(p.accent, 0.45f);
+        appearance.text = p.fgNeutral;
+        appearance.placeholder = p.fgNeutralFaded;
+        appearance.selection = WithAlpha(p.bgPrimary, 0.3f);
         box_->SetAppearance(appearance);
     }
 
+    // elevation-base fill and a neutral border; focus adds a 1px primary ring inside it.
     const bool focused = box_->IsFocused();
-    const bool hovered = boxHovered_ || selfHovered_;
-    const D2D1_COLOR_F fill = focused ? c.fillFocused : hovered ? c.fillHover : c.fillRest;
-    FillRounded(dr, bounds_, kRadius, fill);
-    StrokeRounded(dr, bounds_, kRadius, c.stroke, CssBorder());
-    // The bottom edge, inside the rounded outline so the corners curve up into it: one hairline
-    // at rest, a two-pixel accent bar while focused.
-    RenderBottomEdge(dr, focused ? p.accent : c.strokeBottom, focused ? CssBorder(2.0f) : CssBorder());
+    FillRounded(dr, bounds_, kRadius, p.bgElevationBase);
+    StrokeRounded(dr, bounds_, kRadius, focused ? p.borderPrimary : p.borderNeutral, CssBorder());
+    if (focused)
+    {
+        const float border = CssBorder();
+        StrokeRounded(dr, Inflate(bounds_, -border), std::max(kRadius - border, 0.0f), WithAlpha(p.borderPrimary, 0.6f),
+                      border);
+    }
 
     box_->Render(dr);
 
@@ -184,14 +190,13 @@ void SearchField::Render(msimeui::DeviceResources &dr)
     {
         const RectF clear = ClearRect();
         if (clearPressed_ && clearHovered_)
-            FillRounded(dr, clear, kRadius, c.subtlePressed);
+            FillRounded(dr, clear, kRadius, p.bgNeutral);
         else if (clearHovered_)
-            FillRounded(dr, clear, kRadius, c.subtleHover);
-        DrawGlyph(dr, kGlyphClear, 10.0f, clear, c.glyph);
+            FillRounded(dr, clear, kRadius, p.bgNeutralFaded);
+        DrawGlyph(dr, kGlyphClear, 9.0f, clear, p.fgNeutralFaded);
     }
-    DrawGlyph(dr, kGlyphSearch, 12.0f, GlyphRect(), c.glyph);
+    DrawIcon(dr, icons::kSearch, GlyphRect(), p.fgNeutralFaded, 0.8f);
 }
-
 void SearchField::Attach(msimeui::Window *window)
 {
     msimeui::Visual::Attach(window);
@@ -217,7 +222,8 @@ msimeui::Visual *SearchField::FindFocusableAt(const PointF &point)
     // the button is only live while the text box is focused.
     if (ClearVisible() && Contains(ClearRect(), point))
         return this;
-    return box_->HitTest(point) ? box_.get() : nullptr;
+    // The search icon and the padding around the text belong to the field too.
+    return box_.get();
 }
 
 msimeui::Visual *SearchField::FindFirstFocusableDescendant()
@@ -296,30 +302,12 @@ bool SearchField::ClearVisible() const
 
 RectF SearchField::GlyphRect() const
 {
-    return {bounds_.x + bounds_.width - kGlyphWidth, bounds_.y, kGlyphWidth, bounds_.height};
+    return {bounds_.x + kGlyphInset, bounds_.y + (bounds_.height - kGlyphSize) * 0.5f, kGlyphSize, kGlyphSize};
 }
 
 RectF SearchField::ClearRect() const
 {
-    const RectF glyph = GlyphRect();
-    return {glyph.x - kClearSize + 4.0f, bounds_.y + (bounds_.height - kClearSize) * 0.5f, kClearSize, kClearSize};
-}
-
-void SearchField::RenderBottomEdge(msimeui::DeviceResources &dr, const D2D1_COLOR_F &color, float thickness)
-{
-    ID2D1RenderTarget *target = dr.GetRenderTarget();
-    ID2D1SolidColorBrush *brush = target ? dr.GetSolidColorBrush(color) : nullptr;
-    if (!brush)
-        return;
-    Microsoft::WRL::ComPtr<ID2D1Factory> factory;
-    target->GetFactory(factory.GetAddressOf());
-    Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry> shape;
-    if (!factory || FAILED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(ToD2D(bounds_), kRadius, kRadius),
-                                                                   shape.GetAddressOf())))
-        return;
-    target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.Get()), nullptr);
-    const float bottom = bounds_.y + bounds_.height;
-    target->FillRectangle(D2D1::RectF(bounds_.x, bottom - thickness, bounds_.x + bounds_.width, bottom), brush);
-    target->PopLayer();
+    const float inset = (bounds_.height - kClearSize) * 0.5f;
+    return {bounds_.x + bounds_.width - inset - kClearSize, bounds_.y + inset, kClearSize, kClearSize};
 }
 } // namespace native_settings

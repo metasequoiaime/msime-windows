@@ -283,6 +283,9 @@ void TextBox::ApplyFont()
     if (editor_ && window_)
     {
         font_.lfHeight = -static_cast<LONG>(std::lround(DipsToPixels(fontSizeDips_, window_->GetDpi())));
+        // The editor converts back to DIPs at this DPI, which is the render target's, not
+        // necessarily the monitor's (Window::SetDpiOverride).
+        editor_->SetRenderDpi(window_->GetDpi());
         editor_->SetLetterSpacing(appearance_.letterSpacing);
         editor_->SetCssLineHeight(appearance_.lineHeight);
         editor_->SetFont(&font_);
@@ -294,6 +297,11 @@ void TextBox::RefreshEditorLayout()
     if (!editor_ || !window_)
     {
         return;
+    }
+    if (editor_->RenderDpi() != window_->GetDpi())
+    {
+        // Moved to a monitor with another DPI: the font's pixel height changes with it.
+        ApplyFont();
     }
     editor_->SetHostRect(ComputeEditorHostRect());
     editor_->SetSingleLine(IsMultiline() ? FALSE : TRUE);

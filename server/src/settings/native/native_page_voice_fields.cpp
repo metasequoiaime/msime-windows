@@ -2,6 +2,7 @@
 
 #include "ai/ai_provider_store.h"
 #include "config/ai_provider.h"
+#include "settings/native/native_settings_icons.h"
 
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Window.h"
@@ -16,17 +17,6 @@ namespace native_settings::voice_fields
 {
 namespace
 {
-// .voice-secret-icon-show / -hide, drawn with the page's stroke settings.
-constexpr char kEyeShowSvg[] =
-    R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" )"
-    R"(stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">)"
-    R"(<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.75"/></svg>)";
-constexpr char kEyeHideSvg[] =
-    R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" )"
-    R"(stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/>)"
-    R"(<path d="M10.6 6.1A9.2 9.2 0 0 1 12 6c6 0 9.5 6 9.5 6a16.7 16.7 0 0 1-2.6 3.2M6.2 6.2C3.8 8 2.5 12 2.5 12s3.5 6 9.5 6a9 9 0 0 0 3-.5"/>)"
-    R"(<path d="M9.8 9.8a3 3 0 0 0 4.4 4.4"/></svg>)";
-
 bool Hit(msimeui::Window *window, const msimeui::Visual &visual, const POINT &point)
 {
     return window && visual.HitTest(window->ClientPixelsToDips(point));
@@ -107,6 +97,10 @@ TextStyle FieldTextStyle(float size, bool medium)
         else
             style.weight = DWRITE_FONT_WEIGHT_MEDIUM;
     }
+    else
+    {
+        style.weight = kWeightRegular;
+    }
     return style;
 }
 
@@ -129,7 +123,7 @@ class InputBox::Reveal : public msimeui::Visual
     }
     SizeF Measure(const SizeF &) override
     {
-        return {32.0f, 32.0f};
+        return {24.0f, 24.0f};
     }
     void Arrange(const RectF &finalRect) override
     {
@@ -137,12 +131,12 @@ class InputBox::Reveal : public msimeui::Visual
     }
     void Render(msimeui::DeviceResources &dr) override
     {
+        // Ghost small icon-only Button: 24px square, a 14px icon, neutral-faded fill on hover.
         const Palette &p = CurrentPalette();
         if (hovered_)
-            FillRounded(dr, bounds_, 5.0f, Mix(p.text, 0.08f));
-        const D2D1_COLOR_F color = hovered_ ? p.text : p.textMuted;
-        const std::string markup = TintSvg(owner_->revealed_ ? kEyeHideSvg : kEyeShowSvg, color);
-        DrawSvg(dr, markup, {bounds_.x + 7.0f, bounds_.y + 7.0f, 18.0f, 18.0f});
+            FillRounded(dr, bounds_, 4.0f, p.bgNeutralFaded);
+        DrawIcon(dr, owner_->revealed_ ? icons::kEyeOff : icons::kEye,
+                 {bounds_.x + 5.0f, bounds_.y + 5.0f, 14.0f, 14.0f}, p.fgNeutral);
     }
     bool OnMouseDown(const POINT &, WPARAM) override
     {
@@ -557,14 +551,14 @@ SizeF InputBox::Measure(const SizeF &availableSize)
 
 RectF InputBox::RevealRect() const
 {
-    return {bounds_.x + bounds_.width - 5.0f - 32.0f, bounds_.y + (bounds_.height - 32.0f) * 0.5f, 32.0f, 32.0f};
+    return {bounds_.x + bounds_.width - 8.0f - 24.0f, bounds_.y + (bounds_.height - 24.0f) * 0.5f, 24.0f, 24.0f};
 }
 
 void InputBox::Arrange(const RectF &finalRect)
 {
     bounds_ = finalRect;
-    // padding-right: 42px leaves room for the eye; the editor ends there.
-    const float reserve = reveal_ ? 42.0f - options_.paddingX : 0.0f;
+    // The end slot (the eye button and its 8px inset) ends the editor 4px before the button.
+    const float reserve = reveal_ ? 8.0f + 24.0f + 4.0f - options_.paddingX : 0.0f;
     box_->ArrangeInLayout({finalRect.x, finalRect.y, std::max(finalRect.width - reserve, 0.0f), finalRect.height});
     if (reveal_)
         reveal_->ArrangeInLayout(RevealRect());
@@ -586,10 +580,11 @@ void InputBox::Render(msimeui::DeviceResources &dr)
     if (!options_.bare)
     {
         const bool focused = box_->IsFocused();
+        FillRounded(dr, bounds_, options_.radius, options_.faded ? p.bgNeutralFaded : p.bgElevationBase);
         if (focused)
-            FillRounded(dr, Inflate(bounds_, 2.0f), options_.radius + 2.0f, Mix(p.accent, 0.2f));
-        FillRounded(dr, bounds_, options_.radius, focused ? p.controlBg : p.surfaceSunken);
-        StrokeRounded(dr, bounds_, options_.radius, focused ? p.accent : p.controlBorder, 1.0f);
+            StrokeRounded(dr, bounds_, options_.radius, p.borderPrimary, 1.0f);
+        else if (!options_.faded)
+            StrokeRounded(dr, bounds_, options_.radius, p.borderNeutral, 1.0f);
     }
     box_->Render(dr);
     if (reveal_)
@@ -634,9 +629,19 @@ msimeui::Visual *InputBox::FindFirstFocusableDescendant()
 // ---------------------------------------------------------------------------------
 // Field / FormGrid
 // ---------------------------------------------------------------------------------
-Field::Field(std::wstring label, VisualPtr control) : Column(7.0f)
+Field::Field(std::wstring label, VisualPtr control, bool captionLabel) : Column(captionLabel ? 6.0f : 7.0f)
 {
-    label_ = std::make_shared<Label>(label, FieldTextStyle(), TextRole::Secondary);
+    // body-2 medium neutral-faded, or (captionLabel) caption-1 medium neutral 6px above the control.
+    TextStyle style = BodyStyle();
+    style.size = kFontBody;
+    style.lineHeight = kLineHeightBody;
+    style.weight = kWeightMedium;
+    if (captionLabel)
+    {
+        style = CaptionStyle();
+        style.weight = kWeightMedium;
+    }
+    label_ = std::make_shared<Label>(label, style, captionLabel ? TextRole::Primary : TextRole::Muted);
     IndexSettingTitle(label_, std::move(label));
     Add(label_);
     Add(std::move(control));
@@ -853,46 +858,45 @@ HCURSOR PlainButton::GetCursor() const
 
 PlainButton::Style CredentialButtonStyle()
 {
+    // Button variant="outline" size="small": 26px tall, 8px padding, 12px medium label.
     PlainButton::Style style;
     style.font = ControlStyle();
-    style.font.size = 12.0f;
-    style.font.lineHeight = 1.4f;
-    style.paddingX = 10.0f;
-    style.paddingY = 4.0f;
-    style.minWidth = 64.0f;
-    style.radius = 5.0f;
-    style.fill = [](const Palette &p) { return p.buttonSecondaryBg; };
-    style.hoverFill = [](const Palette &p) { return p.buttonSecondaryHover; };
-    style.border = [](const Palette &p) { return p.controlBorder; };
-    style.text = [](const Palette &p) { return p.buttonSecondaryText; };
+    style.font.weight = kWeightMedium;
+    style.paddingX = 8.0f;
+    style.paddingY = 0.0f;
+    style.height = 26.0f;
+    style.radius = 4.0f;
+    style.fill = [](const Palette &p) { return p.bgElevationBase; };
+    style.hoverFill = [](const Palette &p) { return Over(p.bgNeutralFaded, p.bgElevationBase); };
+    style.border = [](const Palette &p) { return p.borderNeutral; };
+    style.text = [](const Palette &p) { return p.fgNeutral; };
     return style;
 }
 
 PlainButton::Style ModelFetchButtonStyle()
 {
+    // Button variant="outline" size="medium": 28px tall, 12px padding.
     PlainButton::Style style = CredentialButtonStyle();
-    style.font.lineHeight = 1.0f;
     style.paddingX = 12.0f;
-    style.paddingY = 0.0f;
-    style.minWidth = 0.0f;
-    style.radius = 6.0f;
-    // align-items: stretch in .ai-model-row: as tall as the 40px combobox.
-    style.height = 40.0f;
+    style.height = 28.0f;
     return style;
 }
 
 PlainButton::Style PromptResetButtonStyle()
 {
+    // <Button variant="ghost" color="primary">, medium: 28px tall, 12px padding.
     PlainButton::Style style;
-    style.font = BodyStyle();
-    style.font.size = 13.0f;
+    style.font = ControlStyle();
+    style.font.weight = kWeightMedium;
     style.paddingX = 12.0f;
-    style.paddingY = 8.0f;
-    style.radius = 6.0f;
-    style.hoverFill = [](const Palette &p) { return Mix(p.text, 0.08f); };
-    style.border = [](const Palette &p) { return p.controlBorder; };
-    style.text = [](const Palette &p) { return p.textSecondary; };
-    style.hoverText = [](const Palette &p) { return p.text; };
+    style.paddingY = 0.0f;
+    style.height = 28.0f;
+    style.radius = 4.0f;
+    style.fill = [](const Palette &) -> D2D1_COLOR_F { return D2D1::ColorF(0, 0.0f); };
+    style.hoverFill = [](const Palette &p) { return p.bgPrimaryFaded; };
+    style.border = [](const Palette &) -> D2D1_COLOR_F { return D2D1::ColorF(0, 0.0f); };
+    style.text = [](const Palette &p) { return p.fgPrimary; };
+    style.hoverText = [](const Palette &p) { return p.fgPrimary; };
     return style;
 }
 
@@ -901,11 +905,7 @@ PlainButton::Style PromptResetButtonStyle()
 // ---------------------------------------------------------------------------------
 StatusText::StatusText() : Hideable(nullptr, false)
 {
-    TextStyle style;
-    style.size = 12.0f;
-    style.lineHeight = 1.45f;
-    style.wrap = true;
-    label_ = std::make_shared<Label>(L"", style, TextRole::Muted);
+    label_ = std::make_shared<Label>(L"", CaptionStyle(), TextRole::Muted);
     SetChild(label_);
 }
 
@@ -917,9 +917,9 @@ void StatusText::Set(const std::wstring &text, const std::string &kind)
     kind_ = kind;
     label_->SetText(prefix_ + text_);
     if (kind == "success")
-        label_->SetColor(Hex(0x4CAF72));
+        label_->SetColor(CurrentPalette().fgPositive);
     else if (kind == "error")
-        label_->SetColor(Hex(0xD96767));
+        label_->SetColor(CurrentPalette().fgCritical);
     else
         label_->SetRole(TextRole::Muted);
     SetVisible(!text.empty());
@@ -1034,7 +1034,7 @@ void PlainExpander::SetOnToggled(std::function<void(bool expanded)> handler)
 SizeF PlainExpander::Measure(const SizeF &availableSize)
 {
     const SizeF text = text_.Measure(availableSize.width);
-    return {std::min(text.width + 9.0f + 7.0f, availableSize.width), std::max(text.height, 10.0f)};
+    return {std::min(text.width + 4.0f + 16.0f, availableSize.width), std::max(text.height, 16.0f)};
 }
 
 void PlainExpander::Arrange(const RectF &finalRect)
@@ -1051,8 +1051,19 @@ void PlainExpander::Render(msimeui::DeviceResources &dr)
     const float t = rotation_.Value(now);
     if (rotation_.IsRunning(now) && window_)
         window_->RequestAnimationFrame();
-    const PointF center = {bounds_.x + text.width + 9.0f + 3.5f, bounds_.y + bounds_.height * 0.5f - 1.5f + 3.0f * t};
-    DrawChevron(dr, center, 7.0f, 45.0f + 180.0f * t, p.textMuted, 2.0f);
+    // Plain expander: a 16px Lucide chevron 4px after the title, turning down while open.
+    constexpr float kChevron = 16.0f;
+    const RectF chevron = {bounds_.x + text.width + 4.0f, bounds_.y + (bounds_.height - kChevron) * 0.5f, kChevron,
+                           kChevron};
+    ID2D1RenderTarget *target = dr.GetRenderTarget();
+    D2D1_MATRIX_3X2_F previous;
+    target->GetTransform(&previous);
+    if (t > 0.0f)
+        target->SetTransform(D2D1::Matrix3x2F::Rotation(
+                                 90.0f * t, D2D1::Point2F(chevron.x + kChevron * 0.5f, chevron.y + kChevron * 0.5f)) *
+                             previous);
+    DrawIcon(dr, icons::kChevronRight, chevron, p.fgNeutral);
+    target->SetTransform(previous);
 }
 
 bool PlainExpander::OnMouseDown(const POINT &point, WPARAM)
