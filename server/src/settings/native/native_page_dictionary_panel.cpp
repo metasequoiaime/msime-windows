@@ -806,7 +806,9 @@ RectF DictTableBody::ActionRect(size_t row, bool remove) const
     const float width = remove ? removeWidth : editWidth;
     const float left = bounds_.x + edges[5];
     const float right = bounds_.x + edges[6];
-    float x = left + kCellPadding + (remove ? editWidth + columns_.actionGap : 0.0f);
+    // 幽灵按钮左右各有 8px 内边距：按钮整体左移 8，让「编辑」两字与表头「操作」左对齐。
+    constexpr float kActionPaddingX = 8.0f;
+    float x = left + kCellPadding - kActionPaddingX + (remove ? editWidth + columns_.actionGap : 0.0f);
     // 表窄到操作列被压完时，按钮不能照旧按列起点摆：钳回表内，否则会被画到表外裁掉。
     if (x + width > right)
         x = std::max(left, right - width);

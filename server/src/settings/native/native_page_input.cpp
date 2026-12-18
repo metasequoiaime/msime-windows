@@ -516,12 +516,13 @@ class TestButton : public msimeui::Visual
     std::function<void()> onClick_;
 };
 
-// A label-less `<input type="radio">` in the model rows. Unlike `.radio-option` the page
-// does not restyle it, so it is Chrome's own 13px radio (margin 3px 3px 0 5px) in the
-// page's color scheme.
+// A label-less Reshaped <Radio> in the model rows: the same 14px dot as RadioOption, with no
+// label, centered in the row's action strip.
 class BareRadio : public msimeui::Visual
 {
   public:
+    static constexpr float kDot = 14.0f;
+
     void SetOnSelected(std::function<void()> handler)
     {
         onSelected_ = std::move(handler);
@@ -538,7 +539,7 @@ class BareRadio : public msimeui::Visual
 
     SizeF Measure(const SizeF &) override
     {
-        return {5.0f + 13.0f + 3.0f, 3.0f + 13.0f};
+        return {kDot, kDot};
     }
 
     void Arrange(const RectF &finalRect) override
@@ -548,20 +549,19 @@ class BareRadio : public msimeui::Visual
 
     void Render(msimeui::DeviceResources &dr) override
     {
-        const bool light = CurrentPalette().light;
-        // Chrome's form-control palette: accent #0075ff (light) / #99c8ff (dark).
-        const D2D1_COLOR_F accent = light ? Hex(0x0075FF) : Hex(0x99C8FF);
-        const D2D1_COLOR_F ring = light ? Hex(0x767676) : Hex(0x858585);
-        const D2D1_COLOR_F fill = light ? Hex(0xFFFFFF) : Hex(0x3B3B3B);
-        if (disabled_)
-            PushOpacity(dr, 0.5f);
-        const RectF box = {bounds_.x + 5.0f, bounds_.y + (bounds_.height - 16.0f) * 0.5f + 3.0f, 13.0f, 13.0f};
-        FillRounded(dr, box, 6.5f, checked_ ? Over(WithAlpha(fill, 1.0f), CurrentPalette().chromeBg) : fill);
-        StrokeRounded(dr, box, 6.5f, checked_ ? accent : ring, checked_ ? 1.5f : 1.0f);
+        const Palette &p = CurrentPalette();
+        const bool disabled = disabled_ || InDisabledSubtree();
+        const RectF dot = {bounds_.x, bounds_.y + (bounds_.height - kDot) * 0.5f, kDot, kDot};
         if (checked_)
-            FillRounded(dr, {box.x + 3.5f, box.y + 3.5f, 6.0f, 6.0f}, 3.0f, accent);
-        if (disabled_)
-            PopOpacity(dr);
+        {
+            FillRounded(dr, dot, kDot * 0.5f, D2D1::ColorF(1.0f, 1.0f, 1.0f));
+            StrokeRounded(dr, dot, kDot * 0.5f, disabled ? p.bgDisabled : p.bgPrimary, CssBorder(4.0f));
+        }
+        else
+        {
+            FillRounded(dr, dot, kDot * 0.5f, disabled ? p.bgDisabledFaded : p.bgElevationBase);
+            StrokeRounded(dr, dot, kDot * 0.5f, disabled ? p.borderDisabled : p.borderNeutral, CssBorder());
+        }
     }
     bool OnMouseDown(const POINT &point, WPARAM) override
     {

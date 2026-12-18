@@ -1859,12 +1859,12 @@ constexpr float kSelectPaddingRight = 8.0f;
 constexpr float kSelectArrow = 12.0f;
 constexpr float kSelectArrowGap = 8.0f;
 
-// Its menu: 4px inset, rows of 12px/18px text with 3px 5px padding, radius 4px, no gap.
+// Its menu: 4px inset, rows of 12px/18px text with 3px 5px padding, radius 4px, 1px apart.
 float MenuItemHeight(bool compact)
 {
     return compact ? 28.0f : 18.0f + 6.0f;
 }
-constexpr float kMenuItemGap = 0.0f;
+constexpr float kMenuItemGap = 1.0f;
 constexpr float kMenuInset = 4.0f;
 constexpr float kMenuItemPaddingX = 5.0f;
 constexpr size_t kCompactRows = 6;
@@ -2534,9 +2534,9 @@ void Dropdown::Render(msimeui::DeviceResources &dr)
     }
     const Palette &p = CurrentPalette();
     const bool disabled = disabled_ || InDisabledSubtree();
-    // elevation-base fill, neutral border (primary while open), radius 4px; disabled greys out.
+    // elevation-base fill, neutral border (also while open), radius 4px; disabled greys out.
     const D2D1_COLOR_F fill = disabled ? p.bgDisabledFaded : p.bgElevationBase;
-    const D2D1_COLOR_F border = disabled ? p.borderDisabled : (open_ ? p.borderPrimary : p.borderNeutral);
+    const D2D1_COLOR_F border = disabled ? p.borderDisabled : p.borderNeutral;
     FillRounded(dr, bounds_, kSelectRadius, fill);
     StrokeRounded(dr, bounds_, kSelectRadius, border, CssBorder());
 
@@ -2684,16 +2684,15 @@ void Dropdown::Open()
                              {p.menuShadow[1].sigma, p.menuShadow[1].alpha, 0.0f, p.menuShadow[1].offsetY}});
     menu_->Prepare();
 
-    // `.dropdown-menu { right: 0; top: calc(100% + 2px) }`: right-aligned to the toggle,
-    // shrink-to-fit with min-width 100px, or exactly as wide as the toggle.
-    float width = settings_.matchToggleWidth ? bounds_.width : std::max(menu_->PreferredWidth(), 100.0f);
+    // Reshaped Select 的浮层：与触发框同宽、左对齐，选项更长时向右撑开；触发框下方 6px。
+    float width = settings_.matchToggleWidth ? bounds_.width : std::max(menu_->PreferredWidth(), bounds_.width);
     if (settings_.menuMinWidth > 0.0f)
         width = std::max(width, settings_.menuMinWidth);
     if (settings_.menuMaxWidth > 0.0f)
         width = std::min(width, settings_.menuMaxWidth);
     popup_->SetWidth(width);
     popup_->SetAnchorRect(bounds_);
-    popup_->SetOffset(settings_.menuAlignLeft ? 0.0f : bounds_.width - width, 4.0f);
+    popup_->SetOffset(settings_.menuAlignLeft || width >= bounds_.width ? 0.0f : bounds_.width - width, 6.0f);
     scene->AddPopup(popup_, [this]() {
         open_ = false;
         TurnChevron(false);
