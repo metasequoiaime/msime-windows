@@ -576,7 +576,6 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"toggle_character_set_ctrl_shift_f", GetConfiguredCharacterSetShortcutEnabled()},
             {"commit_pinyin_shift_enter", GetConfiguredPinyinCommitShortcutEnabled()},
             {"input_state_shortcuts", BuildInputStateShortcutMetadata()},
-            {"trilingual_cycle", GetConfiguredTrilingualCycleEnabled()},
             {"language_switch_target",
              std::string(FanyImeTrilingualInput::TargetConfigName(GetConfiguredLanguageSwitchTarget()))}}},
           {"frequency_adjustment",
@@ -1194,8 +1193,6 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCharacterSetShortcutEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.commit_pinyin_shift_enter")
         return SetConfiguredPinyinCommitShortcutEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "keybindings.trilingual_cycle")
-        return SetConfiguredTrilingualCycleEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.language_switch_target")
         return SetConfiguredLanguageSwitchTarget(
             FanyImeTrilingualInput::TargetFromConfigName(json::value_to<std::string>(data.at("value"))));

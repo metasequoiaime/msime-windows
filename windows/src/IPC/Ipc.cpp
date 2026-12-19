@@ -1143,12 +1143,6 @@ bool SupportsCaretStateIndicator()
            (negotiatedServerCapabilities & FanyImeProtocol::CaretStateIndicator) != 0;
 }
 
-bool SupportsTrilingualCycle()
-{
-    return hPipe && hPipe != INVALID_HANDLE_VALUE &&
-           (negotiatedServerCapabilities & FanyImeProtocol::TrilingualCycle) != 0;
-}
-
 bool SupportsLanguageSwitchTarget()
 {
     return hPipe && hPipe != INVALID_HANDLE_VALUE &&
@@ -1161,8 +1155,7 @@ FanyImeTrilingualInput::Target GetEffectiveLanguageSwitchTarget()
     {
         return Global::LanguageSwitchTarget.load(std::memory_order_relaxed);
     }
-    return Global::TrilingualCycleEnabled.load(std::memory_order_relaxed) ? FanyImeTrilingualInput::Target::Cycle
-                                                                          : FanyImeTrilingualInput::Target::Follow;
+    return FanyImeTrilingualInput::Target::Follow;
 }
 
 bool SupportsInputStateShortcuts()

@@ -324,7 +324,7 @@ void ExitCandidateSubPage();
 bool EnterDateTimeCandidatePage(const std::string &keyword);
 // 日期页上置顶、固定位置之后按新顺序重查，页码和高亮位留在原处。
 void RebuildDateTimeCandidatePage();
-// 工具栏语言按钮：开了中日英循环时和循环热键走同一步，否则仍是中英二态切换。
+// 工具栏语言按钮：和语言切换热键走同一套配置目标。
 void HandleToolbarLanguageToggle(bool from_ime_enabled);
 
 // event_listener.cpp

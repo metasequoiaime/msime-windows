@@ -14,16 +14,12 @@ enum class Mode
 };
 
 // The configured destination policy for the language-switch hotkeys.
-// Follow keeps the old two-way native-language/English behavior; the three
-// pairs always stay inside the named languages; Cycle is the old trilingual
-// Chinese → Japanese → English loop.
+// Follow switches between the configured default language and English;
+// ChineseJapanese switches directly between Chinese and Japanese.
 enum class Target : std::uint8_t
 {
     Follow = 0,
-    ChineseEnglish = 1,
-    ChineseJapanese = 2,
-    JapaneseEnglish = 3,
-    Cycle = 4
+    ChineseJapanese = 1
 };
 
 inline constexpr const char *TargetConfigName(Target target)
@@ -32,32 +28,20 @@ inline constexpr const char *TargetConfigName(Target target)
     {
     case Target::Follow:
         return "follow";
-    case Target::ChineseEnglish:
-        return "chinese_english";
     case Target::ChineseJapanese:
         return "chinese_japanese";
-    case Target::JapaneseEnglish:
-        return "japanese_english";
-    case Target::Cycle:
-        return "cycle";
     }
     return "follow";
 }
 
 inline constexpr Target TargetFromConfigName(std::string_view name)
 {
-    if (name == "chinese_english")
-        return Target::ChineseEnglish;
     if (name == "chinese_japanese")
         return Target::ChineseJapanese;
-    if (name == "japanese_english")
-        return Target::JapaneseEnglish;
-    if (name == "cycle")
-        return Target::Cycle;
     return Target::Follow;
 }
 
-// Wire payload of LanguageSwitchTargetChanged: one wide character '0'..'4'
+// Wire payload of LanguageSwitchTargetChanged: one wide character '0'..'1'
 // matching Target's numeric order.
 inline constexpr wchar_t EncodeTargetPayload(Target target)
 {
@@ -66,7 +50,7 @@ inline constexpr wchar_t EncodeTargetPayload(Target target)
 
 inline constexpr bool DecodeTargetPayload(wchar_t payload, Target &target)
 {
-    if (payload < L'0' || payload > L'4')
+    if (payload < L'0' || payload > L'1')
     {
         return false;
     }
@@ -74,39 +58,28 @@ inline constexpr bool DecodeTargetPayload(wchar_t payload, Target &target)
     return true;
 }
 
-constexpr Mode Next(bool ime_enabled, bool japanese)
-{
-    return !ime_enabled ? Mode::Chinese : japanese ? Mode::English : Mode::Japanese;
-}
-
 // Destination for a language-switch hotkey under the configured target.
-// A fixed pair enters its first-named language when the current mode is outside
-// the pair, then alternates strictly inside the pair.
+// ChineseJapanese enters Chinese when the current mode is outside the pair and
+// alternates strictly between the two languages. Follow returns to the
+// configured default language while closed and goes to English while open.
 constexpr Mode DestinationForTarget(bool ime_enabled, bool japanese, Target target, bool configured_japanese)
 {
-    switch (target)
+    if (target == Target::ChineseJapanese)
     {
-    case Target::ChineseEnglish:
-        return (ime_enabled && !japanese) ? Mode::English : Mode::Chinese;
-    case Target::ChineseJapanese:
         return (ime_enabled && !japanese) ? Mode::Japanese : Mode::Chinese;
-    case Target::JapaneseEnglish:
-        return (ime_enabled && japanese) ? Mode::English : Mode::Japanese;
-    case Target::Cycle:
-        return Next(ime_enabled, japanese);
-    case Target::Follow:
-    default:
-        return ime_enabled ? Mode::English : configured_japanese ? Mode::Japanese : Mode::Chinese;
     }
+    return ime_enabled ? Mode::English : configured_japanese ? Mode::Japanese : Mode::Chinese;
 }
 
-// OR'd into modifiers_down of the Main-pipe KeyEvent that requests a cycle.
+// OR'd into modifiers_down of the Main-pipe KeyEvent that requests an explicit
+// language-switch destination.
 // Only a client that negotiated FanyImeProtocol::TrilingualCycle sets them, and
 // only on the VK_SHIFT it normalizes from an already matched language hotkey.
 // The binary language toggle still sends a plain VK_SHIFT, so the Server never
-// infers a cycle from the key alone. The two state bits carry the client's own
-// OPENCLOSE and native language: with ime_mode_scope=app every host has its own
-// state, and the Server must cycle from the requester's state, not its global one.
+// infers a destination request from the key alone. The two state bits carry the
+// client's own OPENCLOSE and native language: with ime_mode_scope=app every
+// host has its own state, and the Server must switch from the requester's
+// state, not its global one.
 // The Server strips these bits before any key-modifier policy runs.
 constexpr std::uint32_t CycleRequestFlag = 0x10000000u;
 constexpr std::uint32_t CycleFromImeOpenFlag = 0x08000000u;
@@ -131,18 +104,6 @@ constexpr bool CycleRequestImeEnabled(std::uint32_t modifiers)
 constexpr bool CycleRequestJapanese(std::uint32_t modifiers)
 {
     return (modifiers & CycleFromJapaneseFlag) != 0;
-}
-
-// Destination the Server answers for a cycle request. When the switch was turned
-// off after the client queued the request, the request still gets its reply, but
-// as the ordinary binary toggle: English, or back to the configured language.
-constexpr Mode Destination(bool ime_enabled, bool japanese, bool cycle_enabled, bool configured_japanese)
-{
-    if (cycle_enabled)
-    {
-        return Next(ime_enabled, japanese);
-    }
-    return DestinationForTarget(ime_enabled, japanese, Target::Follow, configured_japanese);
 }
 
 inline std::wstring BuildPayload(Mode mode, std::wstring_view text)

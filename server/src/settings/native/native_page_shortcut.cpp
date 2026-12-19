@@ -1009,6 +1009,12 @@ bool ParseMetadata(const Json &value, ShortcutMetadata &out)
     }
     return true;
 }
+
+std::wstring LanguageSwitchFollowLabel(const SettingsModel &model)
+{
+    return model.GetString("input.mode", "chinese") == "japanese" ? L"跟随默认语言（日文 ↔ 英语）"
+                                                                  : L"跟随默认语言（中文 ↔ 英语）";
+}
 } // namespace
 
 VisualPtr BuildShortcutPage(PageContext &context)
@@ -1046,12 +1052,20 @@ VisualPtr BuildShortcutPage(PageContext &context)
         column->Add(Options({BindCheck(context, L"Shift", "keybindings.switch_language_shift"),
                              BindCheck(context, L"Ctrl", "keybindings.switch_language_ctrl"),
                              BindCheck(context, L"Ctrl + Alt + Space", "keybindings.switch_language_ctrl_alt_space")}));
+        const std::wstring followLabel = LanguageSwitchFollowLabel(*model);
         auto target = BindDropdown(context, "keybindings.language_switch_target",
-                                   Options({{"follow", L"跟随当前语言（中/日 ↔ 英文）"},
-                                            {"chinese_english", L"中文 ↔ 英文"},
-                                            {"chinese_japanese", L"中文 ↔ 日文"},
-                                            {"japanese_english", L"日文 ↔ 英文"},
-                                            {"cycle", L"中文 → 日文 → 英文循环"}}));
+                                   Options({{"follow", followLabel.c_str()}, {"chinese_japanese", L"中文 ↔ 日文"}}));
+        context.OnConfig([weak = std::weak_ptr<Dropdown>(target), model]() {
+            auto control = weak.lock();
+            if (!control)
+                return;
+            const std::wstring label = LanguageSwitchFollowLabel(*model);
+            auto options = control->GetOptions();
+            if (options.empty() || options.front().label == label)
+                return;
+            options.front().label = label;
+            control->SetOptions(std::move(options));
+        });
         column->Add(Options({RuledRow(RowLabel(L"切换目标"), target, false, false)}));
         auto guide = std::make_shared<TopRule>(std::make_shared<SystemGuide>());
         guide->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});

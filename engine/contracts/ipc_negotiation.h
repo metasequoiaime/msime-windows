@@ -61,10 +61,10 @@ constexpr std::uint32_t LongCommitText = 1u << 20;
 // conversion. Without it the Server keeps sending Normal.
 constexpr std::uint32_t VerbatimCandidate = 1u << 21;
 // Optional: a language-switch request may use the configured two-language
-// target (chinese_english, chinese_japanese, japanese_english) instead of the
-// legacy binary/trilingual behavior. Without it the Server keeps the
-// TrilingualCycle/binary destination it used before. Bit 22 is held by another
-// in-flight capability; capability bits need not be contiguous.
+// target (follow default-language/English, or chinese_japanese) instead of the
+// legacy binary behavior. Without it the Server keeps the old default toggle.
+// Bit 22 is held by another in-flight capability; capability bits need not be
+// contiguous.
 constexpr std::uint32_t LanguageSwitchTarget = 1u << 23;
 constexpr bool IsJapaneseModeShortcut(std::uint32_t key, std::uint32_t modifiers)
 {

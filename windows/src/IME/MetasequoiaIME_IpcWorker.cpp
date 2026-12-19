@@ -807,10 +807,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         {
             Global::ZhuyinCandidateListOpen.store(buf.data[0] == L'1', std::memory_order_relaxed);
         }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged)
-        {
-            Global::TrilingualCycleEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LanguageSwitchTargetChanged)
         {
             FanyImeTrilingualInput::Target target = FanyImeTrilingualInput::Target::Follow;

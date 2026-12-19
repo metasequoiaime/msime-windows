@@ -593,8 +593,8 @@ constexpr std::uint32_t ChineseAsciiSpacingChanged = 50;
 // keys as punctuation, separator and language toggle.
 constexpr std::uint32_t CandidateSelectKeysChanged = 51;
 // Which destination the language-switch hotkeys use. Payload is one character
-// '0'..'4' in FanyImeTrilingualInput::Target order: follow, chinese_english,
-// chinese_japanese, japanese_english, cycle. Sent only to clients that
+// '0'..'1' in FanyImeTrilingualInput::Target order: follow, chinese_japanese.
+// Sent only to clients that
 // negotiated FanyImeProtocol::LanguageSwitchTarget; the Server is the single
 // reader of config.toml so AppContainer hosts still receive the target.
 constexpr std::uint32_t LanguageSwitchTargetChanged = 52;

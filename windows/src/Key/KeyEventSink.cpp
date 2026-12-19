@@ -339,9 +339,9 @@ bool IsCharacterSetInputModeToggle(UINT code, UINT modifiers)
            FanyUtils::ReadConfiguredSwitchLanguageHotkeys().character_set_ctrl_shift_f;
 }
 
-bool IsTrilingualCycleEnabled()
+bool UsesLanguageSwitchTargetRequest()
 {
-    return SupportsTrilingualCycle() && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 &&
+    return SupportsLanguageSwitchTarget() && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 &&
            (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 &&
            GetEffectiveLanguageSwitchTarget() != FanyImeTrilingualInput::Target::Follow;
 }
@@ -1430,7 +1430,7 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             return KeyDownDispatchResult::Complete;
         }
         if (KeystrokeState.Function == FUNCTION_CYCLE_INPUT_MODE &&
-            !(code == 'R' ? SupportsJapaneseModeShortcut() : SupportsTrilingualCycle()))
+            !(code == 'R' ? SupportsJapaneseModeShortcut() : SupportsLanguageSwitchTarget()))
         {
             // A reconnect may replace the peer after the language hotkey was queued.
             // Keep it eaten, but never send a cycle to an unnegotiated Server.

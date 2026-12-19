@@ -2090,8 +2090,9 @@ bool SendTrilingualCycleState(uint64_t client_id, uint64_t activation_epoch)
     bool sent = false;
     if (ClientNegotiatedTrilingualCycle(client_id))
     {
-        sent |= send(Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged,
-                     GetConfiguredTrilingualCycleEnabled() ? L"1" : L"0");
+        // The trilingual cycle feature is gone; legacy clients stay on their
+        // binary default-language/English toggle.
+        sent |= send(Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged, L"0");
     }
     if (ClientNegotiatedLanguageSwitchTarget(client_id))
     {

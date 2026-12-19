@@ -126,10 +126,9 @@ enum class ActiveInputMode
     Japanese
 };
 // The key thread reads the language without the config lock. These mirror
-// g_input_mode and [keybindings] trilingual_cycle for those lock-free reads.
+// g_input_mode and [keybindings] language_switch_target for those lock-free reads.
 extern std::atomic<bool> g_configured_input_mode_japanese;
 extern std::atomic<ActiveInputMode> g_active_input_mode;
-extern std::atomic<bool> g_trilingual_cycle_enabled;
 extern std::atomic<FanyImeTrilingualInput::Target> g_language_switch_target;
 extern std::atomic_bool g_japanese_kana_layout;
 extern std::atomic<bool> g_japanese_edit_by_kana;

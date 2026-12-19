@@ -75,10 +75,9 @@ bool UsesDirectHelpcodeEndTrigger();
 // 结果要靠它的回复落地），且不是 UILess 宿主。
 bool UsesPagingHelpcodeTrigger();
 bool SupportsCaretStateIndicator();
-bool SupportsTrilingualCycle();
 bool SupportsLanguageSwitchTarget();
 // Configured pair for the language-switch hotkeys. New Servers announce
-// LanguageSwitchTarget; without it the legacy TrilingualCycle/binary setting wins.
+// LanguageSwitchTarget; without it the default-language/English toggle wins.
 FanyImeTrilingualInput::Target GetEffectiveLanguageSwitchTarget();
 bool SupportsInputStateShortcuts();
 // The Server negotiated FanyImeProtocol::FocusFieldAttestation.
@@ -377,8 +376,6 @@ inline std::atomic<unsigned> CandidateSelectKeys{0};
 inline std::atomic_bool JapaneseInputModeEnabled{false};
 inline std::atomic_bool ZhuyinSchemeEnabled{false};
 inline std::atomic_bool ZhuyinCandidateListOpen{false};
-// Enabled only after a supporting Server sends the persisted setting.
-inline std::atomic_bool TrilingualCycleEnabled{false};
 // Destination policy for language-switch hotkeys, received from the Server
 // (LanguageSwitchTargetChanged). TSF never reads this target from config.toml.
 inline std::atomic<FanyImeTrilingualInput::Target> LanguageSwitchTarget{FanyImeTrilingualInput::Target::Follow};

@@ -99,9 +99,9 @@ bool SetConfiguredJapaneseShortcutEnabled(bool enabled)
 {
     if (!WriteConfiguredValue("keybindings", "toggle_japanese_ctrl_shift_r", enabled ? "true" : "false"))
         return false;
-    // Without the shortcut or the cycle nothing can switch back, so drop the runtime language.
+    // Without the shortcut or a Chinese-Japanese target nothing can switch back, so drop the runtime language.
     if (g_japanese_shortcut_enabled.exchange(enabled) && !enabled &&
-        !g_trilingual_cycle_enabled.load(std::memory_order_relaxed))
+        GetConfiguredLanguageSwitchTarget() == FanyImeTrilingualInput::Target::Follow)
     {
         g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
         RefreshEffectiveTsfPreeditStyle();
@@ -1367,25 +1367,11 @@ bool SetConfiguredInputMode(const std::string &mode)
     }
     g_input_mode = mode;
     g_configured_input_mode_japanese.store(mode == "japanese", std::memory_order_relaxed);
-    // Choosing a language in settings is where the next cycle starts from;
-    // the cycle switch itself is independent of it.
+    // Choosing a language in settings is where the next language switch starts
+    // from; the target setting itself is independent of it.
     g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
     RefreshEffectiveTsfPreeditStyle();
     NotifyImeServerInputSchemeChanged();
-    return true;
-}
-
-bool GetConfiguredTrilingualCycleEnabled()
-{
-    return g_trilingual_cycle_enabled.load(std::memory_order_relaxed);
-}
-
-bool SetConfiguredTrilingualCycleEnabled(bool enabled)
-{
-    if (enabled)
-        return SetConfiguredLanguageSwitchTarget(FanyImeTrilingualInput::Target::Cycle);
-    if (GetConfiguredLanguageSwitchTarget() == FanyImeTrilingualInput::Target::Cycle)
-        return SetConfiguredLanguageSwitchTarget(FanyImeTrilingualInput::Target::Follow);
     return true;
 }
 
@@ -1401,12 +1387,6 @@ bool SetConfiguredLanguageSwitchTarget(FanyImeTrilingualInput::Target target)
     {
         return false;
     }
-    if (!WriteConfiguredValue("keybindings", "trilingual_cycle",
-                              target == FanyImeTrilingualInput::Target::Cycle ? "true" : "false"))
-    {
-        return false;
-    }
-    g_trilingual_cycle_enabled.store(target == FanyImeTrilingualInput::Target::Cycle, std::memory_order_relaxed);
     if (g_language_switch_target.exchange(target, std::memory_order_relaxed) != target)
     {
         g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
@@ -1432,11 +1412,11 @@ const std::string &GetActiveInputMode()
     }
 }
 
-bool SetActiveInputMode(const std::string &mode, bool direct_shortcut, bool language_target_shortcut)
+bool SetActiveInputMode(const std::string &mode, bool direct_shortcut)
 {
-    const bool native_switch_allowed = direct_shortcut
-                                           ? GetConfiguredJapaneseShortcutEnabled()
-                                           : (GetConfiguredTrilingualCycleEnabled() || language_target_shortcut);
+    const bool native_switch_allowed =
+        direct_shortcut ? GetConfiguredJapaneseShortcutEnabled()
+                        : GetConfiguredLanguageSwitchTarget() != FanyImeTrilingualInput::Target::Follow;
     if (!native_switch_allowed || (mode != "chinese" && mode != "japanese"))
     {
         return false;

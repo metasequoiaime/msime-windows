@@ -334,9 +334,7 @@ HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext 
     const auto target = GetEffectiveLanguageSwitchTarget();
     const auto expectedDestination =
         code == 'R' ? (japanese ? FanyImeTrilingualInput::Mode::Chinese : FanyImeTrilingualInput::Mode::Japanese)
-        : target == FanyImeTrilingualInput::Target::Follow
-            ? FanyImeTrilingualInput::Next(imeOpen, japanese)
-            : FanyImeTrilingualInput::DestinationForTarget(imeOpen, japanese, target, false);
+                    : FanyImeTrilingualInput::DestinationForTarget(imeOpen, japanese, target, false);
     // Keep KEYBOARD_OPENCLOSE unchanged while writing and ending composition.
     // Closing it before the commit can make Win32 EDIT/CUAS commit twice.
     if (!commitText.empty())

@@ -396,12 +396,13 @@ bool CMetasequoiaIME::_QueueInputHotkey(_In_ ITfContext *pContext, REFGUID hotke
     if (_pCompositionProcessorEngine != nullptr &&
         _pCompositionProcessorEngine->GetPreservedKeyAction(hotkeyGuid) ==
             CCompositionProcessorEngine::PreservedKeyAction::ToggleImeMode &&
-        !_serverUnavailableFallbackActive && IsTrilingualCycleEnabled())
+        !_serverUnavailableFallbackActive && UsesLanguageSwitchTargetRequest())
     {
         // Keep the existing configured language-hotkey detection (bare Shift
-        // by default), but replace its binary toggle with the Server-owned
-        // cycle. As in OnPreservedKey, a matched language action is sent as
-        // VK_SHIFT; raw modifier key-downs never enter this path.
+        // by default), but let the Server decide the configured language-pair
+        // destination instead of the binary toggle. As in OnPreservedKey, a
+        // matched language action is sent as VK_SHIFT; raw modifier key-downs
+        // never enter this path.
         _KEYSTROKE_STATE cycleState = {};
         cycleState.Category = CATEGORY_COMPOSING;
         cycleState.Function = FUNCTION_CYCLE_INPUT_MODE;
@@ -463,7 +464,7 @@ bool CMetasequoiaIME::_TryQueueCandidateSlotRelease(_In_ ITfContext *pContext, W
         return false;
     }
 
-    // 预先定好的选词键，派发时不再分类（同三语循环的 VK_SHIFT）：_DispatchKeyDown 见到二三候选键码就打上
+    // 预先定好的选词键，派发时不再分类（同目标语言切换的 VK_SHIFT）：_DispatchKeyDown 见到二三候选键码就打上
     // FanyImePipeFlags::CandidateSlotSelect。
     _KEYSTROKE_STATE slotState = {};
     slotState.Category = CATEGORY_CANDIDATE;

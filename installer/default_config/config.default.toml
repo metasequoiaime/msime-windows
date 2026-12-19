@@ -580,11 +580,9 @@ toggle_character_set_ctrl_shift_f = true
 toggle_japanese_ctrl_shift_r = false
 # 双拼方案下 Shift + Enter 提交转换后的全拼；关闭后 Shift + Enter 按 Enter 处理（提交原始输入）
 commit_pinyin_shift_enter = true
-# 切换输入语言快捷键的目标：follow=当前语言↔英文，chinese_english=中文↔英文，
-# chinese_japanese=中文↔日文，japanese_english=日文↔英文，cycle=中文→日文→英文循环
+# 切换输入语言快捷键的目标：follow=默认语言↔英文（默认语言跟随输入页的输入模式），
+# chinese_japanese=中文↔日文
 language_switch_target = "follow"
-# 旧版循环切换开关，仅在上面的目标为 follow 时作为兼容迁移生效；新设置会同步维护这里
-trilingual_cycle = false
 
 #
 # Dictionary

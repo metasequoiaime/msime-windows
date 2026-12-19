@@ -308,7 +308,7 @@ TEST_CASE(date_time_mode_worker_payload_follows_the_switch_and_the_scheme)
     REQUIRE(FormatDateTimeModeWorkerPayload() == L"1");
     REQUIRE(SetConfiguredInputScheme("wubi"));
     REQUIRE(FormatDateTimeModeWorkerPayload() == L"1");
-    REQUIRE(SetConfiguredTrilingualCycleEnabled(true));
+    REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeTrilingualInput::Target::ChineseJapanese));
     REQUIRE(SetActiveInputMode("japanese"));
     REQUIRE(FormatDateTimeModeWorkerPayload() == L"0");
     REQUIRE(SetActiveInputMode("chinese"));
@@ -348,7 +348,7 @@ TEST_CASE(date_time_input_key_is_off_for_leading_slash_in_japanese_mode)
     ScopedConfigDirectory config_directory;
     REQUIRE(SetConfiguredInputScheme("wubi"));
     REQUIRE(SetConfiguredDateTimeModeEnabled(true));
-    REQUIRE(SetConfiguredTrilingualCycleEnabled(true));
+    REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeTrilingualInput::Target::ChineseJapanese));
     REQUIRE(SetActiveInputMode("japanese"));
     REQUIRE(!IsDateTimeInputCharAt("T", 1, L'/'));
     REQUIRE(!IsDateTimeInputCharAt("T", 1, L':'));
