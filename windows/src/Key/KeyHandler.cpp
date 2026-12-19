@@ -319,12 +319,12 @@ HRESULT CMetasequoiaIME::_HandleInsertText(TfEditCookie ec, _In_ ITfContext *pCo
     return _HandleCompleteCommitFirst(ec, pContext, requireConfirmedWrite);
 }
 
-HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext *pContext, UINT code,
-                                               const std::wstring &payload)
+HRESULT CMetasequoiaIME::_HandleLanguageSwitchMode(TfEditCookie ec, _In_ ITfContext *pContext, UINT code,
+                                                   const std::wstring &payload)
 {
-    FanyImeTrilingualInput::Mode destination;
+    FanyImeMultilingualInput::Mode destination;
     std::wstring commitText;
-    if (!_pCompositionProcessorEngine || !FanyImeTrilingualInput::ParsePayload(payload, destination, commitText))
+    if (!_pCompositionProcessorEngine || !FanyImeMultilingualInput::ParsePayload(payload, destination, commitText))
     {
         return E_INVALIDARG;
     }
@@ -333,8 +333,8 @@ HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext 
     const bool japanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     const auto target = GetEffectiveLanguageSwitchTarget();
     const auto expectedDestination =
-        code == 'R' ? (japanese ? FanyImeTrilingualInput::Mode::Chinese : FanyImeTrilingualInput::Mode::Japanese)
-                    : FanyImeTrilingualInput::DestinationForTarget(imeOpen, japanese, target, false);
+        code == 'R' ? (japanese ? FanyImeMultilingualInput::Mode::Chinese : FanyImeMultilingualInput::Mode::Japanese)
+                    : FanyImeMultilingualInput::DestinationForTarget(imeOpen, japanese, target, false);
     // Keep KEYBOARD_OPENCLOSE unchanged while writing and ending composition.
     // Closing it before the commit can make Win32 EDIT/CUAS commit twice.
     if (!commitText.empty())
@@ -356,23 +356,23 @@ HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext 
     {
         return result;
     }
-    result = _pCompositionProcessorEngine->SetIMEModeForLanguageCycle(
-        _GetThreadMgr(), _GetClientId(), destination != FanyImeTrilingualInput::Mode::English);
+    result = _pCompositionProcessorEngine->SetIMEModeForLanguageSwitch(
+        _GetThreadMgr(), _GetClientId(), destination != FanyImeMultilingualInput::Mode::English);
     if (result != S_OK)
     {
         return result;
     }
-    if (destination != FanyImeTrilingualInput::Mode::English)
+    if (destination != FanyImeMultilingualInput::Mode::English)
     {
-        Global::JapaneseInputModeEnabled.store(destination == FanyImeTrilingualInput::Mode::Japanese,
+        Global::JapaneseInputModeEnabled.store(destination == FanyImeMultilingualInput::Mode::Japanese,
                                                std::memory_order_relaxed);
     }
     _ClearPairedPunctuationStack();
     // CN <-> JP leaves OPENCLOSE alone, so no compartment callback announces
-    // it. Badge every cycle like the binary toggle does; the Server already
+    // it. Badge every switch like the binary toggle does; the Server already
     // switched its language and picks the Japanese/Chinese label itself.
     _pCompositionProcessorEngine->SendCaretStateSwitchEvent(FanyImePipeEventType::IMESwitch,
-                                                            destination != FanyImeTrilingualInput::Mode::English);
+                                                            destination != FanyImeMultilingualInput::Mode::English);
     if (_msgWndHandle && IsWindow(_msgWndHandle))
     {
         PostMessage(_msgWndHandle, WM_RefreshLanguageBarTheme, 0, 0);
@@ -380,7 +380,7 @@ HRESULT CMetasequoiaIME::_HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext 
     }
     // The Server answers as the binary toggle when the switch was turned off
     // while this request was queued. Both sides now agree on the destination,
-    // but the keys queued behind it were classified for the cycle's: drop them
+    // but the keys queued behind it were classified for the switch's: drop them
     // without reconnecting.
     return destination == expectedDestination ? S_OK : FANY_S_PROJECTION_INVALIDATED;
 }

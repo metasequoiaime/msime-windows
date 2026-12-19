@@ -343,7 +343,7 @@ bool UsesLanguageSwitchTargetRequest()
 {
     return SupportsLanguageSwitchTarget() && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 &&
            (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 &&
-           GetEffectiveLanguageSwitchTarget() != FanyImeTrilingualInput::Target::Follow;
+           GetEffectiveLanguageSwitchTarget() != FanyImeMultilingualInput::Target::Follow;
 }
 
 void PostOwnerMessageWithSyncFallback(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -537,7 +537,7 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
             if (pKeyState)
             {
                 pKeyState->Category = CATEGORY_COMPOSING;
-                pKeyState->Function = *pCodeOut == 'R' ? FUNCTION_CYCLE_INPUT_MODE : FUNCTION_TOGGLE_CHARACTER_SET;
+                pKeyState->Function = *pCodeOut == 'R' ? FUNCTION_LANGUAGE_SWITCH_MODE : FUNCTION_TOGGLE_CHARACTER_SET;
             }
             return TRUE;
         }
@@ -1429,11 +1429,11 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             // TestKeyDown owned this key. Do not send it as ordinary input.
             return KeyDownDispatchResult::Complete;
         }
-        if (KeystrokeState.Function == FUNCTION_CYCLE_INPUT_MODE &&
+        if (KeystrokeState.Function == FUNCTION_LANGUAGE_SWITCH_MODE &&
             !(code == 'R' ? SupportsJapaneseModeShortcut() : SupportsLanguageSwitchTarget()))
         {
             // A reconnect may replace the peer after the language hotkey was queued.
-            // Keep it eaten, but never send a cycle to an unnegotiated Server.
+            // Keep it eaten, but never send a language-switch request to an unnegotiated Server.
             // Later keys were projected into its destination, so discard that
             // queue along with the now-unusable projection.
             _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync);
@@ -1510,12 +1510,12 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             // 同一条路径。分类时已经按当时的设置判过，这里不再查：设置刚改时两边仍按同一颗键走。
             Global::ModifiersDown |= FanyImePipeFlags::CandidateSlotSelect;
         }
-        if (KeystrokeState.Function == FUNCTION_CYCLE_INPUT_MODE)
+        if (KeystrokeState.Function == FUNCTION_LANGUAGE_SWITCH_MODE)
         {
             // Mark the request explicitly and carry this host's own state: the
-            // Server cycles from it, not from whichever host it last heard from.
+            // Server switches from it, not from whichever host it last heard from.
             // Every key before this one has been applied, so it is current.
-            Global::ModifiersDown |= FanyImeTrilingualInput::EncodeCycleRequest(
+            Global::ModifiersDown |= FanyImeMultilingualInput::EncodeLanguageSwitchRequest(
                 _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE,
                 Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed));
         }
@@ -1610,9 +1610,9 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                                             : KeyDownDispatchResult::Complete;
         }
 
-        if (KeystrokeState.Function == FUNCTION_CYCLE_INPUT_MODE && _msgWndHandle)
+        if (KeystrokeState.Function == FUNCTION_LANGUAGE_SWITCH_MODE && _msgWndHandle)
         {
-            _PostAsyncKeyRequest(WM_AsyncCycleInputMode, code, wch, requestId, {}, 0, 0, deferredReplayToken);
+            _PostAsyncKeyRequest(WM_AsyncLanguageSwitchMode, code, wch, requestId, {}, 0, 0, deferredReplayToken);
             return deferredReplayToken != 0 ? KeyDownDispatchResult::AwaitingCompletion
                                             : KeyDownDispatchResult::Complete;
         }

@@ -51,7 +51,7 @@ SchemeType g_input_scheme = SchemeType::Shuangpin;
 std::string g_input_mode = "chinese";
 std::atomic<bool> g_configured_input_mode_japanese{false};
 std::atomic<ActiveInputMode> g_active_input_mode{ActiveInputMode::Configured};
-std::atomic<FanyImeTrilingualInput::Target> g_language_switch_target{FanyImeTrilingualInput::Target::Follow};
+std::atomic<FanyImeMultilingualInput::Target> g_language_switch_target{FanyImeMultilingualInput::Target::Follow};
 std::atomic_bool g_japanese_kana_layout{false};
 std::atomic<bool> g_japanese_edit_by_kana{true};
 std::atomic<japanese::PreeditStyle> g_japanese_inline_style{japanese::PreeditStyle::Kana};
@@ -773,12 +773,12 @@ bool LoadImeConfig()
             const std::string configured_mode = mode == "japanese" ? "japanese" : "chinese";
             const std::string target_name =
                 tbl["keybindings"]["language_switch_target"].value_or(std::string("follow"));
-            const FanyImeTrilingualInput::Target target = FanyImeTrilingualInput::TargetFromConfigName(target_name);
+            const FanyImeMultilingualInput::Target target = FanyImeMultilingualInput::TargetFromConfigName(target_name);
             const bool japanese_shortcut = tbl["keybindings"]["toggle_japanese_ctrl_shift_r"].value_or(false);
             // An unrelated settings reload must not undo a runtime language switch.
             // Explicit language/target preference changes start from the saved mode,
             // and with no runtime switch left there is no way back from another one.
-            if ((target == FanyImeTrilingualInput::Target::Follow && !japanese_shortcut) ||
+            if ((target == FanyImeMultilingualInput::Target::Follow && !japanese_shortcut) ||
                 target != g_language_switch_target.load(std::memory_order_relaxed) || configured_mode != g_input_mode)
                 g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
             g_input_mode = configured_mode;

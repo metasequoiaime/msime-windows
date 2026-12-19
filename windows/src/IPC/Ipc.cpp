@@ -544,7 +544,7 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
             GetPipeClientId(), NextProtocolId(nextRequestId),
             FanyImeProtocol::Capabilities | FanyImeProtocol::CharacterSetShortcut |
                 FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
-                FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
+                FanyImeProtocol::LanguageSwitchRequest | FanyImeProtocol::InputStateShortcuts |
                 FanyImeProtocol::JapaneseCandidateKeys | FanyImeProtocol::JapaneseScriptKeys |
                 FanyImeProtocol::JapaneseUnitEditing | FanyImeProtocol::JapaneseKanaLayout |
                 FanyImeProtocol::JapaneseStandaloneMarks | FanyImeProtocol::JapaneseModeShortcut |
@@ -1149,13 +1149,13 @@ bool SupportsLanguageSwitchTarget()
            (negotiatedServerCapabilities & FanyImeProtocol::LanguageSwitchTarget) != 0;
 }
 
-FanyImeTrilingualInput::Target GetEffectiveLanguageSwitchTarget()
+FanyImeMultilingualInput::Target GetEffectiveLanguageSwitchTarget()
 {
     if (SupportsLanguageSwitchTarget())
     {
         return Global::LanguageSwitchTarget.load(std::memory_order_relaxed);
     }
-    return FanyImeTrilingualInput::Target::Follow;
+    return FanyImeMultilingualInput::Target::Follow;
 }
 
 bool SupportsInputStateShortcuts()

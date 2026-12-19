@@ -89,7 +89,7 @@ enum KEYSTROKE_FUNCTION
     FUNCTION_MOVE_RIGHT_SEGMENT,
 
     // Server-authoritative composition text and language destination.
-    FUNCTION_CYCLE_INPUT_MODE,
+    FUNCTION_LANGUAGE_SWITCH_MODE,
     FUNCTION_TOGGLE_ENGLISH_CANDIDATES,
 
     // Plain Left / Right while a horizontal candidate window is shown (UsesHorizontalArrowSelection): the Server

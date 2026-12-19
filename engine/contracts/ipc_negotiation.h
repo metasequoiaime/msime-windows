@@ -27,8 +27,8 @@ constexpr std::uint32_t CompositionRestore = 1u << 4;
 // Server acknowledged this bit.
 constexpr std::uint32_t CaretStateIndicator = 1u << 5;
 // Optional: a matched language-switch hotkey commits raw composition, then applies
-// the destination carried by a TrilingualCycle reply. Older clients retain binary switching.
-constexpr std::uint32_t TrilingualCycle = 1u << 6;
+// the destination carried by a LanguageSwitchDestination reply. Older clients retain binary switching.
+constexpr std::uint32_t LanguageSwitchRequest = 1u << 6;
 constexpr std::uint32_t InputStateShortcuts = 1u << 7;
 constexpr std::uint32_t TemporaryJapaneseLongVowel = 1u << 8;
 // Optional: the client handles the CancelComposition worker opcode (drop the current composition

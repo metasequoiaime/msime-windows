@@ -54,7 +54,7 @@ const DWORD WM_CommitVoiceComposition = WM_USER + 25;
 const DWORD WM_CancelVoiceComposition = WM_USER + 26;
 const DWORD WM_ApplyPunctuationLock = WM_USER + 27;
 const DWORD WM_CommitCandidateAndContinue = WM_USER + 28;
-const DWORD WM_AsyncCycleInputMode = WM_USER + 29;
+const DWORD WM_AsyncLanguageSwitchMode = WM_USER + 29;
 const DWORD WM_SyncCapsLockPunctuation = WM_USER + 30;
 const DWORD WM_ApplyUiLessCandidates = WM_USER + 31;
 const DWORD WM_ApplyCapsLockEdge = WM_USER + 32;
@@ -279,7 +279,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
 
     // functions for the composition object.
     void _SetComposition(_In_ ITfComposition *pComposition);
-    // A result output requests strict cycle handling: retain a refused composition
+    // A result output requests strict language-switch handling: retain a refused composition
     // for the existing failure reset instead of relinquishing its ownership.
     void _TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL discardPreview = FALSE,
                                _Out_opt_ HRESULT *endResult = nullptr);
@@ -304,7 +304,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _ClearCreatingWordState();
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
                               bool requireConfirmedWrite = false, _Out_opt_ bool *written = nullptr);
-    HRESULT _HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, const std::wstring &payload);
+    HRESULT _HandleLanguageSwitchMode(TfEditCookie ec, _In_ ITfContext *pContext, UINT code,
+                                      const std::wstring &payload);
     HRESULT _HandleCommitCandidateAndContinue(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
     HRESULT _HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _HandleCommitVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);

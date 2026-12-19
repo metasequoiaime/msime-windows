@@ -18,7 +18,7 @@
 #include "../../../engine/contracts/paging_helpcode.h"
 #include "../../../engine/contracts/v_mode_input.h"
 #include "../../../engine/contracts/temporary_japanese_input.h"
-#include "../../../engine/contracts/trilingual_input.h"
+#include "../../../engine/contracts/multilingual_input.h"
 
 class CMetasequoiaIME;
 
@@ -78,7 +78,7 @@ bool SupportsCaretStateIndicator();
 bool SupportsLanguageSwitchTarget();
 // Configured pair for the language-switch hotkeys. New Servers announce
 // LanguageSwitchTarget; without it the default-language/English toggle wins.
-FanyImeTrilingualInput::Target GetEffectiveLanguageSwitchTarget();
+FanyImeMultilingualInput::Target GetEffectiveLanguageSwitchTarget();
 bool SupportsInputStateShortcuts();
 // The Server negotiated FanyImeProtocol::FocusFieldAttestation.
 bool SupportsFocusFieldAttestation();
@@ -378,7 +378,7 @@ inline std::atomic_bool ZhuyinSchemeEnabled{false};
 inline std::atomic_bool ZhuyinCandidateListOpen{false};
 // Destination policy for language-switch hotkeys, received from the Server
 // (LanguageSwitchTargetChanged). TSF never reads this target from config.toml.
-inline std::atomic<FanyImeTrilingualInput::Target> LanguageSwitchTarget{FanyImeTrilingualInput::Target::Follow};
+inline std::atomic<FanyImeMultilingualInput::Target> LanguageSwitchTarget{FanyImeMultilingualInput::Target::Follow};
 inline std::atomic_bool CapsLockEnabled{false};
 
 // The Server's English-candidates mode as last received by this client.

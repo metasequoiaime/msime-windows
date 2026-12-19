@@ -101,7 +101,7 @@ bool SetConfiguredJapaneseShortcutEnabled(bool enabled)
         return false;
     // Without the shortcut or a Chinese-Japanese target nothing can switch back, so drop the runtime language.
     if (g_japanese_shortcut_enabled.exchange(enabled) && !enabled &&
-        GetConfiguredLanguageSwitchTarget() == FanyImeTrilingualInput::Target::Follow)
+        GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::Follow)
     {
         g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
         RefreshEffectiveTsfPreeditStyle();
@@ -1375,15 +1375,15 @@ bool SetConfiguredInputMode(const std::string &mode)
     return true;
 }
 
-FanyImeTrilingualInput::Target GetConfiguredLanguageSwitchTarget()
+FanyImeMultilingualInput::Target GetConfiguredLanguageSwitchTarget()
 {
     return g_language_switch_target.load(std::memory_order_relaxed);
 }
 
-bool SetConfiguredLanguageSwitchTarget(FanyImeTrilingualInput::Target target)
+bool SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target target)
 {
     if (!WriteConfiguredValue("keybindings", "language_switch_target",
-                              EscapeTomlBasicString(FanyImeTrilingualInput::TargetConfigName(target))))
+                              EscapeTomlBasicString(FanyImeMultilingualInput::TargetConfigName(target))))
     {
         return false;
     }
@@ -1416,7 +1416,7 @@ bool SetActiveInputMode(const std::string &mode, bool direct_shortcut)
 {
     const bool native_switch_allowed =
         direct_shortcut ? GetConfiguredJapaneseShortcutEnabled()
-                        : GetConfiguredLanguageSwitchTarget() != FanyImeTrilingualInput::Target::Follow;
+                        : GetConfiguredLanguageSwitchTarget() != FanyImeMultilingualInput::Target::Follow;
     if (!native_switch_allowed || (mode != "chinese" && mode != "japanese"))
     {
         return false;

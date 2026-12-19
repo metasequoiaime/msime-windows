@@ -713,7 +713,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                                                            FanyNamedPipe::TemporaryJapanesePolicyPayload());
                 if (previous_input_scheme == GetConfiguredActiveInputScheme() &&
                     previous_language_switch_target != GetConfiguredLanguageSwitchTarget())
-                    BroadcastTrilingualCycleState();
+                    BroadcastLanguageSwitchState();
                 if (previous_character_set != GetConfiguredCharacterSet())
                 {
                     UpdateFtbCharacterSetState();

@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace FanyImeTrilingualInput
+namespace FanyImeMultilingualInput
 {
 enum class Mode
 {
@@ -73,7 +73,7 @@ constexpr Mode DestinationForTarget(bool ime_enabled, bool japanese, Target targ
 
 // OR'd into modifiers_down of the Main-pipe KeyEvent that requests an explicit
 // language-switch destination.
-// Only a client that negotiated FanyImeProtocol::TrilingualCycle sets them, and
+// Only a client that negotiated FanyImeProtocol::LanguageSwitchRequest sets them, and
 // only on the VK_SHIFT it normalizes from an already matched language hotkey.
 // The binary language toggle still sends a plain VK_SHIFT, so the Server never
 // infers a destination request from the key alone. The two state bits carry the
@@ -81,29 +81,31 @@ constexpr Mode DestinationForTarget(bool ime_enabled, bool japanese, Target targ
 // host has its own state, and the Server must switch from the requester's
 // state, not its global one.
 // The Server strips these bits before any key-modifier policy runs.
-constexpr std::uint32_t CycleRequestFlag = 0x10000000u;
-constexpr std::uint32_t CycleFromImeOpenFlag = 0x08000000u;
-constexpr std::uint32_t CycleFromJapaneseFlag = 0x04000000u;
-constexpr std::uint32_t CycleRequestMask = CycleRequestFlag | CycleFromImeOpenFlag | CycleFromJapaneseFlag;
+constexpr std::uint32_t LanguageSwitchRequestFlag = 0x10000000u;
+constexpr std::uint32_t LanguageSwitchFromImeOpenFlag = 0x08000000u;
+constexpr std::uint32_t LanguageSwitchFromJapaneseFlag = 0x04000000u;
+constexpr std::uint32_t LanguageSwitchRequestMask =
+    LanguageSwitchRequestFlag | LanguageSwitchFromImeOpenFlag | LanguageSwitchFromJapaneseFlag;
 
-constexpr std::uint32_t EncodeCycleRequest(bool ime_enabled, bool japanese)
+constexpr std::uint32_t EncodeLanguageSwitchRequest(bool ime_enabled, bool japanese)
 {
-    return CycleRequestFlag | (ime_enabled ? CycleFromImeOpenFlag : 0u) | (japanese ? CycleFromJapaneseFlag : 0u);
+    return LanguageSwitchRequestFlag | (ime_enabled ? LanguageSwitchFromImeOpenFlag : 0u) |
+           (japanese ? LanguageSwitchFromJapaneseFlag : 0u);
 }
 
-constexpr bool IsCycleRequest(std::uint32_t key, std::uint32_t modifiers)
+constexpr bool IsLanguageSwitchRequest(std::uint32_t key, std::uint32_t modifiers)
 {
-    return key == 0x10u && (modifiers & CycleRequestFlag) != 0 && (modifiers & 7u) == 0;
+    return key == 0x10u && (modifiers & LanguageSwitchRequestFlag) != 0 && (modifiers & 7u) == 0;
 }
 
-constexpr bool CycleRequestImeEnabled(std::uint32_t modifiers)
+constexpr bool LanguageSwitchRequestImeEnabled(std::uint32_t modifiers)
 {
-    return (modifiers & CycleFromImeOpenFlag) != 0;
+    return (modifiers & LanguageSwitchFromImeOpenFlag) != 0;
 }
 
-constexpr bool CycleRequestJapanese(std::uint32_t modifiers)
+constexpr bool LanguageSwitchRequestJapanese(std::uint32_t modifiers)
 {
-    return (modifiers & CycleFromJapaneseFlag) != 0;
+    return (modifiers & LanguageSwitchFromJapaneseFlag) != 0;
 }
 
 inline std::wstring BuildPayload(Mode mode, std::wstring_view text)
@@ -125,4 +127,4 @@ inline bool ParsePayload(std::wstring_view payload, Mode &mode, std::wstring &te
     text.assign(payload.substr(2));
     return true;
 }
-} // namespace FanyImeTrilingualInput
+} // namespace FanyImeMultilingualInput

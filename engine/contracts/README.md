@@ -42,17 +42,17 @@ replay an ambiguously delivered toggle; older peers simply omit the optional bit
 
 `tests/windows_ipc_contract.cpp` executes wire-layout/upgrade/framing cases on all Engine CI platforms and both Windows TSF architectures.
 
-`TrilingualCycle` is the legacy name of the optional explicit language-switch request
-capability; the three-language rotation feature itself was removed. After matching a hotkey
-through the existing shortcut handler, a supporting client sends a normalized `VK_SHIFT`
+`LanguageSwitchRequest` (bit 6) is optional. The three-language rotation feature itself was
+removed. After matching a hotkey through the existing shortcut handler, a supporting client
+sends a normalized `VK_SHIFT`
 whose `modifiers_down` carries
-`FanyImeTrilingualInput::EncodeCycleRequest(ime_open, japanese)`: an explicit request bit plus
+`FanyImeMultilingualInput::EncodeLanguageSwitchRequest(ime_open, japanese)`: an explicit request bit plus
 the client's own OPENCLOSE and native-language state. A plain `VK_SHIFT` is still the binary
 toggle and is never treated as a request, and raw Shift key-down events never request one.
 The Server computes the destination from the request's state with
-`FanyImeTrilingualInput::DestinationForTarget`. The Server retains any already selected word
+`FanyImeMultilingualInput::DestinationForTarget`. The Server retains any already selected word
 prefix and commits the remaining raw spelling, matching the existing language toggle. It
-replies with `TrilingualCycle`: destination (`0` Chinese, `1` Japanese, `2` English), a tab
+replies with `LanguageSwitchDestination`: destination (`0` Chinese, `1` Japanese, `2` English), a tab
 separator, and the exact text to commit. The client commits and ends composition before
 applying the destination compartment in the same edit session. The Server must not also send
 a worker candidate commit or compartment switch for that key, and leaves the requester out of
@@ -62,12 +62,12 @@ Clients that did not negotiate the capability retain their existing language tog
 `LanguageSwitchTarget` (bit 23) is optional. The Server reads the shared
 `[keybindings] language_switch_target` setting (`follow` or `chinese_japanese`) and sends
 the resolved destination to TSF in Worker `LanguageSwitchTargetChanged` (opcode 52, payload
-one character `0`..`1` in `FanyImeTrilingualInput::Target` order). The DLL projects the next
+one character `0`..`1` in `FanyImeMultilingualInput::Target` order). The DLL projects the next
 keys with `DestinationForTarget` from that Server value instead of reading `config.toml`, so
 AppContainer hosts get the same target. `follow` keeps the default-language/English toggle;
 `chinese_japanese` uses the explicit request path above. Clients without the bit keep the
-legacy behavior, and `TrilingualCycleChanged` stays a legacy compatibility message with the
-rotation disabled.
+legacy behavior, and `LegacyLanguageCycleChanged` stays a legacy compatibility message with
+the rotation disabled.
 
 `backend/protocol.json` 定义 MSIME-Backend 的可选共通 HTTP 服务 API，详见[后端协议与兼容性](backend/README.md)。
 

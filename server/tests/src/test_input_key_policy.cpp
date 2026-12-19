@@ -1,37 +1,38 @@
 #include "ipc/input_key_policy.h"
-#include "engine/contracts/trilingual_input.h"
+#include "engine/contracts/multilingual_input.h"
 #include "tests/includes/test_framework.h"
 
 TEST_CASE(language_switch_target_destinations)
 {
-    using FanyImeTrilingualInput::Mode;
-    using FanyImeTrilingualInput::Target;
-    REQUIRE(FanyImeTrilingualInput::DestinationForTarget(true, false, Target::Follow, false) == Mode::English);
-    REQUIRE(FanyImeTrilingualInput::DestinationForTarget(true, true, Target::Follow, false) == Mode::English);
-    REQUIRE(FanyImeTrilingualInput::DestinationForTarget(false, true, Target::Follow, false) == Mode::Chinese);
-    REQUIRE(FanyImeTrilingualInput::DestinationForTarget(false, false, Target::Follow, true) == Mode::Japanese);
-    REQUIRE(FanyImeTrilingualInput::DestinationForTarget(true, false, Target::ChineseJapanese, false) ==
+    using FanyImeMultilingualInput::Mode;
+    using FanyImeMultilingualInput::Target;
+    REQUIRE(FanyImeMultilingualInput::DestinationForTarget(true, false, Target::Follow, false) == Mode::English);
+    REQUIRE(FanyImeMultilingualInput::DestinationForTarget(true, true, Target::Follow, false) == Mode::English);
+    REQUIRE(FanyImeMultilingualInput::DestinationForTarget(false, true, Target::Follow, false) == Mode::Chinese);
+    REQUIRE(FanyImeMultilingualInput::DestinationForTarget(false, false, Target::Follow, true) == Mode::Japanese);
+    REQUIRE(FanyImeMultilingualInput::DestinationForTarget(true, false, Target::ChineseJapanese, false) ==
             Mode::Japanese);
-    REQUIRE(FanyImeTrilingualInput::DestinationForTarget(true, true, Target::ChineseJapanese, false) == Mode::Chinese);
-    REQUIRE(FanyImeTrilingualInput::DestinationForTarget(false, false, Target::ChineseJapanese, false) ==
+    REQUIRE(FanyImeMultilingualInput::DestinationForTarget(true, true, Target::ChineseJapanese, false) ==
+            Mode::Chinese);
+    REQUIRE(FanyImeMultilingualInput::DestinationForTarget(false, false, Target::ChineseJapanese, false) ==
             Mode::Chinese);
 }
 
 TEST_CASE(language_switch_target_needs_an_explicit_request_not_a_plain_shift)
 {
-    using FanyImeTrilingualInput::EncodeCycleRequest;
-    using FanyImeTrilingualInput::IsCycleRequest;
+    using FanyImeMultilingualInput::EncodeLanguageSwitchRequest;
+    using FanyImeMultilingualInput::IsLanguageSwitchRequest;
     // The binary toggle (Win held, fallback, setting not yet delivered) still
     // sends a plain VK_SHIFT; the Server must not turn it into a target request.
-    REQUIRE(!IsCycleRequest(0x10, 0));
-    REQUIRE(!IsCycleRequest(0x10, FanyImeIpc::kModifierUiLess));
-    REQUIRE(IsCycleRequest(0x10, EncodeCycleRequest(true, false)));
-    REQUIRE(IsCycleRequest(0x10, EncodeCycleRequest(false, false) | FanyImeIpc::kModifierUiLess));
-    REQUIRE(!IsCycleRequest('A', EncodeCycleRequest(true, false)));
+    REQUIRE(!IsLanguageSwitchRequest(0x10, 0));
+    REQUIRE(!IsLanguageSwitchRequest(0x10, FanyImeIpc::kModifierUiLess));
+    REQUIRE(IsLanguageSwitchRequest(0x10, EncodeLanguageSwitchRequest(true, false)));
+    REQUIRE(IsLanguageSwitchRequest(0x10, EncodeLanguageSwitchRequest(false, false) | FanyImeIpc::kModifierUiLess));
+    REQUIRE(!IsLanguageSwitchRequest('A', EncodeLanguageSwitchRequest(true, false)));
     for (unsigned modifiers = 1; modifiers < 8; ++modifiers)
     {
-        REQUIRE(!IsCycleRequest(0x10, EncodeCycleRequest(true, false) | modifiers));
-        REQUIRE(!IsCycleRequest(0x09, EncodeCycleRequest(true, false) | modifiers));
+        REQUIRE(!IsLanguageSwitchRequest(0x10, EncodeLanguageSwitchRequest(true, false) | modifiers));
+        REQUIRE(!IsLanguageSwitchRequest(0x09, EncodeLanguageSwitchRequest(true, false) | modifiers));
     }
 }
 

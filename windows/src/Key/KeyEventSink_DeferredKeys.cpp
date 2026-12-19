@@ -191,18 +191,19 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         // commits and ends the composition rather than merely opening a list.
         clearComposition();
         break;
-    case FUNCTION_CYCLE_INPUT_MODE: {
+    case FUNCTION_LANGUAGE_SWITCH_MODE: {
         shadow.temporaryJapanesePolicy = FanyImeTemporaryJapanese::LeaveEnglish(shadow.temporaryJapanesePolicy);
         const auto target = GetEffectiveLanguageSwitchTarget();
         const auto destination =
             code == 'R'
-                ? (shadow.japaneseMode ? FanyImeTrilingualInput::Mode::Chinese : FanyImeTrilingualInput::Mode::Japanese)
-                : FanyImeTrilingualInput::DestinationForTarget(shadow.imeOpen, shadow.japaneseMode, target, false);
+                ? (shadow.japaneseMode ? FanyImeMultilingualInput::Mode::Chinese
+                                       : FanyImeMultilingualInput::Mode::Japanese)
+                : FanyImeMultilingualInput::DestinationForTarget(shadow.imeOpen, shadow.japaneseMode, target, false);
         const bool wasImeOpen = shadow.imeOpen;
-        shadow.imeOpen = destination != FanyImeTrilingualInput::Mode::English;
+        shadow.imeOpen = destination != FanyImeMultilingualInput::Mode::English;
         if (shadow.imeOpen)
         {
-            shadow.japaneseMode = destination == FanyImeTrilingualInput::Mode::Japanese;
+            shadow.japaneseMode = destination == FanyImeMultilingualInput::Mode::Japanese;
         }
         // CN -> JP leaves OPENCLOSE unchanged, so its compartment callback
         // does not reset a user's punctuation choice either.
@@ -593,7 +594,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
          IsCharacterSetInputModeToggle(*classifiedCode, capturedModifiers)))
     {
         keyState->Category = CATEGORY_COMPOSING;
-        keyState->Function = *classifiedCode == 'R' ? FUNCTION_CYCLE_INPUT_MODE : FUNCTION_TOGGLE_CHARACTER_SET;
+        keyState->Function = *classifiedCode == 'R' ? FUNCTION_LANGUAGE_SWITCH_MODE : FUNCTION_TOGGLE_CHARACTER_SET;
         return true;
     }
     if (projectedImeOpen && !_serverUnavailableFallbackActive && !_IsKeyboardDisabled() &&
@@ -789,7 +790,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     {
         isInputKey = _pCompositionProcessorEngine->IsVirtualKeyNeedForFreshComposition(*classifiedCode, &inputWch,
                                                                                        &inputState) != FALSE;
-        // A queued cycle can change CN/JP before its settings snapshot arrives.
+        // A queued language switch can change CN/JP before its settings snapshot arrives.
         // Only the long-vowel key depends on that language in the fresh helper.
         if (*classifiedCode == VK_OEM_MINUS && *classifiedWch == L'-')
         {
@@ -1300,8 +1301,9 @@ void CMetasequoiaIME::_FailDeferredKey(uint64_t replayToken, DeferredKeyFailureR
     {
         return;
     }
-    DeferredKeyFailureKind kind = ResolveDeferredKeyFailure(
-        reason, _serverUnavailableFallbackActive, _deferredKeyInFlight.keyState.Function == FUNCTION_CYCLE_INPUT_MODE);
+    DeferredKeyFailureKind kind =
+        ResolveDeferredKeyFailure(reason, _serverUnavailableFallbackActive,
+                                  _deferredKeyInFlight.keyState.Function == FUNCTION_LANGUAGE_SWITCH_MODE);
     if (_deferredKeyInFlight.focusGeneration != _deferredKeyFocusGeneration)
     {
         // A focus change already discarded everything this key belonged to.
@@ -1450,10 +1452,10 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
         // it only clears the local composition.
         if (offlineState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES)
             offlineState.Function = FUNCTION_CANCEL;
-        if (offlineState.Function == FUNCTION_CYCLE_INPUT_MODE)
+        if (offlineState.Function == FUNCTION_LANGUAGE_SWITCH_MODE)
         {
             // Its tail was classified for the projected destination. The
-            // cycle cannot run offline, so discard that tail through the
+            // language switch cannot run offline, so discard that tail through the
             // normal offline failure path while preserving local raw input.
             _FailDeferredKey(replayToken, DeferredKeyFailureReason::HostEditRejected);
             return;
@@ -1501,7 +1503,7 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
         !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && (key.modifiersDown & 0b00000110u) == 0 &&
         key.keyState.Function != FUNCTION_TOGGLE_CHARACTER_SET &&
         key.keyState.Function != FUNCTION_TOGGLE_ENGLISH_CANDIDATES &&
-        key.keyState.Function != FUNCTION_CYCLE_INPUT_MODE)
+        key.keyState.Function != FUNCTION_LANGUAGE_SWITCH_MODE)
     {
         // Re-classify against LIVE composition & candidate-list state (just updated synchronously
         // by the previous in-flight key's reply) so fast-typed sequences like `su3` + `Space` + `1`
