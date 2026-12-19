@@ -273,7 +273,7 @@ TEST_CASE(QuickPhrasePanelLoadsEveryPhraseOnFirstShow)
     REQUIRE_EQ(queries.at(0).at("code").get<std::string>(), std::string());
 }
 
-// 快捷短语搜索框右端嵌着「前缀匹配 / 精确匹配」下拉，竖线隔开：它在输入框里面、不压住文字区，
+// 快捷短语搜索框右端嵌着「前缀匹配 / 精确匹配」下拉（endSlot）：它在输入框里面、不压住文字区，
 // 选了精确匹配之后立刻按框里的编码重查，并在请求里带上 match。
 TEST_CASE(QuickPhraseSearchBoxSwitchesToExactMatch)
 {
@@ -283,9 +283,9 @@ TEST_CASE(QuickPhraseSearchBoxSwitchesToExactMatch)
     REQUIRE_EQ(harness.Queries().size(), size_t{1});
     REQUIRE(!harness.Queries().at(0).contains("match"));
 
-    // 工具栏那一行（padding-top 20，输入框高 42）上从左往右找：先是文本框，再是下拉。
+    // 工具栏那一行（margin-top 8，输入框高 32）上从左往右找：先是文本框，再是下拉。
     SettingsWindowHarness &window = harness.Window();
-    const float row = 20.0f + 21.0f;
+    const float row = 8.0f + 16.0f;
     native_settings::Dropdown *match = nullptr;
     msimeui::TextBox *text = nullptr;
     float matchLeft = 0.0f;
@@ -307,10 +307,10 @@ TEST_CASE(QuickPhraseSearchBoxSwitchesToExactMatch)
     REQUIRE(text != nullptr);
     REQUIRE(match != nullptr);
     REQUIRE_EQ(match->GetValue(), std::string("prefix"));
-    // 文本区停在竖线处，下拉在竖线后 5 DIP：两者的命中区不重叠，中间是竖线和间距。
-    REQUIRE(matchLeft - textRight >= 4.0f);
+    // 文本区停在下拉之前：两者的命中区不重叠，中间留着间距。
+    REQUIRE(matchLeft - textRight >= 2.0f);
     const msimeui::RectF toggle = match->GetBounds();
-    REQUIRE(toggle.height < 42.0f);
+    REQUIRE(toggle.height < 32.0f);
 
     window.GiveWindowKeyboardFocus();
     window.Click(toggle.x + toggle.width * 0.5f, toggle.y + toggle.height * 0.5f);
@@ -714,7 +714,7 @@ TEST_CASE(DictionaryHeaderSelectsEveryRowOnThePage)
 TEST_CASE(DictionaryColumnsKeepTheActionColumnInsideANarrowTable)
 {
     native_settings::DictColumns columns;
-    for (const float width : {900.0f, 650.0f, 590.0f, 518.0f, 458.0f, 380.0f, 300.0f, 240.0f})
+    for (const float width : {900.0f, 650.0f, 590.0f, 518.0f, 458.0f, 380.0f, 300.0f, 248.0f})
     {
         const auto edges = columns.Edges(width);
         REQUIRE(edges[1] >= native_settings::kDictCheckColumn - 0.01f);

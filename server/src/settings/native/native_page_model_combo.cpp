@@ -1,6 +1,7 @@
 #include "settings/native/native_page_model_combo.h"
 
 #include "settings/native/native_settings_controls.h"
+#include "settings/native/native_settings_icons.h"
 
 #include <algorithm>
 
@@ -204,11 +205,19 @@ bool ModelPopup::OnMouseWheel(const POINT &point, short delta, WPARAM keyState)
     return true;
 }
 
+namespace
+{
+constexpr float kHeight = 32.0f;
+// The text starts 10px in; the end slot is the 24px button, its 8px inset and a 4px gap.
+constexpr float kPaddingStart = 10.0f;
+constexpr float kSlotReserve = 4.0f + 24.0f + 8.0f;
+} // namespace
+
 ModelCombo::ModelCombo()
 {
     InputBox::Options options;
     options.bare = true;
-    options.font = FieldTextStyle(kFontBody);
+    options.font = FieldTextStyle(12.0f, false);
     input_ = std::make_shared<InputBox>(options);
     AdoptChild(input_);
     list_ = std::make_shared<ModelList>(this);
@@ -272,35 +281,32 @@ void ModelCombo::Pick(const std::wstring &model)
 
 SizeF ModelCombo::Measure(const SizeF &availableSize)
 {
-    input_->MeasureInLayout({std::max(availableSize.width - 12.0f - 6.0f - 18.0f - 2.0f, 0.0f), 40.0f});
-    return {availableSize.width, 40.0f};
+    // TextField size medium with an end slot: the 24px ghost button makes it 32px tall.
+    input_->MeasureInLayout({std::max(availableSize.width - kPaddingStart - kSlotReserve, 0.0f), kHeight});
+    return {availableSize.width, kHeight};
 }
 
 void ModelCombo::Arrange(const RectF &finalRect)
 {
     bounds_ = finalRect;
     popup_->SetAnchorRect(bounds_);
-    const float border = CssBorder();
-    const float lineHeight = LineHeight(FieldTextStyle(kFontBody)) + 2.0f;
-    input_->ArrangeInLayout({finalRect.x + border + 12.0f, finalRect.y + (finalRect.height - lineHeight) * 0.5f,
-                             std::max(finalRect.width - border * 2.0f - 12.0f - 6.0f - 18.0f, 0.0f), lineHeight});
+    const float lineHeight = LineHeight(FieldTextStyle(12.0f, false)) + 2.0f;
+    input_->ArrangeInLayout({finalRect.x + kPaddingStart, finalRect.y + (finalRect.height - lineHeight) * 0.5f,
+                             std::max(finalRect.width - kPaddingStart - kSlotReserve, 0.0f), lineHeight});
 }
 
 void ModelCombo::Render(msimeui::DeviceResources &dr)
 {
     const Palette &p = CurrentPalette();
     const bool focused = input_->IsFocused();
-    // :focus-within ring and border, the dropdown look otherwise.
-    if (focused || open_)
-        FillRounded(dr, Inflate(bounds_, 2.0f), 10.0f, p.accentSoft);
-    FillRounded(dr, bounds_, 8.0f, hovered_ || open_ ? p.surfaceRaised : p.dropdownBg);
-    StrokeRounded(dr, bounds_, 8.0f, focused || open_ ? p.accentSoftBorder : (hovered_ ? p.borderStrong : p.border),
-                  1.0f);
+    FillRounded(dr, bounds_, 4.0f, p.bgElevationBase);
+    StrokeRounded(dr, bounds_, 4.0f, focused || open_ ? p.borderPrimary : p.borderNeutral, 1.0f);
     input_->Render(dr);
-    static const std::string arrow = LoadAssetSvg(L"arrow.svg");
-    static const std::string lightArrow = InvertSvgColors(arrow, 0.25f);
+    // The end slot's ghost icon button, neutral-faded while the list is open.
     const RectF a = ArrowRect();
-    DrawSvg(dr, p.light ? lightArrow : arrow, a);
+    if (open_)
+        FillRounded(dr, a, 4.0f, p.bgNeutralFaded);
+    DrawIcon(dr, icons::kChevronDown, {a.x + 5.0f, a.y + 5.0f, 14.0f, 14.0f}, p.fgNeutral);
 }
 
 void ModelCombo::Attach(msimeui::Window *window)
@@ -373,7 +379,6 @@ void ModelCombo::OnMouseLeave()
 
 RectF ModelCombo::ArrowRect() const
 {
-    return {bounds_.x + bounds_.width - CssBorder() - 6.0f - 18.0f, bounds_.y + (bounds_.height - 18.0f) * 0.5f, 18.0f,
-            18.0f};
+    return {bounds_.x + bounds_.width - 8.0f - 24.0f, bounds_.y + (bounds_.height - 24.0f) * 0.5f, 24.0f, 24.0f};
 }
 } // namespace native_settings::voice_fields

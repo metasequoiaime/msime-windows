@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Controls of the Direct2D settings window. Each one was ported from a component of the
@@ -53,6 +54,28 @@ void PopOpacity(msimeui::DeviceResources &dr);
 // Draws an SVG into `box`, rounded to whole device pixels so the rasterized bitmap is
 // copied 1:1 instead of being resampled (which blurs thin strokes).
 void DrawSvg(msimeui::DeviceResources &dr, const std::string &markup, const RectF &box, float opacity = 1.0f);
+// Draws a `currentColor` icon from native_settings_icons.h in `color`.
+void DrawIcon(msimeui::DeviceResources &dr, std::string_view markup, const RectF &box, const D2D1_COLOR_F &color,
+              float opacity = 1.0f);
+
+// `.code` (Consolas at .92em on a faded, 4px-rounded box with 3px padding on each side).
+// StyleCodeRun sets the font and the padding on `range`; FillCodeBoxes paints the box behind it
+// for `layout` drawn at `origin`, one per line the range spans.
+constexpr float kCodeFontScale = 0.92f;
+void StyleCodeRun(IDWriteTextLayout *layout, DWRITE_TEXT_RANGE range, float fontSize);
+void FillCodeBoxes(msimeui::DeviceResources &dr, IDWriteTextLayout *layout, PointF origin, DWRITE_TEXT_RANGE range,
+                   float fontSize);
+// CSS `box-shadow` (up to three layers) of a rounded box, each layer blurred once and reused.
+// Spread grows or shrinks the box the layer is cast from; light colors paint as a glow.
+class BoxShadow
+{
+  public:
+    void Render(msimeui::DeviceResources &dr, const RectF &box, float radius, const CssShadow *layers, size_t count,
+                float opacity = 1.0f);
+
+  private:
+    msimeui::ShadowCache caches_[3];
+};
 
 // Text antialiasing for a block of drawing; restored on scope exit.
 class ScopedTextAntialias
@@ -202,6 +225,9 @@ std::shared_ptr<Label> MakeTitle(std::wstring text, std::wstring searchDescripti
 std::shared_ptr<Label> MakeSubTitle(std::wstring text, std::wstring searchDescription = {});
 // Muted 12px / 1.6 description that wraps.
 std::shared_ptr<Label> MakeDescription(std::wstring text);
+// The same caption-1 neutral-faded text without the 4px top margin, for a column whose gap
+// already spaces it (<X> in a <View gap>).
+std::shared_ptr<Label> MakeFadedCaption(std::wstring text);
 
 // ---------------------------------------------------------------------------------
 // Layout
@@ -214,6 +240,17 @@ class Column : public msimeui::StackPanel
   public:
     explicit Column(float gap = 0.0f);
     Column &Add(VisualPtr child);
+
+    // Like a flex column's gap, except that a hidden Hideable gets none (`display: none`).
+    SizeF Measure(const SizeF &availableSize) override;
+    void Arrange(const RectF &finalRect) override;
+    // Stretch (default) or Trailing: children keep their width and line up at the end.
+    void SetHorizontalContentAlignment(msimeui::HorizontalAlignment alignment);
+
+  private:
+    float gap_ = 0.0f;
+    msimeui::HorizontalAlignment alignment_ = msimeui::HorizontalAlignment::Stretch;
+    std::vector<SizeF> sizes_;
 };
 
 // Horizontal flexbox: children keep their natural width except those added with a
@@ -310,12 +347,15 @@ class Hideable : public msimeui::Container
     Thickness spacing_ = {};
 };
 
-// `opacity: 0.45; pointer-events: none` while disabled, the page's common way of
-// greying out a group of controls whose master switch is off.
+// A group of controls whose master switch is off: no pointer input, and the subtree paints
+// as the design's disabled components do (fg-disabled text, disabled switches and boxes)
+// rather than faded; see InDisabledSubtree.
 class Dimmable : public msimeui::Container
 {
   public:
-    explicit Dimmable(VisualPtr child, float disabledOpacity = 0.45f);
+    // opacity 0 paints the subtree in its disabled colors; otherwise the design's
+    // `opacity: <n>; pointer-events: none` wrapper fades it as a whole.
+    explicit Dimmable(VisualPtr child, float opacity = 0.0f);
     void SetDisabled(bool disabled);
     bool IsDisabled() const
     {
@@ -328,8 +368,23 @@ class Dimmable : public msimeui::Container
 
   private:
     bool disabled_ = false;
-    float opacity_ = 0.45f;
+    float opacity_ = 0.0f;
 };
+
+// <View borderTop borderColor="neutral-faded" paddingTop={n}>: a 1px rule across the top, then
+// the content `paddingTop` below it.
+class RuledBox : public msimeui::Container
+{
+  public:
+    RuledBox(VisualPtr child, float paddingTop);
+    SizeF Measure(const SizeF &availableSize) override;
+    void Render(msimeui::DeviceResources &dr) override;
+
+  private:
+    float paddingTop_ = 0.0f;
+};
+// True while a disabled Dimmable paints its subtree; controls then draw their disabled look.
+bool InDisabledSubtree();
 
 // Fixed-size empty box.
 class Spacer : public msimeui::Visual
@@ -354,16 +409,19 @@ class Spacer : public msimeui::Visual
 class Section : public msimeui::Container
 {
   public:
-    explicit Section(VisualPtr child);
+    explicit Section(VisualPtr child, float padding = 16.0f);
     SizeF Measure(const SizeF &availableSize) override;
     void Arrange(const RectF &finalRect) override;
     void Render(msimeui::DeviceResources &dr) override;
 
   private:
-    msimeui::ShadowCache shadow_;
+    BoxShadow shadow_;
+    float inset_ = 16.0f;
 };
 
-// `.divider` (0.5px, margin 12px 0) or `.input-option-divider` (0.8px, no margin).
+// Section: the border-top that opens a block inside a card (8px above it, 16px below, in
+// --rs-color-border-neutral-faded). Option: Reshaped's <Divider> between list rows (one
+// device pixel of the 55% divider color, no margin).
 class Divider : public msimeui::Visual
 {
   public:
@@ -443,15 +501,18 @@ class SettingsIndexScope
 // because that header and its .cpp stay free of D2D so they can run in the portable test target.
 // (including the header here re-exports them to every page, which is what the pages want)
 
-// `.content-header` + sections, wrapped in the page column (max 900, centered).
+// Space between the page title and the cards, and between cards (<View gap={3}>).
+constexpr float kPageGap = 12.0f;
+
+// Page title + cards, wrapped in the page column (max 900, centered).
 class PageBuilder
 {
   public:
     explicit PageBuilder(std::wstring title);
-    // Adds a `.section` card holding `content`; returns the card.
+    // Adds a card holding `content`; returns the card.
     std::shared_ptr<Section> AddSection(VisualPtr content);
-    // Adds any visual between sections (it gets the same 18px bottom margin).
-    void AddRaw(VisualPtr visual, float marginBottom = 18.0f);
+    // Adds any visual between cards (it gets the same bottom margin).
+    void AddRaw(VisualPtr visual, float marginBottom = kPageGap);
     // The finished page content (not yet scrollable; the window scrolls it).
     VisualPtr Build();
     // `.document-page` pages show the title in --text-secondary.
@@ -469,9 +530,12 @@ std::shared_ptr<Column> MakeRows(const std::vector<VisualPtr> &rows);
 // Controls
 // ---------------------------------------------------------------------------------
 
-// `.ftb-toggle-btn`: 38x19 track, 16px knob, `transition: all 0.2s ease`.
+// Reshaped Switch (size medium): 30x16 track, 12px thumb.
 class ToggleSwitch : public msimeui::Visual
 {
+    static constexpr float kWidth = 30.0f;
+    static constexpr float kHeight = 16.0f;
+
   public:
     using ChangeHandler = std::function<void(bool on)>;
 
@@ -499,6 +563,7 @@ class ToggleSwitch : public msimeui::Visual
     bool pressed_ = false;
     bool disabled_ = false;
     msimeui::Tween knob_{0.0f};
+    BoxShadow shadow_;
     ChangeHandler onChanged_;
 };
 
@@ -588,7 +653,9 @@ class Dropdown : public msimeui::Visual
         // right-aligned to it.
         bool matchToggleWidth = false;
         float minWidth = 100.0f;
+        // Border-box width; kFillWidth stretches the select across its container.
         float fixedWidth = 0.0f;
+        static constexpr float kFillWidth = -1.0f;
         // `.font-combobox`: an editable search box instead of the label.
         bool searchable = false;
         // Left padding of the toggle (`padding: 4px 6px 4px <left>`).
@@ -676,9 +743,13 @@ class Dropdown : public msimeui::Visual
     int searchThemedLight_ = -1;
 };
 
-// `.check-option`: 18px box with a 2px border, label at 14px, `padding: 8px 4px`.
+// Reshaped Checkbox in an option row: 16px box, 8px gap, body-2 label, 30px row.
 class CheckOption : public msimeui::Visual
 {
+    static constexpr float kBox = 16.0f;
+    static constexpr float kGap = 8.0f;
+    static constexpr float kRowPadding = 6.0f;
+
   public:
     using ChangeHandler = std::function<void(bool checked)>;
 
@@ -708,16 +779,20 @@ class CheckOption : public msimeui::Visual
     ChangeHandler onChanged_;
 };
 
-// `.radio-option`: 20px ring with a 10px dot, label at 14px, `gap: 10px`.
+// Reshaped Radio: 14px circle, 8px gap, body-2 label on an 18px line.
 class RadioOption : public msimeui::Visual
 {
+    static constexpr float kDot = 14.0f;
+    static constexpr float kGap = 8.0f;
+
   public:
     RadioOption(std::wstring text, bool checked = false);
     void SetOnSelected(std::function<void()> handler);
     void SetChecked(bool checked);
     bool IsChecked() const;
     void SetDisabled(bool disabled);
-    // Extra padding around the option (several pages use `padding: 8px 4px`).
+    // Padding around the option; a row of a divided option list uses kListRowPadding.
+    static constexpr Thickness kListRowPadding = {0.0f, 6.0f, 0.0f, 6.0f};
     void SetInnerPadding(Thickness padding);
 
     SizeF Measure(const SizeF &availableSize) override;
@@ -823,23 +898,23 @@ class Button : public msimeui::Visual
     std::function<void()> onClick_;
 };
 
-// Single-line input or textarea in the page's control look (border --border-color,
-// --control-bg fill, 8px radius, accent border while focused). Wraps msimeui's TSF
+// Single-line input or textarea, a Reshaped TextField (elevation-base fill, neutral border,
+// 4px radius, primary border while focused). Wraps msimeui's TSF
 // text box, so the IME works inside it.
 class TextField : public msimeui::Container
 {
   public:
     struct Options
     {
-        float height = 30.0f;
+        float height = 28.0f;
         bool multiline = false;
         bool password = false;
         // Eye button that reveals a password, like `.ai-secret-icon`.
         bool revealButton = false;
-        float fontSize = kFontBody;
-        float paddingX = 10.0f;
+        float fontSize = 12.0f;
+        float paddingX = 8.0f;
         float paddingY = 5.0f;
-        float radius = 8.0f;
+        float radius = 4.0f;
         std::wstring placeholder;
         bool monospace = false;
     };
@@ -881,9 +956,14 @@ class TextField : public msimeui::Container
     bool appliedLight_ = false;
 };
 
-// `.number-stepper`: − [value] +, 30px tall, values clamped to [min, max].
+// Reshaped NumberField, medium: a 120px TextField with the value at the start and the
+// increase / decrease buttons stacked in the end slot; values clamped to [min, max].
 class NumberStepper : public msimeui::Visual
 {
+    static constexpr float kWidth = 120.0f;
+    static constexpr float kHeight = 28.0f;
+    static constexpr float kButton = 24.0f;
+
   public:
     NumberStepper(int minimum, int maximum, int step = 1);
 
@@ -905,7 +985,7 @@ class NumberStepper : public msimeui::Visual
     bool OnKeyDown(WPARAM key, LPARAM lParam) override;
 
   private:
-    int HitPart(const PointF &point) const; // -1 minus, 1 plus, 0 value
+    int HitPart(const PointF &point) const; // -1 decrease, 1 increase, 0 value
     void Change(int value);
 
     int minimum_ = 0;
@@ -939,6 +1019,8 @@ class Expander : public msimeui::Visual
 
   private:
     TextLayout title_;
+    // 16px beside a title, 14px beside a sub item (variant="sub").
+    float chevron_ = 16.0f;
     bool expanded_ = false;
     bool pressed_ = false;
     msimeui::Tween rotation_{0.0f};

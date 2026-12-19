@@ -20,18 +20,19 @@ using namespace voice_fields;
 // DPAPI 加密，页面本身不碰加密。
 namespace
 {
-// 一行说明，与页面其余部分的 .section-description 一致。
+// 设计稿 X：caption-1、neutral-faded。
 std::shared_ptr<Label> SyncDescription(std::wstring text)
 {
-    auto label = MakeDescription(std::move(text));
-    label->SetMargin({0.0f, 0.0f, 0.0f, 0.0f});
-    return label;
+    return MakeFadedCaption(std::move(text));
 }
 
+// 设计稿 ay：caption-1 medium 的标题压在输入框上，间距 6，最宽 360。
 std::shared_ptr<Column> FieldWithCaption(const std::wstring &caption, const std::shared_ptr<InputBox> &input)
 {
-    auto column = std::make_shared<Column>(7.0f);
-    column->Add(MakeLabel(caption, DocStyle(12.0f, DWRITE_FONT_WEIGHT_MEDIUM), TextRole::Secondary));
+    TextStyle style = CaptionStyle();
+    style.weight = kWeightMedium;
+    auto column = std::make_shared<Column>(6.0f);
+    column->Add(MakeLabel(caption, style, TextRole::Primary));
     column->Add(input);
     column->SetMaxWidth(360.0f);
     return column;
@@ -40,7 +41,8 @@ std::shared_ptr<Column> FieldWithCaption(const std::wstring &caption, const std:
 std::shared_ptr<InputBox> MakeField(const wchar_t *placeholder, bool secret = false)
 {
     InputBox::Options options;
-    options.height = 34.0f;
+    // TextField medium 高 28；带显隐按钮（endSlot）时 32。
+    options.height = secret ? 32.0f : 28.0f;
     options.placeholder = placeholder;
     options.password = secret;
     options.reveal = secret;
@@ -79,16 +81,14 @@ std::wstring FormatTime(std::int64_t unix_seconds)
     return buffer;
 }
 
-std::shared_ptr<CssButton> MakeSyncButton(const wchar_t *text, CssButton::Look look)
+// Button medium（outline / primary）；compact 对应 size="small"。
+std::shared_ptr<CssButton> MakeSyncButton(const wchar_t *text, CssButton::Look look, bool compact = false)
 {
     CssButton::Style style;
     style.look = look;
-    style.minWidth = 92.0f;
-    style.paddingX = 14.0f;
-    style.paddingY = 7.0f;
-    style.fontSize = 12.0f;
+    style.minWidth = 0.0f;
+    style.compact = compact;
     style.transitionMs = 150.0;
-    style.pressShift = true;
     return std::make_shared<CssButton>(text, style);
 }
 
@@ -106,7 +106,7 @@ class DeviceList : public Column
         std::shared_ptr<CssButton> restore;
     };
 
-    DeviceList() : Column(0.0f)
+    DeviceList() : Column(12.0f)
     {
     }
 
@@ -129,15 +129,19 @@ class DeviceList : public Column
         while (rows_.size() < count && rows_.size() < kMaxRows)
         {
             Row row;
-            row.title = MakeLabel(L"", DocStyle(13.0f, DWRITE_FONT_WEIGHT_MEDIUM), TextRole::Primary);
-            row.detail = MakeLabel(L"", DocStyle(12.0f), TextRole::Muted);
-            row.detail->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
-            auto left = std::make_shared<Column>(0.0f);
+            TextStyle titleStyle = BodyStyle();
+            titleStyle.weight = kWeightMedium;
+            row.title = MakeLabel(L"", titleStyle, TextRole::Primary);
+            row.detail = MakeLabel(L"", CaptionStyle(), TextRole::Muted);
+            auto left = std::make_shared<Column>(4.0f);
             left->Add(row.title);
             left->Add(row.detail);
-            row.restore = MakeSyncButton(L"恢复…", CssButton::Look::Secondary);
-            // Hideable 是仓库里唯一控制可见性的容器；SettingRow 本身没有可见性开关。
-            row.holder = std::make_shared<Hideable>(std::make_shared<SettingRow>(left, row.restore), false);
+            row.restore = MakeSyncButton(L"恢复…", CssButton::Look::Secondary, true);
+            auto line = std::make_shared<native_settings::Row>(16.0f);
+            line->Add(left, 1.0f);
+            line->Add(row.restore);
+            // Hideable 是仓库里唯一控制可见性的容器。
+            row.holder = std::make_shared<Hideable>(line, false);
             Add(row.holder);
             rows_.push_back(std::move(row));
         }
@@ -179,6 +183,8 @@ struct SyncState
     std::shared_ptr<Hideable> webdavFields;
     std::shared_ptr<Hideable> s3Fields;
     std::shared_ptr<Label> status;
+    // 还没有任何回执时整行收起，免得空标签在卡片里占一行。
+    std::shared_ptr<Hideable> statusHolder;
     std::shared_ptr<CssButton> probe;
     std::shared_ptr<CssButton> upload;
     std::shared_ptr<CssButton> refresh;
@@ -213,6 +219,7 @@ void SetBusy(SyncState &state, bool busy)
     if (busy && state.status)
     {
         state.status->SetText(L"正在处理，请稍候…");
+        state.statusHolder->SetVisible(true);
         state.status->SetRole(TextRole::Muted);
     }
 }
@@ -301,12 +308,13 @@ VisualPtr BuildSyncPage(PageContext &context)
 
     // 同步方式与目标
     {
-        auto column = std::make_shared<Column>(0.0f);
-        column->Add(MakeTitle(L"同步目标"));
-        column->Add(
+        auto column = std::make_shared<Column>(8.0f);
+        auto heading = std::make_shared<Column>(4.0f);
+        heading->Add(MakeTitle(L"同步目标"));
+        heading->Add(
             SyncDescription(L"把配置、用户词条和输入统计备份到自己的网盘或对象存储。凭据不参与同步，也不会写进备份。"));
+        column->Add(heading);
         auto options = std::make_shared<Column>(0.0f);
-        options->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         const std::pair<const char *, const wchar_t *> modes[] = {{"off", L"不启用"},
                                                                   {"webdav", L"WebDAV（坚果云、Nextcloud 等）"},
                                                                   {"s3", L"S3 兼容（MinIO、R2、B2、OSS 等）"}};
@@ -315,13 +323,15 @@ VisualPtr BuildSyncPage(PageContext &context)
             if (i > 0)
                 options->Add(std::make_shared<Divider>(Divider::Kind::Option));
             auto radio = state->backend.Add(modes[i].second, modes[i].first);
-            radio->SetInnerPadding({4.0f, 8.0f, 4.0f, 8.0f});
+            radio->SetInnerPadding(RadioOption::kListRowPadding);
             radio->SetHorizontalAlignment(msimeui::HorizontalAlignment::Leading);
             options->Add(radio);
         }
         state->backend.SetValue("off");
         column->Add(options);
-        column->Add(std::make_shared<Divider>());
+        auto rule = std::make_shared<Divider>();
+        rule->SetMargin({});
+        column->Add(rule);
 
         // WebDAV 字段组
         auto webdav = std::make_shared<Column>(10.0f);
@@ -394,24 +404,19 @@ VisualPtr BuildSyncPage(PageContext &context)
     // 设置窗口一关就停的上传不叫自动上传，见 docs/user-data-sync.md）。接上之前不在界面上
     // 露出这一项：用户选了「每天一次」就会以为有了定期备份。
     {
-        auto rows = std::make_shared<Column>(0.0f);
-        rows->Add(MakeRow(L"启用同步", L"关闭后不再上传，也不影响已经上传的快照", BindToggle(context, "sync.enabled")));
-        rows->Add(std::make_shared<Divider>());
         Dropdown::Options keep;
-        keep.minWidth = 110.0f;
-        rows->Add(
-            MakeRow(L"保留快照份数", L"每台设备在云端保留最近几份，旧的自动删除",
-                    BindDropdown(context, "sync.keep_snapshots", NumberOptions(1, 20), keep, ValueKind::Integer)));
-        rows->Add(std::make_shared<Divider>());
-        rows->Add(MakeRow(L"包含已下载模型",
-                          L"勾选时把数据目录 models/ 下的模型一起打包。模型动辄几百 MB，通常不必同步。",
-                          BindToggle(context, "sync.include_models")));
-        page.AddSection(rows);
+        keep.fixedWidth = 80.0f;
+        page.AddSection(MakeRows(
+            {MakeRow(L"启用同步", L"关闭后不再上传，也不影响已经上传的快照", BindToggle(context, "sync.enabled")),
+             MakeRow(L"保留快照份数", L"每台设备在云端保留最近几份，旧的自动删除",
+                     BindDropdown(context, "sync.keep_snapshots", NumberOptions(1, 20), keep, ValueKind::Integer)),
+             MakeRow(L"包含已下载模型", L"勾选时把数据目录 models/ 下的模型一起打包。模型动辄几百 MB，通常不必同步。",
+                     BindToggle(context, "sync.include_models"))}));
     }
 
     // 操作与设备列表
     {
-        auto column = std::make_shared<Column>(0.0f);
+        auto column = std::make_shared<Column>(8.0f);
         auto actions = std::make_shared<Row>(10.0f);
         state->probe = MakeSyncButton(L"测试连接", CssButton::Look::Secondary);
         state->upload = MakeSyncButton(L"立即上传", CssButton::Look::Accent);
@@ -421,15 +426,14 @@ VisualPtr BuildSyncPage(PageContext &context)
         actions->Add(state->refresh);
         column->Add(actions);
 
-        state->status = MakeLabel(L"", DocStyle(12.0f), TextRole::Muted);
-        state->status->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
-        column->Add(state->status);
+        state->status = MakeLabel(L"", CaptionStyle(), TextRole::Muted);
+        state->statusHolder = std::make_shared<Hideable>(state->status, false);
+        column->Add(state->statusHolder);
 
         auto heading = MakeTitle(L"云端设备");
-        heading->SetMargin({0.0f, 20.0f, 0.0f, 0.0f});
+        heading->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
         column->Add(heading);
         state->devices = std::make_shared<DeviceList>();
-        state->devices->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         column->Add(state->devices);
         page.AddSection(column);
 
@@ -484,6 +488,7 @@ VisualPtr BuildSyncPage(PageContext &context)
             if (locked->status)
             {
                 locked->status->SetText(Widen(text));
+                locked->statusHolder->SetVisible(true);
                 locked->status->SetRole(ok ? TextRole::Accent : TextRole::Danger);
             }
             if (message.contains("localDeviceId") && message["localDeviceId"].is_string())

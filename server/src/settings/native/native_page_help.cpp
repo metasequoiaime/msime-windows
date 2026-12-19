@@ -9,8 +9,8 @@ namespace
 {
 TextStyle HelpParagraphStyle()
 {
-    // .help-simple-document p: 13px, line-height 1.8, --text-secondary
-    return DocStyle(13.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.8f, true);
+    // 设计稿 T_：body-2、neutral-faded、line-height 1.8。
+    return DocStyle(kFontBody, kWeightRegular, 1.8f, true);
 }
 
 } // namespace
@@ -21,9 +21,9 @@ VisualPtr BuildHelpPage(PageContext &context)
     page.SetTitleRole(TextRole::Secondary);
     SettingsModel *model = &context.model;
     const auto openUrl = [model](const std::string &url) { model->Post("openExternalUrl", Json(url)); };
-    const auto secondary = []() { return CurrentPalette().textSecondary; };
+    const auto secondary = []() { return CurrentPalette().fgNeutralFaded; };
 
-    // .help-document.help-simple-document: padding 24px 28px 26px.
+    // 设计稿：Card(padding 16) 里再套 paddingInline 8、paddingBlock 4。
     {
         auto doc = std::make_shared<Column>(0.0f);
         const auto paragraph = [&](std::vector<RichParagraph::Run> runs, float marginTop) {
@@ -59,9 +59,7 @@ VisualPtr BuildHelpPage(PageContext &context)
              L"语音识别和 AI 联想需要自行填入 API 和 token。内测期间，将默认使用开发者个人的 api 和 "
              L"token，仅供测试使用。云联想目前支持谷歌的云接口，请用户注意网络问题，需要时可在「高级」页设置网络代理。",
              L"更多功能欢迎自由探索~"});
-        auto card = std::make_shared<PaddedSection>(doc, Thickness{28.0f, 24.0f, 28.0f, 26.0f});
-        // .default-ime-section { margin-top: 24px } collapses with the 18px below.
-        page.AddRaw(card, 24.0f);
+        page.AddRaw(std::make_shared<PaddedSection>(doc, Thickness{24.0f, 20.0f, 24.0f, 20.0f}), kPageGap);
     }
 
     return page.Build();

@@ -167,6 +167,20 @@ class CTextEditor : public CTextContainer
         UpdateLayout();
     }
 
+    // DPI the host renders the editor at. A window that draws at a DPI other than the monitor's
+    // (a zoomed layout) sets it so font sizes and pixel offsets convert at the same scale the
+    // render target uses; 0 follows the window's monitor DPI.
+    void SetRenderDpi(FLOAT dpi)
+    {
+        _renderDpi = dpi;
+        UpdateLayout();
+    }
+
+    FLOAT RenderDpi() const
+    {
+        return _renderDpi > 0.0f ? _renderDpi : static_cast<FLOAT>(GetDpiForWindow(_hwnd));
+    }
+
     void SetLetterSpacing(FLOAT dips)
     {
         _layout.SetLetterSpacing(dips);
@@ -220,6 +234,7 @@ class CTextEditor : public CTextContainer
     RECT _rcContentPadding = {};
     BOOL _singleLine = FALSE;
     LONG _scrollbarGutterPixels = 0;
+    FLOAT _renderDpi = 0.0f;
     // Text length and caret of the previous layout: only a change in either scrolls the
     // caret back into view.
     UINT _laidOutLength = static_cast<UINT>(-1);

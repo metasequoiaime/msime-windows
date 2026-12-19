@@ -108,14 +108,15 @@ std::string Value(const std::shared_ptr<InputBox> &input)
 }
 
 // `.voice-basic-row`: flex, space-between, centered, min-height 44px, padding 5px 0.
-VisualPtr BasicRow(VisualPtr left, VisualPtr right, float minHeight = 44.0f, float paddingY = 5.0f)
+// <View direction="row" align="center" gap={4} paddingBlock={1.5}>: the text grows, the control keeps its size.
+VisualPtr BasicRow(VisualPtr left, VisualPtr right)
 {
-    auto row = std::make_shared<Row>(0.0f);
-    row->SetJustify(Row::Justify::SpaceBetween);
-    row->Add(std::move(left));
+    auto row = std::make_shared<Row>(16.0f);
+    row->SetAlign(Row::Align::Center);
+    row->Add(std::move(left), 1.0f);
     if (right)
         row->Add(std::move(right));
-    return std::make_shared<MinHeight>(row, minHeight, Thickness{0.0f, paddingY, 0.0f, paddingY});
+    return std::make_shared<MinHeight>(row, 0.0f, Thickness{0.0f, 6.0f, 0.0f, 6.0f});
 }
 
 // A row's title; indexed for search like MakeTitle.
@@ -126,49 +127,52 @@ std::shared_ptr<Label> RowText(std::wstring text, std::wstring searchDescription
     return label;
 }
 
-// `.voice-section > .voice-description { margin: -6px 0 16px }`
+// The card's faded caption (<Text variant="caption-1" color="neutral-faded">).
 std::shared_ptr<Label> SectionDescription(std::wstring text)
 {
-    auto label = MakeDescription(std::move(text));
-    label->SetMargin({0.0f, -6.0f, 0.0f, 16.0f});
-    return label;
+    return MakeFadedCaption(std::move(text));
 }
 
-// `.voice-description` inside a `.voice-field`: inherits the field's font-weight: 500.
+// A field's description under its control.
 std::shared_ptr<Label> FieldDescription(std::wstring text)
 {
-    TextStyle style = FieldTextStyle(kFontCaption);
-    style.lineHeight = kLineHeightCaption;
-    style.wrap = true;
-    auto label = std::make_shared<Label>(std::move(text), style, TextRole::Muted);
-    label->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
-    return label;
+    return MakeFadedCaption(std::move(text));
 }
 
 std::shared_ptr<Label> Heading(std::wstring text)
 {
-    auto title = MakeTitle(std::move(text));
-    title->SetMargin({0.0f, 0.0f, 0.0f, 12.0f});
-    return title;
+    return MakeTitle(std::move(text));
 }
 
-// `.voice-grid .dropdown-toggle`: full width, min-height 40px, padding 8px 12px.
+// <View gap={1}>: the card title over its caption.
+std::shared_ptr<Column> TitleBlock(std::wstring title, std::wstring caption)
+{
+    auto column = std::make_shared<Column>(4.0f);
+    column->Add(MakeTitle(std::move(title)));
+    column->Add(MakeFadedCaption(std::move(caption)));
+    return column;
+}
+
+// <Select width="100%">: size medium filling the grid cell.
 Dropdown::Options GridDropdown()
 {
     Dropdown::Options options;
-    options.matchToggleWidth = true;
-    options.minWidth = 0.0f;
-    options.paddingRight = 12.0f;
-    // Inside a `.voice-field`, whose font-weight: 500 the button and menu inherit.
-    options.weight = DWRITE_FONT_WEIGHT_MEDIUM;
+    options.fixedWidth = Dropdown::Options::kFillWidth;
     return options;
 }
 
 std::shared_ptr<Dropdown> MakeGridDropdown(std::vector<DropdownOption> options)
 {
-    auto dropdown = std::make_shared<Dropdown>(std::move(options), GridDropdown());
-    dropdown->SetHeight(40.0f);
-    return dropdown;
+    return std::make_shared<Dropdown>(std::move(options), GridDropdown());
+}
+
+// <TextField variant="faded">, medium: 28px, or 32px with an end-slot button.
+InputBox::Options FadedInput()
+{
+    InputBox::Options options;
+    options.faded = true;
+    options.height = 28.0f;
+    return options;
 }
 
 struct VoicePage : std::enable_shared_from_this<VoicePage>
@@ -623,9 +627,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
 
     VisualPtr BuildLocalBlock()
     {
-        auto column = std::make_shared<Column>(0.0f);
-        column->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
-        column->Add(MakeDescription(
+        auto column = std::make_shared<Column>(12.0f);
+        column->Add(MakeFadedCaption(
             L"在本机离线识别：录音不离开这台电脑，不需要 Token，也不产生费用。模型与 sherpa-onnx 运行库"
             L"（约 7 MB）都不随安装包分发，点「下载」时缺什么补什么；整句模型还会下载约 0.6 MB 的断句模型 "
             L"silero_vad。应用内下载较慢时，可以用下面的链接在浏览器里下好，再点「导入」逐个选中；也可以在"
@@ -638,12 +641,10 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             Write("voice_input.local_asr_model", option.value);
             UpdateLocalRow();
         });
-        grid->Add(std::make_shared<Field>(L"本地模型", localModelDropdown));
-        grid->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
+        grid->Add(std::make_shared<Field>(L"本地模型", localModelDropdown, true));
         column->Add(grid);
 
-        localModelInfo = MakeDescription(L"");
-        localModelInfo->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
+        localModelInfo = MakeFadedCaption(L"");
         column->Add(localModelInfo);
 
         SettingsModel *model = &context.model;
@@ -676,7 +677,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
         actions->Add(localImportBox);
         actions->Add(localDeleteBox);
         auto statusRow = std::make_shared<Row>(12.0f);
-        statusRow->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
+        statusRow->SetAlign(Row::Align::Center);
         statusRow->Add(localStatus, 1.0f);
         statusRow->Add(actions);
         column->Add(statusRow);
@@ -691,7 +692,6 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             return label;
         };
         auto links = std::make_shared<Row>(14.0f);
-        links->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
         links->Add(std::make_shared<Label>(L"浏览器下载：", CaptionStyle(), TextRole::Muted));
         links->Add(link(L"模型压缩包", &localModelUrl));
         links->Add(link(L"运行库压缩包", &localRuntimeUrl));
@@ -816,13 +816,13 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 soundMaster->SetChecked(startSound->IsChecked() || endSound->IsChecked());
             });
             auto details = std::make_shared<Column>(0.0f);
-            details->Add(BasicRow(RowText(L"开始录音时播放"), startSound, 38.0f, 2.0f));
-            details->Add(BasicRow(RowText(L"结束录音时播放"), endSound, 38.0f, 2.0f));
-            details->SetMargin({18.0f, 4.0f, 0.0f, 0.0f});
+            details->Add(BasicRow(RowText(L"开始录音时播放"), startSound));
+            details->Add(BasicRow(RowText(L"结束录音时播放"), endSound));
+            details->SetMargin({18.0f, 8.0f, 0.0f, 0.0f});
             soundDetails = std::make_shared<Hideable>(details, false);
             expander->SetOnToggled([this](bool expanded) { soundDetails->SetVisible(expanded); });
             auto column = std::make_shared<Column>(0.0f);
-            column->Add(BasicRow(expander, soundMaster));
+            column->Add(std::make_shared<SettingRow>(expander, soundMaster));
             column->Add(soundDetails);
             page.AddSection(column);
         }
@@ -833,16 +833,10 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
 
         // 语音输入快捷键: `.shortcut-section` has no padding of its own.
         {
-            auto column = std::make_shared<Column>(0.0f);
-            column->SetMargin({-24.0f, -20.0f, -24.0f, -20.0f});
-            auto heading = std::make_shared<Column>(0.0f);
-            heading->SetPadding({22.0f, 18.0f, 22.0f, 18.0f});
-            heading->Add(MakeTitle(L"语音输入快捷键"));
-            heading->Add(MakeDescription(L"勾选启用对应快捷键；长按快捷键松开后停止录音，录音时按 Space 可锁定"));
-            column->Add(heading);
+            auto column = std::make_shared<Column>(8.0f);
+            column->Add(
+                TitleBlock(L"语音输入快捷键", L"勾选启用对应快捷键；长按快捷键松开后停止录音，录音时按 Space 可锁定"));
             auto options = std::make_shared<Column>(0.0f);
-            options->SetPadding({24.0f, 0.0f, 24.0f, 4.0f});
-            options->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
             const std::pair<const wchar_t *, const char *> hotkeys[] = {
                 {L"RAlt（长按录音）", "voice_input.hotkey_ralt"},
                 {L"Ctrl + Win（长按录音）", "voice_input.hotkey_ctrl_win"},
@@ -862,11 +856,11 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
 
         // ASR API
         {
-            auto column = std::make_shared<Column>(0.0f);
-            column->Add(Heading(L"ASR API"));
-            column->Add(SectionDescription(L"豆包为流式识别；OpenAI、SiliconFlow、Groq 走 OpenAI 兼容的语音转写接口；"
-                                           L"本地模型在本机离线识别，需先下载模型。"
-                                           L"每个提供商的 Token 分开保存，切换时只换当前使用的那一份。"));
+            auto column = std::make_shared<Column>(8.0f);
+            column->Add(TitleBlock(L"ASR API",
+                                   L"豆包为流式识别；OpenAI、SiliconFlow、Groq 走 OpenAI 兼容的语音转写接口；"
+                                   L"本地模型在本机离线识别，需先下载模型。"
+                                   L"每个提供商的 Token 分开保存，切换时只换当前使用的那一份。"));
             auto grid = std::make_shared<FormGrid>();
             asrProviderDropdown = MakeGridDropdown(Options({{"doubao", L"豆包"},
                                                             {"openai", L"OpenAI"},
@@ -875,7 +869,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                                                             {"local", L"本地模型（离线）"}}));
             asrProviderDropdown->SetOnChanged(
                 [this](size_t, const DropdownOption &option) { SwitchAsrProvider(option.value); });
-            grid->Add(std::make_shared<Field>(L"服务提供商", asrProviderDropdown));
+            grid->Add(std::make_shared<Field>(L"服务提供商", asrProviderDropdown, true));
 
             authModeDropdown =
                 MakeGridDropdown(Options({{"api_key", L"新版控制台 API Key"}, {"legacy", L"旧版控制台 App ID"}}));
@@ -884,25 +878,27 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 authMode = option.value == "legacy" ? "legacy" : "api_key";
                 SyncAsrProviderUi();
             });
-            authModeField = std::make_shared<Hideable>(std::make_shared<Field>(L"豆包鉴权方式", authModeDropdown));
+            authModeField =
+                std::make_shared<Hideable>(std::make_shared<Field>(L"豆包鉴权方式", authModeDropdown, true));
             grid->Add(authModeField);
 
             auto commit = [this](const char *path) {
                 return [this, path](const std::wstring &text) { Write(path, Narrow(Trim(text))); };
             };
-            appKey = std::make_shared<InputBox>(InputBox::Options{});
+            appKey = std::make_shared<InputBox>(FadedInput());
             appKey->SetOnCommit(commit("voice_input.asr_app_key"));
-            appKeyField = std::make_shared<Hideable>(std::make_shared<Field>(L"App ID / App Key", appKey));
+            appKeyField = std::make_shared<Hideable>(std::make_shared<Field>(L"App ID / App Key", appKey, true));
             grid->Add(appKeyField);
 
-            InputBox::Options modelOptions;
+            InputBox::Options modelOptions = FadedInput();
             modelOptions.placeholder = L"whisper-1";
             asrModel = std::make_shared<InputBox>(modelOptions);
             asrModel->SetOnCommit(commit("voice_input.asr_model"));
-            asrModelField = std::make_shared<Hideable>(std::make_shared<Field>(L"模型", asrModel));
+            asrModelField = std::make_shared<Hideable>(std::make_shared<Field>(L"模型", asrModel, true));
             grid->Add(asrModelField);
 
-            InputBox::Options tokenOptions;
+            InputBox::Options tokenOptions = FadedInput();
+            tokenOptions.height = 32.0f;
             tokenOptions.font = MonospaceStyle();
             tokenOptions.letterSpacing = MonospaceTokenSpacing();
             tokenOptions.password = true;
@@ -912,21 +908,21 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 asrTokens[asrProvider] = Narrow(Trim(text));
                 Write("voice_input.asr_token_" + asrProvider, asrTokens[asrProvider]);
             });
-            asrTokenField = std::make_shared<Field>(L"Access Token / API Key", asrToken);
+            asrTokenField = std::make_shared<Field>(L"Access Token / API Key", asrToken, true);
             asrTokenBox = std::make_shared<Hideable>(asrTokenField);
             grid->Add(asrTokenBox, true);
 
-            asrEndpoint = std::make_shared<InputBox>(InputBox::Options{});
+            asrEndpoint = std::make_shared<InputBox>(FadedInput());
             asrEndpoint->SetOnCommit([this](const std::wstring &text) {
                 Write("voice_input.asr_endpoint", Narrow(Trim(text)));
                 if (!Value(asrEndpoint).empty())
                     doubaoEndpoint->SetValue(Value(asrEndpoint));
                 SyncAsrProviderUi();
             });
-            asrEndpointBox = std::make_shared<Hideable>(std::make_shared<Field>(L"接口地址", asrEndpoint));
+            asrEndpointBox = std::make_shared<Hideable>(std::make_shared<Field>(L"接口地址", asrEndpoint, true));
             grid->Add(asrEndpointBox, true);
 
-            InputBox::Options resourceOptions;
+            InputBox::Options resourceOptions = FadedInput();
             resourceOptions.placeholder = Widen(kDoubaoDefaultResourceId);
             resourceId = std::make_shared<InputBox>(resourceOptions);
             resourceId->SetText(Widen(kDoubaoDefaultResourceId));
@@ -939,7 +935,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 }
                 Write("voice_input.asr_resource_id", value);
             });
-            auto resourceField = std::make_shared<Field>(L"Resource ID（资源 ID）", resourceId);
+            auto resourceField = std::make_shared<Field>(L"Resource ID（资源 ID）", resourceId, true);
             resourceField->Add(FieldDescription(
                 L"填写豆包控制台已开通服务的资源 ID，留空则恢复默认的 2.0 小时版。2.0 并发版为 "
                 L"volc.seedasr.sauc.concurrent；只开通了 1.0 服务的填 volc.bigasr.sauc.duration（小时版）或 "
@@ -949,10 +945,11 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             column->Add(grid);
             column->Add(BuildLocalBlock());
 
-            auto button = std::make_shared<PlainButton>(L"测试配置", CredentialButtonStyle());
+            auto button = std::make_shared<PlainButton>(L"测试配置", ModelFetchButtonStyle());
             auto status = std::make_shared<StatusText>();
             auto testRow = std::make_shared<Row>(12.0f);
-            testRow->SetMargin({0.0f, 14.0f, 0.0f, 0.0f});
+            testRow->SetAlign(Row::Align::Center);
+            testRow->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
             testRow->Add(button);
             testRow->Add(status, 1.0f);
             asrTestBox = std::make_shared<Hideable>(testRow);
@@ -962,38 +959,37 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 [this]() { return AsrTestConfig(); });
 
             // 豆包识别选项
-            auto options = std::make_shared<Column>(0.0f);
-            options->SetMargin({0.0f, 20.0f, 0.0f, 0.0f});
-            auto optionsTitle = MakeTitle(L"豆包识别选项");
-            optionsTitle->SetMargin({0.0f, 0.0f, 0.0f, 4.0f});
-            options->Add(optionsTitle);
+            // <View gap={1} paddingTop={4}>
+            auto options = std::make_shared<Column>(4.0f);
+            options->SetMargin({0.0f, 16.0f, 0.0f, 0.0f});
+            options->Add(MakeTitle(L"豆包识别选项"));
+            Dropdown::Options endpointSelect;
+            endpointSelect.fixedWidth = 208.0f;
             doubaoEndpoint = std::make_shared<Dropdown>(
                 Options({{"wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream", L"整句流式（准确率更高）"},
-                         {"wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async", L"双向流式（增量结果）"}}));
+                         {"wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async", L"双向流式（增量结果）"}}),
+                endpointSelect);
             doubaoEndpoint->SetOnChanged([this](size_t, const DropdownOption &option) {
                 asrEndpoint->SetText(Widen(option.value));
                 Write("voice_input.asr_endpoint", option.value);
                 SyncAsrProviderUi();
             });
-            // A plain `.voice-field` outside the grid: 16px label inline with the dropdown.
+            // body-2 label inline with the select, 4px apart.
             auto endpointRow = std::make_shared<Row>(4.0f);
-            TextStyle inherited = BodyStyle();
-            inherited.size = kFontDefault;
-            auto endpointLabel = std::make_shared<Label>(L"流式接口", inherited);
+            endpointRow->SetAlign(Row::Align::Center);
+            auto endpointLabel = std::make_shared<Label>(L"流式接口", BodyStyle());
             IndexSettingTitle(endpointLabel, L"流式接口");
             endpointRow->Add(endpointLabel);
             endpointRow->Add(doubaoEndpoint);
             options->Add(endpointRow);
             options->Add(
-                MakeDescription(L"整句流式边录边传、说完返回整句，官方称准确率更高并推荐用于输入法；"
-                                L"双向流式返回增量结果，实时上屏刷新更频繁。选择后会同步写入上方“接口地址”。"));
+                MakeFadedCaption(L"整句流式边录边传、说完返回整句，官方称准确率更高并推荐用于输入法；"
+                                 L"双向流式返回增量结果，实时上屏刷新更频繁。选择后会同步写入上方“接口地址”。"));
             auto optionRow = [this](const wchar_t *title, const wchar_t *description, const char *path) {
-                auto left = std::make_shared<Column>(0.0f);
+                auto left = std::make_shared<Column>(2.0f);
                 left->Add(RowText(title, description));
-                auto desc = MakeDescription(description);
-                desc->SetMargin({0.0f, 2.0f, 0.0f, 0.0f});
-                left->Add(desc);
-                return BasicRow(left, BindToggle(context, path), 50.0f);
+                left->Add(MakeFadedCaption(description));
+                return BasicRow(left, BindToggle(context, path));
             };
             doubaoSecondPass = std::make_shared<Hideable>(
                 optionRow(L"二遍识别", L"边说边显示文字，句末重新识别并修正结果，可能稍晚定稿",
@@ -1004,14 +1000,14 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             options->Add(optionRow(L"标点预测", L"根据语义自动补充标点符号", "voice_input.doubao_enable_punc"));
             options->Add(optionRow(L"语义顺滑", L"减少重复、犹豫和口头语；与文本润色同时开启时可能产生二次改写",
                                    "voice_input.doubao_enable_ddc"));
-            InputBox::Options hotwordOptions;
+            InputBox::Options hotwordOptions = FadedInput();
             hotwordOptions.placeholder = L"在豆包语音自学习平台创建后填写";
             boostingTableId = std::make_shared<InputBox>(hotwordOptions);
             boostingTableId->SetOnCommit(commit("voice_input.doubao_boosting_table_id"));
-            auto hotword = std::make_shared<Field>(L"热词表 ID", boostingTableId);
+            auto hotword = std::make_shared<Field>(L"热词表 ID", boostingTableId, true);
             hotword->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
             options->Add(hotword);
-            options->Add(MakeDescription(L"每次识别使用一张热词表；留空时不使用热词。"));
+            options->Add(MakeFadedCaption(L"每次识别使用一张热词表；留空时不使用热词。"));
             doubaoOptions = std::make_shared<Hideable>(options);
             column->Add(doubaoOptions);
             page.AddSection(column);
@@ -1019,10 +1015,9 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
 
         // 文本润色 API
         {
-            auto column = std::make_shared<Column>(0.0f);
+            auto column = std::make_shared<Column>(8.0f);
             auto header = std::make_shared<SettingRow>(MakeTitle(L"文本润色 API"),
                                                        BindToggle(context, "voice_input.polish_text"));
-            header->SetMargin({0.0f, 0.0f, 0.0f, 12.0f});
             column->Add(header);
             column->Add(
                 SectionDescription(L"SiliconFlow、OpenAI、DeepSeek、Groq 均走 OpenAI 兼容的 Chat Completions 接口。"));
@@ -1033,7 +1028,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                                                                {"groq", L"Groq"}}));
             polishProviderDropdown->SetOnChanged(
                 [this](size_t, const DropdownOption &option) { SwitchPolishProvider(option.value); });
-            grid->Add(std::make_shared<Field>(L"服务提供商", polishProviderDropdown));
+            grid->Add(std::make_shared<Field>(L"服务提供商", polishProviderDropdown, true));
 
             // 模型下拉复用 AI 联想页的同一个控件：模型清单端点只依赖 Token 与地址，
             // 这里的差别只是选中后写 voice_input.polish_model。
@@ -1054,21 +1049,20 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             polishModelRow->Add(polishModel, 1.0f);
             polishModelRow->Add(polishFetchButton);
             polishFetchStatus = std::make_shared<StatusText>();
-            polishFetchStatus->SetMargin({0.0f, 7.0f, 0.0f, 0.0f});
-            auto polishModelField = std::make_shared<Field>(L"模型", polishModelRow);
+            auto polishModelField = std::make_shared<Field>(L"模型", polishModelRow, true);
             polishModelField->Add(polishFetchStatus);
             grid->Add(polishModelField);
 
             auto thinking = BindDropdown(
                 context, "voice_input.polish_thinking",
                 Options({{"disabled", L"关闭"}, {"low", L"低"}, {"high", L"高"}, {"max", L"最高"}}), GridDropdown());
-            thinking->SetHeight(40.0f);
-            auto thinkingField = std::make_shared<Field>(L"思考强度", thinking);
+            auto thinkingField = std::make_shared<Field>(L"思考强度", thinking, true);
             thinkingField->Add(FieldDescription(
                 L"仅 DeepSeek 生效。开启后润色更细致，但上屏前要多等几秒到几十秒，超过 30 秒直接上屏原文。"));
             grid->Add(thinkingField);
 
-            InputBox::Options tokenOptions;
+            InputBox::Options tokenOptions = FadedInput();
+            tokenOptions.height = 32.0f;
             tokenOptions.font = MonospaceStyle();
             tokenOptions.letterSpacing = MonospaceTokenSpacing();
             tokenOptions.password = true;
@@ -1078,18 +1072,19 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 polishTokens[polishProvider] = Narrow(Trim(text));
                 Write("voice_input.polish_token_" + polishProvider, polishTokens[polishProvider]);
             });
-            grid->Add(std::make_shared<Field>(L"API Token", polishToken), true);
+            grid->Add(std::make_shared<Field>(L"API Token", polishToken, true), true);
 
-            polishEndpoint = std::make_shared<InputBox>(InputBox::Options{});
+            polishEndpoint = std::make_shared<InputBox>(FadedInput());
             polishEndpoint->SetOnCommit(
                 [this](const std::wstring &text) { Write("voice_input.polish_endpoint", Narrow(Trim(text))); });
-            grid->Add(std::make_shared<Field>(L"接口地址", polishEndpoint), true);
+            grid->Add(std::make_shared<Field>(L"接口地址", polishEndpoint, true), true);
             column->Add(grid);
 
-            auto button = std::make_shared<PlainButton>(L"测试配置", CredentialButtonStyle());
+            auto button = std::make_shared<PlainButton>(L"测试配置", ModelFetchButtonStyle());
             auto status = std::make_shared<StatusText>();
             auto testRow = std::make_shared<Row>(12.0f);
-            testRow->SetMargin({0.0f, 14.0f, 0.0f, 0.0f});
+            testRow->SetAlign(Row::Align::Center);
+            testRow->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
             testRow->Add(button);
             testRow->Add(status, 1.0f);
             column->Add(testRow);
@@ -1097,9 +1092,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 context, button, status, []() { return std::string("voice.polish"); },
                 [this]() { return PolishTestConfig(); });
 
-            // .voice-prompt-header: margin 18px 0 10px, items at the bottom.
-            Dropdown::Options promptOptions = GridDropdown();
-            promptOptions.matchToggleWidth = false;
+            // <View direction="row" align="end" gap={4} paddingTop={3}>: the field, then the reset button.
+            Dropdown::Options promptOptions;
             promptOptions.fixedWidth = 220.0f;
             promptDropdown = std::make_shared<Dropdown>(Options({{"cleanup", L"精炼整理"},
                                                                  {"faithful", L"忠实校对"},
@@ -1109,55 +1103,53 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                                                                  {"custom_2", L"自定义二"},
                                                                  {"custom_3", L"自定义三"}}),
                                                         promptOptions);
-            promptDropdown->SetHeight(40.0f);
             promptDropdown->SetHorizontalAlignment(msimeui::HorizontalAlignment::Leading);
             promptDropdown->SetOnChanged(
                 [this](size_t, const DropdownOption &option) { OnPromptSelected(option.value); });
             auto reset = std::make_shared<PlainButton>(L"恢复默认", PromptResetButtonStyle());
-            reset->SetMargin({0.0f, 0.0f, 0.0f, 1.0f});
             reset->SetOnClick([this]() { ResetPrompt(); });
             auto promptHeader = std::make_shared<Row>(16.0f);
             promptHeader->SetAlign(Row::Align::End);
-            promptHeader->SetMargin({0.0f, 18.0f, 0.0f, 10.0f});
-            promptHeader->Add(std::make_shared<Field>(L"润色提示词", promptDropdown), 1.0f);
+            promptHeader->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
+            promptHeader->Add(std::make_shared<Field>(L"润色提示词", promptDropdown, true), 1.0f);
             promptHeader->Add(reset);
             column->Add(promptHeader);
 
+            // <TextArea variant="faded">
             InputBox::Options promptBoxOptions;
-            TextStyle promptFont = BodyStyle();
-            promptFont.size = kFontDefault;
-            promptBoxOptions.font = promptFont;
+            promptBoxOptions.faded = true;
+            promptBoxOptions.paddingY = 6.0f;
             promptBoxOptions.multiline = true;
-            promptBoxOptions.height = 220.0f;
-            // `.voice-prompt`: line-height 1.65, resize: vertical, Chrome's own scrollbar.
+            promptBoxOptions.height = 240.0f;
             promptBoxOptions.lineHeight = 1.65f;
+            promptBoxOptions.scrollbar = InputBox::Options::Scrollbar::Thin;
             promptBoxOptions.resizable = true;
             promptBoxOptions.placeholder = L"选择预设后可直接使用，也可改成自己的提示词。";
             prompt = std::make_shared<InputBox>(promptBoxOptions);
             prompt->SetOnCommit([this](const std::wstring &text) { SavePromptText(text); });
-            // The <textarea> is inline-block: its line box adds the strut's descent below it.
-            prompt->SetMargin({0.0f, 0.0f, 0.0f, 4.5f});
             column->Add(prompt);
             page.AddSection(column);
         }
 
         // 基础设置
         {
-            auto column = std::make_shared<Column>(0.0f);
+            auto column = std::make_shared<Column>(8.0f);
             column->Add(Heading(L"基础设置"));
             Dropdown::Options narrow;
             narrow.minWidth = 132.0f;
             narrow.matchToggleWidth = true;
-            column->Add(BasicRow(RowText(L"识别语言"),
-                                 BindDropdown(context, "voice_input.language",
-                                              Options({{"zh-cn", L"简体中文"}, {"en", L"English"}, {"auto", L"自动"}}),
-                                              narrow)));
-            column->Add(BasicRow(
+            auto rows = std::make_shared<Column>(0.0f);
+            column->Add(rows);
+            rows->Add(BasicRow(RowText(L"识别语言"),
+                               BindDropdown(context, "voice_input.language",
+                                            Options({{"zh-cn", L"简体中文"}, {"en", L"English"}, {"auto", L"自动"}}),
+                                            narrow)));
+            rows->Add(BasicRow(
                 RowText(L"识别结果上屏方式"),
                 BindDropdown(context, "voice_input.commit_mode",
                              Options({{"tsf", L"TSF 上屏"}, {"sendinput", L"SendInput"}, {"ctrl_v", L"Ctrl+V 上屏"}}),
                              narrow)));
-            column->Add(
+            rows->Add(
                 BasicRow(RowText(L"流式 inline 预编辑"), BindToggle(context, "voice_input.stream_inline_preedit")));
             column->Add(SectionDescription(
                 L"豆包或本地模型（Fun-ASR-Nano 除外）识别时，已识别文字直接显示在输入框中，松开录音键后上屏。仅 TSF "

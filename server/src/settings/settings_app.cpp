@@ -45,6 +45,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
+#include <shellscalingapi.h>
 
 #include <algorithm>
 #include <array>
@@ -57,6 +58,7 @@
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "shcore.lib")
 
 namespace json = boost::json;
 
@@ -2517,7 +2519,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
         RECT client{};
         GetClientRect(hwnd, &client);
         const bool light = g_settings_light;
-        HBRUSH brush = CreateSolidBrush(light ? RGB(243, 243, 243) : RGB(32, 32, 32));
+        // --rs-color-background-page-faded, the window color of the settings design.
+        HBRUSH brush = CreateSolidBrush(light ? RGB(248, 248, 248) : RGB(32, 32, 32));
         FillRect(reinterpret_cast<HDC>(w_param), &client, brush);
         DeleteObject(brush);
         return 1;
@@ -2693,15 +2696,56 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     if (!RegisterClassExW(&window_class))
         return 1;
 
-    const UINT dpi = GetDpiForSystem();
-    const int width = MulDiv(900, dpi, 96);
-    const int height = MulDiv(710, dpi, 96);
-    const int x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
-    const int y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
+    // 默认窗口按当前屏幕（鼠标所在的那块）等比取：3840x2160 的屏幕上看得见的窗口正好 1417x1144，
+    // 其他分辨率按同样的比例取整，居中在工作区里。屏幕和窗口都是该屏的物理像素，按比例取不涉及
+    // DPI；只有保底的最小尺寸（与 WM_GETMINMAXINFO 的 600x400 DIP 一致）要按该屏的 DPI 换算。
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO monitor_info{sizeof(monitor_info)};
+    if (!GetMonitorInfoW(monitor, &monitor_info))
+    {
+        monitor_info.rcMonitor = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+        monitor_info.rcWork = monitor_info.rcMonitor;
+    }
+    UINT dpi_x = 0;
+    UINT dpi_y = 0;
+    const UINT dpi = SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y)) && dpi_x != 0
+                         ? dpi_x
+                         : GetDpiForSystem();
+    const RECT &screen = monitor_info.rcMonitor;
+    const RECT &work = monitor_info.rcWork;
+    const int work_width = work.right - work.left;
+    const int work_height = work.bottom - work.top;
+    const int width =
+        (std::min)((std::max)(MulDiv(screen.right - screen.left, 1417, 3840), MulDiv(600, dpi, 96)), work_width);
+    const int height =
+        (std::min)((std::max)(MulDiv(screen.bottom - screen.top, 1144, 2160), MulDiv(400, dpi, 96)), work_height);
+    const int x = work.left + (work_width - width) / 2;
+    const int y = work.top + (work_height - height) / 2;
     HWND hwnd = CreateWindowExW(0, kWindowClass, kWindowTitle, WS_OVERLAPPEDWINDOW, x, y, width, height, nullptr,
                                 nullptr, instance, nullptr);
     if (!hwnd)
         return 1;
+    // 上面的尺寸指看得见的窗口。窗口矩形还含左右和底部不可见的缩放边框，从 DWM 的可见边界量出来
+    // 补上，让看得见的部分正好是这个尺寸、正好居中。
+    {
+        RECT window_rect{};
+        RECT visible{};
+        if (GetWindowRect(hwnd, &window_rect) &&
+            SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &visible, sizeof(visible))))
+        {
+            const int left_inset = visible.left - window_rect.left;
+            const int top_inset = visible.top - window_rect.top;
+            const int extra_width = (window_rect.right - window_rect.left) - (visible.right - visible.left);
+            const int extra_height = (window_rect.bottom - window_rect.top) - (visible.bottom - visible.top);
+            if (extra_width >= 0 && extra_height >= 0 && extra_width < width && extra_height < height)
+            {
+                SetWindowPos(hwnd, nullptr, x - left_inset, y - top_inset, width + extra_width, height + extra_height,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+    }
     g_settings_hwnd = hwnd;
     g_worker = std::make_unique<SerialTaskQueue>([hwnd] { PostMessageW(hwnd, kWorkerCompleted, 0, 0); },
                                                  [] { ShowSettingsFailure(L"设置操作失败，请重试"); },

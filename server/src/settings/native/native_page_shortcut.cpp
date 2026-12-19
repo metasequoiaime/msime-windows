@@ -24,42 +24,8 @@ TextStyle Font(float size, DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL
     return style;
 }
 
-// `.section.shortcut-section { padding: 0; overflow: hidden }`: the card without the
-// standard 20px 24px padding; rows draw edge to edge.
-class FlatSection : public msimeui::Container
-{
-  public:
-    explicit FlatSection(VisualPtr child) : msimeui::Container(std::move(child))
-    {
-        SetMargin({0.0f, 0.0f, 0.0f, 18.0f});
-    }
-
-    SizeF Measure(const SizeF &availableSize) override
-    {
-        const float border = CssBorder();
-        padding_ = {border, border, border, border};
-        return msimeui::Container::Measure(availableSize);
-    }
-
-    void Render(msimeui::DeviceResources &dr) override
-    {
-        const Palette &p = CurrentPalette();
-        constexpr float kRadius = 8.0f;
-        msimeui::ShadowPass passes[2] = {};
-        for (int i = 0; i < p.cardShadowCount; ++i)
-            passes[i] = {p.cardShadow[i].sigma, p.cardShadow[i].alpha, 0.0f, p.cardShadow[i].offsetY};
-        shadow_.Render(dr.GetRenderTarget(), bounds_, kRadius, passes, static_cast<size_t>(p.cardShadowCount));
-        FillRounded(dr, bounds_, kRadius, Over(p.cardBg, p.chromeBg));
-        msimeui::Container::Render(dr);
-        // The border paints over the rows' top borders at the card edge.
-        StrokeRounded(dr, bounds_, kRadius, p.border, 1.0f);
-    }
-
-  private:
-    msimeui::ShadowCache shadow_;
-};
-
-// A block with a 1px top border in --border-color (`.shortcut-list`, `.shortcut-row + .shortcut-row`).
+// The top border of a block (s0 `borderTop`, f0): 1px of border-neutral-faded that takes
+// its own pixel.
 class TopRule : public msimeui::Container
 {
   public:
@@ -76,7 +42,7 @@ class TopRule : public msimeui::Container
     void Render(msimeui::DeviceResources &dr) override
     {
         if (rule_)
-            FillRect(dr, {bounds_.x, bounds_.y, bounds_.width, CssBorder()}, CurrentPalette().border);
+            FillRect(dr, {bounds_.x, bounds_.y, bounds_.width, CssBorder()}, CurrentPalette().borderNeutralFaded);
         msimeui::Container::Render(dr);
     }
 
@@ -84,15 +50,12 @@ class TopRule : public msimeui::Container
     bool rule_ = true;
 };
 
-// `.shortcut-row`: label on the left, keys or an editor on the right, `gap: 24px`,
-// `padding: 10px 22px`, `min-height: 56px`. Both sides start at their max-content
-// width and shrink in proportion to it when they do not fit (flex-shrink: 1); the
-// editor does not shrink (`flex-shrink: 0`).
+// c0: label on the left, keys or an editor on the right (shrink false), gap 24, padding
+// 10px 20px, min-height 56px, both vertically centered.
 class ShortcutRow : public msimeui::Panel
 {
   public:
-    ShortcutRow(VisualPtr left, VisualPtr right, bool rightShrinks)
-        : left_(left), right_(right), rightShrinks_(rightShrinks)
+    ShortcutRow(VisualPtr left, VisualPtr right) : left_(left), right_(right)
     {
         AddChild(left_);
         AddChild(right_);
@@ -100,37 +63,12 @@ class ShortcutRow : public msimeui::Panel
 
     SizeF Measure(const SizeF &availableSize) override
     {
-        const float inner = std::max(availableSize.width - 44.0f, 0.0f);
-        const float leftMax = left_->MeasureInLayout({inner, availableSize.height}).width;
-        const float rightMax = right_->MeasureInLayout({inner, availableSize.height}).width;
-        float leftWidth = leftMax;
-        float rightWidth = rightMax;
-        const float overflow = leftMax + rightMax + kGap - inner;
-        if (overflow > 0.0f)
-        {
-            if (rightShrinks_ && leftMax + rightMax > 0.0f)
-            {
-                leftWidth = leftMax - overflow * leftMax / (leftMax + rightMax);
-                rightWidth = rightMax - overflow * rightMax / (leftMax + rightMax);
-            }
-            else
-            {
-                leftWidth = std::max(inner - rightMax - kGap, 0.0f);
-            }
-        }
-        leftSize_ = left_->MeasureInLayout({std::max(leftWidth, 0.0f), availableSize.height});
-        rightSize_ = right_->MeasureInLayout({std::max(rightWidth, 0.0f), availableSize.height});
-        leftSize_.width = std::max(leftWidth, 0.0f);
-        rightSize_.width = std::max(rightWidth, 0.0f);
-        // min-height: 56px is the border box, which includes the 1px top border the row
-        // gets after the first one (TopRule draws it outside this visual).
-        const float minHeight = 56.0f - (topBorder_ ? CssBorder() : 0.0f);
-        return {availableSize.width, std::max(minHeight, std::max(leftSize_.height, rightSize_.height) + 20.0f)};
-    }
-
-    void SetTopBorder(bool topBorder)
-    {
-        topBorder_ = topBorder;
+        const float inner = std::max(availableSize.width - kPaddingX * 2.0f, 0.0f);
+        rightSize_ = right_->MeasureInLayout({inner, availableSize.height});
+        const float leftWidth = std::max(inner - rightSize_.width - kGap, 0.0f);
+        leftSize_ = left_->MeasureInLayout({leftWidth, availableSize.height});
+        leftSize_.width = leftWidth;
+        return {availableSize.width, std::max(56.0f, std::max(leftSize_.height, rightSize_.height) + 20.0f)};
     }
 
     void Arrange(const RectF &finalRect) override
@@ -138,8 +76,8 @@ class ShortcutRow : public msimeui::Panel
         bounds_ = finalRect;
         const float centerY = finalRect.y + finalRect.height * 0.5f;
         left_->ArrangeInLayout(
-            {finalRect.x + 22.0f, centerY - leftSize_.height * 0.5f, leftSize_.width, leftSize_.height});
-        right_->ArrangeInLayout({finalRect.x + finalRect.width - 22.0f - rightSize_.width,
+            {finalRect.x + kPaddingX, centerY - leftSize_.height * 0.5f, leftSize_.width, leftSize_.height});
+        right_->ArrangeInLayout({finalRect.x + finalRect.width - kPaddingX - rightSize_.width,
                                  centerY - rightSize_.height * 0.5f, rightSize_.width, rightSize_.height});
     }
 
@@ -151,24 +89,24 @@ class ShortcutRow : public msimeui::Panel
 
   private:
     static constexpr float kGap = 24.0f;
+    static constexpr float kPaddingX = 20.0f;
     VisualPtr left_;
     VisualPtr right_;
-    bool rightShrinks_ = true;
-    bool topBorder_ = false;
     SizeF leftSize_ = {};
     SizeF rightSize_ = {};
 };
 
-// A `.shortcut-row` in a list; rows after the first carry the 1px top border.
-VisualPtr RuledRow(VisualPtr left, VisualPtr right, bool rightShrinks, bool rule)
+// s0: a rule across the card, then the rows with a 1px divider between them.
+VisualPtr RowList(const std::vector<VisualPtr> &rows)
 {
-    auto row = std::make_shared<ShortcutRow>(std::move(left), std::move(right), rightShrinks);
-    row->SetTopBorder(rule);
-    return std::make_shared<TopRule>(row, rule);
+    auto list = std::make_shared<Column>(0.0f);
+    for (size_t i = 0; i < rows.size(); ++i)
+        list->Add(std::make_shared<TopRule>(rows[i], i > 0));
+    return std::make_shared<TopRule>(list);
 }
 
-// <kbd> in `.shortcut-keys`: 12px/1.25 Segoe UI Variable, padding 4px 8px, 1px border
-// with a darker bottom, 5px radius, `box-shadow: 0 1px 0 var(--kbd-shadow)`.
+// <kbd>: 12px / 15px Segoe UI Variable, padding 4px 8px, min-width 28px, a neutral-faded
+// border with a neutral bottom edge, 5px radius, `box-shadow: 0 1px 0` neutral-faded.
 class Kbd : public msimeui::Visual
 {
   public:
@@ -193,12 +131,13 @@ class Kbd : public msimeui::Visual
         const Palette &p = CurrentPalette();
         const float border = CssBorder();
         const RectF box = bounds_;
-        FillRounded(dr, {box.x, box.y + 1.0f, box.width, box.height}, 5.0f, p.kbdShadow);
-        FillRounded(dr, box, 5.0f, p.kbdBorderBottom);
-        FillRounded(dr, {box.x, box.y, box.width, box.height - border}, 5.0f, p.kbdBorder);
+        FillRounded(dr, {box.x, box.y + 1.0f, box.width, box.height}, 5.0f, p.borderNeutralFaded);
+        FillRounded(dr, box, 5.0f, Over(p.borderNeutral, p.bgElevationBase));
+        FillRounded(dr, {box.x, box.y, box.width, box.height - border}, 5.0f,
+                    Over(p.borderNeutralFaded, p.bgElevationBase));
         FillRounded(dr, {box.x + border, box.y + border, box.width - border * 2.0f, box.height - border * 2.0f},
-                    5.0f - border, p.kbdBg);
-        DrawTextInRect(dr, text_, Style(), box, p.kbdText, true);
+                    5.0f - border, Over(p.bgNeutralFaded, p.bgElevationBase));
+        DrawTextInRect(dr, text_, Style(), box, p.fgNeutral, true);
     }
 
   private:
@@ -207,7 +146,7 @@ class Kbd : public msimeui::Visual
         static const std::wstring family = IsFontInstalled(L"Segoe UI Variable")        ? L"Segoe UI Variable"
                                            : IsFontInstalled(L"Segoe UI Variable Text") ? L"Segoe UI Variable Text"
                                                                                         : L"Segoe UI";
-        TextStyle style = Font(12.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.25f);
+        TextStyle style = Font(12.0f, kWeightRegular, 15.0f / 12.0f);
         style.family = family;
         return style;
     }
@@ -215,20 +154,21 @@ class Kbd : public msimeui::Visual
     std::wstring text_;
 };
 
-// `.shortcut-keys`: caps and separators, `gap: 5px`, right-aligned, wrapping. Tokens
-// starting with '|' are <i> separators, with '~' <em> ones (3px side margins, muted).
+// u0: caps and separators, gap 5px, right-aligned, wrapping. Tokens starting with '|' are
+// separators, with '~' words (3px side margins); both 11px neutral-faded.
 VisualPtr Keys(std::initializer_list<const wchar_t *> tokens)
 {
     auto row = std::make_shared<Row>(5.0f);
     row->SetWrap(true, 5.0f);
     row->SetJustify(Row::Justify::End);
+    row->SetAlign(Row::Align::Center);
     for (const wchar_t *token : tokens)
     {
         if (token[0] == L'|' || token[0] == L'~')
         {
-            const bool em = token[0] == L'~';
-            auto label = std::make_shared<Label>(token + 1, Font(11.0f), em ? TextRole::Muted : TextRole::Subtle);
-            if (em)
+            auto label =
+                std::make_shared<Label>(token + 1, Font(11.0f, kWeightRegular, 18.0f / 11.0f), TextRole::Muted);
+            if (token[0] == L'~')
                 label->SetMargin({3.0f, 0.0f, 3.0f, 0.0f});
             row->Add(label);
         }
@@ -240,37 +180,29 @@ VisualPtr Keys(std::initializer_list<const wchar_t *> tokens)
     return row;
 }
 
-// A shortcut's name; indexed for search like MakeTitle.
+// A shortcut's name (body-2); indexed for search like MakeTitle.
 std::shared_ptr<Label> RowLabel(std::wstring text, TextRole role = TextRole::Primary)
 {
-    auto label = std::make_shared<Label>(text, Font(kFontBody, DWRITE_FONT_WEIGHT_NORMAL, 0.0f, true), role);
+    TextStyle style = BodyStyle();
+    style.wrap = true;
+    auto label = std::make_shared<Label>(text, style, role);
     IndexSettingTitle(label, std::move(text));
     return label;
 }
 
-// `.shortcut-section-heading`: title + description, optional badge, `padding: 18px 22px`.
+// a0: title and caption, an optional badge, padding 20px 20px 16px.
 VisualPtr Heading(std::wstring title, std::wstring description, VisualPtr badge = nullptr)
 {
     auto row = std::make_shared<Row>(16.0f);
-    row->SetPadding({22.0f, 18.0f, 22.0f, 18.0f});
-    row->SetJustify(Row::Justify::SpaceBetween);
-    auto text = std::make_shared<Column>(0.0f);
-    if (!title.empty())
-        text->Add(MakeTitle(title, description));
-    if (!description.empty())
-    {
-        auto desc = MakeDescription(std::move(description));
-        if (text->GetBounds().width == 0.0f && title.empty())
-            desc->SetMargin({0.0f, 4.0f, 0.0f, 0.0f});
-        text->Add(desc);
-    }
-    row->Add(text, 1.0f);
+    row->SetPadding({20.0f, 20.0f, 20.0f, 16.0f});
+    row->SetAlign(Row::Align::Start);
+    row->Add(MakeTitleBlock(std::move(title), std::move(description)), 1.0f);
     if (badge)
         row->Add(badge);
     return row;
 }
 
-// `.shortcut-badge`
+// Badge color="primary" variant="faded" rounded size="small": 21px, 6px padding.
 class Badge : public msimeui::Visual
 {
   public:
@@ -280,9 +212,7 @@ class Badge : public msimeui::Visual
 
     SizeF Measure(const SizeF &) override
     {
-        const float border = CssBorder();
-        return {MeasureTextWidth(text_, Font(11.0f)) + 18.0f + border * 2.0f,
-                LineHeight(Font(11.0f)) + 6.0f + border * 2.0f};
+        return {MeasureTextWidth(text_, Style()) + 12.0f, 21.0f};
     }
 
     void Arrange(const RectF &finalRect) override
@@ -293,21 +223,28 @@ class Badge : public msimeui::Visual
     void Render(msimeui::DeviceResources &dr) override
     {
         const Palette &p = CurrentPalette();
-        FillRounded(dr, bounds_, bounds_.height * 0.5f, p.accentSoft);
-        StrokeRounded(dr, bounds_, bounds_.height * 0.5f, p.accentSoftBorder, 1.0f);
-        DrawTextInRect(dr, text_, Font(11.0f), bounds_, p.accentStrong, true);
+        FillRounded(dr, bounds_, bounds_.height * 0.5f, p.bgPrimaryFaded);
+        StrokeRounded(dr, bounds_, bounds_.height * 0.5f, p.borderPrimaryFaded, 1.0f);
+        DrawTextInRect(dr, text_, Style(), bounds_, p.fgPrimary, true);
     }
 
   private:
+    static TextStyle Style()
+    {
+        TextStyle style = CaptionStyle();
+        style.wrap = false;
+        style.weight = kWeightMedium;
+        return style;
+    }
+
     std::wstring text_;
 };
 
-// `.shortcut-section .content-page-option`: margin-top 8px, padding 0 24px 4px.
+// o0: the divided option list, padding 0 24px 4px.
 VisualPtr Options(const std::vector<VisualPtr> &checks)
 {
     auto column = std::make_shared<Column>(0.0f);
     column->SetPadding({24.0f, 0.0f, 24.0f, 4.0f});
-    column->SetMargin({0.0f, 8.0f, 0.0f, 0.0f});
     for (size_t i = 0; i < checks.size(); ++i)
     {
         if (i > 0)
@@ -317,71 +254,59 @@ VisualPtr Options(const std::vector<VisualPtr> &checks)
     return column;
 }
 
-// `.shortcut-system-guide`: an ordered list of steps in a subtle box.
+// f0's box: the system-hotkey steps on a neutral-faded panel, 6px radius, padding 16px 18px.
 class SystemGuide : public msimeui::Container
 {
   public:
     SystemGuide()
     {
-        auto column = std::make_shared<Column>(0.0f);
-        auto title = std::make_shared<Label>(L"修改或关闭 Ctrl+Space（系统）",
-                                             Font(13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1.7f, true));
-        title->SetMargin({0.0f, 0.0f, 0.0f, 4.0f});
+        auto column = std::make_shared<Column>(4.0f);
+        TextStyle titleStyle = BodyStyle();
+        titleStyle.weight = kWeightBold;
+        auto title = std::make_shared<Label>(L"修改或关闭 Ctrl+Space（系统）", titleStyle);
         IndexSettingTitle(title, L"修改或关闭 Ctrl+Space（系统）");
         column->Add(title);
-        column->Add(std::make_shared<Label>(L"请前往 Windows 系统设置修改“输入法 / 非输入法切换”的按键顺序：", Body(),
-                                            TextRole::Secondary));
+        column->Add(MakeFadedCaption(L"请前往 Windows 系统设置修改“输入法 / 非输入法切换”的按键顺序："));
         const wchar_t *steps[] = {L"打开“设置”，进入“时间和语言” → “输入”。", L"选择“高级键盘设置” → “输入语言热键”。",
                                   L"选中“中文（简体）输入法 - 输入法 / 非输入法切换”，点击“更改按键顺序”。",
                                   L"关闭该按键顺序，或将 Ctrl+Space 改为其他不常用组合。"};
+        // ol { margin: 6px 0; padding-left: 22px }, li { margin-top: 3px }
         auto list = std::make_shared<Column>(0.0f);
-        // ol { margin: 9px 0 8px; padding-left: 22px }, li + li { margin-top: 3px }
-        list->SetMargin({0.0f, 9.0f, 0.0f, 8.0f});
+        list->SetMargin({0.0f, 6.0f, 0.0f, 6.0f});
         for (size_t i = 0; i < std::size(steps); ++i)
         {
             auto item = std::make_shared<ListItem>(static_cast<int>(i + 1), steps[i]);
-            if (i > 0)
-                item->SetMargin({0.0f, 3.0f, 0.0f, 0.0f});
+            item->SetMargin({0.0f, 3.0f, 0.0f, 0.0f});
             list->Add(item);
         }
         column->Add(list);
-        column->Add(std::make_shared<Label>(
-            L"不同 Windows 版本的选项名称可能略有差异；修改后如未立即生效，请重新登录或重启电脑。", Body(),
-            TextRole::Muted));
+        column->Add(
+            MakeFadedCaption(L"不同 Windows 版本的选项名称可能略有差异；修改后如未立即生效，请重新登录或重启电脑。"));
         SetChild(column);
-        // margin: 16px 22px 20px
-        SetMargin({22.0f, 16.0f, 22.0f, 20.0f});
     }
 
     SizeF Measure(const SizeF &availableSize) override
     {
-        // padding: 16px 18px inside the 1px border
-        const float border = CssBorder();
-        padding_ = {18.0f + border, 16.0f + border, 18.0f + border, 16.0f + border};
+        padding_ = {18.0f, 16.0f, 18.0f, 16.0f};
         return msimeui::Container::Measure(availableSize);
     }
 
     void Render(msimeui::DeviceResources &dr) override
     {
         const Palette &p = CurrentPalette();
-        FillRounded(dr, bounds_, 8.0f, p.surfaceSubtle);
-        StrokeRounded(dr, bounds_, 8.0f, p.border, 1.0f);
+        FillRounded(dr, bounds_, 6.0f, Over(p.bgNeutralFaded, p.bgElevationBase));
+        StrokeRounded(dr, bounds_, 6.0f, p.borderNeutralFaded, 1.0f);
         msimeui::Container::Render(dr);
     }
 
   private:
-    static TextStyle Body()
-    {
-        return Font(12.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.7f, true);
-    }
-
     // <li> with its "N." marker hanging in the list's 22px left padding.
     class ListItem : public msimeui::Visual
     {
       public:
         ListItem(int number, std::wstring text) : marker_(std::to_wstring(number) + L".")
         {
-            text_.Set(std::move(text), Body());
+            text_.Set(std::move(text), CaptionStyle());
         }
 
         SizeF Measure(const SizeF &availableSize) override
@@ -397,10 +322,10 @@ class SystemGuide : public msimeui::Container
 
         void Render(msimeui::DeviceResources &dr) override
         {
-            const D2D1_COLOR_F color = CurrentPalette().textSecondary;
+            const D2D1_COLOR_F color = CurrentPalette().fgNeutralFaded;
             const float textX = bounds_.x + 22.0f;
             // The marker ends a space before the text.
-            TextStyle marker = Body();
+            TextStyle marker = CaptionStyle();
             marker.wrap = false;
             const float markerWidth = MeasureTextWidth(marker_ + L" ", marker);
             TextLayout layout;
@@ -415,6 +340,11 @@ class SystemGuide : public msimeui::Container
     };
 };
 
+// A card with no padding of its own (<Card padding={0}>).
+VisualPtr FlatCard(VisualPtr content)
+{
+    return std::make_shared<Section>(std::move(content), 0.0f);
+}
 // ---------------------------------------------------------------------------------
 // Input-state shortcut editors (shortcut-recorder.ts)
 // ---------------------------------------------------------------------------------
@@ -538,8 +468,8 @@ RecorderState &Recorder()
 
 void CALLBACK SaveTimeout(HWND, UINT, UINT_PTR id, DWORD);
 
-// `.shortcut-actions button`: padding 6px 10px, 1px border, 6px radius, --control-bg,
-// 12px text inherited from `.shortcut-editor` (`font: inherit`, page font).
+// Button size="small" variant="outline": 26px tall, 8px padding, 12px medium label;
+// `highlighted` (recording) fills it neutral-faded.
 class ActionButton : public msimeui::Visual
 {
   public:
@@ -568,8 +498,7 @@ class ActionButton : public msimeui::Visual
 
     SizeF Measure(const SizeF &) override
     {
-        const float border = CssBorder();
-        return {MeasureTextWidth(text_, Style()) + 20.0f + border * 2.0f, LineHeight(Style()) + 12.0f + border * 2.0f};
+        return {MeasureTextWidth(text_, Style()) + 16.0f, 26.0f};
     }
 
     void Arrange(const RectF &finalRect) override
@@ -580,9 +509,10 @@ class ActionButton : public msimeui::Visual
     void Render(msimeui::DeviceResources &dr) override
     {
         const Palette &p = CurrentPalette();
-        FillRounded(dr, bounds_, 6.0f, p.controlBg);
-        StrokeRounded(dr, bounds_, 6.0f, p.border, 1.0f);
-        DrawTextInRect(dr, text_, Style(), bounds_, p.text, true);
+        const bool hot = (highlighted_ || hovered_) && !disabled_;
+        FillRounded(dr, bounds_, 4.0f, hot ? Over(p.bgNeutralFaded, p.bgElevationBase) : p.bgElevationBase);
+        StrokeRounded(dr, bounds_, 4.0f, disabled_ ? p.borderDisabled : p.borderNeutral, 1.0f);
+        DrawTextInRect(dr, text_, Style(), bounds_, disabled_ ? p.fgDisabled : p.fgNeutral, true);
     }
 
     bool IsFocusable() const override
@@ -614,12 +544,34 @@ class ActionButton : public msimeui::Visual
         return LoadCursor(nullptr, disabled_ ? IDC_ARROW : IDC_HAND);
     }
 
+    void SetHighlighted(bool highlighted)
+    {
+        highlighted_ = highlighted;
+        InvalidateVisual();
+    }
+
+    void OnMouseEnter() override
+    {
+        hovered_ = true;
+        InvalidateVisual();
+    }
+
+    void OnMouseLeave() override
+    {
+        hovered_ = false;
+        InvalidateVisual();
+    }
+
     static TextStyle Style()
     {
-        return Font(kFontCaption);
+        TextStyle style = ControlStyle();
+        style.weight = kWeightMedium;
+        return style;
     }
 
   protected:
+    bool highlighted_ = false;
+    bool hovered_ = false;
     std::wstring text_;
     bool disabled_ = false;
     bool pressed_ = false;
@@ -687,8 +639,7 @@ class ShortcutEditor : public msimeui::Container
         actions->Add(record_);
         actions->Add(clear_);
         actions->Add(reset_);
-        status_ =
-            std::make_shared<Label>(L"", Font(kFontCaption, DWRITE_FONT_WEIGHT_NORMAL, 0.0f, true), TextRole::Muted);
+        status_ = std::make_shared<Label>(L"", CaptionStyle(), TextRole::Muted);
         statusBox_ = std::make_shared<Hideable>(status_, false);
         auto confirmation = std::make_shared<Row>(6.0f);
         confirmation->SetWrap(true, 6.0f);
@@ -696,7 +647,9 @@ class ShortcutEditor : public msimeui::Container
         confirmation->Add(confirm_);
         confirmation->Add(cancel_);
         confirmationBox_ = std::make_shared<Hideable>(confirmation, false);
-        auto column = std::make_shared<Column>(0.0f);
+        // d0: <View gap={1.5} align="end">.
+        auto column = std::make_shared<Column>(6.0f);
+        column->SetHorizontalContentAlignment(msimeui::HorizontalAlignment::Trailing);
         column->Add(actions);
         column->Add(statusBox_);
         column->Add(confirmationBox_);
@@ -732,7 +685,7 @@ class ShortcutEditor : public msimeui::Container
         const SizeF buttons = actions_->MeasureInLayout({100000.0f, availableSize.height});
         float width = buttons.width;
         if (statusBox_->IsVisible())
-            width = std::max(width, MeasureTextWidth(status_->GetText(), Font(kFontCaption)));
+            width = std::max(width, MeasureTextWidth(status_->GetText(), CaptionStyle()));
         width = std::min(width, availableSize.width);
         const SizeF size = GetChildSize(width, availableSize.height);
         return {width, size.height};
@@ -751,6 +704,7 @@ class ShortcutEditor : public msimeui::Container
             state.active = nullptr;
         confirmationBox_->SetVisible(false);
         recording_ = false;
+        record_->SetHighlighted(false);
         Render();
         SetStatus(message);
     }
@@ -805,6 +759,7 @@ class ShortcutEditor : public msimeui::Container
         Finish();
         state.active = this;
         recording_ = true;
+        record_->SetHighlighted(true);
         record_->SetText(L"请按下快捷键");
         SetStatus(L"Ctrl + 字母、数字、F1–F12、标点、Space，可加 Shift；Esc 取消，Tab 离开。");
     }
@@ -1022,11 +977,13 @@ VisualPtr BuildShortcutPage(PageContext &context)
     PageBuilder page(L"快捷键");
     SettingsModel *model = &context.model;
 
-    // .shortcut-intro: 13px / 1.6, muted, margin -4px 8px 18px
-    auto intro = std::make_shared<Label>(L"各快捷键的生效范围见下方说明。",
-                                         Font(13.0f, DWRITE_FONT_WEIGHT_NORMAL, 1.6f, true), TextRole::Muted);
-    page.AddRaw(intro, 18.0f);
-    intro->SetMargin({8.0f, -4.0f, 8.0f, 18.0f});
+    // <View paddingInline={2}><Text variant="body-2" color="neutral-faded">
+    TextStyle introStyle = BodyStyle();
+    introStyle.wrap = true;
+    auto intro = std::make_shared<Label>(L"各快捷键的生效范围见下方说明。", introStyle, TextRole::Muted);
+    auto introBox = std::make_shared<msimeui::Container>(intro);
+    introBox->SetPadding({8.0f, 0.0f, 8.0f, 0.0f});
+    page.AddRaw(introBox, kPageGap);
 
     // 简繁切换
     {
@@ -1034,14 +991,14 @@ VisualPtr BuildShortcutPage(PageContext &context)
         column->Add(Heading(L"简繁切换", L"仅在中文输入状态生效，切换时保留正在输入的内容"));
         column->Add(
             Options({BindCheck(context, L"Ctrl + Shift + F", "keybindings.toggle_character_set_ctrl_shift_f")}));
-        page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
+        page.AddRaw(FlatCard(column), kPageGap);
     }
 
     {
         auto column = std::make_shared<Column>(0.0f);
         column->Add(Heading(L"中日文切换", L""));
         column->Add(Options({BindCheck(context, L"Ctrl + Shift + R", "keybindings.toggle_japanese_ctrl_shift_r")}));
-        page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
+        page.AddRaw(FlatCard(column), kPageGap);
     }
 
     // 切换输入语言
@@ -1070,7 +1027,7 @@ VisualPtr BuildShortcutPage(PageContext &context)
         auto guide = std::make_shared<TopRule>(std::make_shared<SystemGuide>());
         guide->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
         column->Add(guide);
-        page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
+        page.AddRaw(FlatCard(column), kPageGap);
     }
 
     // 输入状态切换
@@ -1081,7 +1038,7 @@ VisualPtr BuildShortcutPage(PageContext &context)
         auto column = std::make_shared<Column>(0.0f);
         column->Add(Heading(L"输入状态切换",
                             L"支持 Ctrl 或 Ctrl+Shift 组合。英文候选模式仅在中文输入状态生效，再按一次回到拼音输入"));
-        auto list = std::make_shared<Column>(0.0f);
+        std::vector<VisualPtr> editorRows;
         const std::pair<const char *, const wchar_t *> rows[] = {{"englishCandidatesHotkey", L"切换英文候选模式"},
                                                                  {"fullWidthHotkey", L"全角 / 半角切换"},
                                                                  {"punctuationHotkey", L"中文 / 英文标点切换"}};
@@ -1090,16 +1047,16 @@ VisualPtr BuildShortcutPage(PageContext &context)
         {
             auto editor = std::make_shared<ShortcutEditor>(rows[i].first, defaults[i]);
             state.editors.push_back(editor.get());
-            list->Add(RuledRow(RowLabel(rows[i].second), editor, false, i > 0));
+            editorRows.push_back(std::make_shared<ShortcutRow>(RowLabel(rows[i].second), editor));
         }
-        column->Add(std::make_shared<TopRule>(list));
-        // Footnote under the rows: same 22px side inset as the heading and row labels. No top
-        // margin, the last row's own padding already separates it.
-        auto note = MakeDescription(L"全半角和标点快捷键在中英文状态下均生效。绑定后会占用当前软件的同名快捷键；"
-                                    L"标点模式锁定时，仍接收标点快捷键，标点模式保持锁定。");
-        note->SetMargin({22.0f, 0.0f, 22.0f, 18.0f});
-        column->Add(note);
-        page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
+        column->Add(RowList(editorRows));
+        // <View paddingInline={5} paddingBottom={4}>, right under the last row.
+        auto note = MakeFadedCaption(L"全半角和标点快捷键在中英文状态下均生效。绑定后会占用当前软件的同名快捷键；"
+                                     L"标点模式锁定时，仍接收标点快捷键，标点模式保持锁定。");
+        auto noteBox = std::make_shared<msimeui::Container>(note);
+        noteBox->SetPadding({20.0f, 0.0f, 20.0f, 16.0f});
+        column->Add(noteBox);
+        page.AddRaw(FlatCard(column), kPageGap);
 
         // applyInputStateShortcuts()
         context.OnConfig([model]() {
@@ -1141,7 +1098,7 @@ VisualPtr BuildShortcutPage(PageContext &context)
                                      L"敲大写字母时 Shift 常常没松开就按了回车，容易误触，可在此关闭"));
         column->Add(
             Options({BindCheck(context, L"Shift + Enter 提交转换后的全拼", "keybindings.commit_pinyin_shift_enter")}));
-        page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
+        page.AddRaw(FlatCard(column), kPageGap);
     }
 
     // 翻页方式
@@ -1159,14 +1116,13 @@ VisualPtr BuildShortcutPage(PageContext &context)
              BindCheck(context, L"上 / 下（移动候选项）", "general.candidate_arrow_navigation"),
              BindCheck(context, L"左 / 右（横排时移动候选项）", "general.candidate_horizontal_arrow_navigation"),
              BindCheck(context, L"鼠标滚轮", "general.paging_mouse_wheel")}));
-        page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
+        page.AddRaw(FlatCard(column), kPageGap);
     }
 
     // 候选操作
     {
         auto column = std::make_shared<Column>(0.0f);
         column->Add(Heading(L"候选操作", L"输入和选取候选词时使用"));
-        auto list = std::make_shared<Column>(0.0f);
         struct Entry
         {
             const wchar_t *label;
@@ -1191,10 +1147,11 @@ VisualPtr BuildShortcutPage(PageContext &context)
             {L"提交原始输入 / 取消输入", Keys({L"Enter", L"|/", L"Esc"})},
             {L"提交拼音（双拼方案下提交转换后的全拼，可在上方关闭）", Keys({L"Shift", L"|+", L"Enter"})},
         };
-        for (size_t i = 0; i < entries.size(); ++i)
-            list->Add(RuledRow(RowLabel(entries[i].label), entries[i].keys, true, i > 0));
-        column->Add(std::make_shared<TopRule>(list));
-        page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
+        std::vector<VisualPtr> rows;
+        for (const auto &entry : entries)
+            rows.push_back(std::make_shared<ShortcutRow>(RowLabel(entry.label), entry.keys));
+        column->Add(RowList(rows));
+        page.AddRaw(FlatCard(column), kPageGap);
     }
 
     // 全局快捷键
@@ -1202,7 +1159,6 @@ VisualPtr BuildShortcutPage(PageContext &context)
         auto column = std::make_shared<Column>(0.0f);
         column->Add(Heading(L"全局快捷键", L"程序运行时全局生效；重启、退出和清缓存主要用于维护与调试",
                             std::make_shared<Badge>(L"高级")));
-        auto list = std::make_shared<Column>(0.0f);
         struct Entry
         {
             const wchar_t *label;
@@ -1216,16 +1172,14 @@ VisualPtr BuildShortcutPage(PageContext &context)
             {L"重启输入法服务", Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"R"}), false},
             {L"立即退出输入法服务", Keys({L"Ctrl", L"|+", L"Shift", L"|+", L"Alt", L"|+", L"T"}), true},
         };
-        for (size_t i = 0; i < entries.size(); ++i)
-            list->Add(RuledRow(RowLabel(entries[i].label, entries[i].danger ? TextRole::Danger : TextRole::Primary),
-                               entries[i].keys, true, i > 0));
-        column->Add(std::make_shared<TopRule>(list));
-        page.AddRaw(std::make_shared<FlatSection>(column), 18.0f);
+        std::vector<VisualPtr> rows;
+        for (const auto &entry : entries)
+            rows.push_back(std::make_shared<ShortcutRow>(
+                RowLabel(entry.label, entry.danger ? TextRole::Danger : TextRole::Primary), entry.keys));
+        column->Add(RowList(rows));
+        page.AddRaw(FlatCard(column), kPageGap);
     }
 
-    VisualPtr content = page.Build();
-    // .shortcut-settings { padding-bottom: 24px }
-    content->SetPadding({12.0f, 14.0f, 12.0f, 24.0f});
-    return content;
+    return page.Build();
 }
 } // namespace native_settings

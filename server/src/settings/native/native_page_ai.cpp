@@ -22,33 +22,44 @@ using namespace voice_fields;
 
 namespace
 {
-// An input in the 40px `.ai-grid` look.
+// tg disabled: `opacity: .45; pointer-events: none`.
+constexpr float kDisabledFieldOpacity = 0.45f;
+
+// TextField size medium (rc): 28px, or 32px with the token's reveal button in the end slot.
 std::shared_ptr<InputBox> GridInput(bool token = false)
 {
     InputBox::Options options;
-    options.height = 40.0f;
+    options.height = token ? 32.0f : 28.0f;
     if (token)
     {
         options.font = MonospaceStyle();
-        options.letterSpacing = MonospaceTokenSpacing();
         options.password = true;
         options.reveal = true;
     }
     return std::make_shared<InputBox>(options);
 }
 
-std::shared_ptr<Dropdown> GridDropdown(std::vector<DropdownOption> options)
+// Select size medium filling its grid cell (rg).
+Dropdown::Options GridSelect()
 {
-    // `.ai-grid .dropdown-toggle`: full width and 40px tall; the menu stays right-aligned
-    // and shrink-to-fit.
     Dropdown::Options settings;
-    // Inside an `.ai-field`, whose font-weight: 500 the button and menu inherit.
-    settings.weight = DWRITE_FONT_WEIGHT_MEDIUM;
-    auto dropdown = std::make_shared<Dropdown>(std::move(options), settings);
-    dropdown->SetHeight(40.0f);
-    return dropdown;
+    settings.fixedWidth = Dropdown::Options::kFillWidth;
+    return settings;
 }
 
+std::shared_ptr<Dropdown> GridDropdown(std::vector<DropdownOption> options)
+{
+    return std::make_shared<Dropdown>(std::move(options), GridSelect());
+}
+
+// <Card> body: <View gap={2}>.
+std::shared_ptr<Column> Card(std::initializer_list<VisualPtr> children)
+{
+    auto column = std::make_shared<Column>(8.0f);
+    for (const auto &child : children)
+        column->Add(child);
+    return column;
+}
 std::string Trimmed(const std::string &text)
 {
     return Narrow(Trim(Widen(text)));
@@ -434,17 +445,16 @@ struct AiPage : std::enable_shared_from_this<AiPage>
 
     VisualPtr BuildProviderSection()
     {
-        auto column = std::make_shared<Column>(0.0f);
-        auto heading = MakeTitle(L"服务商");
-        heading->SetMargin({0.0f, 0.0f, 0.0f, 18.0f});
-        column->Add(heading);
+        // <View gap={1} paddingBottom={1}>: title and caption, 4px above the grid's 8px gap.
+        auto header = std::make_shared<Column>(4.0f);
+        header->Add(MakeTitle(L"服务商"));
         auto description =
-            MakeDescription(L"OpenAI 兼容的 Chat Completions 接口。接口地址与模型留空时使用各家的默认值；"
-                            L"凭据按服务商分开保存。Ollama 连接本机服务，不需要 API Token，"
-                            L"模型用「查询模型」从已下载的模型里选；"
-                            L"自定义接口不需要鉴权时可以不填 API Token。");
-        description->SetMargin({0.0f, -10.0f, 0.0f, 16.0f});
-        column->Add(description);
+            MakeFadedCaption(L"OpenAI 兼容的 Chat Completions 接口。接口地址与模型留空时使用各家的默认值；"
+                             L"凭据按服务商分开保存。Ollama 连接本机服务，不需要 API Token，"
+                             L"模型用「查询模型」从已下载的模型里选；"
+                             L"自定义接口不需要鉴权时可以不填 API Token。");
+        header->Add(description);
+        header->SetPadding({0.0f, 0.0f, 0.0f, 4.0f});
 
         auto grid = std::make_shared<FormGrid>();
         providerDropdown = GridDropdown({});
@@ -465,27 +475,24 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         fetchButton = std::make_shared<PlainButton>(L"查询模型", ModelFetchButtonStyle());
         fetchButton->SetOnClick([this]() { Fetch(); });
         auto modelRow = std::make_shared<Row>(8.0f);
-        modelRow->SetAlign(Row::Align::Stretch);
+        modelRow->SetAlign(Row::Align::Start);
         modelRow->Add(model, 1.0f);
         modelRow->Add(fetchButton);
         auto testButton = std::make_shared<PlainButton>(L"测试连接", CredentialButtonStyle());
         testStatus = std::make_shared<StatusText>();
         auto actions = std::make_shared<Row>(10.0f);
+        actions->SetAlign(Row::Align::Start);
         actions->Add(testButton);
         fetchStatus = std::make_shared<StatusText>();
         testStatus->SetOnChanged([this]() { RefreshFeedback(); });
         fetchStatus->SetOnChanged([this]() { RefreshFeedback(); });
         auto modelField = std::make_shared<Field>(L"模型", modelRow);
-        auto tail = std::make_shared<Column>(0.0f);
-        tail->Add(std::make_shared<MinHeight>(actions, 20.0f));
+        modelField->Add(actions);
         auto feedbackRows = std::make_shared<Column>(0.0f);
         feedbackRows->Add(fetchStatus);
         feedbackRows->Add(testStatus);
-        // Reserve one line; distinct records may expand the area to two labelled rows.
-        auto feedback = std::make_shared<MinHeight>(feedbackRows, 20.0f);
-        feedback->SetMargin({0.0f, 7.0f, 0.0f, 0.0f});
-        tail->Add(feedback);
-        modelField->Add(tail);
+        // <View minHeight={20}>: one line reserved; distinct records may expand it to two labelled rows.
+        modelField->Add(std::make_shared<MinHeight>(feedbackRows, 20.0f));
         grid->Add(modelField);
         test = std::make_unique<CredentialTest>(
             context, testButton, testStatus, []() { return std::string("ai.assistant"); },
@@ -526,37 +533,36 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             ClearFeedback(false);
         });
         auto limitField = std::make_shared<Field>(L"候选数量", limit);
-        limitField->Add(MakeDescription(L"每次输入最多生成几个候选，范围 1-10。"));
-        limitDimmable = std::make_shared<Dimmable>(limitField);
+        limitField->Add(MakeFadedCaption(L"每次输入最多生成几个候选，范围 1-10。"));
+        limitDimmable = std::make_shared<Dimmable>(limitField, kDisabledFieldOpacity);
         grid->Add(limitDimmable);
-        auto thinking =
-            BindDropdown(context, "ai_assistant.thinking",
-                         Options({{"disabled", L"关闭"}, {"low", L"低"}, {"high", L"高"}, {"max", L"最高"}}));
-        thinking->SetHeight(40.0f);
+        auto thinking = BindDropdown(
+            context, "ai_assistant.thinking",
+            Options({{"disabled", L"关闭"}, {"low", L"低"}, {"high", L"高"}, {"max", L"最高"}}), GridSelect());
         auto thinkingColumn = std::make_shared<Field>(L"思考强度", thinking);
-        thinkingColumn->Add(MakeDescription(L"只对 DeepSeek 生效。开启后候选更准，但要多等几秒到几十秒。"));
-        thinkingDimmable = std::make_shared<Dimmable>(thinkingColumn);
+        thinkingColumn->Add(MakeFadedCaption(L"只对 DeepSeek 生效。开启后候选更准，但要多等几秒到几十秒。"));
+        thinkingDimmable = std::make_shared<Dimmable>(thinkingColumn, kDisabledFieldOpacity);
         grid->Add(thinkingDimmable);
 
-        auto jsonMode = BindDropdown(context, "ai_assistant.json_mode",
-                                     Options({{"auto", L"自动"}, {"force", L"强制 JSON"}, {"off", L"兼容模式"}}));
-        jsonMode->SetHeight(40.0f);
+        auto jsonMode =
+            BindDropdown(context, "ai_assistant.json_mode",
+                         Options({{"auto", L"自动"}, {"force", L"强制 JSON"}, {"off", L"兼容模式"}}), GridSelect());
         auto jsonModeColumn = std::make_shared<Field>(L"输出格式", jsonMode);
         jsonModeColumn->Add(
-            MakeDescription(L"请求里是否带 response_format。自动档对本机地址与未知服务不带，"
-                            L"只对 OpenAI、DeepSeek 这类原生实现带上。本地模型报 400 时改成兼容模式。"));
+            MakeFadedCaption(L"请求里是否带 response_format。自动档对本机地址与未知服务不带，"
+                             L"只对 OpenAI、DeepSeek 这类原生实现带上。本地模型报 400 时改成兼容模式。"));
         grid->Add(jsonModeColumn);
 
-        auto candidatePosition = BindDropdown(context, "ai_assistant.candidate_position",
-                                              Options({{"page_end", L"首页末尾"}, {"second", L"首选之后"}}));
-        candidatePosition->SetHeight(40.0f);
+        auto candidatePosition =
+            BindDropdown(context, "ai_assistant.candidate_position",
+                         Options({{"page_end", L"首页末尾"}, {"second", L"首选之后"}}), GridSelect());
         auto candidatePositionColumn = std::make_shared<Field>(L"候选位置", candidatePosition);
         candidatePositionColumn->Add(
-            MakeDescription(L"AI 联想候选在列表里的位置。首页末尾：放在第一页最后一个普通候选的位置，"
-                            L"第一页末格是表情时紧挨表情前面，第一页没有空位时排到第二页；首选之后：紧跟首选，有云候选"
-                            L"时排在云候选后面，"
-                            L"没有云候选但有英文候选时排在英文后面。"));
-        candidatePositionDimmable = std::make_shared<Dimmable>(candidatePositionColumn);
+            MakeFadedCaption(L"AI 联想候选在列表里的位置。首页末尾：放在第一页最后一个普通候选的位置，"
+                             L"第一页末格是表情时紧挨表情前面，第一页没有空位时排到第二页；首选之后：紧跟首选，有云候选"
+                             L"时排在云候选后面，"
+                             L"没有云候选但有英文候选时排在英文后面。"));
+        candidatePositionDimmable = std::make_shared<Dimmable>(candidatePositionColumn, kDisabledFieldOpacity);
         grid->Add(candidatePositionDimmable);
 
         endpoint = GridInput();
@@ -567,11 +573,10 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             SyncLayout();
         });
         auto endpointField = std::make_shared<Field>(L"接口地址", endpoint);
-        endpointField->Add(MakeDescription(L"留空使用官方地址。服务商会收到你的敏感信息，只填你信任的地址。"));
+        endpointField->Add(MakeFadedCaption(L"留空使用官方地址。服务商会收到你的敏感信息，只填你信任的地址。"));
         grid->Add(endpointField, true);
 
-        column->Add(grid);
-        return column;
+        return Card({header, grid});
     }
 
     VisualPtr Build()
@@ -583,7 +588,6 @@ struct AiPage : std::enable_shared_from_this<AiPage>
 
         // 状态区：总开关、当前配置摘要、数据去向。
         {
-            auto column = std::make_shared<Column>(0.0f);
             pill = std::make_shared<StatusPill>();
             std::weak_ptr<AiPage> weakPage = weak_from_this();
             auto toggle = BindToggle(context, "ai_assistant.enabled", [weakPage](bool) {
@@ -591,64 +595,41 @@ struct AiPage : std::enable_shared_from_this<AiPage>
                     page->SyncLayout();
             });
             auto header = MakeRow(L"启用 AI 联想", L"关闭后不再向后端请求任何联想候选，已保存的配置保持不变。", toggle);
-            header->SetMargin({0.0f, 0.0f, 0.0f, 14.0f});
-            column->Add(header);
-            auto pillRow = std::make_shared<Row>(10.0f);
-            pillRow->SetAlign(Row::Align::Center);
+            // <View direction="row" paddingTop={1}>: the badge sits 4px below the gap.
+            auto pillRow = std::make_shared<Row>(0.0f);
             pillRow->Add(pill);
-            column->Add(pillRow);
-
-            TextStyle caption;
-            caption.size = kFontCaption;
-            statusText = std::make_shared<Label>(L"", caption, TextRole::Muted);
-            statusText->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
-            column->Add(statusText);
-
-            auto privacy = MakeDescription(
+            pillRow->SetPadding({0.0f, 4.0f, 0.0f, 0.0f});
+            statusText = std::make_shared<Label>(L"", CaptionStyle(), TextRole::Muted);
+            auto privacy = MakeFadedCaption(
                 L"开启后，每次输入完整拼音都会把拼音、本焦点会话最近上屏的文本（最多 1024 字节）和候选数量发给你配置"
                 L"的服务商，对方按自己的隐私条款处理。像密码、密钥的连续英文数字串会被剔除；中文正文原样发送。"
                 L"宿主标记为敏感字段的输入框不发送。关闭总开关即可停止。");
-            privacy->SetMargin({0.0f, 10.0f, 0.0f, 0.0f});
-            column->Add(privacy);
-            page.AddSection(column);
+            page.AddSection(Card({header, pillRow, statusText, privacy}));
         }
 
         // 联想模式：生成式与从候选里挑是两种接入方式，属于同一个页面的两个层次。
         {
-            auto column = std::make_shared<Column>(0.0f);
-            auto heading = MakeTitle(L"联想模式");
-            heading->SetMargin({0.0f, 0.0f, 0.0f, 16.0f});
-            column->Add(heading);
             modeGroup = std::make_shared<RadioGroup>();
             auto generate = modeGroup->Add(L"生成式", "generate");
-            generate->SetInnerPadding({4.0f, 8.0f, 4.0f, 8.0f});
             auto select = modeGroup->Add(L"从候选里挑", "select");
-            select->SetInnerPadding({4.0f, 8.0f, 4.0f, 8.0f});
             modeGroup->SetValue("generate");
             modeGroup->SetOnChanged([this](const std::string &value) { SwitchMode(value); });
-            auto group = std::make_shared<Column>(2.0f);
+            auto group = std::make_shared<Column>(8.0f);
             group->Add(generate);
             group->Add(select);
             auto row = MakeRow(L"联想模式", L"生成式让模型按拼音和前文写出新候选；从候选里挑只让服务商在本地候选里挑。",
                                group);
-            column->Add(row);
-            page.AddSection(column);
+            page.AddSection(Card({MakeTitle(L"联想模式"), row}));
         }
-
         page.AddSection(BuildProviderSection());
 
-        // 提示词：跟服务商配置分开，只在生成式且已启用时才有意义。
+        // 提示词：跟服务商配置分开，只在生成式且已启用时才有意义。它不是卡片，直接排在页面上。
         {
-            auto column = std::make_shared<Column>(0.0f);
-            auto heading = MakeTitle(L"自定义提示词");
-            heading->SetMargin({0.0f, 0.0f, 0.0f, 16.0f});
-            column->Add(heading);
-            Dropdown::Options slotOptions;
-            slotOptions.fixedWidth = 168.0f;
-            slotOptions.weight = DWRITE_FONT_WEIGHT_MEDIUM;
+            auto column = std::make_shared<Column>(16.0f);
+            column->Add(MakeTitle(L"自定义提示词"));
             promptSlot = std::make_shared<Dropdown>(
                 Options({{"custom_1", L"自定义一"}, {"custom_2", L"自定义二"}, {"custom_3", L"自定义三"}}),
-                slotOptions);
+                GridSelect());
             promptSlot->SetOnChanged([this](size_t, const DropdownOption &option) {
                 Write("ai_assistant.prompt_id", option.value);
                 SwitchPrompt(option.value);
@@ -656,32 +637,28 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             auto header = std::make_shared<Field>(L"提示词槽位", promptSlot);
             header->SetWidth(168.0f);
             header->SetHorizontalAlignment(msimeui::HorizontalAlignment::Leading);
-            header->SetMargin({0.0f, 0.0f, 0.0f, 16.0f});
             column->Add(header);
+            // TextArea: 280px tall, line-height 1.65.
             InputBox::Options promptOptions;
-            TextStyle font = BodyStyle();
-            font.size = kFontDefault;
-            promptOptions.font = font;
             promptOptions.multiline = true;
             promptOptions.height = 280.0f;
             promptOptions.lineHeight = 1.65f;
+            promptOptions.paddingY = 6.0f;
             promptOptions.scrollbar = InputBox::Options::Scrollbar::Thin;
             prompt = std::make_shared<InputBox>(promptOptions);
-            prompt->SetMargin({0.0f, 0.0f, 0.0f, 4.5f});
             prompt->SetOnCommit([this](const std::wstring &text) {
                 customPrompts[promptId] = Narrow(text);
                 Write("ai_assistant.prompt_" + promptId, customPrompts[promptId]);
                 ClearFeedback(false);
             });
-            column->Add(prompt);
-            auto hint = MakeDescription(
-                L"三个槽位各存一份提示词，切换只改当前生效的那一个。自定义一为空时沿用旧版的提示词内容。");
-            hint->SetMargin({0.0f, 6.0f, 0.0f, 0.0f});
-            column->Add(hint);
+            auto body = std::make_shared<Column>(6.0f);
+            body->Add(prompt);
+            body->Add(MakeFadedCaption(
+                L"三个槽位各存一份提示词，切换只改当前生效的那一个。自定义一为空时沿用旧版的提示词内容。"));
+            column->Add(body);
             promptSection = std::make_shared<Hideable>(column);
         }
-        page.AddRaw(promptSection, 18.0f);
-
+        page.AddRaw(promptSection, kPageGap);
         SyncLayout();
         feedbackConfig = CurrentConfig();
         context.OnConfig([weak = weak_from_this()]() {

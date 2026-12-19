@@ -23,24 +23,26 @@ inline float MonospaceTokenSpacing(float size = 12.0f)
     return -0.1f * 0.55f * size;
 }
 
-// Sunken input (`.voice-grid input`, `.ai-grid input`, `.voice-prompt`, `.ai-prompt`):
-// --surface-sunken fill, --control-border, 6px radius; focused it turns --control-bg with
-// an accent border and a 2px accent ring. Wraps msimeui's TSF text box.
+// Reshaped TextField / TextArea: the outline variant has the elevation-base fill and a
+// neutral border, the faded variant a neutral-faded fill and no visible border; 4px
+// radius, a primary border while focused. Wraps msimeui's TSF text box.
 class InputBox : public msimeui::Visual
 {
   public:
     struct Options
     {
-        TextStyle font = FieldTextStyle();
+        TextStyle font = FieldTextStyle(12.0f, false);
         // Border-box height; 0 derives it from the line height and the padding.
         float height = 0.0f;
         bool multiline = false;
         bool password = false;
-        // `.voice-secret-toggle` eye button on the right.
+        // Ghost icon button (endSlot) that shows or hides a password.
         bool reveal = false;
-        float paddingX = 12.0f;
-        float paddingY = 10.0f;
-        float radius = 6.0f;
+        // variant="faded".
+        bool faded = false;
+        float paddingX = 10.0f;
+        float paddingY = 4.0f;
+        float radius = 4.0f;
         // CSS letter-spacing in DIPs.
         float letterSpacing = 0.0f;
         // Multi-line: CSS line-height as a multiple of the font size (0 = normal).
@@ -100,11 +102,11 @@ class InputBox : public msimeui::Visual
     bool appearanceApplied_ = false;
 };
 
-// `display: flex; flex-direction: column; gap: 7px` field with its 12px / 500 label.
+// A labelled field: body-2 medium faded label 7px above the control, or a caption-1 medium label 6px above.
 class Field : public Column
 {
   public:
-    Field(std::wstring label, VisualPtr control);
+    Field(std::wstring label, VisualPtr control, bool captionLabel = false);
     void SetLabel(std::wstring label);
 
   private:
