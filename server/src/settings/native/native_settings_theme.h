@@ -5,9 +5,10 @@
 #include <string>
 
 // Colors and type scale of the Direct2D settings window, taken from the design reference
-// ui/docs/settings-design-reference.html (Reshaped "slate" theme with the overrides at the
-// end of that file). The `--rs-*` fields are the design's tokens resolved to sRGB; the older
-// fields kept their names for the pages that read them and now point at those tokens.
+// metasequoiaime/msime-design windows/settings-design-reference.html (Reshaped "slate" theme
+// with the overrides at the end of that file). The `--rs-*` fields are the design's tokens
+// resolved to sRGB; the older fields kept their names for the pages that read them and now
+// point at those tokens.
 namespace native_settings
 {
 constexpr D2D1_COLOR_F Hex(unsigned rgb, float alpha = 1.0f)
