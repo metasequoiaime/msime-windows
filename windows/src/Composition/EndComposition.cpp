@@ -164,7 +164,7 @@ void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pC
             *result = endResult;
             if (endResult != S_OK)
             {
-                // Cycle must not change modes after a refused end. Keep the
+                // A language switch must not change modes after a refused end. Keep the
                 // current composition owned so the normal failure reset can
                 // cancel it; a re-entrant termination already owns its cleanup.
                 if (ownerContext)

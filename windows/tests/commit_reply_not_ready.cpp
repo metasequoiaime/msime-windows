@@ -61,7 +61,7 @@ constexpr UINT WM_AsyncFinalizeCandidate = WM_USER + 11;
 constexpr UINT WM_AsyncPunctuationCommit = WM_USER + 12;
 constexpr UINT WM_AsyncNumberCandidateCommit = WM_USER + 13;
 constexpr UINT WM_AsyncServerCandidateKey = WM_USER + 14;
-constexpr UINT WM_AsyncCycleInputMode = WM_USER + 29;
+constexpr UINT WM_AsyncLanguageSwitchMode = WM_USER + 29;
 constexpr UINT_PTR TIMER_COMMIT_REPLY_POLL = 8;
 constexpr UINT COMMIT_REPLY_POLL_INTERVAL_MS = 1;
 

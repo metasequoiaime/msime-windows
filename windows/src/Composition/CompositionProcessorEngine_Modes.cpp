@@ -373,8 +373,8 @@ HRESULT CCompositionProcessorEngine::SetKeyboardOpenCompartment(_In_ ITfThreadMg
     return result;
 }
 
-HRESULT CCompositionProcessorEngine::SetIMEModeForLanguageCycle(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
-                                                                BOOL bOpen)
+HRESULT CCompositionProcessorEngine::SetIMEModeForLanguageSwitch(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
+                                                                 BOOL bOpen)
 {
     BOOL isOpen = FALSE;
     CCompartment compartment(pThreadMgr, tfClientId, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);

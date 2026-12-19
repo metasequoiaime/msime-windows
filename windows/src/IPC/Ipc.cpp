@@ -19,6 +19,7 @@
 #include "MetasequoiaIME.h"
 #include <fmt/xchar.h>
 #include "../Utils/PerfTimer.h"
+#include "../Utils/FanyUtils.h"
 
 static thread_local HANDLE hMapFile = nullptr;
 static thread_local void *pBuf = nullptr;
@@ -543,14 +544,14 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
             GetPipeClientId(), NextProtocolId(nextRequestId),
             FanyImeProtocol::Capabilities | FanyImeProtocol::CharacterSetShortcut |
                 FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
-                FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
+                FanyImeProtocol::LanguageSwitchRequest | FanyImeProtocol::InputStateShortcuts |
                 FanyImeProtocol::JapaneseCandidateKeys | FanyImeProtocol::JapaneseScriptKeys |
                 FanyImeProtocol::JapaneseUnitEditing | FanyImeProtocol::JapaneseKanaLayout |
                 FanyImeProtocol::JapaneseStandaloneMarks | FanyImeProtocol::JapaneseModeShortcut |
                 FanyImeProtocol::ReverseTemporaryInput | FanyImeProtocol::TemporaryJapaneseLongVowel |
                 FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
                 FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
-                FanyImeProtocol::VerbatimCandidate);
+                FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::LanguageSwitchTarget);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.
@@ -1142,10 +1143,19 @@ bool SupportsCaretStateIndicator()
            (negotiatedServerCapabilities & FanyImeProtocol::CaretStateIndicator) != 0;
 }
 
-bool SupportsTrilingualCycle()
+bool SupportsLanguageSwitchTarget()
 {
     return hPipe && hPipe != INVALID_HANDLE_VALUE &&
-           (negotiatedServerCapabilities & FanyImeProtocol::TrilingualCycle) != 0;
+           (negotiatedServerCapabilities & FanyImeProtocol::LanguageSwitchTarget) != 0;
+}
+
+FanyImeMultilingualInput::Target GetEffectiveLanguageSwitchTarget()
+{
+    if (SupportsLanguageSwitchTarget())
+    {
+        return Global::LanguageSwitchTarget.load(std::memory_order_relaxed);
+    }
+    return FanyImeMultilingualInput::Target::Follow;
 }
 
 bool SupportsInputStateShortcuts()

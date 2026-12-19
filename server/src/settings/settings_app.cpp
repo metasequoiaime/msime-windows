@@ -578,7 +578,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"toggle_character_set_ctrl_shift_f", GetConfiguredCharacterSetShortcutEnabled()},
             {"commit_pinyin_shift_enter", GetConfiguredPinyinCommitShortcutEnabled()},
             {"input_state_shortcuts", BuildInputStateShortcutMetadata()},
-            {"trilingual_cycle", GetConfiguredTrilingualCycleEnabled()}}},
+            {"language_switch_target",
+             std::string(FanyImeMultilingualInput::TargetConfigName(GetConfiguredLanguageSwitchTarget()))}}},
           {"frequency_adjustment",
            {{"mode", frequency.mode},
             {"wubi_mode", frequency.wubi_mode},
@@ -1194,8 +1195,9 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCharacterSetShortcutEnabled(json::value_to<bool>(data.at("value")));
     if (path == "keybindings.commit_pinyin_shift_enter")
         return SetConfiguredPinyinCommitShortcutEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "keybindings.trilingual_cycle")
-        return SetConfiguredTrilingualCycleEnabled(json::value_to<bool>(data.at("value")));
+    if (path == "keybindings.language_switch_target")
+        return SetConfiguredLanguageSwitchTarget(
+            FanyImeMultilingualInput::TargetFromConfigName(json::value_to<std::string>(data.at("value"))));
     if (const std::size_t index = InputStateShortcutIndex(path); index < FanyImeInputStateShortcuts::Definitions.size())
         return data.at("value").is_string() &&
                SetConfiguredInputStateShortcut(index, json::value_to<std::string>(data.at("value")));

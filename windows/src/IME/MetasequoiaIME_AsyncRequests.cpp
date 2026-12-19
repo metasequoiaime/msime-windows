@@ -36,7 +36,7 @@ namespace
 // timer; one still in the posted queue runs from its own message.
 bool IsCommitReplyPollMessage(UINT message)
 {
-    return message == WM_AsyncServerCandidateKey || message == WM_AsyncCycleInputMode ||
+    return message == WM_AsyncServerCandidateKey || message == WM_AsyncLanguageSwitchMode ||
            message == WM_AsyncFinalizeCandidate || message == WM_AsyncNumberCandidateCommit ||
            message == WM_AsyncPunctuationCommit;
 }
@@ -414,7 +414,7 @@ bool CMetasequoiaIME::_PostAsyncKeyRequest(UINT message, UINT code, WCHAR wch, u
     switch (message)
     {
     case WM_AsyncServerCandidateKey:
-    case WM_AsyncCycleInputMode:
+    case WM_AsyncLanguageSwitchMode:
     case WM_AsyncFinalizeCandidate:
     case WM_AsyncPunctuationCommit:
     case WM_AsyncNumberCandidateCommit:
@@ -425,7 +425,7 @@ bool CMetasequoiaIME::_PostAsyncKeyRequest(UINT message, UINT code, WCHAR wch, u
     }
 
     const DeferredKeyFailureKind resetKind =
-        message == WM_AsyncCycleInputMode ? DeferredKeyFailureKind::Transport : DeferredKeyFailureKind::Resync;
+        message == WM_AsyncLanguageSwitchMode ? DeferredKeyFailureKind::Transport : DeferredKeyFailureKind::Resync;
     const uint64_t focusToken = expectedFocusToken != 0 ? expectedFocusToken : _CaptureFocusSessionToken();
     const uint64_t compositionEpoch =
         expectedCompositionEpoch != 0 ? expectedCompositionEpoch : _CaptureCompositionEpoch();

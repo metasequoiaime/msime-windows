@@ -20,7 +20,7 @@
 #include "engine/contracts/direct_helpcode.h"
 #include "engine/contracts/ipc_negotiation.h"
 #include "engine/contracts/mid_sentence_helpcode.h"
-#include "engine/contracts/trilingual_input.h"
+#include "engine/contracts/multilingual_input.h"
 #include "engine/contracts/jis_kana.h"
 #include "engine/contracts/temporary_japanese_input.h"
 #include "engine/japanese/romaji_converter.h"
@@ -1217,40 +1217,49 @@ void HandleCreatingWordEscape(uint64_t client_id, uint64_t activation_epoch, uin
 // Switches g_inputSession to the active language's scheme. The outgoing session
 // is parked rather than dropped, so cycling back reuses it instead of building
 // a new engine (and reopening msime.db) while the client waits for the reply.
-void SwitchSessionForLanguageCycle()
+void SwitchSessionForLanguageSwitch()
 {
     const SchemeType wanted = GetConfiguredActiveInputScheme();
     if (g_inputSession && g_inputSession->current_scheme_type() == wanted)
         return;
     std::shared_ptr<IInputSession> next;
-    if (g_language_cycle_parked_session && g_language_cycle_parked_session->current_scheme_type() == wanted)
-        next = std::move(g_language_cycle_parked_session);
+    if (g_language_switch_parked_session && g_language_switch_parked_session->current_scheme_type() == wanted)
+        next = std::move(g_language_switch_parked_session);
     else
         next = CreateInputSessionFromConfig();
-    g_language_cycle_parked_session = std::move(g_inputSession);
+    g_language_switch_parked_session = std::move(g_inputSession);
     g_inputSession = std::move(next);
 }
 
-void HandleTrilingualCycleKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id,
-                              bool requester_ime_enabled, bool requester_japanese, bool direct = false)
+void HandleLanguageSwitchKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id,
+                             bool requester_ime_enabled, bool requester_japanese, bool direct = false)
 {
-    using FanyImeTrilingualInput::Mode;
-    // Cycle from the requester's own state. With ime_mode_scope=app the Server's
-    // global CN/EN mode can describe another host. When the switch was turned
-    // off while this request was queued, the active language is the configured
-    // one again and the request is answered as the binary toggle.
-    Mode destination =
-        FanyImeTrilingualInput::Destination(requester_ime_enabled, requester_japanese,
-                                            GetConfiguredTrilingualCycleEnabled(), GetActiveInputMode() == "japanese");
-
+    using FanyImeMultilingualInput::Mode;
+    // Switch from the requester's own state. With ime_mode_scope=app the
+    // Server's global CN/EN mode can describe another host.
+    Mode destination;
     if (direct)
     {
-        // Toggle from the requester's own language, like the cycle above: TSF
+        // Toggle from the requester's own language: TSF
         // projects the following keys from that state, not from the Server's.
         // A shortcut disabled while queued keeps the active language.
         const bool japanese =
             GetConfiguredJapaneseShortcutEnabled() ? !requester_japanese : GetActiveInputMode() == "japanese";
         destination = japanese ? Mode::Japanese : Mode::Chinese;
+    }
+    else if (ClientNegotiatedLanguageSwitchTarget(client_id))
+    {
+        destination = FanyImeMultilingualInput::DestinationForTarget(requester_ime_enabled, requester_japanese,
+                                                                     GetConfiguredLanguageSwitchTarget(),
+                                                                     GetActiveInputMode() == "japanese");
+    }
+    else
+    {
+        // Older clients have no configured-target capability; keep the
+        // default-language/English behavior for them.
+        destination = FanyImeMultilingualInput::DestinationForTarget(requester_ime_enabled, requester_japanese,
+                                                                     FanyImeMultilingualInput::Target::Follow,
+                                                                     GetActiveInputMode() == "japanese");
     }
     // Match the existing language toggle: retain an already selected word
     // prefix, then commit the remaining raw spelling without choosing or
@@ -1268,7 +1277,7 @@ void HandleTrilingualCycleKey(uint64_t client_id, uint64_t activation_epoch, uin
             native_mode_changed = SetActiveInputMode(wanted_mode, direct);
             if (!native_mode_changed)
             {
-                // The switch was turned off after Destination() read it. Never
+                // The target was turned off after it was read. Never
                 // claim a language the Server is not in.
                 destination = GetActiveInputMode() == "japanese" ? Mode::Japanese : Mode::Chinese;
             }
@@ -1276,7 +1285,7 @@ void HandleTrilingualCycleKey(uint64_t client_id, uint64_t activation_epoch, uin
     }
     SetEnglishInputMode(false);
     ClearState();
-    SwitchSessionForLanguageCycle();
+    SwitchSessionForLanguageSwitch();
 
     const bool next_ime_enabled = destination != Mode::English;
     g_authoritative_cn_mode = next_ime_enabled ? 1 : 0;
@@ -1293,8 +1302,8 @@ void HandleTrilingualCycleKey(uint64_t client_id, uint64_t activation_epoch, uin
     // The exact commit and destination share one correlated reply. TSF applies
     // them in one edit session before it drains the next key, so a fast Shift then
     // letter cannot be classified using the old language/compartment.
-    Global::MsgTypeToTsf = Global::DataFromServerMsgType::TrilingualCycle;
-    Global::candidate_ui.selected_text = FanyImeTrilingualInput::BuildPayload(destination, commit_text);
+    Global::MsgTypeToTsf = Global::DataFromServerMsgType::LanguageSwitchDestination;
+    Global::candidate_ui.selected_text = FanyImeMultilingualInput::BuildPayload(destination, commit_text);
     SendCurrentDataToClient(client_id, activation_epoch, request_id);
 }
 
@@ -1304,10 +1313,10 @@ void HandleTrilingualCycleKey(uint64_t client_id, uint64_t activation_epoch, uin
 // ordinary worker switches, Chinese <-> Japanese is a Server-side change only.
 void HandleToolbarLanguageToggle(bool from_ime_enabled)
 {
-    using FanyImeTrilingualInput::Mode;
+    using FanyImeMultilingualInput::Mode;
     const bool japanese = GetActiveInputMode() == "japanese";
-    const Mode destination = FanyImeTrilingualInput::Destination(from_ime_enabled, japanese,
-                                                                 GetConfiguredTrilingualCycleEnabled(), japanese);
+    const Mode destination = FanyImeMultilingualInput::DestinationForTarget(
+        from_ime_enabled, japanese, GetConfiguredLanguageSwitchTarget(), japanese);
     if (destination == Mode::English)
     {
         SendToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchToEn, L"");
@@ -1320,7 +1329,7 @@ void HandleToolbarLanguageToggle(bool from_ime_enabled)
         SetEnglishInputMode(false);
         PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
         ClearState();
-        SwitchSessionForLanguageCycle();
+        SwitchSessionForLanguageSwitch();
         PostMessage(::global_hwnd_ftb, UPDATE_FTB_INPUT_MODE, wanted_mode == "japanese" ? 1 : 0, 0);
         // Every client, the focused one included: no key reply carries this change.
         BroadcastConfiguredInputModeState();
@@ -1495,23 +1504,24 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         return;
     }
 
-    // Only the explicit request bit cycles: a plain VK_SHIFT is still the binary
-    // toggle, which the client also uses when it decides not to cycle.
-    const UINT cycle_request = Global::ModifiersDown & FanyImeTrilingualInput::CycleRequestMask;
-    Global::ModifiersDown &= ~FanyImeTrilingualInput::CycleRequestMask;
-    if (cycle_request && FanyImeProtocol::IsJapaneseModeShortcut(Global::Keycode, Global::ModifiersDown) &&
+    // Only the explicit request bit carries a target destination: a plain
+    // VK_SHIFT is still the legacy binary toggle.
+    const UINT language_switch_request = Global::ModifiersDown & FanyImeMultilingualInput::LanguageSwitchRequestMask;
+    Global::ModifiersDown &= ~FanyImeMultilingualInput::LanguageSwitchRequestMask;
+    if (language_switch_request && FanyImeProtocol::IsJapaneseModeShortcut(Global::Keycode, Global::ModifiersDown) &&
         ClientNegotiatedJapaneseModeShortcut(client_id))
     {
-        HandleTrilingualCycleKey(client_id, activation_epoch, request_id, true,
-                                 FanyImeTrilingualInput::CycleRequestJapanese(cycle_request), true);
+        HandleLanguageSwitchKey(client_id, activation_epoch, request_id, true,
+                                FanyImeMultilingualInput::LanguageSwitchRequestJapanese(language_switch_request), true);
         return;
     }
-    if (FanyImeTrilingualInput::IsCycleRequest(Global::Keycode, Global::ModifiersDown | cycle_request) &&
-        ClientNegotiatedTrilingualCycle(client_id))
+    if (FanyImeMultilingualInput::IsLanguageSwitchRequest(Global::Keycode,
+                                                          Global::ModifiersDown | language_switch_request) &&
+        ClientNegotiatedLanguageSwitchRequest(client_id))
     {
-        HandleTrilingualCycleKey(client_id, activation_epoch, request_id,
-                                 FanyImeTrilingualInput::CycleRequestImeEnabled(cycle_request),
-                                 FanyImeTrilingualInput::CycleRequestJapanese(cycle_request));
+        HandleLanguageSwitchKey(client_id, activation_epoch, request_id,
+                                FanyImeMultilingualInput::LanguageSwitchRequestImeEnabled(language_switch_request),
+                                FanyImeMultilingualInput::LanguageSwitchRequestJapanese(language_switch_request));
         return;
     }
 

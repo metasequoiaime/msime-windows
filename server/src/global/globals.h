@@ -66,7 +66,7 @@ struct CreatingWordState
     // 已选各段选中时的字形都相同。变成 false 之后不再变回 true。
     bool all_segments_same_character_set = true;
     // 前缀的输出文字（规则见 FanyImeIpc::ChosenTextForOutput）。工作线程在每段选中后写（ProcessSelectionKey），
-    // 撤回快照恢复时随整个结构一起回来。读方：工作线程上的造词中间态管道载荷、三语循环键与 TSF 行内预编辑
+    // 撤回快照恢复时随整个结构一起回来。读方：工作线程上的造词中间态管道载荷、语言切换键与 TSF 行内预编辑
     // （GetTsfPreedit），界面线程上的候选窗预编辑（GetPreedit）。界面线程不碰会话与转换器，所以算好存成字段。
     std::string prefix_text;
     bool active = false;

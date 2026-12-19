@@ -669,10 +669,10 @@ TEST_CASE(config_reload_serializes_concurrent_pollers_during_replacement)
     fs::remove_all(unique_root, ec);
 }
 
-TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_config)
+TEST_CASE(language_switch_runtime_language_preserves_preferences_without_writing_config)
 {
     namespace fs = std::filesystem;
-    const fs::path unique_root = MakeProfileRoot() / L"trilingual";
+    const fs::path unique_root = MakeProfileRoot() / L"language-switch-runtime";
     const fs::path data_dir = unique_root / L"metasequoiaime";
     std::error_code ec;
     fs::remove_all(unique_root, ec);
@@ -681,9 +681,9 @@ TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_conf
     {
         ScopedConfigLocation location(unique_root);
         InitImeConfig();
-        REQUIRE(!GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::Follow);
         REQUIRE(SetConfiguredInputScheme("wubi"));
-        REQUIRE(SetConfiguredTrilingualCycleEnabled(true));
+        REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target::ChineseJapanese));
         const fs::path config_path = GetImeConfigPath();
         const std::string before_cycle = ReadText(config_path);
         const auto before_cycle_write_time = fs::last_write_time(config_path);
@@ -695,7 +695,7 @@ TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_conf
         const bool switched = SetActiveInputMode("japanese");
         CloseHandle(config_guard);
         REQUIRE(switched);
-        REQUIRE(GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::ChineseJapanese);
         REQUIRE_EQ(GetConfiguredInputMode(), std::string("chinese"));
         REQUIRE_EQ(GetActiveInputMode(), std::string("japanese"));
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::JapaneseRomaji);
@@ -712,49 +712,50 @@ TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_conf
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::JapaneseRomaji);
 
         REQUIRE(SetActiveInputMode("chinese"));
-        REQUIRE(GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::ChineseJapanese);
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Wubi);
         REQUIRE(!SetActiveInputMode("english"));
         REQUIRE_EQ(GetConfiguredInputMode(), std::string("chinese"));
         REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
 
-        // Choosing a language in settings restarts the cycle from it, but the
-        // cycle switch is a separate shortcut setting and stays on.
+        // Choosing a language in settings restarts from it; the language-switch
+        // target is a separate shortcut setting and stays on.
         REQUIRE(SetActiveInputMode("japanese"));
         REQUIRE(SetConfiguredInputMode("chinese"));
-        REQUIRE(GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::ChineseJapanese);
         REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Wubi);
         REQUIRE(SetConfiguredInputMode("japanese"));
         InitImeConfig();
-        REQUIRE(GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::ChineseJapanese);
         REQUIRE_EQ(GetConfiguredInputMode(), std::string("japanese"));
         REQUIRE_EQ(GetActiveInputMode(), std::string("japanese"));
         REQUIRE(SetActiveInputMode("chinese"));
         REQUIRE(SetConfiguredInputMode("chinese"));
         InitImeConfig();
-        REQUIRE(GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::ChineseJapanese);
         REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Wubi);
         // The switch is stored with the other language hotkeys, and only there.
         const std::string stored = ReadText(config_path);
         const auto keybindings_position = stored.find("\n[keybindings]");
         REQUIRE(keybindings_position != std::string::npos);
-        REQUIRE(stored.find("trilingual_cycle") > keybindings_position);
-        REQUIRE(stored.find("trilingual_cycle = true", keybindings_position) != std::string::npos);
+        REQUIRE(stored.find("language_switch_target") > keybindings_position);
+        REQUIRE(stored.find("language_switch_target = \"chinese_japanese\"", keybindings_position) !=
+                std::string::npos);
 
-        REQUIRE(SetConfiguredTrilingualCycleEnabled(true));
+        REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target::ChineseJapanese));
         REQUIRE(SetActiveInputMode("japanese"));
-        // Disabling the cycle preference also drops its runtime override.
-        REQUIRE(SetConfiguredTrilingualCycleEnabled(false));
+        // Switching the target back to Follow also drops its runtime override.
+        REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target::Follow));
         REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
         REQUIRE(!SetActiveInputMode("japanese"));
 
-        REQUIRE(SetConfiguredTrilingualCycleEnabled(true));
+        REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target::ChineseJapanese));
         REQUIRE(SetActiveInputMode("japanese"));
         // A process initialization starts from the stored preference.
         InitImeConfig();
-        REQUIRE(GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::ChineseJapanese);
         REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Wubi);
 
@@ -770,30 +771,30 @@ TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_conf
         REQUIRE_EQ(GetActiveInputMode(), std::string("japanese"));
         REQUIRE(SetActiveInputMode("chinese"));
         external_config = ReadText(config_path);
-        const auto cycle_position = external_config.find("trilingual_cycle = true");
-        REQUIRE(cycle_position != std::string::npos);
-        external_config.replace(cycle_position, std::string("trilingual_cycle = true").size(),
-                                "trilingual_cycle = false");
+        const auto target_position = external_config.find("language_switch_target = \"chinese_japanese\"");
+        REQUIRE(target_position != std::string::npos);
+        external_config.replace(target_position, std::string("language_switch_target = \"chinese_japanese\"").size(),
+                                "language_switch_target = \"follow\"");
         WriteText(config_path, external_config);
         InvalidateImeConfigWriteTime();
         REQUIRE(ReloadImeConfigIfChanged());
         REQUIRE_EQ(GetActiveInputMode(), std::string("japanese"));
-        REQUIRE(!GetConfiguredTrilingualCycleEnabled());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::Follow);
 
         REQUIRE(SetConfiguredInputMode("chinese"));
         REQUIRE(SetConfiguredInputScheme("shuangpin"));
         REQUIRE(SetConfiguredTsfPreeditStyle("raw"));
         REQUIRE(SetConfiguredTsfPreeditShuangpinQuanpin(true));
-        REQUIRE(SetConfiguredTrilingualCycleEnabled(true));
+        REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target::ChineseJapanese));
         REQUIRE_EQ(GlobalSettings::getTsfPreeditStyle(), std::string("pinyin"));
         REQUIRE(SetActiveInputMode("japanese"));
         REQUIRE_EQ(GlobalSettings::getTsfPreeditStyle(), std::string("raw"));
         REQUIRE(SetActiveInputMode("chinese"));
         REQUIRE_EQ(GlobalSettings::getTsfPreeditStyle(), std::string("pinyin"));
 
-        // With the cycle off, Ctrl+Shift+R is the only way back: turning it off,
-        // here or in the settings process, drops its runtime language.
-        REQUIRE(SetConfiguredTrilingualCycleEnabled(false));
+        // With the target back on Follow, Ctrl+Shift+R is the only way to switch to
+        // Japanese: turning it off drops its runtime language.
+        REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target::Follow));
         REQUIRE(SetConfiguredJapaneseShortcutEnabled(true));
         REQUIRE(SetActiveInputMode("japanese", true));
         REQUIRE(SetConfiguredCandidateFontSize(17));
@@ -815,6 +816,44 @@ TEST_CASE(trilingual_runtime_language_preserves_preferences_without_writing_conf
         REQUIRE(ReloadImeConfigIfChanged());
         REQUIRE(!GetConfiguredJapaneseShortcutEnabled());
         REQUIRE_EQ(GetActiveInputMode(), std::string("chinese"));
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(language_switch_target_round_trips_with_two_options)
+{
+    namespace fs = std::filesystem;
+    using Target = FanyImeMultilingualInput::Target;
+    const fs::path unique_root = MakeProfileRoot() / L"language-switch-target";
+    const fs::path data_dir = unique_root / L"metasequoiaime";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+    {
+        ScopedConfigLocation location(unique_root);
+        InitImeConfig();
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == Target::Follow);
+        REQUIRE(SetConfiguredLanguageSwitchTarget(Target::ChineseJapanese));
+        const fs::path config_path = GetImeConfigPath();
+        const std::string stored = ReadText(config_path);
+        REQUIRE(stored.find("language_switch_target = \"chinese_japanese\"") != std::string::npos);
+        REQUIRE(SetActiveInputMode("japanese"));
+        REQUIRE_EQ(GetActiveInputMode(), std::string("japanese"));
+        InitImeConfig();
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == Target::ChineseJapanese);
+
+        // Removed legacy values from an older config fall back to the default.
+        std::string legacy = ReadText(config_path);
+        const auto target_position = legacy.find("language_switch_target = \"chinese_japanese\"");
+        REQUIRE(target_position != std::string::npos);
+        legacy.replace(target_position, std::string("language_switch_target = \"chinese_japanese\"").size(),
+                       "language_switch_target = \"cycle\"");
+        WriteText(config_path, legacy);
+        InvalidateImeConfigWriteTime();
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(GetConfiguredLanguageSwitchTarget() == Target::Follow);
+        REQUIRE(!SetActiveInputMode("japanese"));
     }
 
     fs::remove_all(unique_root, ec);
