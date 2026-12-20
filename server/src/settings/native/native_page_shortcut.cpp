@@ -1023,7 +1023,7 @@ VisualPtr BuildShortcutPage(PageContext &context)
             options.front().label = label;
             control->SetOptions(std::move(options));
         });
-        column->Add(Options({RuledRow(RowLabel(L"切换目标"), target, false, false)}));
+        column->Add(RowList({std::make_shared<ShortcutRow>(RowLabel(L"切换目标"), target)}));
         auto guide = std::make_shared<TopRule>(std::make_shared<SystemGuide>());
         guide->SetMargin({0.0f, 12.0f, 0.0f, 0.0f});
         column->Add(guide);
