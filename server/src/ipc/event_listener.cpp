@@ -61,7 +61,7 @@ bool g_jianpin_mode_triggered = false;
 bool g_y_mode_triggered = false;
 bool g_r_mode_triggered = false;
 std::shared_ptr<IInputSession> g_r_mode_original_session;
-std::shared_ptr<IInputSession> g_language_cycle_parked_session;
+std::shared_ptr<IInputSession> g_language_switch_parked_session;
 bool g_english_input_mode = false;
 } // namespace event_listener_detail
 
@@ -1014,7 +1014,7 @@ void NoteCandidatePageVisibility(bool visible)
 
 FanyImeTemporaryJapanese::Policy TemporaryJapanesePolicy()
 {
-    // Keep the underlying Chinese scheme available to TSF's queued language-cycle projection.
+    // Keep the underlying Chinese scheme available to TSF's queued language-switch projection.
     const auto scheme = GetConfiguredInputScheme();
     const bool allowed =
         GetConfiguredRModeEnabled() &&

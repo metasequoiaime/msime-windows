@@ -8,7 +8,7 @@
 #include "../long_commit_text.h"
 #include "../mid_sentence_helpcode.h"
 #include "../paging_helpcode.h"
-#include "../trilingual_input.h"
+#include "../multilingual_input.h"
 #include "../temporary_japanese_input.h"
 #include "../uiless_page.h"
 #include "../v_mode_input.h"
@@ -79,7 +79,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::DiscardSpellingOnBlurChanged == 49);
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
     CHECK(FanyImeWorkerReplyType::CandidateSelectKeysChanged == 51);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::CandidateSelectKeysChanged);
+    CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::LanguageSwitchTargetChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -183,7 +184,7 @@ int main()
     CHECK((FanyImeProtocol::Negotiate(hello, restoreCapabilities).capabilities & FanyImeProtocol::CompositionRestore) ==
           0); // old client/new server
     CHECK(FanyImeReplyType::CompositionRestored == 14);
-    CHECK(FanyImeReplyType::TrilingualCycle == 15);
+    CHECK(FanyImeReplyType::LanguageSwitchDestination == 15);
     CHECK(FanyImeReplyType::CommitLongText == 16);
     CHECK(FanyImeReplyType::NormalVerbatim == 17);
     CHECK(FanyImeReplyType::MaxKnown == FanyImeReplyType::NormalVerbatim);
@@ -194,73 +195,100 @@ int main()
     CHECK(FanyImeLongCommitText::kBaseNormalVerbatim == FanyImeReplyType::NormalVerbatim);
     CHECK(FanyImeReplyType::TransportUnavailable > FanyImeReplyType::MaxKnown);
 
-    const auto cycleCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::TrilingualCycle;
-    const auto cycleHello = FanyImeProtocol::Hello(7, 22, cycleCapabilities);
-    const auto oldServerForCycle = FanyImeProtocol::Negotiate(cycleHello);
-    CHECK(oldServerForCycle.accepted);
-    CHECK((oldServerForCycle.capabilities & FanyImeProtocol::TrilingualCycle) == 0);
-    const auto newServerForCycle = FanyImeProtocol::Negotiate(cycleHello, cycleCapabilities);
-    CHECK(newServerForCycle.accepted && !newServerForCycle.legacy);
-    CHECK((newServerForCycle.capabilities & FanyImeProtocol::TrilingualCycle) != 0);
-    CHECK(FanyImeProtocol::AcceptReply(FanyImeProtocol::Reply(cycleHello, newServerForCycle), 22));
-    CHECK((FanyImeProtocol::Negotiate(hello, cycleCapabilities).capabilities & FanyImeProtocol::TrilingualCycle) == 0);
-    CHECK((FanyImeProtocol::TrilingualCycle & FanyImeProtocol::RequiredCapabilities) == 0);
+    const auto switchRequestCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::LanguageSwitchRequest;
+    const auto switchRequestHello = FanyImeProtocol::Hello(7, 22, switchRequestCapabilities);
+    const auto oldServerForSwitchRequest = FanyImeProtocol::Negotiate(switchRequestHello);
+    CHECK(oldServerForSwitchRequest.accepted);
+    CHECK((oldServerForSwitchRequest.capabilities & FanyImeProtocol::LanguageSwitchRequest) == 0);
+    const auto newServerForSwitchRequest = FanyImeProtocol::Negotiate(switchRequestHello, switchRequestCapabilities);
+    CHECK(newServerForSwitchRequest.accepted && !newServerForSwitchRequest.legacy);
+    CHECK((newServerForSwitchRequest.capabilities & FanyImeProtocol::LanguageSwitchRequest) != 0);
+    CHECK(FanyImeProtocol::AcceptReply(FanyImeProtocol::Reply(switchRequestHello, newServerForSwitchRequest), 22));
+    CHECK((FanyImeProtocol::Negotiate(hello, switchRequestCapabilities).capabilities &
+           FanyImeProtocol::LanguageSwitchRequest) == 0);
+    CHECK((FanyImeProtocol::LanguageSwitchRequest & FanyImeProtocol::RequiredCapabilities) == 0);
+    CHECK(FanyImeProtocol::LanguageSwitchTarget == (1u << 23));
+    const auto targetCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::LanguageSwitchTarget;
+    const auto targetHello = FanyImeProtocol::Hello(7, 23, targetCapabilities);
+    CHECK((FanyImeProtocol::Negotiate(targetHello).capabilities & FanyImeProtocol::LanguageSwitchTarget) == 0);
+    CHECK((FanyImeProtocol::Negotiate(targetHello, targetCapabilities).capabilities &
+           FanyImeProtocol::LanguageSwitchTarget) != 0);
+    {
+        using Target = FanyImeMultilingualInput::Target;
+        const Target targets[] = {Target::Follow, Target::ChineseJapanese};
+        for (const Target target : targets)
+        {
+            Target parsed = Target::Follow;
+            const wchar_t payload = FanyImeMultilingualInput::EncodeTargetPayload(target);
+            CHECK(payload == static_cast<wchar_t>(L'0' + static_cast<int>(target)));
+            CHECK(FanyImeMultilingualInput::DecodeTargetPayload(payload, parsed) && parsed == target);
+        }
+        Target parsed = Target::Follow;
+        CHECK(!FanyImeMultilingualInput::DecodeTargetPayload(L'2', parsed));
+        CHECK(!FanyImeMultilingualInput::DecodeTargetPayload(L'x', parsed));
+    }
 
     {
-        using FanyImeTrilingualInput::Mode;
-        CHECK(FanyImeTrilingualInput::Next(true, false) == Mode::Japanese);
-        CHECK(FanyImeTrilingualInput::Next(true, true) == Mode::English);
-        CHECK(FanyImeTrilingualInput::Next(false, true) == Mode::Chinese);
-        CHECK(FanyImeTrilingualInput::Next(false, false) == Mode::Chinese);
-        // A plain VK_SHIFT is the binary toggle; only the explicit request bit cycles.
-        CHECK(!FanyImeTrilingualInput::IsCycleRequest(0x10, 0));
-        CHECK(!FanyImeTrilingualInput::IsCycleRequest(0x10, FanyImePipeFlags::UiLess));
+        using FanyImeMultilingualInput::Mode;
+        // A plain VK_SHIFT is the binary toggle; only the explicit request decides the target destination.
+        CHECK(!FanyImeMultilingualInput::IsLanguageSwitchRequest(0x10, 0));
+        CHECK(!FanyImeMultilingualInput::IsLanguageSwitchRequest(0x10, FanyImePipeFlags::UiLess));
         for (unsigned modifiers = 0; modifiers < 8; ++modifiers)
         {
-            const auto request = FanyImeTrilingualInput::EncodeCycleRequest(true, false) | modifiers;
-            CHECK(FanyImeTrilingualInput::IsCycleRequest(0x10, request) == (modifiers == 0));
-            CHECK(!FanyImeTrilingualInput::IsCycleRequest(0x09, request));
+            const auto request = FanyImeMultilingualInput::EncodeLanguageSwitchRequest(true, false) | modifiers;
+            CHECK(FanyImeMultilingualInput::IsLanguageSwitchRequest(0x10, request) == (modifiers == 0));
+            CHECK(!FanyImeMultilingualInput::IsLanguageSwitchRequest(0x09, request));
         }
-        CHECK(FanyImeTrilingualInput::IsCycleRequest(0x10, FanyImeTrilingualInput::EncodeCycleRequest(false, true) |
-                                                               FanyImePipeFlags::UiLess));
-        CHECK(!FanyImeTrilingualInput::IsCycleRequest(0x20, FanyImeTrilingualInput::EncodeCycleRequest(true, true)));
+        CHECK(FanyImeMultilingualInput::IsLanguageSwitchRequest(
+            0x10, FanyImeMultilingualInput::EncodeLanguageSwitchRequest(false, true) | FanyImePipeFlags::UiLess));
+        CHECK(!FanyImeMultilingualInput::IsLanguageSwitchRequest(
+            0x20, FanyImeMultilingualInput::EncodeLanguageSwitchRequest(true, true)));
         // The request bits stay clear of the Shift/Ctrl/Alt bits and every pipe flag.
-        CHECK((FanyImeTrilingualInput::CycleRequestMask & 7u) == 0);
-        CHECK((FanyImeTrilingualInput::CycleRequestMask &
+        CHECK((FanyImeMultilingualInput::LanguageSwitchRequestMask & 7u) == 0);
+        CHECK((FanyImeMultilingualInput::LanguageSwitchRequestMask &
                (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
                 FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled)) == 0);
         for (const bool ime : {false, true})
         {
             for (const bool japanese : {false, true})
             {
-                const auto request = FanyImeTrilingualInput::EncodeCycleRequest(ime, japanese);
-                CHECK(FanyImeTrilingualInput::CycleRequestImeEnabled(request) == ime);
-                CHECK(FanyImeTrilingualInput::CycleRequestJapanese(request) == japanese);
-                // The requester's state, not a Server global, picks the destination.
-                CHECK(FanyImeTrilingualInput::Destination(ime, japanese, true, !japanese) ==
-                      FanyImeTrilingualInput::Next(ime, japanese));
+                const auto request = FanyImeMultilingualInput::EncodeLanguageSwitchRequest(ime, japanese);
+                CHECK(FanyImeMultilingualInput::LanguageSwitchRequestImeEnabled(request) == ime);
+                CHECK(FanyImeMultilingualInput::LanguageSwitchRequestJapanese(request) == japanese);
             }
         }
-        // Turned off while queued: answer as the binary toggle.
-        CHECK(FanyImeTrilingualInput::Destination(true, true, false, false) == Mode::English);
-        CHECK(FanyImeTrilingualInput::Destination(true, false, false, true) == Mode::English);
-        CHECK(FanyImeTrilingualInput::Destination(false, true, false, false) == Mode::Chinese);
-        CHECK(FanyImeTrilingualInput::Destination(false, false, false, true) == Mode::Japanese);
+        using Target = FanyImeMultilingualInput::Target;
+        CHECK(std::string_view(FanyImeMultilingualInput::TargetConfigName(Target::Follow)) == "follow");
+        CHECK(std::string_view(FanyImeMultilingualInput::TargetConfigName(Target::ChineseJapanese)) ==
+              "chinese_japanese");
+        CHECK(FanyImeMultilingualInput::TargetFromConfigName("chinese_japanese") == Target::ChineseJapanese);
+        CHECK(FanyImeMultilingualInput::TargetFromConfigName("cycle") == Target::Follow);
+        CHECK(FanyImeMultilingualInput::TargetFromConfigName("unknown") == Target::Follow);
+        CHECK(FanyImeMultilingualInput::DestinationForTarget(true, false, Target::ChineseJapanese, false) ==
+              Mode::Japanese);
+        CHECK(FanyImeMultilingualInput::DestinationForTarget(true, true, Target::ChineseJapanese, false) ==
+              Mode::Chinese);
+        CHECK(FanyImeMultilingualInput::DestinationForTarget(false, false, Target::ChineseJapanese, false) ==
+              Mode::Chinese);
+        CHECK(FanyImeMultilingualInput::DestinationForTarget(true, false, Target::Follow, true) == Mode::English);
+        CHECK(FanyImeMultilingualInput::DestinationForTarget(true, true, Target::Follow, false) == Mode::English);
+        CHECK(FanyImeMultilingualInput::DestinationForTarget(false, false, Target::Follow, true) == Mode::Japanese);
+        CHECK(FanyImeMultilingualInput::DestinationForTarget(false, true, Target::Follow, false) == Mode::Chinese);
         Mode destination = Mode::Chinese;
         std::wstring text;
-        CHECK(FanyImeTrilingualInput::ParsePayload(FanyImeTrilingualInput::BuildPayload(Mode::Japanese, L"你好"),
-                                                   destination, text));
+        CHECK(FanyImeMultilingualInput::ParsePayload(FanyImeMultilingualInput::BuildPayload(Mode::Japanese, L"你好"),
+                                                     destination, text));
         CHECK(destination == Mode::Japanese && text == L"你好");
-        CHECK(FanyImeTrilingualInput::ParsePayload(L"2\t", destination, text));
+        CHECK(FanyImeMultilingualInput::ParsePayload(L"2\t", destination, text));
         CHECK(destination == Mode::English && text.empty());
-        CHECK(FanyImeTrilingualInput::ParsePayload(L"0\tかな\tword", destination, text));
+        CHECK(FanyImeMultilingualInput::ParsePayload(L"0\tかな\tword", destination, text));
         CHECK(destination == Mode::Chinese && text == L"かな\tword");
         for (const auto *invalid : {L"", L"0", L"3\ttext", L"00\ttext", L"1|text", L"\ttext"})
         {
-            CHECK(!FanyImeTrilingualInput::ParsePayload(invalid, destination, text));
+            CHECK(!FanyImeMultilingualInput::ParsePayload(invalid, destination, text));
         }
         const std::wstring embeddedNull(L"1\ttext\0tail", 11);
-        CHECK(!FanyImeTrilingualInput::ParsePayload(embeddedNull, destination, text));
+        CHECK(!FanyImeMultilingualInput::ParsePayload(embeddedNull, destination, text));
     }
 
     hello.wch += 1;
@@ -297,7 +325,7 @@ int main()
     CHECK(FanyImeWorkerReplyType::DirectHelpcodeChanged == 30);
     CHECK(FanyImeWorkerReplyType::MidSentenceHelpcodeUppercaseChanged == 31);
     CHECK(FanyImeWorkerReplyType::VModeChanged == 32);
-    CHECK(FanyImeWorkerReplyType::TrilingualCycleChanged == 33);
+    CHECK(FanyImeWorkerReplyType::LegacyLanguageCycleChanged == 33);
     CHECK(FanyImeWorkerReplyType::AiContextUploadChanged == 34);
     CHECK(FanyImeWorkerReplyType::UiLessCandidatesChanged == 35);
     CHECK(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged == 36);
@@ -318,7 +346,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
     // 二三候选键的同步是 51。
     CHECK(FanyImeWorkerReplyType::CandidateSelectKeysChanged == 51);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::CandidateSelectKeysChanged);
+    CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::LanguageSwitchTargetChanged);
     {
         // 二三候选键：设置值 → 生效的键 → 载荷，两侧对同一颗键算出同一个序号。
         namespace Keys = FanyImeCandidateSelectKeys;
@@ -472,29 +501,30 @@ int main()
         CHECK(FanyImeUiLessPage::IsCurrent(0, 9) && FanyImeUiLessPage::IsCurrent(9, 9));
         CHECK(FanyImeUiLessPage::IsCurrent(10, 9) && !FanyImeUiLessPage::IsCurrent(8, 9));
     }
-    // The sensitive-field flag stays clear of Shift/Ctrl/Alt, every pipe flag and the cycle request bits.
+    // The sensitive-field flag stays clear of Shift/Ctrl/Alt, every pipe flag and the language-switch request bits.
     CHECK((FanyImePipeFlags::SensitiveField & 7u) == 0);
     CHECK((FanyImePipeFlags::SensitiveField &
            (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
-            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeTrilingualInput::CycleRequestMask)) == 0);
+            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeMultilingualInput::LanguageSwitchRequestMask)) ==
+          0);
     // The direct helpcode end trigger flag stays clear of every other flag bit.
     CHECK((FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite & 7u) == 0);
     CHECK((FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite &
            (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
-            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeTrilingualInput::CycleRequestMask |
+            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeMultilingualInput::LanguageSwitchRequestMask |
             FanyImePipeFlags::SensitiveField | FanyImePipeFlags::HorizontalArrowSelection)) == 0);
     // The paging helpcode flag stays clear of every other flag bit.
     CHECK((FanyImePipeFlags::PagingHelpcodeRewrite & 7u) == 0);
     CHECK((FanyImePipeFlags::PagingHelpcodeRewrite &
            (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
-            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeTrilingualInput::CycleRequestMask |
+            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeMultilingualInput::LanguageSwitchRequestMask |
             FanyImePipeFlags::SensitiveField | FanyImePipeFlags::HorizontalArrowSelection |
             FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite)) == 0);
     // The second/third candidate flag stays clear of every other flag bit.
     CHECK((FanyImePipeFlags::CandidateSlotSelect & 7u) == 0);
     CHECK((FanyImePipeFlags::CandidateSlotSelect &
            (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
-            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeTrilingualInput::CycleRequestMask |
+            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeMultilingualInput::LanguageSwitchRequestMask |
             FanyImePipeFlags::SensitiveField | FanyImePipeFlags::HorizontalArrowSelection |
             FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite | FanyImePipeFlags::PagingHelpcodeRewrite |
             FanyImePipeFlags::JapaneseUnitEditKey | FanyImePipeFlags::JapaneseKanaKey |
@@ -503,7 +533,7 @@ int main()
     CHECK((FanyImePipeFlags::HorizontalArrowSelection & 7u) == 0);
     CHECK((FanyImePipeFlags::HorizontalArrowSelection &
            (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
-            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeTrilingualInput::CycleRequestMask |
+            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeMultilingualInput::LanguageSwitchRequestMask |
             FanyImePipeFlags::SensitiveField)) == 0);
     // V 模式的形状规则，TSF（WCHAR）与 Server（char）共用。
     {

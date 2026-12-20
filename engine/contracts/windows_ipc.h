@@ -167,7 +167,7 @@ constexpr std::uint32_t ImeSwitchCapsSnapshotEnabled = 0x20000000u;
 // then sends no AI request and keeps the committed text out of the AI context.
 // The Server strips it before any key-modifier policy runs; old Servers never
 // receive it because the DLL only sets it after the new opcode turned it on.
-// 0x10000000..0x04000000 belong to FanyImeTrilingualInput.
+// 0x10000000..0x04000000 belong to FanyImeMultilingualInput.
 constexpr std::uint32_t SensitiveField = 0x02000000u;
 // KeyEvent only, plain Left / Right while candidates are shown: the DLL asks the Server to decide between moving
 // the candidate highlight and moving the composition caret (horizontal candidate window, see
@@ -387,10 +387,10 @@ constexpr std::uint32_t ProtocolMismatch = 13;
 // means "caret at the end". NeedToCreateWord and CompositionRestored share the
 // payload parser on the TSF side.
 constexpr std::uint32_t CompositionRestored = 14;
-// Commit the already selected word prefix and remaining raw input before cycling languages.
+// Commit the already selected word prefix and remaining raw input before switching languages.
 // candidate_string = destination ("0" Chinese, "1" Japanese, "2" English) + \t + exact commit text.
-// Only clients negotiating FanyImeProtocol::TrilingualCycle may receive this reply.
-constexpr std::uint32_t TrilingualCycle = 15;
+// Only clients negotiating FanyImeProtocol::LanguageSwitchRequest may receive this reply.
+constexpr std::uint32_t LanguageSwitchDestination = 15;
 // One frame of a commit text longer than candidate_string (long quick phrases).
 // candidate_string carries a FanyImeLongCommitText frame; the frames of one text
 // arrive back to back with the request id of the reply they make up. Only
@@ -499,9 +499,9 @@ constexpr std::uint32_t MidSentenceHelpcodeUppercaseChanged = 31;
 // "2" V or v (quanpin); see FanyImeVModeInput::Trigger. TSF then eats digits and . + - * / ( ) after the prefix
 // (FanyImeVModeInput::AcceptsAt). Single-character payload, same rule as opcode 28.
 constexpr std::uint32_t VModeChanged = 32;
-// Whether language-switch hotkeys commit raw composition, then cycle Chinese/Japanese/English. Payload "0"/"1".
+// Legacy language-cycle flag kept for older DLLs. The Server only sends "0" now.
 // Separate from InputModeChanged so old DLLs retain its active-language meaning and ignore this switch.
-constexpr std::uint32_t TrilingualCycleChanged = 33;
+constexpr std::uint32_t LegacyLanguageCycleChanged = 33;
 // Whether the AI assistant uploads the committed-text context. Payload "0"/"1". Only while it is "1" does the DLL
 // read the focused field's input scope and mark password fields with FanyImePipeFlags::SensitiveField, so with
 // the assistant off the key path does no extra TSF work.
@@ -592,7 +592,13 @@ constexpr std::uint32_t ChineseAsciiSpacingChanged = 50;
 // FanyImePipeFlags::CandidateSlotSelect and applies the reply like a digit's. Older DLLs ignore the opcode and keep the
 // keys as punctuation, separator and language toggle.
 constexpr std::uint32_t CandidateSelectKeysChanged = 51;
-constexpr std::uint32_t MaxKnown = CandidateSelectKeysChanged;
+// Which destination the language-switch hotkeys use. Payload is one character
+// '0'..'1' in FanyImeMultilingualInput::Target order: follow, chinese_japanese.
+// Sent only to clients that
+// negotiated FanyImeProtocol::LanguageSwitchTarget; the Server is the single
+// reader of config.toml so AppContainer hosts still receive the target.
+constexpr std::uint32_t LanguageSwitchTargetChanged = 52;
+constexpr std::uint32_t MaxKnown = LanguageSwitchTargetChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

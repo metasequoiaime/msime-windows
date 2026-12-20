@@ -34,7 +34,7 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
     REQUIRE(Global::DataFromServerMsgType::CommitExactText > Global::DataFromServerMsgType::PipeReady);
     REQUIRE_EQ(Global::DataFromServerMsgType::UiLessComposition, 11u);
     REQUIRE(Global::DataFromServerMsgType::UiLessComposition > Global::DataFromServerMsgType::CommitExactText);
-    REQUIRE_EQ(Global::DataFromServerMsgType::TrilingualCycle, 15u);
+    REQUIRE_EQ(Global::DataFromServerMsgType::LanguageSwitchDestination, 15u);
     REQUIRE_EQ(Global::DataFromServerMsgType::CommitLongText, 16u);
     REQUIRE_EQ(Global::DataFromServerMsgType::NormalVerbatim, 17u);
     REQUIRE_EQ(Global::DataFromServerMsgType::MaxKnown, Global::DataFromServerMsgType::NormalVerbatim);
@@ -65,7 +65,7 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeChanged, 30u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeUppercaseChanged, 31u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::VModeChanged, 32u);
-    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged, 33u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::LegacyLanguageCycleChanged, 33u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged, 34u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::UiLessCandidatesChanged, 35u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::TemporaryJapanesePolicyChanged, 36u);
@@ -83,7 +83,8 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged, 49u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged, 50u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged, 51u);
-    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 51u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::LanguageSwitchTargetChanged, 52u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 52u);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::FocusSessionReady >
             Global::DataFromServerMsgTypeToTsfWorkerThread::PagingCommaPeriodChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::PipeReady >
@@ -132,10 +133,10 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
             Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::VModeChanged >
             Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeUppercaseChanged);
-    REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged >
+    REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::LegacyLanguageCycleChanged >
             Global::DataFromServerMsgTypeToTsfWorkerThread::VModeChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged >
-            Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged);
+            Global::DataFromServerMsgTypeToTsfWorkerThread::LegacyLanguageCycleChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::UiLessCandidatesChanged >
             Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::EndHelpcodeTriggersChanged >
@@ -166,8 +167,10 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
             Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged >
             Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged);
+    REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::LanguageSwitchTargetChanged >
+            Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown,
-               Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged);
+               Global::DataFromServerMsgTypeToTsfWorkerThread::LanguageSwitchTargetChanged);
 }
 
 TEST_CASE(ipc_client_suspension_is_a_distinct_nonterminal_route_reset)
@@ -213,6 +216,8 @@ TEST_CASE(ipc_focus_field_state_is_an_appended_optional_event)
     REQUIRE_EQ(FanyImePipeEventType::VoiceInsertReceipt, 19u);
     REQUIRE_EQ(FanyImeProtocol::VoiceInsertReceipt, 1u << 11);
     REQUIRE((FanyImeProtocol::RequiredCapabilities & FanyImeProtocol::VoiceInsertReceipt) == 0u);
+    REQUIRE_EQ(FanyImeProtocol::LanguageSwitchTarget, 1u << 23);
+    REQUIRE((FanyImeProtocol::RequiredCapabilities & FanyImeProtocol::LanguageSwitchTarget) == 0u);
     REQUIRE(!FanyImePipeEventType::IsRouteDeactivation(FanyImePipeEventType::FocusFieldState));
     REQUIRE(!FanyImePipeEventType::IsTerminalDeactivation(FanyImePipeEventType::FocusFieldState));
 }

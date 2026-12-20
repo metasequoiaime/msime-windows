@@ -989,7 +989,7 @@ void WorkerThread()
         case TaskType::ReloadInputSession: {
             ClearState();
             Global::candidate_ui.page_size = GetConfiguredCandidatePageSize();
-            g_language_cycle_parked_session.reset();
+            g_language_switch_parked_session.reset();
             g_inputSession = CreateInputSessionFromConfig();
             Global::candidate_ui.set_items({});
             HideCandidatePages();
@@ -1005,7 +1005,7 @@ void WorkerThread()
             }
             ClearState();
             Global::candidate_ui.page_size = GetConfiguredCandidatePageSize();
-            g_language_cycle_parked_session.reset();
+            g_language_switch_parked_session.reset();
             g_inputSession = CreateInputSessionFromConfig();
             Global::candidate_ui.set_items({});
             HideCandidatePages();
@@ -1300,7 +1300,7 @@ void EnqueueStoreUserPhraseTask(const std::string &pinyin, const std::string &wo
         task.session_word = word;
         task.session_pinyin_is_canonical = pinyin_is_canonical;
         task.session_phrase_permanent = permanent;
-        // A language cycle can replace the active language session before this
+        // A language switch can replace the active language session before this
         // queued learning task runs. Store into the session that chose the word.
         task.phrase_session = PersistentInputSession();
         PushTaskLocked(std::move(task));

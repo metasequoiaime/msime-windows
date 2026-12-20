@@ -814,14 +814,14 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
     const auto protocol = FanyImeProtocol::Negotiate(
         hello, FanyImeProtocol::Capabilities | FanyImeProtocol::CharacterSetShortcut |
                    FanyImeProtocol::CompositionRestore | FanyImeProtocol::CaretStateIndicator |
-                   FanyImeProtocol::TrilingualCycle | FanyImeProtocol::InputStateShortcuts |
+                   FanyImeProtocol::LanguageSwitchRequest | FanyImeProtocol::InputStateShortcuts |
                    FanyImeProtocol::JapaneseCandidateKeys | FanyImeProtocol::JapaneseScriptKeys |
                    FanyImeProtocol::JapaneseUnitEditing | FanyImeProtocol::JapaneseKanaLayout |
                    FanyImeProtocol::JapaneseStandaloneMarks | FanyImeProtocol::JapaneseModeShortcut |
                    FanyImeProtocol::ReverseTemporaryInput | FanyImeProtocol::TemporaryJapaneseLongVowel |
                    FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
                    FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
-                   FanyImeProtocol::VerbatimCandidate);
+                   FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::LanguageSwitchTarget);
     std::lock_guard lock(g_pipe_clients_mutex);
     auto it = g_pipe_clients.find(hello.client_id);
     if (it == g_pipe_clients.end() || registration_id == 0 || it->second.main_registration_id != registration_id)
@@ -864,12 +864,20 @@ bool ClientNegotiatedCaretStateIndicator(uint64_t client_id)
            (it->second.protocol.capabilities & FanyImeProtocol::CaretStateIndicator) != 0;
 }
 
-bool ClientNegotiatedTrilingualCycle(uint64_t client_id)
+bool ClientNegotiatedLanguageSwitchRequest(uint64_t client_id)
 {
     std::lock_guard lock(g_pipe_clients_mutex);
     const auto it = g_pipe_clients.find(client_id);
     return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
-           (it->second.protocol.capabilities & FanyImeProtocol::TrilingualCycle) != 0;
+           (it->second.protocol.capabilities & FanyImeProtocol::LanguageSwitchRequest) != 0;
+}
+
+bool ClientNegotiatedLanguageSwitchTarget(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::LanguageSwitchTarget) != 0;
 }
 
 bool ClientNegotiatedInputStateShortcuts(uint64_t client_id)
@@ -2069,25 +2077,33 @@ void BroadcastToTsfWorkerThreadViaNamedpipe(UINT msg_type, const std::wstring &p
     }
 }
 
-bool SendTrilingualCycleState(uint64_t client_id, uint64_t activation_epoch)
+bool SendLanguageSwitchState(uint64_t client_id, uint64_t activation_epoch)
 {
-    // During an upgrade a host can keep an older DLL loaded. It ignores this
-    // opcode anyway, and a client that has not negotiated yet gets the
-    // setting again on activation.
-    if (!ClientNegotiatedTrilingualCycle(client_id))
+    // During an upgrade a host can keep an older DLL loaded. It ignores frames
+    // above its MaxKnown, and a client that has not negotiated yet gets the
+    // settings again on activation.
+    const auto send = [&](std::uint32_t msg_type, const std::wstring &payload) {
+        return activation_epoch != 0
+                   ? SendToTsfWorkerThreadClientViaNamedpipe(client_id, activation_epoch, msg_type, payload)
+                   : SendToTsfWorkerThreadClientViaNamedpipe(client_id, msg_type, payload);
+    };
+    bool sent = false;
+    if (ClientNegotiatedLanguageSwitchRequest(client_id))
     {
-        return false;
+        // The three-language cycle feature is gone; legacy clients stay on
+        // their binary default-language/English toggle.
+        sent |= send(Global::DataFromServerMsgTypeToTsfWorkerThread::LegacyLanguageCycleChanged, L"0");
     }
-    const std::wstring payload = GetConfiguredTrilingualCycleEnabled() ? L"1" : L"0";
-    return activation_epoch != 0
-               ? SendToTsfWorkerThreadClientViaNamedpipe(
-                     client_id, activation_epoch,
-                     Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged, payload)
-               : SendToTsfWorkerThreadClientViaNamedpipe(
-                     client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::TrilingualCycleChanged, payload);
+    if (ClientNegotiatedLanguageSwitchTarget(client_id))
+    {
+        sent |=
+            send(Global::DataFromServerMsgTypeToTsfWorkerThread::LanguageSwitchTargetChanged,
+                 std::wstring(1, FanyImeMultilingualInput::EncodeTargetPayload(GetConfiguredLanguageSwitchTarget())));
+    }
+    return sent;
 }
 
-void BroadcastTrilingualCycleState()
+void BroadcastLanguageSwitchState()
 {
     std::vector<uint64_t> client_ids;
     {
@@ -2104,6 +2120,6 @@ void BroadcastTrilingualCycleState()
     }
     for (const uint64_t client_id : client_ids)
     {
-        SendTrilingualCycleState(client_id);
+        SendLanguageSwitchState(client_id);
     }
 }

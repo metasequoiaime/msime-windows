@@ -27,8 +27,8 @@ constexpr std::uint32_t CompositionRestore = 1u << 4;
 // Server acknowledged this bit.
 constexpr std::uint32_t CaretStateIndicator = 1u << 5;
 // Optional: a matched language-switch hotkey commits raw composition, then applies
-// the destination carried by a TrilingualCycle reply. Older clients retain binary switching.
-constexpr std::uint32_t TrilingualCycle = 1u << 6;
+// the destination carried by a LanguageSwitchDestination reply. Older clients retain binary switching.
+constexpr std::uint32_t LanguageSwitchRequest = 1u << 6;
 constexpr std::uint32_t InputStateShortcuts = 1u << 7;
 constexpr std::uint32_t TemporaryJapaneseLongVowel = 1u << 8;
 // Optional: the client handles the CancelComposition worker opcode (drop the current composition
@@ -60,6 +60,12 @@ constexpr std::uint32_t LongCommitText = 1u << 20;
 // user-authored candidate text (quick phrases) out of character-width
 // conversion. Without it the Server keeps sending Normal.
 constexpr std::uint32_t VerbatimCandidate = 1u << 21;
+// Optional: a language-switch request may use the configured two-language
+// target (follow default-language/English, or chinese_japanese) instead of the
+// legacy binary behavior. Without it the Server keeps the old default toggle.
+// Bit 22 is held by another in-flight capability; capability bits need not be
+// contiguous.
+constexpr std::uint32_t LanguageSwitchTarget = 1u << 23;
 constexpr bool IsJapaneseModeShortcut(std::uint32_t key, std::uint32_t modifiers)
 {
     return key == 'R' && (modifiers & 7u) == 3u;

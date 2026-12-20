@@ -430,7 +430,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeSemicolonChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeUppercaseChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LegacyLanguageCycleChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged ||
@@ -467,6 +467,11 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             }
             validFrame = hasTerminator && (buf.data[0] == L'0' || buf.data[0] == L'1' || buf.data[0] == L'2') &&
                          buf.data[1] == L'\0';
+        }
+        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LanguageSwitchTargetChanged)
+        {
+            FanyImeMultilingualInput::Target target = FanyImeMultilingualInput::Target::Follow;
+            validFrame = buf.data[1] == L'\0' && FanyImeMultilingualInput::DecodeTargetPayload(buf.data[0], target);
         }
         if (validFrame && buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged)
         {
@@ -562,7 +567,8 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeEndTriggerChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LegacyLanguageCycleChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LanguageSwitchTargetChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged ||
@@ -801,9 +807,13 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         {
             Global::ZhuyinCandidateListOpen.store(buf.data[0] == L'1', std::memory_order_relaxed);
         }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TrilingualCycleChanged)
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LanguageSwitchTargetChanged)
         {
-            Global::TrilingualCycleEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+            FanyImeMultilingualInput::Target target = FanyImeMultilingualInput::Target::Follow;
+            if (FanyImeMultilingualInput::DecodeTargetPayload(buf.data[0], target))
+            {
+                Global::LanguageSwitchTarget.store(target, std::memory_order_relaxed);
+            }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged)
         {

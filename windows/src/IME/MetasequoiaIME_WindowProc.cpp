@@ -961,9 +961,9 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         }
         break;
     }
-    case WM_AsyncCycleInputMode: {
+    case WM_AsyncLanguageSwitchMode: {
         CMetasequoiaIME::AsyncKeyRequest request;
-        if (!pIME->_TakeAsyncKeyRequest(WM_AsyncCycleInputMode, static_cast<UINT>(wParam), request))
+        if (!pIME->_TakeAsyncKeyRequest(WM_AsyncLanguageSwitchMode, static_cast<UINT>(wParam), request))
         {
             break;
         }
@@ -974,15 +974,15 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             break;
         }
         FanyImeNamedpipeDataToTsf *receivedData = nullptr;
-        if (!pIME->_PollCommitReply(WM_AsyncCycleInputMode, static_cast<UINT>(wParam), request, &receivedData))
+        if (!pIME->_PollCommitReply(WM_AsyncLanguageSwitchMode, static_cast<UINT>(wParam), request, &receivedData))
         {
             // The request was re-queued and re-posted (or already failed): the
             // handler yields the message pump without settling.
             break;
         }
         // The edit handler parses the payload once and rejects malformed text
-        // through the same deferred-cycle failure policy.
-        if (receivedData->msg_type != Global::DataFromServerMsgType::TrilingualCycle)
+        // through the same deferred language-switch failure policy.
+        if (receivedData->msg_type != Global::DataFromServerMsgType::LanguageSwitchDestination)
         {
             const DeferredKeyFailureReason reason = IsDeliveredServerRequestId(request.requestId)
                                                         ? DeferredKeyFailureReason::DeliveryAmbiguous
@@ -1007,7 +1007,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             {
                 _KEYSTROKE_STATE keyState = {};
                 keyState.Category = CATEGORY_COMPOSING;
-                keyState.Function = FUNCTION_CYCLE_INPUT_MODE;
+                keyState.Function = FUNCTION_LANGUAGE_SWITCH_MODE;
                 pIME->_InvokeKeyHandler(context, request.code, request.wch, 0, keyState, request.requestId,
                                         receivedData->candidate_string, 0, request.compositionEpoch, request.focusToken,
                                         request.deferredReplayToken);

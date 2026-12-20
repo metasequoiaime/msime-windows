@@ -7,6 +7,7 @@
 #include "engine/shuangpin/shuangpin_profile.h"
 #include "engine/contracts/input_state_shortcuts.h"
 #include "engine/contracts/japanese_preedit_style.h"
+#include "engine/contracts/multilingual_input.h"
 #include <toml++/toml.h>
 #include <filesystem>
 #include <map>
@@ -332,9 +333,9 @@ bool SetConfiguredInputScheme(const std::string &scheme);
 bool IsZhuyinDictionaryAvailable();
 const std::string &GetConfiguredInputMode();
 bool SetConfiguredInputMode(const std::string &mode);
-bool GetConfiguredTrilingualCycleEnabled();
-bool SetConfiguredTrilingualCycleEnabled(bool enabled);
-// Runtime language during cycling; the saved preference remains GetConfiguredInputMode().
+FanyImeMultilingualInput::Target GetConfiguredLanguageSwitchTarget();
+bool SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target target);
+// Runtime language during target switching; the saved preference remains GetConfiguredInputMode().
 const std::string &GetActiveInputMode();
 // Changes memory only. The key handler applies the session and publishes in request order.
 bool SetActiveInputMode(const std::string &mode, bool direct_shortcut = false);

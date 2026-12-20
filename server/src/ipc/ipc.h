@@ -135,8 +135,9 @@ bool ClientNegotiatedReverseTemporaryInput(uint64_t client_id);
 // True only for a versioned client that advertised CaretStateIndicator, i.e.
 // its character-set shortcut KeyEvent carries a caret anchor in point[].
 bool ClientNegotiatedCaretStateIndicator(uint64_t client_id);
-// Only clients that advertised the dedicated cycle reply can receive it.
-bool ClientNegotiatedTrilingualCycle(uint64_t client_id);
+// Only clients that advertised the language-switch destination reply can receive it.
+bool ClientNegotiatedLanguageSwitchRequest(uint64_t client_id);
+bool ClientNegotiatedLanguageSwitchTarget(uint64_t client_id);
 bool ClientNegotiatedInputStateShortcuts(uint64_t client_id);
 bool ClientNegotiatedTemporaryJapanese(uint64_t client_id);
 // Whether the client handles the CancelComposition worker opcode (FanyImeProtocol::ServerCompositionCancel).
@@ -220,10 +221,11 @@ void BroadcastToTsfWorkerThreadViaNamedpipe(UINT msg_type, const std::wstring &p
                                             uint64_t excluded_client_id = 0);
 // Sends active language and scheme-dependent key policies without reloading a session.
 void BroadcastConfiguredInputModeState(uint64_t excluded_input_mode_client_id = 0);
-// TrilingualCycleChanged goes only to clients that negotiated TrilingualCycle.
+// Sends the legacy cycle flag ("0") to clients that negotiated LanguageSwitchRequest and
+// LanguageSwitchTargetChanged to clients that negotiated LanguageSwitchTarget.
 // A non-zero activation_epoch also requires that activation to be current.
-bool SendTrilingualCycleState(uint64_t client_id, uint64_t activation_epoch = 0);
-void BroadcastTrilingualCycleState();
+bool SendLanguageSwitchState(uint64_t client_id, uint64_t activation_epoch = 0);
+void BroadcastLanguageSwitchState();
 
 namespace Global
 {
