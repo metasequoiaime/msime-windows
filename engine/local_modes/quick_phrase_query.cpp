@@ -37,9 +37,8 @@ QuickPhraseQueryResult query_failure(const char *diagnostic)
 {
     return {{}, std::string(diagnostic)};
 }
-// 前缀查询给 K 模式用，精确查询给全拼/双拼混排用；上界拼 0x7f 让 key 落在 [code, code+0x7f)。
 QuickPhraseQueryResult query_quick_phrase_rows(const std::string &code, const std::filesystem::path &database_path,
-                                               int limit, bool exact)
+                                               int limit)
 {
     if (!valid_code(code) || limit <= 0)
     {
@@ -56,21 +55,15 @@ QuickPhraseQueryResult query_quick_phrase_rows(const std::string &code, const st
         return query_failure("Quick phrase database is unavailable.");
     }
 
-    constexpr const char *kPrefixSql = "SELECT key,value,weight FROM quick_parases WHERE key>=?1 AND key<?2 "
-                                       "ORDER BY weight DESC,key,value LIMIT ?3";
     constexpr const char *kExactSql = "SELECT key,value,weight FROM quick_parases WHERE key=?1 AND key=?2 "
                                       "ORDER BY weight DESC,value LIMIT ?3";
     sqlite3_stmt *raw_statement = nullptr;
-    if (sqlite3_prepare_v2(database.get(), exact ? kExactSql : kPrefixSql, -1, &raw_statement, nullptr) != SQLITE_OK)
+    if (sqlite3_prepare_v2(database.get(), kExactSql, -1, &raw_statement, nullptr) != SQLITE_OK)
     {
         return query_failure("Quick phrase database could not be queried.");
     }
     Statement statement(raw_statement);
-    std::string upper_bound = code;
-    if (!exact)
-    {
-        upper_bound.push_back(static_cast<char>(0x7f));
-    }
+    const std::string upper_bound = code;
     if (sqlite3_bind_text(statement.get(), 1, code.c_str(), -1, SQLITE_TRANSIENT) != SQLITE_OK ||
         sqlite3_bind_text(statement.get(), 2, upper_bound.c_str(), -1, SQLITE_TRANSIENT) != SQLITE_OK ||
         sqlite3_bind_int(statement.get(), 3, limit) != SQLITE_OK)
@@ -98,17 +91,6 @@ QuickPhraseQueryResult query_quick_phrase_rows(const std::string &code, const st
 }
 } // namespace
 
-QuickPhraseQueryResult query_quick_phrases(const std::string &prefix, int limit)
-{
-    return query_quick_phrases(prefix, data_file_path(metasequoia::assets::main_dictionary), limit);
-}
-
-QuickPhraseQueryResult query_quick_phrases(const std::string &prefix, const std::filesystem::path &database_path,
-                                           int limit)
-{
-    return query_quick_phrase_rows(prefix, database_path, limit, false);
-}
-
 QuickPhraseQueryResult query_quick_phrases_by_code(const std::string &code, int limit)
 {
     return query_quick_phrases_by_code(code, data_file_path(metasequoia::assets::main_dictionary), limit);
@@ -117,7 +99,7 @@ QuickPhraseQueryResult query_quick_phrases_by_code(const std::string &code, int 
 QuickPhraseQueryResult query_quick_phrases_by_code(const std::string &code, const std::filesystem::path &database_path,
                                                    int limit)
 {
-    return query_quick_phrase_rows(code, database_path, limit, true);
+    return query_quick_phrase_rows(code, database_path, limit);
 }
 
 bool counts_toward_quick_phrase_slot(const WordItem &item)

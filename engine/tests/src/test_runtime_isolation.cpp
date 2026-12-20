@@ -294,7 +294,7 @@ void test_runtime_isolation()
         type(session, "ni");
         require(session.snapshot().caret_position == 2, "New composition inherited the old caret");
     }
-    for (const char marker : {'Y', 'J', 'E', 'M', 'K', 'U', 'R'})
+    for (const char marker : {'Y', 'J', 'E', 'M', 'U', 'R'})
     {
         SessionOptions options;
         options.paths = paths_a;
@@ -423,10 +423,6 @@ void test_runtime_isolation()
         auto second_session = std::async(std::launch::async, run_session, std::ref(b), "妮");
         first_session.get();
         second_session.get();
-        a.command(Command::Cancel);
-        a.character('K', true);
-        a.character('x');
-        require(a.snapshot().candidates.front().word == "你短语", "Local mode ignored runtime paths");
         a.command(Command::Cancel);
         a.character('x');
         require(a.snapshot().candidates.front().word == "你短语", "Mixed quick phrases ignored runtime paths");
