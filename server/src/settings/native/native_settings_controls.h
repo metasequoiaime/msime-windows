@@ -717,6 +717,8 @@ class Dropdown : public msimeui::Visual
     void Commit(size_t index);
     std::wstring CurrentLabel() const;
     TextStyle LabelStyle() const;
+    // Longest option label plus four 12px characters (the design's designSelectWidth).
+    float AutoWidth();
     void ApplySearch(const std::wstring &query);
     void RenderEmbedded(msimeui::DeviceResources &dr);
     void TurnChevron(bool open);

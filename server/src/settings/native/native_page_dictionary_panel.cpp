@@ -1175,9 +1175,8 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     if (kind_ == Kind::Quick)
     {
         Dropdown::Options options;
-        // <Select width={28}> in the TextField's end slot.
+        // <Select> in the TextField's end slot.
         options.checkSelected = true;
-        options.fixedWidth = 112.0f;
         match_ = std::make_shared<Dropdown>(
             std::vector<DropdownOption>{{L"前缀匹配", "prefix"}, {L"精确匹配", "exact"}}, options);
         match_->SetValue("prefix");

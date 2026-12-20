@@ -1849,7 +1849,7 @@ msimeui::ScrollTrack CompactMenuScrollbar::Track() const
 // ---------------------------------------------------------------------------------
 namespace
 {
-// Reshaped Select (size medium): 26px tall, min 128px wide, radius 4px; label 10px in, the 12px
+// Reshaped Select (size medium): 26px tall, sized to its longest option, radius 4px; label 10px in, the 12px
 // arrows 8px from the end and 8px after the label.
 constexpr float kSelectHeight = 26.0f;
 constexpr float kSelectMinWidth = 128.0f;
@@ -2456,6 +2456,29 @@ TextStyle Dropdown::LabelStyle() const
     return style;
 }
 
+float Dropdown::AutoWidth()
+{
+    if (maxTextWidth_ < 0.0f)
+    {
+        const TextStyle style = ControlStyle();
+        float longest = 0.0f;
+        for (const DropdownOption &option : options_)
+            longest = std::max(longest, MeasureTextWidth(option.label, style));
+        maxTextWidth_ = longest;
+    }
+    // A value outside the options (applyDropdownValue) or an override shows its own label.
+    float longest = maxTextWidth_;
+    if (!unknownLabel_.empty() || !labelOverride_.empty())
+        longest = std::max(longest, MeasureTextWidth(CurrentLabel(), ControlStyle()));
+    // Options that arrive later (the font list, dictionary sources) start from the old default.
+    if (longest <= 0.0f)
+        return kSelectMinWidth;
+    // Four 12px characters (48px) cover the toggle's own chrome — paddings 10 + 8, the 12px arrows
+    // 8px after the label and the 1px borders, 40px in all — and the menu's check column (44px),
+    // since the menu is exactly as wide as the toggle.
+    return std::ceil(longest + ControlStyle().size * 4.0f);
+}
+
 SizeF Dropdown::Measure(const SizeF &availableSize)
 {
     if (settings_.embedded)
@@ -2466,12 +2489,12 @@ SizeF Dropdown::Measure(const SizeF &availableSize)
         return {std::min(std::max(width, settings_.minWidth), availableSize.width), LineHeight(LabelStyle()) + 8.0f};
     }
     // Reshaped Select, size medium: 26px tall, the 12px label 10px in and the 12px arrows 8px
-    // from the end, 8px apart. The design gives every select a fixed width (<View width={32}>,
-    // 128px, unless the page names another) and clamps a longer label.
+    // from the end, 8px apart. The design sizes every select to its longest option plus four
+    // characters (designSelectWidth: text width + 4 × 12px) unless the page names a width.
     // A negative fixed width is `width="100%"`: the select fills its container.
     float width = settings_.fixedWidth > 0.0f   ? settings_.fixedWidth
                   : settings_.fixedWidth < 0.0f ? availableSize.width
-                                                : kSelectMinWidth;
+                                                : AutoWidth();
     if (search_)
         search_->MeasureInLayout({132.0f, LineHeight(ControlStyle())});
     return {std::min(width, availableSize.width), kSelectHeight};
@@ -2684,8 +2707,10 @@ void Dropdown::Open()
                              {p.menuShadow[1].sigma, p.menuShadow[1].alpha, 0.0f, p.menuShadow[1].offsetY}});
     menu_->Prepare();
 
-    // Reshaped Select 的浮层：与触发框同宽、左对齐，选项更长时向右撑开；触发框下方 6px。
-    float width = settings_.matchToggleWidth ? bounds_.width : std::max(menu_->PreferredWidth(), bounds_.width);
+    // Reshaped Select 的浮层：与触发框同宽、左对齐；触发框下方 6px。触发框已按最长选项定宽，
+    // 留出的 4 个字符也容得下勾选列；只有嵌在别的框里的触发框才按选项向右撑开。
+    float width = settings_.matchToggleWidth || !settings_.embedded ? bounds_.width
+                                                                    : std::max(menu_->PreferredWidth(), bounds_.width);
     if (settings_.menuMinWidth > 0.0f)
         width = std::max(width, settings_.menuMinWidth);
     if (settings_.menuMaxWidth > 0.0f)

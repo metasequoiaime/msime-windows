@@ -1757,10 +1757,8 @@ VisualPtr BuildStatsPage(PageContext &context)
                          L"跨天后首次写入统计时执行；「清空统计数据」会删除全部记录（包括今天），删除后无法恢复"));
         auto retentionRow = ClearRow();
         retentionRow->Add(MakeLabel(L"自动清理", DocStyle(kFontDefault), TextRole::Primary));
-        // A native <select> (forms.css): as wide as its widest option plus padding 10px, the
-        // border and the drop-down arrow, whichever option is selected.
+        // Sized to its widest option like every select, whichever option is selected.
         Dropdown::Options select;
-        select.fixedWidth = MeasureTextWidth(L"保留最近 180 天", ControlStyle()) + 20.0f + CssBorder() * 2.0f + 20.0f;
         select.matchToggleWidth = true;
         state->retention = std::make_shared<Dropdown>(Options({{"forever", L"永久保留"},
                                                                {"30d", L"保留最近 30 天"},

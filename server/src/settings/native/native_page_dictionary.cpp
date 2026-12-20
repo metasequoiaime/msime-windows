@@ -179,8 +179,6 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         : context_(context), entries_(std::move(entries))
     {
         Dropdown::Options options;
-        // <View width="300px"><Select>
-        options.fixedWidth = 300.0f;
         options.menuAlignLeft = true;
         options.checkSelected = true;
         sources_ = std::make_shared<Dropdown>(std::vector<DropdownOption>{}, options);
@@ -231,7 +229,6 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
         for (const auto &format : ForeignDictionary::Formats())
             options.push_back({format.label, format.id});
         Dropdown::Options settings;
-        settings.fixedWidth = 180.0f;
         settings.menuAlignLeft = true;
         settings.checkSelected = true;
         formats_ = std::make_shared<Dropdown>(std::move(options), settings);

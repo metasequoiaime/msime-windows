@@ -153,12 +153,10 @@ std::shared_ptr<Column> TitleBlock(std::wstring title, std::wstring caption)
     return column;
 }
 
-// <Select width="100%">: size medium filling the grid cell.
+// Select size medium in a grid cell (t2), sized to its longest option like every select.
 Dropdown::Options GridDropdown()
 {
-    Dropdown::Options options;
-    options.fixedWidth = Dropdown::Options::kFillWidth;
-    return options;
+    return Dropdown::Options{};
 }
 
 std::shared_ptr<Dropdown> MakeGridDropdown(std::vector<DropdownOption> options)
@@ -964,7 +962,6 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             options->SetMargin({0.0f, 16.0f, 0.0f, 0.0f});
             options->Add(MakeTitle(L"豆包识别选项"));
             Dropdown::Options endpointSelect;
-            endpointSelect.fixedWidth = 208.0f;
             doubaoEndpoint = std::make_shared<Dropdown>(
                 Options({{"wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream", L"整句流式（准确率更高）"},
                          {"wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async", L"双向流式（增量结果）"}}),
@@ -1094,7 +1091,6 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
 
             // <View direction="row" align="end" gap={4} paddingTop={3}>: the field, then the reset button.
             Dropdown::Options promptOptions;
-            promptOptions.fixedWidth = 220.0f;
             promptDropdown = std::make_shared<Dropdown>(Options({{"cleanup", L"精炼整理"},
                                                                  {"faithful", L"忠实校对"},
                                                                  {"zh2en", L"中翻英"},

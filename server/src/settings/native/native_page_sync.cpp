@@ -404,12 +404,10 @@ VisualPtr BuildSyncPage(PageContext &context)
     // 设置窗口一关就停的上传不叫自动上传，见 docs/user-data-sync.md）。接上之前不在界面上
     // 露出这一项：用户选了「每天一次」就会以为有了定期备份。
     {
-        Dropdown::Options keep;
-        keep.fixedWidth = 80.0f;
         page.AddSection(MakeRows(
             {MakeRow(L"启用同步", L"关闭后不再上传，也不影响已经上传的快照", BindToggle(context, "sync.enabled")),
              MakeRow(L"保留快照份数", L"每台设备在云端保留最近几份，旧的自动删除",
-                     BindDropdown(context, "sync.keep_snapshots", NumberOptions(1, 20), keep, ValueKind::Integer)),
+                     BindDropdown(context, "sync.keep_snapshots", NumberOptions(1, 20), {}, ValueKind::Integer)),
              MakeRow(L"包含已下载模型", L"勾选时把数据目录 models/ 下的模型一起打包。模型动辄几百 MB，通常不必同步。",
                      BindToggle(context, "sync.include_models"))}));
     }

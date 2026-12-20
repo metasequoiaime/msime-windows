@@ -848,9 +848,7 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
     keys->Add(MakeRow(L"按键分配", L"末尾和句中共用，每个键只能有一种用途", nullptr));
     for (const KeySpec &key : kKeys)
     {
-        Dropdown::Options settings;
-        settings.fixedWidth = 260.0f;
-        auto dropdown = std::make_shared<Dropdown>(std::vector<DropdownOption>{KeyOption("none")}, settings);
+        auto dropdown = std::make_shared<Dropdown>(std::vector<DropdownOption>{KeyOption("none")});
         const KeySpec *spec = &key;
         dropdown->SetOnChanged([model, spec, self](size_t, const DropdownOption &option) {
             ApplyKeyChoice(*model, *spec, option.value, self->noticeText);
