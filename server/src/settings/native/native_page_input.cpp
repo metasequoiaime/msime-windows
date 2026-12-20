@@ -1512,8 +1512,6 @@ VisualPtr BuildInputPage(PageContext &context)
     {
         Dropdown::Options settings;
         settings.paddingLeft = 9.0f;
-        settings.minWidth = 110.0f;
-        settings.menuMinWidth = 110.0f;
         s->modeSelect = std::make_shared<Dropdown>(Options({{"chinese", L"中文"}, {"japanese", L"日文"}}), settings);
         s->modeSelect->SetValue("chinese");
         s->modeSelect->SetOnChanged([s, model](size_t, const DropdownOption &option) {
@@ -1590,8 +1588,6 @@ VisualPtr BuildInputPage(PageContext &context)
     {
         Dropdown::Options settings;
         settings.paddingLeft = 9.0f;
-        settings.minWidth = 110.0f;
-        settings.menuMinWidth = 110.0f;
         s->shuangpin = BindDropdown(context, "input.shuangpin_schema", BuiltinShuangpin(), settings);
         s->shuangpinSections.push_back(AddHideableSection(page, MakeRow(L"双拼方案", L"", s->shuangpin), false));
     }
@@ -1651,8 +1647,6 @@ VisualPtr BuildInputPage(PageContext &context)
     {
         Dropdown::Options settings;
         settings.paddingLeft = 9.0f;
-        settings.minWidth = 110.0f;
-        settings.menuMinWidth = 110.0f;
         auto scheme = BindDropdown(
             context, "input.wubi_schema",
             Options({{"wubi86", L"86 五笔"}, {"wubi98", L"98 五笔"}, {"wubixsj", L"新世纪五笔"}}), settings);
@@ -2104,10 +2098,7 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
     std::vector<DropdownOption> bilibiliModels;
     for (const auto &info : BilibiliTranslation::Models())
         bilibiliModels.push_back({info.label, info.id});
-    Dropdown::Options modelWidth;
-    modelWidth.fixedWidth = 256.0f;
-    modelWidth.menuMinWidth = 256.0f;
-    auto bilibiliModel = BindDropdown(context, "bilibili_translate.model", std::move(bilibiliModels), modelWidth);
+    auto bilibiliModel = BindDropdown(context, "bilibili_translate.model", std::move(bilibiliModels));
     auto bilibili =
         Col({heading(L"哔哩哔哩 Index-Translate",
                      L"哔哩哔哩开源翻译模型的免费接口，无需注册或填写凭据；本地词库未命中的候选词会发送到 "
@@ -2161,10 +2152,8 @@ VisualPtr BuildTranslationPage(PageContext &context)
     SettingsModel *model = &context.model;
     PageBuilder page(L"翻译与英文候选");
 
-    // <Select width={36}>
-    Dropdown::Options language;
-    language.fixedWidth = 144.0f;
-    language.menuMinWidth = 144.0f;
+    // <Select>, sized to its longest option.
+    const Dropdown::Options language;
     const auto providerOptions = [] {
         return Options({{"bilibili", L"哔哩哔哩"},
                         {"tencent", L"腾讯云"},

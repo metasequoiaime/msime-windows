@@ -338,9 +338,7 @@ class FallbackFontEditor
             settings.compact = true;
             settings.searchable = true;
             settings.fixedWidth = 150.0f;
-            settings.menuAlignLeft = true;
-            settings.menuMinWidth = 168.0f;
-            settings.menuMaxWidth = 320.0f;
+            settings.matchToggleWidth = true;
             settings.placeholder = L"搜索字体";
             auto dropdown = std::make_shared<Dropdown>(std::move(options), settings);
             if (!font.empty())
@@ -776,6 +774,124 @@ VisualPtr BuildAppearancePage(PageContext &context)
         });
     }
 
+    // 主题模式
+    {
+        auto column = std::make_shared<Column>(0.0f);
+        auto expander = MakeExpander(L"主题模式");
+        column->Add(std::make_shared<SettingRow>(
+            expander, BindDropdown(context, "appearance.theme_mode",
+                                   Options({{"dark", L"深色"}, {"light", L"浅色"}, {"system", L"跟随系统"}}))));
+        auto details = std::make_shared<Column>(0.0f);
+        details->Add(SurfaceRow(context, L"设置界面主题", "appearance.theme_settings"));
+        details->Add(SurfaceRow(context, L"候选窗口主题", "appearance.theme_cand"));
+        details->Add(SurfaceRow(context, L"悬浮工具栏主题", "appearance.theme_ftb"));
+        details->Add(SurfaceRow(context, L"菜单主题", "appearance.theme_menu"));
+        details->Add(SurfaceRow(context, L"表情面板主题", "appearance.theme_emoji"));
+        details->Add(SurfaceRow(context, L"屏幕键盘主题", "appearance.theme_screen_keyboard"));
+        details->Add(SurfaceRow(context, L"手写识别板主题", "appearance.theme_handwriting"));
+        details->Add(SurfaceRow(context, L"语音输入弹出条主题", "appearance.theme_voice"));
+        // .theme-surface-details { margin: 4px 0 0 18px }
+        details->SetMargin({18.0f, 4.0f, 0.0f, 0.0f});
+        auto hideable = std::make_shared<Hideable>(details, false);
+        BindExpander(expander, hideable);
+        column->Add(hideable);
+        page.AddSection(column);
+    }
+
+    // 候选项排列方式：横排的强制单行、固定宽度与竖排的固定高度只在对应排列下出现。
+    {
+        auto rows = std::make_shared<Column>(0.0f);
+        rows->Add(MakeRow(L"候选项排列方式", L"",
+                          BindDropdown(context, "appearance.candidate_window_layout",
+                                       Options({{"horizontal", L"横向"}, {"vertical", L"纵向"}}))));
+        // 分隔线随行一起隐藏。
+        const auto withDivider = [](VisualPtr row) {
+            auto column = std::make_shared<Column>(0.0f);
+            column->Add(std::make_shared<Divider>());
+            column->Add(std::move(row));
+            return column;
+        };
+
+        auto singleLine =
+            std::make_shared<Dimmable>(MakeRow(L"强制单行", L"候选窗口最宽可到当前屏幕宽度，超出屏幕才换行",
+                                               BindToggle(context, "appearance.candidate_window_single_line")));
+        auto singleLineRow = std::make_shared<Hideable>(withDivider(singleLine), false);
+        rows->Add(singleLineRow);
+
+        auto fixedWidthRow = std::make_shared<Hideable>(
+            withDivider(MakeRow(L"固定宽度", L"候选窗口宽度固定为屏幕宽度的一定比例，一行放不下的候选移到下一页",
+                                BindToggle(context, "appearance.candidate_window_fixed_width"))),
+            false);
+        rows->Add(fixedWidthRow);
+
+        auto slider = std::make_shared<ScreenFractionSlider>([host]() { return SettingsMonitorWidthPx(host->Hwnd()); });
+        slider->SetOnCommit(
+            [model](double ratio) { model->Update("appearance.candidate_window_fixed_width_ratio", ratio); });
+        // 只在开了固定宽度时出现，算作「固定宽度」的一部分：与它左对齐、同一级标题，中间不加分隔线。
+        auto widthRow = MakeRow(L"窗口宽度", L"占当前屏幕宽度的比例，靠近刻度时自动吸附", slider);
+        widthRow->SetMinHeight(48.0f);
+        widthRow->SetMargin({0.0f, 6.0f, 0.0f, 4.0f});
+        auto widthRowHideable = std::make_shared<Hideable>(widthRow, false);
+        rows->Add(widthRowHideable);
+
+        auto fixedHeightRow = std::make_shared<Hideable>(
+            withDivider(MakeRow(L"固定高度",
+                                L"候选窗口高度固定为屏幕高度的一定比例，候选少时下方留空，放不下的候选移到下一页",
+                                BindToggle(context, "appearance.candidate_window_fixed_height"))),
+            false);
+        rows->Add(fixedHeightRow);
+
+        auto heightSlider =
+            std::make_shared<ScreenFractionSlider>([host]() { return SettingsMonitorHeightPx(host->Hwnd()); });
+        heightSlider->SetOnCommit(
+            [model](double ratio) { model->Update("appearance.candidate_window_fixed_height_ratio", ratio); });
+        // 与「窗口宽度」一样，算作「固定高度」的一部分。
+        auto heightRow = MakeRow(L"窗口高度", L"占当前屏幕高度的比例，靠近刻度时自动吸附", heightSlider);
+        heightRow->SetMinHeight(48.0f);
+        heightRow->SetMargin({0.0f, 6.0f, 0.0f, 4.0f});
+        auto heightRowHideable = std::make_shared<Hideable>(heightRow, false);
+        rows->Add(heightRowHideable);
+        page.AddSection(rows);
+
+        context.OnConfig([model, weakSingle = std::weak_ptr<Hideable>(singleLineRow),
+                          weakSingleDim = std::weak_ptr<Dimmable>(singleLine),
+                          weakFixedWidth = std::weak_ptr<Hideable>(fixedWidthRow),
+                          weakWidth = std::weak_ptr<Hideable>(widthRowHideable),
+                          weakSlider = std::weak_ptr<ScreenFractionSlider>(slider),
+                          weakFixedHeight = std::weak_ptr<Hideable>(fixedHeightRow),
+                          weakHeight = std::weak_ptr<Hideable>(heightRowHideable),
+                          weakHeightSlider = std::weak_ptr<ScreenFractionSlider>(heightSlider)]() {
+            const bool horizontal = model->GetString("appearance.candidate_window_layout", "vertical") == "horizontal";
+            const bool fixedWidth = model->GetBool("appearance.candidate_window_fixed_width", false);
+            const double ratio = model->GetNumber("appearance.candidate_window_fixed_width_ratio", 0.25);
+            const bool fixedHeight = model->GetBool("appearance.candidate_window_fixed_height", false);
+            const double heightRatio = model->GetNumber("appearance.candidate_window_fixed_height_ratio", 0.375);
+            if (auto row = weakSingle.lock())
+                row->SetVisible(horizontal);
+            // 固定宽度下宽度已经定死，强制单行不起作用。
+            if (auto dim = weakSingleDim.lock())
+                dim->SetDisabled(fixedWidth);
+            if (auto row = weakFixedWidth.lock())
+                row->SetVisible(horizontal);
+            if (auto row = weakWidth.lock())
+                row->SetVisible(horizontal && fixedWidth);
+            if (auto control = weakSlider.lock())
+            {
+                control->SetCommitted(ratio);
+                control->SetValue(ratio);
+            }
+            if (auto row = weakFixedHeight.lock())
+                row->SetVisible(!horizontal);
+            if (auto row = weakHeight.lock())
+                row->SetVisible(!horizontal && fixedHeight);
+            if (auto control = weakHeightSlider.lock())
+            {
+                control->SetCommitted(heightRatio);
+                control->SetValue(heightRatio);
+            }
+        });
+    }
+
     // 候选窗样式
     {
         auto rows = std::make_shared<Column>(0.0f);
@@ -957,124 +1073,6 @@ VisualPtr BuildAppearancePage(PageContext &context)
                 fallbacks = {Widen(model->GetString("appearance.font", "Noto Sans SC")),
                              Widen(model->GetString("appearance.default_font", "Microsoft YaHei"))};
             fallback->Sync(fallbacks, fontList);
-        });
-    }
-
-    // 主题模式
-    {
-        auto column = std::make_shared<Column>(0.0f);
-        auto expander = MakeExpander(L"主题模式");
-        column->Add(std::make_shared<SettingRow>(
-            expander, BindDropdown(context, "appearance.theme_mode",
-                                   Options({{"dark", L"深色"}, {"light", L"浅色"}, {"system", L"跟随系统"}}))));
-        auto details = std::make_shared<Column>(0.0f);
-        details->Add(SurfaceRow(context, L"设置界面主题", "appearance.theme_settings"));
-        details->Add(SurfaceRow(context, L"候选窗口主题", "appearance.theme_cand"));
-        details->Add(SurfaceRow(context, L"悬浮工具栏主题", "appearance.theme_ftb"));
-        details->Add(SurfaceRow(context, L"菜单主题", "appearance.theme_menu"));
-        details->Add(SurfaceRow(context, L"表情面板主题", "appearance.theme_emoji"));
-        details->Add(SurfaceRow(context, L"屏幕键盘主题", "appearance.theme_screen_keyboard"));
-        details->Add(SurfaceRow(context, L"手写识别板主题", "appearance.theme_handwriting"));
-        details->Add(SurfaceRow(context, L"语音输入弹出条主题", "appearance.theme_voice"));
-        // .theme-surface-details { margin: 4px 0 0 18px }
-        details->SetMargin({18.0f, 4.0f, 0.0f, 0.0f});
-        auto hideable = std::make_shared<Hideable>(details, false);
-        BindExpander(expander, hideable);
-        column->Add(hideable);
-        page.AddSection(column);
-    }
-
-    // 候选项排列方式：横排的强制单行、固定宽度与竖排的固定高度只在对应排列下出现。
-    {
-        auto rows = std::make_shared<Column>(0.0f);
-        rows->Add(MakeRow(L"候选项排列方式", L"",
-                          BindDropdown(context, "appearance.candidate_window_layout",
-                                       Options({{"horizontal", L"横向"}, {"vertical", L"纵向"}}))));
-        // 分隔线随行一起隐藏。
-        const auto withDivider = [](VisualPtr row) {
-            auto column = std::make_shared<Column>(0.0f);
-            column->Add(std::make_shared<Divider>());
-            column->Add(std::move(row));
-            return column;
-        };
-
-        auto singleLine =
-            std::make_shared<Dimmable>(MakeRow(L"强制单行", L"候选窗口最宽可到当前屏幕宽度，超出屏幕才换行",
-                                               BindToggle(context, "appearance.candidate_window_single_line")));
-        auto singleLineRow = std::make_shared<Hideable>(withDivider(singleLine), false);
-        rows->Add(singleLineRow);
-
-        auto fixedWidthRow = std::make_shared<Hideable>(
-            withDivider(MakeRow(L"固定宽度", L"候选窗口宽度固定为屏幕宽度的一定比例，一行放不下的候选移到下一页",
-                                BindToggle(context, "appearance.candidate_window_fixed_width"))),
-            false);
-        rows->Add(fixedWidthRow);
-
-        auto slider = std::make_shared<ScreenFractionSlider>([host]() { return SettingsMonitorWidthPx(host->Hwnd()); });
-        slider->SetOnCommit(
-            [model](double ratio) { model->Update("appearance.candidate_window_fixed_width_ratio", ratio); });
-        // 只在开了固定宽度时出现，算作「固定宽度」的一部分：与它左对齐、同一级标题，中间不加分隔线。
-        auto widthRow = MakeRow(L"窗口宽度", L"占当前屏幕宽度的比例，靠近刻度时自动吸附", slider);
-        widthRow->SetMinHeight(48.0f);
-        widthRow->SetMargin({0.0f, 6.0f, 0.0f, 4.0f});
-        auto widthRowHideable = std::make_shared<Hideable>(widthRow, false);
-        rows->Add(widthRowHideable);
-
-        auto fixedHeightRow = std::make_shared<Hideable>(
-            withDivider(MakeRow(L"固定高度",
-                                L"候选窗口高度固定为屏幕高度的一定比例，候选少时下方留空，放不下的候选移到下一页",
-                                BindToggle(context, "appearance.candidate_window_fixed_height"))),
-            false);
-        rows->Add(fixedHeightRow);
-
-        auto heightSlider =
-            std::make_shared<ScreenFractionSlider>([host]() { return SettingsMonitorHeightPx(host->Hwnd()); });
-        heightSlider->SetOnCommit(
-            [model](double ratio) { model->Update("appearance.candidate_window_fixed_height_ratio", ratio); });
-        // 与「窗口宽度」一样，算作「固定高度」的一部分。
-        auto heightRow = MakeRow(L"窗口高度", L"占当前屏幕高度的比例，靠近刻度时自动吸附", heightSlider);
-        heightRow->SetMinHeight(48.0f);
-        heightRow->SetMargin({0.0f, 6.0f, 0.0f, 4.0f});
-        auto heightRowHideable = std::make_shared<Hideable>(heightRow, false);
-        rows->Add(heightRowHideable);
-        page.AddSection(rows);
-
-        context.OnConfig([model, weakSingle = std::weak_ptr<Hideable>(singleLineRow),
-                          weakSingleDim = std::weak_ptr<Dimmable>(singleLine),
-                          weakFixedWidth = std::weak_ptr<Hideable>(fixedWidthRow),
-                          weakWidth = std::weak_ptr<Hideable>(widthRowHideable),
-                          weakSlider = std::weak_ptr<ScreenFractionSlider>(slider),
-                          weakFixedHeight = std::weak_ptr<Hideable>(fixedHeightRow),
-                          weakHeight = std::weak_ptr<Hideable>(heightRowHideable),
-                          weakHeightSlider = std::weak_ptr<ScreenFractionSlider>(heightSlider)]() {
-            const bool horizontal = model->GetString("appearance.candidate_window_layout", "vertical") == "horizontal";
-            const bool fixedWidth = model->GetBool("appearance.candidate_window_fixed_width", false);
-            const double ratio = model->GetNumber("appearance.candidate_window_fixed_width_ratio", 0.25);
-            const bool fixedHeight = model->GetBool("appearance.candidate_window_fixed_height", false);
-            const double heightRatio = model->GetNumber("appearance.candidate_window_fixed_height_ratio", 0.375);
-            if (auto row = weakSingle.lock())
-                row->SetVisible(horizontal);
-            // 固定宽度下宽度已经定死，强制单行不起作用。
-            if (auto dim = weakSingleDim.lock())
-                dim->SetDisabled(fixedWidth);
-            if (auto row = weakFixedWidth.lock())
-                row->SetVisible(horizontal);
-            if (auto row = weakWidth.lock())
-                row->SetVisible(horizontal && fixedWidth);
-            if (auto control = weakSlider.lock())
-            {
-                control->SetCommitted(ratio);
-                control->SetValue(ratio);
-            }
-            if (auto row = weakFixedHeight.lock())
-                row->SetVisible(!horizontal);
-            if (auto row = weakHeight.lock())
-                row->SetVisible(!horizontal && fixedHeight);
-            if (auto control = weakHeightSlider.lock())
-            {
-                control->SetCommitted(heightRatio);
-                control->SetValue(heightRatio);
-            }
         });
     }
 

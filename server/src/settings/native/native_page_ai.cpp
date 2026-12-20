@@ -39,12 +39,10 @@ std::shared_ptr<InputBox> GridInput(bool token = false)
     return std::make_shared<InputBox>(options);
 }
 
-// Select size medium filling its grid cell (rg).
+// Select size medium in a grid cell (rg), sized to its longest option like every select.
 Dropdown::Options GridSelect()
 {
-    Dropdown::Options settings;
-    settings.fixedWidth = Dropdown::Options::kFillWidth;
-    return settings;
+    return Dropdown::Options{};
 }
 
 std::shared_ptr<Dropdown> GridDropdown(std::vector<DropdownOption> options)
