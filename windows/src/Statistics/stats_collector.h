@@ -43,6 +43,15 @@ class StatsEventQueue
 // time, bucketing or active-time logic runs here, and the host's commit path
 // never touches the pipe.
 void QueueStatisticsEvent(const CharClassCounts &counts);
+
+// Only a committed composition contributes input statistics. A cancelled or
+// discarded composition commits nothing, and a host (Chromium) can keep the
+// surrounding draft inside the composition range, so sampling that range on
+// cancel would count existing document text as fresh input.
+constexpr bool ShouldCaptureCompositionStats(bool committed)
+{
+    return committed;
+}
 } // namespace MsimeStats
 
 inline bool MsimeStats::StatsEventQueue::Push(const FanyImeStatsEvent &event)

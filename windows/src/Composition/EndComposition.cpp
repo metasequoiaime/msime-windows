@@ -88,7 +88,7 @@ class CEndCompositionEditSession : public CEditSessionBase
 //----------------------------------------------------------------------------
 
 void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL discardPreview,
-                                            _Out_opt_ HRESULT *result)
+                                            _Out_opt_ HRESULT *result, bool countStatistics)
 {
     if (result)
     {
@@ -147,13 +147,16 @@ void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pC
         }
 
         // Read the committed text before any COM call below can change or end
-        // the composition. The cancel path has already wiped the range, so a
-        // cancelled composition classifies to zero and does not count. The
-        // strict path counts only once the host has accepted the end: a refused
-        // end is cancelled by the failure reset and never reaches the document.
+        // the composition. A cancelled or discarded composition commits nothing
+        // and is skipped explicitly: hosts such as Chromium can keep the
+        // surrounding draft inside the composition range, so sampling it there
+        // would count existing document text as fresh input. The strict path
+        // counts only once the host has accepted the end: a refused end is
+        // cancelled by the failure reset and never reaches the document.
+        const bool captureStats = MsimeStats::ShouldCaptureCompositionStats(!discardPreview && countStatistics);
         MsimeStats::CharClassCounts deferredStats;
         const bool statsDeferred =
-            _CaptureCompositionStats(ec, terminatingComposition, result ? &deferredStats : nullptr);
+            captureStats && _CaptureCompositionStats(ec, terminatingComposition, result ? &deferredStats : nullptr);
 
         // remove the display attribute from the composition range.
         _ClearCompositionDisplayAttributes(ec, pContext, terminatingComposition);
