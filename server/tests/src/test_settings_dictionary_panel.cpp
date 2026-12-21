@@ -682,6 +682,28 @@ TEST_CASE(DictionaryActionButtonsStayInsideANarrowTable)
     }
 }
 
+// 「编辑」「删除」是一对紧凑的小幽灵按钮：词库和快捷短语都一样，22 高、按钮之间只隔 2，
+// 两组字之间是 5 + 2 + 5 = 12 DIP，和 msime-design 参考稿的 `.row-action` 一致。
+TEST_CASE(DictionaryRowActionsArePackedTightly)
+{
+    for (const auto kind : {DictionaryPanel::Kind::Dictionary, DictionaryPanel::Kind::Quick})
+    {
+        PanelHarness harness(kind);
+        harness.Build();
+        harness.Show();
+        harness.Respond(harness.Queries().front(), QueryPage(0, 1, false, 1));
+        harness.Window().Layout();
+        const auto bodies = Visible<native_settings::DictTableBody>(harness.Window(), 1600.0f);
+        REQUIRE_EQ(bodies.size(), size_t{1});
+        native_settings::DictTableBody &body = **bodies.begin();
+        const msimeui::RectF edit = body.ActionRect(0, false);
+        const msimeui::RectF remove = body.ActionRect(0, true);
+        REQUIRE(std::fabs(edit.height - 22.0f) < 0.01f && std::fabs(remove.height - 22.0f) < 0.01f);
+        REQUIRE(std::fabs(remove.x - (edit.x + edit.width) - 2.0f) < 0.01f);
+        REQUIRE(std::fabs(edit.y - remove.y) < 0.01f);
+    }
+}
+
 // 表头的全选框勾上当前页全部行，再点一次全取消；勾选本身不产生请求。
 TEST_CASE(DictionaryHeaderSelectsEveryRowOnThePage)
 {

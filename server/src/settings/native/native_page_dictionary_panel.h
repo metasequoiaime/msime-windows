@@ -156,8 +156,6 @@ struct DictColumns
 {
     // 编码 28%, 词条 the rest (about 19% at the usual width), 权重 18%.
     std::array<float, 3> percents = {0.28f, 0.19f, 0.18f};
-    // Space between the 编辑 and 删除 ghost buttons (the quick-phrase table packs them tighter).
-    float actionGap = 16.0f;
     // 0 check column | 1 index | 2..4 text cells | 5 action start | 6 table right edge.
     // Narrow tables drop whole columns (weight, then the code column, then the index) by
     // collapsing their edges; a collapsed cell measures zero or less and draws nothing.

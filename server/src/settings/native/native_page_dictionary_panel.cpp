@@ -66,7 +66,12 @@ constexpr float kCheckSize = 16.0f;
 // <Table.Cell>: 12px on every side; the check column has 16px at the sides.
 constexpr float kCellPadding = 12.0f;
 constexpr float kCheckInset = 16.0f;
+// 行高按 26px 的操作区留；「编辑」「删除」本身是更紧凑的小幽灵按钮：22px 高、左右各 5px 内边距、
+// 两个按钮之间只隔 2px，两组字之间约一个字宽。与 msime-design 参考稿的 `.row-action` 一致。
 constexpr float kActionHeight = 26.0f;
+constexpr float kActionButtonHeight = 22.0f;
+constexpr float kActionPaddingX = 5.0f;
+constexpr float kActionGap = 2.0f;
 
 // 表格里的勾选框，外观与 CheckOption 一致：16px 圆角框，未勾选时 1px 边框，勾选时实心加勾。
 void DrawCheckbox(msimeui::DeviceResources &dr, const RectF &box, bool checked, bool hot)
@@ -807,17 +812,16 @@ void DictTableBody::Arrange(const RectF &finalRect)
 RectF DictTableBody::ActionRect(size_t row, bool remove) const
 {
     const auto edges = columns_.Edges(bounds_.width);
-    const float editWidth = MeasureTextWidth(L"编辑", ActionStyle()) + 16.0f;
-    const float removeWidth = MeasureTextWidth(L"删除", ActionStyle()) + 16.0f;
-    const float height = kActionHeight;
+    const float editWidth = MeasureTextWidth(L"编辑", ActionStyle()) + kActionPaddingX * 2.0f;
+    const float removeWidth = MeasureTextWidth(L"删除", ActionStyle()) + kActionPaddingX * 2.0f;
+    const float height = kActionButtonHeight;
     const float top = bounds_.y + RowHeight() * static_cast<float>(row);
     const float y = top + (RowHeight() - CssBorder() - height) * 0.5f;
     const float width = remove ? removeWidth : editWidth;
     const float left = bounds_.x + edges[5];
     const float right = bounds_.x + edges[6];
-    // 幽灵按钮左右各有 8px 内边距：按钮整体左移 8，让「编辑」两字与表头「操作」左对齐。
-    constexpr float kActionPaddingX = 8.0f;
-    float x = left + kCellPadding - kActionPaddingX + (remove ? editWidth + columns_.actionGap : 0.0f);
+    // 按钮整体左移一个内边距，让「编辑」两字与表头「操作」左对齐。
+    float x = left + kCellPadding - kActionPaddingX + (remove ? editWidth + kActionGap : 0.0f);
     // 表窄到操作列被压完时，按钮不能照旧按列起点摆：钳回表内，否则会被画到表外裁掉。
     if (x + width > right)
         x = std::max(left, right - width);
@@ -1509,7 +1513,6 @@ DictionaryPanel::DictionaryPanel(PageContext &context, Kind kind)
     if (kind_ == Kind::Quick)
     {
         columns.percents = {0.20f, 0.34f, 0.15f};
-        columns.actionGap = 4.0f;
     }
     search_ = std::make_shared<DictInput>(kFontDefault, kind_ == Kind::Quick ? L"输入编码" : L"");
     search_->SetOnSubmit([this]() { Query(0, true); });
