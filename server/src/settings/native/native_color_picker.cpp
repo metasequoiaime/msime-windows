@@ -918,15 +918,20 @@ void ColorField::Render(msimeui::DeviceResources &dr)
 {
     const Palette &p = CurrentPalette();
     // `.color-swatch`：elevation-base 底、1px 边框（悬停 neutral、展开 primary）、6px 圆角，
-    // 3px 2px 内边距里是 3px 圆角的色片，色片内描一圈 rgba(0,0,0,.12)。
-    FillRounded(dr, bounds_, 6.0f, p.bgElevationBase);
+    // 四周等宽 2px 内边距里是色片。色片圆角 = 外框圆角 - 边框 - 内边距，和外框同心，
+    // 四个角与外框的弧线平行；色片内描一圈 rgba(0,0,0,.12)。
+    constexpr float kRadius = 6.0f;
+    constexpr float kPadding = 2.0f;
+    FillRounded(dr, bounds_, kRadius, p.bgElevationBase);
     const D2D1_COLOR_F border = open_ ? p.borderPrimary : hovered_ ? p.borderNeutral : p.borderNeutralFaded;
-    StrokeRounded(dr, bounds_, 6.0f, border, CssBorder());
     const float b = CssBorder();
-    const RectF chip = {bounds_.x + b + 2.0f, bounds_.y + b + 3.0f, bounds_.width - 2.0f * (b + 2.0f),
-                        bounds_.height - 2.0f * (b + 3.0f)};
-    FillRounded(dr, chip, 3.0f, ColorToD2D(value_));
-    StrokeRounded(dr, chip, 3.0f, D2D1::ColorF(0, 0, 0, 0.12f), 1.0f);
+    StrokeRounded(dr, bounds_, kRadius, border, b);
+    const float inset = b + kPadding;
+    const RectF chip = {bounds_.x + inset, bounds_.y + inset, bounds_.width - 2.0f * inset,
+                        bounds_.height - 2.0f * inset};
+    const float chipRadius = std::max(kRadius - inset, 0.0f);
+    FillRounded(dr, chip, chipRadius, ColorToD2D(value_));
+    StrokeRounded(dr, chip, chipRadius, D2D1::ColorF(0, 0, 0, 0.12f), 1.0f);
 }
 
 void ColorField::Attach(msimeui::Window *window)

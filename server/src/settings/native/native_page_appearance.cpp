@@ -914,15 +914,14 @@ VisualPtr BuildAppearancePage(PageContext &context)
             addRow(MakeRow(title, L"", colorControl));
             swatch->SetOnChanged([model, key](const std::string &css) { model->Update(key, css); });
             reset->SetOnClick([model, key]() { model->Update(key, "auto"); });
-            context.OnConfig([model, key, fallbackKey, effectiveColor, weakSwatch = std::weak_ptr<ColorField>(swatch),
-                              weakReset = std::weak_ptr<Button>(reset)]() {
-                D2D1_COLOR_F parsed{};
-                const bool automatic = effectiveColor(*model, key, fallbackKey, parsed);
-                if (auto swatch = weakSwatch.lock())
-                    swatch->SetColor(parsed);
-                if (auto reset = weakReset.lock())
-                    reset->SetActive(automatic);
-            });
+            // 「跟随主题」就是个普通按钮，当前是不是 auto 不改变它的样子。
+            context.OnConfig(
+                [model, key, fallbackKey, effectiveColor, weakSwatch = std::weak_ptr<ColorField>(swatch)]() {
+                    D2D1_COLOR_F parsed{};
+                    effectiveColor(*model, key, fallbackKey, parsed);
+                    if (auto swatch = weakSwatch.lock())
+                        swatch->SetColor(parsed);
+                });
         };
         addColorRow(L"候选文字颜色", "appearance.cand_text_color", nullptr, L"跟随主题");
         // 配置键沿用 first_candidate_*：first 指选中行（候选窗 CSS 的 .first），跟着选中项走，不是固定第一项。
