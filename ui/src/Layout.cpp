@@ -1549,6 +1549,11 @@ bool ScrollViewer::OnMouseWheel(const POINT &point, short delta, WPARAM keyState
         return true;
     }
     const float step = WheelScrollDelta(delta, notch);
+    if (appearance_.chainWheelAtEdge && !scrollAnimating_ &&
+        msimeui::ClampScrollOffset(scrollOffsetY_ + step, GetVerticalExtent()) == scrollOffsetY_)
+    {
+        return false;
+    }
     NoteUserScroll();
     if (appearance_.smoothScrollMs <= 0.0)
     {

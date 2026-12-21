@@ -1176,7 +1176,7 @@
       "data": {
         "requestId": "profile-icon-1",
         "action": "apply",
-        "icon": "logo-v2"
+        "icon": "legacy"
       }
     },
     "direction": "client",

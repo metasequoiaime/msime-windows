@@ -127,6 +127,8 @@ msimeui::ScrollViewer::Appearance TableScrollbar()
     appearance.hoverThumbOnly = true;
     appearance.wheelStep = 100.0f;
     appearance.smoothScrollMs = 260.0;
+    // 滚到顶或底后继续滚，交给外面的页面接着滚。
+    appearance.chainWheelAtEdge = true;
     return appearance;
 }
 

@@ -281,6 +281,10 @@ class ScrollViewer : public Visual
         float wheelStep = 72.0f;
         // Wheel scrolling glides there over this time; 0 jumps.
         double smoothScrollMs = 0.0;
+        // A notch that finds the content already at the end it points to (and no glide still
+        // running) is left for the ancestors, so an outer area takes over, like a browser's
+        // scroll chaining. Off: the viewer keeps every notch it is under.
+        bool chainWheelAtEdge = false;
         // Overlay-style bar: the thumb only shows while the user scrolls (wheel or drag) or the
         // pointer is on the track, and fades out `autoHideDelayMs` after that ends.
         bool autoHide = false;
