@@ -9,6 +9,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <sstream>
 
 namespace native_settings
 {
@@ -263,6 +265,44 @@ D2D1_COLOR_F Over(const D2D1_COLOR_F &top, const D2D1_COLOR_F &bottom)
 bool ParseCssColor(const std::string &text, D2D1_COLOR_F &color)
 {
     std::string value = text;
+    std::string lower = value;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    lower.erase(lower.begin(),
+                std::find_if(lower.begin(), lower.end(), [](unsigned char c) { return !std::isspace(c); }));
+    if (lower.rfind("rgb(", 0) == 0 || lower.rfind("rgba(", 0) == 0)
+    {
+        // rgb(r,g,b) / rgba(r,g,b,a)：外观页取色器写进配置的半透明颜色。
+        const size_t open = lower.find('(');
+        const size_t close = lower.rfind(')');
+        if (close == std::string::npos || close < open)
+            return false;
+        std::string inner = lower.substr(open + 1, close - open - 1);
+        std::replace_if(inner.begin(), inner.end(), [](char c) { return c == ',' || c == '/'; }, ' ');
+        std::istringstream stream(inner);
+        float r = 0.0f;
+        float g = 0.0f;
+        float b = 0.0f;
+        if (!(stream >> r >> g >> b))
+            return false;
+        float a = 1.0f;
+        std::string alpha;
+        if (stream >> alpha)
+        {
+            const bool percent = !alpha.empty() && alpha.back() == '%';
+            if (percent)
+                alpha.pop_back();
+            char *end = nullptr;
+            a = std::strtof(alpha.c_str(), &end);
+            if (end == alpha.c_str() || *end != '\0')
+                return false;
+            if (percent)
+                a /= 100.0f;
+        }
+        auto channel = [](float v) { return std::clamp(v, 0.0f, 255.0f) / 255.0f; };
+        color = {channel(r), channel(g), channel(b), std::clamp(a, 0.0f, 1.0f)};
+        return true;
+    }
     value.erase(std::remove_if(value.begin(), value.end(), [](unsigned char c) { return std::isspace(c) != 0; }),
                 value.end());
     if (value.size() < 4 || value[0] != '#')

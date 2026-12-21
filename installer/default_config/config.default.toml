@@ -295,9 +295,9 @@ candidate_window_preedit_font_size = 15
 translation_font = ""
 # 候选译文字号（px），0 表示自动（候选字号的 78%），可选：0 或 8–72；仅在开启候选词翻译时生效
 translation_font_size = 0
-# 候选文字颜色，"auto" 跟随主题，或 #RRGGBB
+# 候选文字颜色，"auto" 跟随主题，或 #RRGGBB、#RRGGBBAA、rgba(r,g,b,a)
 cand_text_color = "auto"
-# 选中候选（跟着选中项走，不固定第一项）的序号、文字和辅助码颜色，"auto" 跟随候选文字颜色，或 #RRGGBB
+# 选中候选（跟着选中项走，不固定第一项）的序号、文字和辅助码颜色，"auto" 跟随候选文字颜色，或 #RRGGBB、#RRGGBBAA、rgba(r,g,b,a)
 first_candidate_text_color = "auto"
 # 选中候选是否画皮肤的高亮底色和侧边标记；关掉后只靠文字颜色区分，鼠标悬停反馈不受影响
 first_candidate_background = true

@@ -3,6 +3,7 @@
 #include "config/ime_config_internal.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
@@ -171,11 +172,52 @@ bool SetConfiguredCandidateTranslationFontSize(int font_size)
 
 namespace
 {
+// rgb(r,g,b) 或 rgba(r,g,b,a)：通道 0–255，不透明度 0–1，逗号分隔，允许空格。
+bool IsValidRgbFunction(const std::string &color)
+{
+    const bool hasAlpha = color.rfind("rgba(", 0) == 0;
+    if (!hasAlpha && color.rfind("rgb(", 0) != 0)
+        return false;
+    if (color.back() != ')')
+        return false;
+    const size_t open = color.find('(');
+    std::string inner = color.substr(open + 1, color.size() - open - 2);
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (true)
+    {
+        const size_t comma = inner.find(',', start);
+        parts.push_back(inner.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+        if (comma == std::string::npos)
+            break;
+        start = comma + 1;
+    }
+    if (parts.size() != (hasAlpha ? 4u : 3u))
+        return false;
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+        std::string part = parts[i];
+        part.erase(std::remove_if(part.begin(), part.end(), [](unsigned char c) { return std::isspace(c) != 0; }),
+                   part.end());
+        if (part.empty() ||
+            !std::all_of(part.begin(), part.end(), [](unsigned char c) { return std::isdigit(c) != 0 || c == '.'; }))
+            return false;
+        char *end = nullptr;
+        const double value = std::strtod(part.c_str(), &end);
+        if (*end != '\0' || value > (i < 3 ? 255.0 : 1.0))
+            return false;
+    }
+    return true;
+}
+
+// "auto"、#RRGGBB、#RRGGBBAA 或 rgb()/rgba()。外观页的取色器不透明时写 #rrggbb，半透明时写 rgba()。
 bool IsValidCandidateTextColor(const std::string &color)
 {
     if (color.empty() || color == "auto")
         return true;
-    if (color.size() != 7 || color[0] != '#')
+    if (color[0] != '#')
+        return IsValidRgbFunction(color);
+    if (color.size() != 7 && color.size() != 9)
         return false;
     for (size_t i = 1; i < color.size(); ++i)
     {
