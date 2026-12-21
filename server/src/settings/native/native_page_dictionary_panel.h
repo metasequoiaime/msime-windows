@@ -17,10 +17,58 @@ namespace native_settings
 {
 class UiTimer;
 
-// 快捷短语 tips 最多显示的字数（按码点数），超出的截掉并接省略号。
-constexpr size_t kQuickPhraseTipMaxChars = 1000;
-// 快捷短语的 tips 内容：完整短语，去掉 \r，超过 kQuickPhraseTipMaxChars 个字截断并接「…」。
+// 快捷短语的 tips 内容：完整短语（不截断），只去掉 \r。
 std::wstring QuickPhraseToolTipText(const std::wstring &text);
+
+// 快捷短语的 tips：小巧的浮层，紧贴单元格上下边显示完整短语；放不下的内容在框里滚动。
+// 它接收鼠标：指针在框里时不消失，滚轮滚动框里的内容而不是页面。由 DictTableBody 加入、移出弹层。
+class PhraseToolTip : public msimeui::Visual
+{
+  public:
+    static constexpr float kMaxWidth = 280.0f;
+    static constexpr float kMaxHeight = 160.0f;
+
+    void Show(const std::wstring &text, const RectF &anchor);
+    const std::wstring &Text() const
+    {
+        return text_.Text();
+    }
+    float ScrollOffset() const
+    {
+        return offset_;
+    }
+    float MaxScrollOffset() const;
+    void SetOnHoverChanged(std::function<void(bool hovered)> handler)
+    {
+        onHoverChanged_ = std::move(handler);
+    }
+
+    SizeF Measure(const SizeF &availableSize) override;
+    void Arrange(const RectF &finalRect) override;
+    void LayoutOverlay(const SizeF &viewportSize) override;
+    void Render(msimeui::DeviceResources &dr) override;
+    bool HitTest(const PointF &point) const override;
+    msimeui::Visual *FindVisualAt(const PointF &point) override;
+    msimeui::Visual *FindFocusableAt(const PointF &point) override;
+    bool OnMouseDown(const POINT &point, WPARAM keyState) override;
+    bool OnMouseUp(const POINT &point, WPARAM keyState) override;
+    bool OnMouseWheel(const POINT &point, short delta, WPARAM keyState) override;
+    void OnMouseEnter() override;
+    void OnMouseLeave() override;
+
+  private:
+    // 正文区（内边距之内、滚动条让出之后）的宽度。
+    float TextWidth() const;
+
+    TextLayout text_;
+    RectF anchor_ = {};
+    float textWidth_ = 0.0f;
+    float contentHeight_ = 0.0f;
+    float offset_ = 0.0f;
+    bool scrollable_ = false;
+    msimeui::Tween fade_{0.0f};
+    std::function<void(bool hovered)> onHoverChanged_;
+};
 
 // A card with explicit padding inside its 1px border. `.section` with overridden padding,
 // or `.dict-card` (12px radius, --border-strong, --card-bg-solid).
@@ -175,6 +223,8 @@ class DictTableBody : public msimeui::Visual
     void SetCellTips(std::vector<std::wstring> tips);
     // 当前显示的 tips 内容，没有显示时为空。测试用。
     std::wstring ShownTip() const;
+    // 显示着的 tips 浮层，没有显示时为空。测试用。
+    const PhraseToolTip *ShownTipView() const;
     // 第 row 行第二个文本列的单元格矩形。测试用。
     RectF TipCellRect(size_t row) const;
     void SetEmpty(std::wstring message);
@@ -209,6 +259,9 @@ class DictTableBody : public msimeui::Visual
     void UpdateTip(const PointF &point);
     void ShowTip();
     void HideTip();
+    // 指针离开了单元格或 tips：稍等片刻再收起，期间进到 tips 或回到单元格就取消。
+    void ScheduleHideTip();
+    void CancelHideTip();
     float RowHeight() const;
     RectF CheckRect(size_t row) const;
     // (row, remove) under the point, or row = -1.
@@ -235,9 +288,11 @@ class DictTableBody : public msimeui::Visual
     size_t tipRow_ = static_cast<size_t>(-1);
     // tips 是否在弹层里。由表体独占，弹层被别处关掉时的回调经由 weak_ptr 回写。
     std::shared_ptr<bool> tipShown_ = std::make_shared<bool>(false);
-    std::shared_ptr<HoverToolTip> tip_;
+    std::shared_ptr<PhraseToolTip> tip_;
     // 等待显示 tips 的延时；随表体销毁（定时器一并取消）。
     std::unique_ptr<UiTimer> tipDelay_;
+    // 指针离开后收起 tips 的宽限；同上。
+    std::unique_ptr<UiTimer> tipHide_;
 };
 
 // `.dict-table-wrap`: shows the body up to max-height: clamp(180px, 100vh - 350px, 550px)

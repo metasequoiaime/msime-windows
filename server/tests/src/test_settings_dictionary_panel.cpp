@@ -1275,25 +1275,18 @@ TEST_CASE(PartialBatchFailureStillReportsEntryCounts)
     REQUIRE(!harness.Host().toasts.back().second);
 }
 
-TEST_CASE(QuickPhraseToolTipTextKeepsLinesAndCutsAtTheLimit)
+TEST_CASE(QuickPhraseToolTipTextKeepsTheWholePhrase)
 {
-    using native_settings::kQuickPhraseTipMaxChars;
     using native_settings::QuickPhraseToolTipText;
     REQUIRE(QuickPhraseToolTipText(L"第一行\r\n第二行") == L"第一行\n第二行");
-    const std::wstring exact(kQuickPhraseTipMaxChars, L'字');
-    REQUIRE(QuickPhraseToolTipText(exact) == exact);
-    REQUIRE(QuickPhraseToolTipText(exact + L"多") == exact + L"\u2026");
-    // 码点计数：一对代理算一个字，截断点不拆开它。
-    std::wstring emoji;
-    for (size_t i = 0; i < kQuickPhraseTipMaxChars + 1; ++i)
-        emoji += L"\U0001F600";
-    const std::wstring cut = QuickPhraseToolTipText(emoji);
-    REQUIRE_EQ(cut.size(), kQuickPhraseTipMaxChars * 2 + 1);
-    REQUIRE(cut.back() == L'\u2026');
+    // 长短语不截断，整段放进可以滚动的 tips 里。
+    const std::wstring longPhrase(4096, L'字');
+    REQUIRE(QuickPhraseToolTipText(longPhrase) == longPhrase);
 }
 
 // 显示不全的快捷短语（多行只显示第一行、超长、单元格放不下）停 500ms 弹出完整内容；
-// 显示得下的不弹。tips 显示着时换行立即跟过去，移出表格就收起。
+// 显示得下的不弹。tips 是个小框，长内容在框里滚动；指针在框里时 tips 一直在，
+// 离开单元格和 tips 之后才收起。
 TEST_CASE(QuickPhraseCellShowsTheFullPhraseOnHover)
 {
     PanelHarness harness(DictionaryPanel::Kind::Quick);
@@ -1318,6 +1311,7 @@ TEST_CASE(QuickPhraseCellShowsTheFullPhraseOnHover)
         const msimeui::RectF cell = body.TipCellRect(row);
         return msimeui::PointF{cell.x + cell.width * 0.5f, cell.y + cell.height * 0.5f};
     };
+    const msimeui::PointF away = {centre(0).x, body.GetBounds().y + body.GetBounds().height + 300.0f};
 
     auto point = centre(1);
     window.Move(point.x, point.y);
@@ -1325,22 +1319,41 @@ TEST_CASE(QuickPhraseCellShowsTheFullPhraseOnHover)
     window.PumpFor(800);
     REQUIRE(body.ShownTip() == L"第一行\n第二行");
 
+    // 换到另一条长短语：立即跟过去，内容完整不截断，框保持小巧、可以滚动。
     point = centre(2);
     window.Move(point.x, point.y);
-    const std::wstring tip = body.ShownTip();
-    REQUIRE_EQ(tip.size(), native_settings::kQuickPhraseTipMaxChars + 1);
-    REQUIRE(tip.back() == L'\u2026');
+    REQUIRE(body.ShownTip() == std::wstring(1500, L'a'));
+    const native_settings::PhraseToolTip *tip = body.ShownTipView();
+    REQUIRE(tip != nullptr);
+    const msimeui::RectF box = tip->GetBounds();
+    REQUIRE(box.width <= native_settings::PhraseToolTip::kMaxWidth + 0.01f);
+    REQUIRE(box.height <= native_settings::PhraseToolTip::kMaxHeight + 0.01f);
+    REQUIRE(tip->MaxScrollOffset() > 0.0f);
 
+    // 移进 tips：表格收到离开，但 tips 留着；滚轮滚的是框里的内容。
+    window.Move(box.x + box.width * 0.5f, box.y + box.height * 0.5f);
+    window.PumpFor(500);
+    REQUIRE(body.ShownTipView() == tip);
+    window.Wheel(box.x + box.width * 0.5f, box.y + box.height * 0.5f, -WHEEL_DELTA);
+    REQUIRE(tip->ScrollOffset() > 0.0f);
+    REQUIRE(body.ShownTipView() == tip);
+
+    // 移出 tips 到别处：宽限之后收起。
+    window.Move(away.x, away.y);
+    REQUIRE(body.ShownTipView() == tip);
+    window.PumpFor(500);
+    REQUIRE(body.ShownTip().empty());
+
+    // 显示得下的短语不弹 tips。
     point = centre(0);
     window.Move(point.x, point.y);
-    REQUIRE(body.ShownTip().empty());
     window.PumpFor(800);
     REQUIRE(body.ShownTip().empty());
 
-    // 移出后计时也要取消：回来前不会凭空弹出。
+    // 等待显示期间移出：计时取消，不会凭空弹出。
     point = centre(1);
     window.Move(point.x, point.y);
-    window.Move(point.x, body.GetBounds().y + body.GetBounds().height + 200.0f);
+    window.Move(away.x, away.y);
     window.PumpFor(800);
     REQUIRE(body.ShownTip().empty());
 }
