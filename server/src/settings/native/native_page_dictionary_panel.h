@@ -15,6 +15,13 @@
 // `.dict-table`, `.dict-pagination`, `.dict-dialog`, and the dictionaryRequest client.
 namespace native_settings
 {
+class UiTimer;
+
+// 快捷短语 tips 最多显示的字数（按码点数），超出的截掉并接省略号。
+constexpr size_t kQuickPhraseTipMaxChars = 1000;
+// 快捷短语的 tips 内容：完整短语，去掉 \r，超过 kQuickPhraseTipMaxChars 个字截断并接「…」。
+std::wstring QuickPhraseToolTipText(const std::wstring &text);
+
 // A card with explicit padding inside its 1px border. `.section` with overridden padding,
 // or `.dict-card` (12px radius, --border-strong, --card-bg-solid).
 class PageCard : public msimeui::Container
@@ -161,7 +168,15 @@ class DictTableBody : public msimeui::Visual
     using SelectionHandler = std::function<void()>;
 
     explicit DictTableBody(DictColumns columns);
+    ~DictTableBody() override;
     void SetRows(std::vector<std::array<std::wstring, 3>> rows, size_t firstIndex);
+    // 第二个文本列（快捷短语）每行的完整内容：单元格放不下或与显示的不同（多行、超长）时，
+    // 鼠标停在单元格上会弹出 tips 显示它。空字符串表示这一行没有 tips。SetRows 之后调用。
+    void SetCellTips(std::vector<std::wstring> tips);
+    // 当前显示的 tips 内容，没有显示时为空。测试用。
+    std::wstring ShownTip() const;
+    // 第 row 行第二个文本列的单元格矩形。测试用。
+    RectF TipCellRect(size_t row) const;
     void SetEmpty(std::wstring message);
     void SetOnAction(ActionHandler handler);
     // 只读：不画编辑 / 删除，也没有勾选框。
@@ -183,11 +198,17 @@ class DictTableBody : public msimeui::Visual
     void OnMouseLeave() override;
     bool OnMouseDown(const POINT &point, WPARAM keyState) override;
     bool OnMouseUp(const POINT &point, WPARAM keyState) override;
+    bool OnMouseWheel(const POINT &point, short delta, WPARAM keyState) override;
     HCURSOR GetCursor() const override;
     // 操作按钮的矩形：窄表下必须钳在表内，测试靠它锁住这个约束。
     RectF ActionRect(size_t row, bool remove) const;
 
   private:
+    // 指针所在、需要 tips 的行，或 kNone。
+    size_t HitTip(const PointF &point) const;
+    void UpdateTip(const PointF &point);
+    void ShowTip();
+    void HideTip();
     float RowHeight() const;
     RectF CheckRect(size_t row) const;
     // (row, remove) under the point, or row = -1.
@@ -209,6 +230,14 @@ class DictTableBody : public msimeui::Visual
     size_t hoveredCheck_ = static_cast<size_t>(-1);
     size_t pressedCheck_ = static_cast<size_t>(-1);
     SelectionHandler onSelectionChanged_;
+    std::vector<std::wstring> tips_;
+    // 指针停着的行（等 tips 的延时或 tips 正显示着），或 kNone。
+    size_t tipRow_ = static_cast<size_t>(-1);
+    // tips 是否在弹层里。由表体独占，弹层被别处关掉时的回调经由 weak_ptr 回写。
+    std::shared_ptr<bool> tipShown_ = std::make_shared<bool>(false);
+    std::shared_ptr<HoverToolTip> tip_;
+    // 等待显示 tips 的延时；随表体销毁（定时器一并取消）。
+    std::unique_ptr<UiTimer> tipDelay_;
 };
 
 // `.dict-table-wrap`: shows the body up to max-height: clamp(180px, 100vh - 350px, 550px)

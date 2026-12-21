@@ -1,4 +1,5 @@
 #include "settings/native/native_page_dictionary_panel.h"
+#include "settings/native/native_page_help_widgets.h"
 #include "settings/native/native_settings_icons.h"
 
 #include "engine/contracts/long_commit_text.h"
@@ -6,6 +7,7 @@
 #include "settings/foreign_dictionary.h"
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
+#include "msimeui/Scene.h"
 #include "msimeui/Window.h"
 
 #include <shobjidl.h>
@@ -65,6 +67,8 @@ constexpr float kCheckSize = 16.0f;
 constexpr float kCellPadding = 12.0f;
 constexpr float kCheckInset = 16.0f;
 constexpr float kActionHeight = 26.0f;
+// 快捷短语 tips 的最大宽度；1000 字的上限下也不会高出常见的窗口。
+constexpr float kQuickPhraseTipWidth = 480.0f;
 
 // 表格里的勾选框，外观与 CheckOption 一致：16px 圆角框，未勾选时 1px 边框，勾选时实心加勾。
 void DrawCheckbox(msimeui::DeviceResources &dr, const RectF &box, bool checked, bool hot)
@@ -695,6 +699,8 @@ DictTableBody::DictTableBody(DictColumns columns) : columns_(columns)
 
 void DictTableBody::SetRows(std::vector<std::array<std::wstring, 3>> rows, size_t firstIndex)
 {
+    HideTip();
+    tips_.clear();
     rows_ = std::move(rows);
     firstIndex_ = firstIndex;
     hovered_ = pressed_ = {kNone, false};
@@ -709,6 +715,8 @@ void DictTableBody::SetRows(std::vector<std::array<std::wstring, 3>> rows, size_
 
 void DictTableBody::SetEmpty(std::wstring message)
 {
+    HideTip();
+    tips_.clear();
     rows_.clear();
     empty_ = std::move(message);
     hovered_ = pressed_ = {kNone, false};
@@ -729,6 +737,7 @@ void DictTableBody::SetOnAction(ActionHandler handler)
 void DictTableBody::SetReadOnly(bool readOnly)
 {
     readOnly_ = readOnly;
+    HideTip();
     hovered_ = pressed_ = {kNone, false};
     hoveredCheck_ = pressedCheck_ = kNone;
     InvalidateVisual();
@@ -908,11 +917,13 @@ bool DictTableBody::OnMouseMove(const POINT &point, WPARAM)
         hovered_ = hit;
         InvalidateVisual();
     }
+    UpdateTip(dips);
     return true;
 }
 
 void DictTableBody::OnMouseLeave()
 {
+    HideTip();
     if (hovered_.first != kNone || hoveredCheck_ != kNone)
     {
         hovered_ = {kNone, false};
@@ -925,6 +936,7 @@ bool DictTableBody::OnMouseDown(const POINT &point, WPARAM)
 {
     if (!window_)
         return false;
+    HideTip();
     const PointF dips = window_->ClientPixelsToDips(point);
     pressedCheck_ = HitCheck(dips);
     if (pressedCheck_ != kNone)
@@ -972,6 +984,136 @@ bool DictTableBody::OnMouseUp(const POINT &point, WPARAM)
 HCURSOR DictTableBody::GetCursor() const
 {
     return LoadCursor(nullptr, hovered_.first != kNone || hoveredCheck_ != kNone ? IDC_HAND : IDC_ARROW);
+}
+
+DictTableBody::~DictTableBody() = default;
+
+void DictTableBody::SetCellTips(std::vector<std::wstring> tips)
+{
+    HideTip();
+    tips_ = std::move(tips);
+}
+
+std::wstring DictTableBody::ShownTip() const
+{
+    return *tipShown_ && tip_ ? tip_->Text() : std::wstring();
+}
+
+RectF DictTableBody::TipCellRect(size_t row) const
+{
+    const auto edges = columns_.Edges(bounds_.width);
+    const float top = bounds_.y + RowHeight() * static_cast<float>(row);
+    return {bounds_.x + edges[3], top, std::max(edges[4] - edges[3], 0.0f), RowHeight() - CssBorder()};
+}
+
+size_t DictTableBody::HitTip(const PointF &point) const
+{
+    if (rows_.empty() || tips_.size() != rows_.size() || !Contains(bounds_, point))
+        return kNone;
+    const size_t row = static_cast<size_t>((point.y - bounds_.y) / RowHeight());
+    if (row >= rows_.size() || tips_[row].empty())
+        return kNone;
+    const RectF cell = TipCellRect(row);
+    if (!Contains(cell, point))
+        return kNone;
+    // 显示的就是全部内容、而且放得下：没有需要补看的东西。
+    const std::wstring &shown = rows_[row][1];
+    if (tips_[row] == shown && MeasureTextWidth(shown, CellStyle()) <= cell.width - kCellPadding * 2.0f)
+        return kNone;
+    return row;
+}
+
+void DictTableBody::UpdateTip(const PointF &point)
+{
+    const size_t row = HitTip(point);
+    if (row == kNone)
+    {
+        HideTip();
+        return;
+    }
+    if (row == tipRow_)
+        return;
+    tipRow_ = row;
+    if (*tipShown_)
+    {
+        // tips 已经显示着：换到另一行就立即跟过去。
+        ShowTip();
+        return;
+    }
+    // 与标题栏、搜索建议的 tips 一样停 500ms 才显示。
+    tipDelay_.reset();
+    if (window_ && window_->GetHandle())
+        tipDelay_ = std::make_unique<UiTimer>(window_->GetHandle(), 500, [this]() {
+            tipDelay_.reset();
+            ShowTip();
+        });
+}
+
+void DictTableBody::ShowTip()
+{
+    msimeui::Scene *scene = window_ ? window_->GetScene() : nullptr;
+    if (!scene || tipRow_ >= tips_.size())
+        return;
+    if (!tip_)
+        tip_ = std::make_shared<HoverToolTip>(kQuickPhraseTipWidth);
+    tip_->Show(tips_[tipRow_], TipCellRect(tipRow_));
+    if (!*tipShown_)
+    {
+        // 别处关掉弹层（切页、打开下拉框）时，这里也要知道 tips 已经不在了。回调可能比表体
+        // 活得久，所以只经由表体独占的标志回写。
+        std::weak_ptr<bool> shown = tipShown_;
+        scene->AddPopup(tip_, [shown]() {
+            if (auto flag = shown.lock())
+                *flag = false;
+        });
+        *tipShown_ = true;
+    }
+    scene->RelayoutPopups();
+    window_->Invalidate();
+}
+
+void DictTableBody::HideTip()
+{
+    tipRow_ = kNone;
+    tipDelay_.reset();
+    if (!*tipShown_)
+        return;
+    *tipShown_ = false;
+    if (msimeui::Scene *scene = window_ ? window_->GetScene() : nullptr)
+    {
+        scene->RemovePopup(tip_.get(), false);
+        window_->Invalidate();
+    }
+}
+
+bool DictTableBody::OnMouseWheel(const POINT &, short, WPARAM)
+{
+    // 内容要滚走了，tips 会指着别的行：先收起来，滚轮照常交给外面的滚动区域。
+    HideTip();
+    return false;
+}
+
+std::wstring QuickPhraseToolTipText(const std::wstring &text)
+{
+    std::wstring out;
+    out.reserve(std::min<size_t>(text.size(), kQuickPhraseTipMaxChars * 2 + 1));
+    size_t chars = 0;
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        const wchar_t ch = text[i];
+        if (ch == L'\r')
+            continue;
+        // 低代理和它前面的高代理算同一个字，截断点不会把一对代理拆开。
+        const bool trail = ch >= 0xDC00 && ch <= 0xDFFF && i > 0 && text[i - 1] >= 0xD800 && text[i - 1] <= 0xDBFF;
+        if (!trail)
+        {
+            if (chars == kQuickPhraseTipMaxChars)
+                return out + L"\u2026";
+            ++chars;
+        }
+        out.push_back(ch);
+    }
+    return out;
 }
 
 DictTableScroll::DictTableScroll(std::shared_ptr<DictTableBody> body, HostServices &host)
@@ -1905,6 +2047,7 @@ void DictionaryPanel::RenderRows()
 {
     std::vector<std::array<std::wstring, 3>> cells;
     cells.reserve(rows_.size());
+    std::vector<std::wstring> tips;
     const bool english = kind_ == Kind::Dictionary && dictionary_ == "english";
     for (const Entry &row : rows_)
     {
@@ -1912,14 +2055,23 @@ void DictionaryPanel::RenderRows()
         if (english)
             cells.push_back({Widen(row.word), Widen(row.display.empty() ? row.word : row.display), weight});
         else if (kind_ == Kind::Quick)
-            cells.push_back({Widen(row.code), FanyImeIpc::QuickPhraseDisplayText(Widen(row.word)), weight});
+        {
+            const std::wstring word = Widen(row.word);
+            cells.push_back({Widen(row.code), FanyImeIpc::QuickPhraseDisplayText(word), weight});
+            tips.push_back(QuickPhraseToolTipText(word));
+        }
         else
             cells.push_back({Widen(row.code), Widen(row.word), weight});
     }
     if (cells.empty())
         body_->SetEmpty(EmptyText());
     else
+    {
         body_->SetRows(std::move(cells), offset_);
+        // 只有快捷短语带 tips；其余表格 tips 为空，SetRows 已经清掉。
+        if (!tips.empty())
+            body_->SetCellTips(std::move(tips));
+    }
 }
 
 void DictionaryPanel::OnResponse(const Json &message)

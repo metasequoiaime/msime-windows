@@ -567,6 +567,35 @@ class ToggleSwitch : public msimeui::Visual
     ChangeHandler onChanged_;
 };
 
+// Fluent tooltip with wrapped text, shown in the popup layer under (or, short of room, above)
+// an anchor box. It takes no input, so whatever is under it keeps its hover and clicks. The
+// owner adds it to the scene's popups after calling Show and removes it to hide it.
+class HoverToolTip : public msimeui::Visual
+{
+  public:
+    explicit HoverToolTip(float maxWidth = 320.0f);
+    void Show(const std::wstring &text, const RectF &anchor);
+    const std::wstring &Text() const
+    {
+        return text_.Text();
+    }
+
+    SizeF Measure(const SizeF &availableSize) override;
+    void Arrange(const RectF &finalRect) override;
+    void LayoutOverlay(const SizeF &viewportSize) override;
+    void Render(msimeui::DeviceResources &dr) override;
+    bool HitTest(const PointF &point) const override;
+    msimeui::Visual *FindVisualAt(const PointF &point) override;
+    msimeui::Visual *FindFocusableAt(const PointF &point) override;
+
+  private:
+    float maxWidth_;
+    TextLayout text_;
+    RectF anchor_ = {};
+    float textWidth_ = 0.0f;
+    msimeui::Tween fade_{0.0f};
+};
+
 // The scrollbar of a `.compact-scroll-menu` list (dropdown menus, the AI model list): a
 // 4 DIP thumb 2 DIPs from the list's right edge and 4 from each end, at least 24 long. A
 // band along the right edge, wider than the thumb, takes presses and hover while the
@@ -647,7 +676,7 @@ class Dropdown : public msimeui::Visual
 
     struct Options
     {
-        // `.compact-scroll-menu`: shows six rows and scrolls the rest.
+        // `.compact-scroll-menu`: 28 DIP rows. Every menu shows at most six rows and scrolls the rest.
         bool compact = false;
         // Menu as wide as the toggle (left: 0; right: 0) instead of shrink-to-fit,
         // right-aligned to it.

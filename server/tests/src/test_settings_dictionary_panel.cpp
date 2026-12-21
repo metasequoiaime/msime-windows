@@ -1274,3 +1274,73 @@ TEST_CASE(PartialBatchFailureStillReportsEntryCounts)
     REQUIRE(summary.find(L"b.txt：文件内容为空") != std::wstring::npos);
     REQUIRE(!harness.Host().toasts.back().second);
 }
+
+TEST_CASE(QuickPhraseToolTipTextKeepsLinesAndCutsAtTheLimit)
+{
+    using native_settings::kQuickPhraseTipMaxChars;
+    using native_settings::QuickPhraseToolTipText;
+    REQUIRE(QuickPhraseToolTipText(L"第一行\r\n第二行") == L"第一行\n第二行");
+    const std::wstring exact(kQuickPhraseTipMaxChars, L'字');
+    REQUIRE(QuickPhraseToolTipText(exact) == exact);
+    REQUIRE(QuickPhraseToolTipText(exact + L"多") == exact + L"\u2026");
+    // 码点计数：一对代理算一个字，截断点不拆开它。
+    std::wstring emoji;
+    for (size_t i = 0; i < kQuickPhraseTipMaxChars + 1; ++i)
+        emoji += L"\U0001F600";
+    const std::wstring cut = QuickPhraseToolTipText(emoji);
+    REQUIRE_EQ(cut.size(), kQuickPhraseTipMaxChars * 2 + 1);
+    REQUIRE(cut.back() == L'\u2026');
+}
+
+// 显示不全的快捷短语（多行只显示第一行、超长、单元格放不下）停 500ms 弹出完整内容；
+// 显示得下的不弹。tips 显示着时换行立即跟过去，移出表格就收起。
+TEST_CASE(QuickPhraseCellShowsTheFullPhraseOnHover)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Quick);
+    harness.Build();
+    harness.Show();
+    const std::string multi = "第一行\n第二行";
+    const std::string longPhrase(1500, 'a');
+    Json rows = Json::array();
+    rows.push_back({{"code", "a"}, {"word", "短"}, {"weight", 10}});
+    rows.push_back({{"code", "b"}, {"word", multi}, {"weight", 10}});
+    rows.push_back({{"code", "c"}, {"word", longPhrase}, {"weight", 10}});
+    harness.Respond(
+        harness.Queries().front(),
+        Json{{"ok", true}, {"message", "查询成功"}, {"rows", rows}, {"offset", 0}, {"hasMore", false}, {"total", 3}});
+
+    SettingsWindowHarness &window = harness.Window();
+    window.Layout();
+    const auto bodies = Visible<native_settings::DictTableBody>(window, 1600.0f);
+    REQUIRE_EQ(bodies.size(), size_t{1});
+    native_settings::DictTableBody &body = **bodies.begin();
+    const auto centre = [&](size_t row) {
+        const msimeui::RectF cell = body.TipCellRect(row);
+        return msimeui::PointF{cell.x + cell.width * 0.5f, cell.y + cell.height * 0.5f};
+    };
+
+    auto point = centre(1);
+    window.Move(point.x, point.y);
+    REQUIRE(body.ShownTip().empty());
+    window.PumpFor(800);
+    REQUIRE(body.ShownTip() == L"第一行\n第二行");
+
+    point = centre(2);
+    window.Move(point.x, point.y);
+    const std::wstring tip = body.ShownTip();
+    REQUIRE_EQ(tip.size(), native_settings::kQuickPhraseTipMaxChars + 1);
+    REQUIRE(tip.back() == L'\u2026');
+
+    point = centre(0);
+    window.Move(point.x, point.y);
+    REQUIRE(body.ShownTip().empty());
+    window.PumpFor(800);
+    REQUIRE(body.ShownTip().empty());
+
+    // 移出后计时也要取消：回来前不会凭空弹出。
+    point = centre(1);
+    window.Move(point.x, point.y);
+    window.Move(point.x, body.GetBounds().y + body.GetBounds().height + 200.0f);
+    window.PumpFor(800);
+    REQUIRE(body.ShownTip().empty());
+}

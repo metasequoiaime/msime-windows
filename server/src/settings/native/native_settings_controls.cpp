@@ -1867,7 +1867,7 @@ float MenuItemHeight(bool compact)
 constexpr float kMenuItemGap = 1.0f;
 constexpr float kMenuInset = 4.0f;
 constexpr float kMenuItemPaddingX = 5.0f;
-constexpr size_t kCompactRows = 6;
+constexpr size_t kMaxMenuRows = 6;
 // .compact-scroll-menu max-height for 6 rows, border box.
 constexpr float kCompactMenuHeight = 6.0f * 28.0f + 5.0f * 2.0f + 2.0f * 2.0f;
 
@@ -1990,14 +1990,15 @@ class DropdownMenu : public msimeui::Visual
         return widest + kMenuItemPaddingX * 2.0f + checkSpace + kMenuInset * 2.0f + 2.0f;
     }
 
+    // Every menu shows at most kMaxMenuRows rows and scrolls the rest.
     float PreferredHeight() const
     {
-        const size_t rows = filtered_.size();
         const float content = ContentHeight();
         if (owner_->settings_.compact)
             return std::min(content, kCompactMenuHeight);
-        (void)rows;
-        return content;
+        const float item = MenuItemHeight(false);
+        const float rows = static_cast<float>(kMaxMenuRows);
+        return std::min(content, 2.0f + kMenuInset * 2.0f + rows * item + (rows - 1.0f) * kMenuItemGap);
     }
 
     SizeF Measure(const SizeF &availableSize) override
@@ -4127,5 +4128,90 @@ std::string TintSvg(const std::string &markup, const D2D1_COLOR_F &color)
             tinted.insert(svg + 4, opacity);
     }
     return tinted;
+}
+
+namespace
+{
+constexpr float kToolTipPaddingX = 8.0f;
+constexpr float kToolTipPaddingY = 5.0f;
+constexpr float kToolTipGap = 4.0f;
+constexpr float kToolTipMargin = 8.0f;
+} // namespace
+
+HoverToolTip::HoverToolTip(float maxWidth) : maxWidth_(maxWidth)
+{
+}
+
+void HoverToolTip::Show(const std::wstring &text, const RectF &anchor)
+{
+    TextStyle style;
+    style.size = kFontCaption;
+    style.wrap = true;
+    text_.Set(text, style);
+    anchor_ = anchor;
+    fade_.Start(0.0f, 1.0f, 120.0, msimeui::Easing::Ease(), msimeui::NowMs());
+    InvalidateMeasure();
+    if (window_)
+        window_->RequestAnimationFrame();
+}
+
+SizeF HoverToolTip::Measure(const SizeF &availableSize)
+{
+    textWidth_ = std::max(0.0f, std::min(maxWidth_, availableSize.width) - kToolTipPaddingX * 2.0f);
+    const SizeF text = text_.Measure(textWidth_);
+    textWidth_ = std::min(textWidth_, std::ceil(text.width));
+    return {textWidth_ + kToolTipPaddingX * 2.0f, text.height + kToolTipPaddingY * 2.0f};
+}
+
+void HoverToolTip::Arrange(const RectF &finalRect)
+{
+    bounds_ = finalRect;
+}
+
+void HoverToolTip::LayoutOverlay(const SizeF &viewportSize)
+{
+    const SizeF size =
+        MeasureInLayout({std::max(0.0f, viewportSize.width - kToolTipMargin * 2.0f), viewportSize.height});
+    const float x = std::clamp(anchor_.x, kToolTipMargin,
+                               std::max(kToolTipMargin, viewportSize.width - size.width - kToolTipMargin));
+    const float bottom = viewportSize.height - kToolTipMargin;
+    float y = anchor_.y + anchor_.height + kToolTipGap;
+    if (y + size.height > bottom)
+    {
+        // Above the anchor when it fits there; a tip taller than either side keeps as much of
+        // itself on screen as it can.
+        const float above = anchor_.y - size.height - kToolTipGap;
+        y = above >= kToolTipMargin ? above : bottom - size.height;
+    }
+    ArrangeInLayout({x, std::max(kToolTipMargin, y), size.width, size.height});
+}
+
+void HoverToolTip::Render(msimeui::DeviceResources &dr)
+{
+    const Palette &p = CurrentPalette();
+    const double now = window_ ? window_->GetFrameTime() : msimeui::NowMs();
+    const float opacity = fade_.Value(now);
+    if (fade_.IsRunning(now) && window_)
+        window_->RequestAnimationFrame();
+    PushOpacity(dr, opacity);
+    FillRounded(dr, bounds_, 4.0f, p.tooltipBg);
+    StrokeRounded(dr, bounds_, 4.0f, p.tooltipBorder, CssBorder());
+    text_.Draw(dr, {bounds_.x + kToolTipPaddingX, bounds_.y + kToolTipPaddingY}, p.tooltipText, textWidth_);
+    PopOpacity(dr);
+}
+
+bool HoverToolTip::HitTest(const PointF &) const
+{
+    return false;
+}
+
+msimeui::Visual *HoverToolTip::FindVisualAt(const PointF &)
+{
+    return nullptr;
+}
+
+msimeui::Visual *HoverToolTip::FindFocusableAt(const PointF &)
+{
+    return nullptr;
 }
 } // namespace native_settings

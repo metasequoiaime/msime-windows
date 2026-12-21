@@ -834,87 +834,6 @@ class SearchPopup : public msimeui::Popup
     RectF anchor_ = {};
 };
 
-// Fluent tooltip with the full text of a suggestion that does not fit. It sits in the popup layer
-// above the flyout and takes no input, so the row under it stays clickable.
-class SearchToolTip : public msimeui::Visual
-{
-  public:
-    void Show(const std::wstring &text, const RectF &anchor)
-    {
-        TextStyle style;
-        style.size = kFontCaption;
-        style.wrap = true;
-        text_.Set(text, style);
-        anchor_ = anchor;
-        fade_.Start(0.0f, 1.0f, 120.0, msimeui::Easing::Ease(), msimeui::NowMs());
-        InvalidateMeasure();
-        if (window_)
-            window_->RequestAnimationFrame();
-    }
-
-    SizeF Measure(const SizeF &availableSize) override
-    {
-        textWidth_ = std::max(0.0f, std::min(kMaxWidth, availableSize.width) - kPaddingX * 2.0f);
-        const SizeF text = text_.Measure(textWidth_);
-        textWidth_ = std::min(textWidth_, std::ceil(text.width));
-        return {textWidth_ + kPaddingX * 2.0f, text.height + kPaddingY * 2.0f};
-    }
-
-    void Arrange(const RectF &finalRect) override
-    {
-        bounds_ = finalRect;
-    }
-
-    void LayoutOverlay(const SizeF &viewportSize) override
-    {
-        const SizeF size = MeasureInLayout({std::max(0.0f, viewportSize.width - 16.0f), viewportSize.height});
-        float x = std::clamp(anchor_.x, 8.0f, std::max(8.0f, viewportSize.width - size.width - 8.0f));
-        float y = anchor_.y + anchor_.height + 4.0f;
-        if (y + size.height > viewportSize.height - 8.0f)
-            y = anchor_.y - size.height - 4.0f;
-        ArrangeInLayout({x, std::max(8.0f, y), size.width, size.height});
-    }
-
-    void Render(msimeui::DeviceResources &dr) override
-    {
-        const Palette &p = CurrentPalette();
-        const double now = window_ ? window_->GetFrameTime() : msimeui::NowMs();
-        const float opacity = fade_.Value(now);
-        if (fade_.IsRunning(now) && window_)
-            window_->RequestAnimationFrame();
-        PushOpacity(dr, opacity);
-        FillRounded(dr, bounds_, 4.0f, p.tooltipBg);
-        StrokeRounded(dr, bounds_, 4.0f, p.tooltipBorder, CssBorder());
-        text_.Draw(dr, {bounds_.x + kPaddingX, bounds_.y + kPaddingY}, p.tooltipText, textWidth_);
-        PopOpacity(dr);
-    }
-
-    bool HitTest(const PointF &) const override
-    {
-        return false;
-    }
-
-    msimeui::Visual *FindVisualAt(const PointF &) override
-    {
-        return nullptr;
-    }
-
-    msimeui::Visual *FindFocusableAt(const PointF &) override
-    {
-        return nullptr;
-    }
-
-  private:
-    static constexpr float kMaxWidth = 320.0f;
-    static constexpr float kPaddingX = 8.0f;
-    static constexpr float kPaddingY = 5.0f;
-
-    TextLayout text_;
-    RectF anchor_ = {};
-    float textWidth_ = 0.0f;
-    msimeui::Tween fade_{0.0f};
-};
-
 class SidebarHeader : public msimeui::Visual
 {
   public:
@@ -1023,7 +942,7 @@ class SidebarSearch : public msimeui::Panel
         });
         // .sidebar-search { padding: 0 8px 8px }
         field_->SetMargin({8.0f, 0.0f, 8.0f, 8.0f});
-        tip_ = std::make_shared<SearchToolTip>();
+        tip_ = std::make_shared<HoverToolTip>();
         AddChild(field_);
     }
 
@@ -1280,7 +1199,7 @@ class SidebarSearch : public msimeui::Panel
     std::shared_ptr<SearchPopup> popup_;
     // The list inside `popup_`, owned by it.
     SearchResultsList *list_ = nullptr;
-    std::shared_ptr<SearchToolTip> tip_;
+    std::shared_ptr<HoverToolTip> tip_;
     std::shared_ptr<const std::vector<SettingsIndexEntry>> index_;
     std::vector<SettingsIndexEntry> results_;
     // Kept here as well as in the flyout, so a row stays alive through its own click handler.

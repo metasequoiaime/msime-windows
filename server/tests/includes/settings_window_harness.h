@@ -75,6 +75,27 @@ class SettingsWindowHarness
         Send(WM_LBUTTONDOWN, MK_LBUTTON, x, y);
     }
 
+    void Move(float x, float y)
+    {
+        Send(WM_MOUSEMOVE, 0, x, y);
+    }
+
+    // Runs the thread's timers for `ms`, so SetTimer callbacks (hover delays) fire. Only
+    // WM_TIMER: the real cursor is not over this hidden window, so the WM_MOUSELEAVE its
+    // mouse tracking posts would end any hover the test set up.
+    void PumpFor(DWORD ms)
+    {
+        const ULONGLONG end = GetTickCount64() + ms;
+        while (GetTickCount64() < end)
+        {
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_TIMER);
+            MSG message;
+            while (PeekMessageW(&message, nullptr, WM_TIMER, WM_TIMER, PM_REMOVE))
+                DispatchMessageW(&message);
+        }
+        Layout();
+    }
+
     void MoveHeld(float x, float y)
     {
         Send(WM_MOUSEMOVE, MK_LBUTTON, x, y);
