@@ -122,8 +122,7 @@ std::shared_ptr<DocIconTile> BrandTile(const std::string &brand)
     }
     if (brand == "telegram")
     {
-        look.ink = DocIconTile::Ink::Fixed;
-        look.color = D2D1::ColorF(0x229ed9);
+        look.ink = DocIconTile::Ink::Original;
         return std::make_shared<DocIconTile>(icons::doc::kTelegram, look);
     }
     look.ink = DocIconTile::Ink::Neutral;
