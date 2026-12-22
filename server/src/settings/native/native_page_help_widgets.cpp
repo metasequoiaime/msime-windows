@@ -639,13 +639,11 @@ void DocRow::Render(msimeui::DeviceResources &dr)
         trailing_->Render(dr);
     if (look_.arrow)
     {
-        // `.doc-resource:hover .doc-resource-arrow { transform: translate(1px, -1px) }`.
-        const float shift = hot && look_.boxed ? 1.0f : 0.0f;
+        // The arrow only changes colour on hover; it stays in place.
         const float top =
             look_.alignTop ? bounds_.y + look_.paddingY : bounds_.y + (bounds_.height - kDocArrowSize) * 0.5f;
         DrawIcon(dr, icons::doc::kArrowUpRight,
-                 {bounds_.x + bounds_.width - look_.paddingX - kDocArrowSize + shift, top - shift, kDocArrowSize,
-                  kDocArrowSize},
+                 {bounds_.x + bounds_.width - look_.paddingX - kDocArrowSize, top, kDocArrowSize, kDocArrowSize},
                  hot ? p.fgNeutral : p.fgNeutralFaded);
     }
 }
