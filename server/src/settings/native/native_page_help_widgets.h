@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Widgets shared by the document-style pages (help, about, feedback) and the statistics
@@ -87,45 +88,6 @@ class CssButton : public msimeui::Visual
     ColorTransition border_;
     ColorTransition text_color_;
     std::function<void()> onClick_;
-};
-
-// A paragraph with inline links (`<a class="help-link">` inside a <p>).
-class RichParagraph : public msimeui::Visual
-{
-  public:
-    struct Run
-    {
-        std::wstring text;
-        std::string url; // empty for plain text
-    };
-
-    RichParagraph(std::vector<Run> runs, TextStyle style, std::function<D2D1_COLOR_F()> color,
-                  std::function<void(const std::string &url)> onLink);
-
-    SizeF Measure(const SizeF &availableSize) override;
-    void Arrange(const RectF &finalRect) override;
-    void Render(msimeui::DeviceResources &dr) override;
-    bool OnMouseMove(const POINT &point, WPARAM keyState) override;
-    void OnMouseLeave() override;
-    bool OnMouseDown(const POINT &point, WPARAM keyState) override;
-    bool OnMouseUp(const POINT &point, WPARAM keyState) override;
-    HCURSOR GetCursor() const override;
-
-  private:
-    int LinkAt(const POINT &point);
-
-    struct Range
-    {
-        UINT32 start = 0;
-        UINT32 length = 0;
-        std::string url;
-    };
-    TextLayout layout_;
-    std::vector<Range> links_;
-    std::function<D2D1_COLOR_F()> color_;
-    std::function<void(const std::string &)> onLink_;
-    int hovered_ = -1;
-    int pressed_ = -1;
 };
 
 // `.section-header` holding a title and a `.stats-note`: the title keeps its width, the
@@ -228,12 +190,183 @@ void RunInBackground(HWND hwnd, std::function<std::string()> work, std::function
 UINT BackgroundJobMessage();
 void CompleteBackgroundJob(WPARAM id);
 
+// ---------------------------------------------------------------------------------
+// The help / about / feedback pages of the msime-design reference (`.doc-*` in overrides.css).
+// ---------------------------------------------------------------------------------
+
+// `.doc-icon-tile` (32px, radius 8, a 16px icon) and the feedback `.feedback-brand` (42px, radius 10,
+// a hairline border and a 22px brand mark).
+class DocIconTile : public msimeui::Visual
+{
+  public:
+    enum class Ink
+    {
+        Faded,    // foreground-neutral-faded
+        Neutral,  // foreground-neutral
+        Fixed,    // `color` as given
+        Original, // the drawing's own colors
+    };
+    struct Look
+    {
+        float size = 32.0f;
+        float radius = 8.0f;
+        float iconWidth = 16.0f;
+        float iconHeight = 16.0f;
+        bool border = false;
+        Ink ink = Ink::Faded;
+        D2D1_COLOR_F color = {};
+    };
+
+    DocIconTile(std::string_view markup, Look look);
+    DocIconTile(std::string_view markup) : DocIconTile(markup, Look{})
+    {
+    }
+
+    SizeF Measure(const SizeF &availableSize) override;
+    void Arrange(const RectF &finalRect) override;
+    void Render(msimeui::DeviceResources &dr) override;
+
+  private:
+    std::string_view markup_;
+    Look look_;
+};
+
+// One line of a `.doc-card`: an optional leading tile, a body that takes the remaining width, an
+// optional trailing control, and optionally the `arrow-up-right` of a link. Rows after the first
+// draw the divider over their top edge. A clickable row (`.doc-link-row`, `.doc-resource`) fills on
+// hover and takes the click anywhere on it.
+class DocRow : public msimeui::Panel
+{
+  public:
+    struct Look
+    {
+        float paddingX = 20.0f;
+        float paddingY = 14.0f;
+        float minHeight = 64.0f;
+        float gap = 16.0f;
+        // align-items: flex-start instead of center.
+        bool alignTop = false;
+        // border-top in the divider color.
+        bool divider = false;
+        // The trailing 16px arrow of a link.
+        bool arrow = false;
+        // `.doc-resource`: its own 8px-rounded box in neutral-faded with a hairline border.
+        bool boxed = false;
+        // Which corners of the card's clip (radius 9 inside the border) the hover fill follows.
+        bool roundTop = false;
+        bool roundBottom = false;
+    };
+
+    DocRow(VisualPtr leading, VisualPtr body, VisualPtr trailing, Look look);
+    void SetOnClick(std::function<void()> handler);
+
+    SizeF Measure(const SizeF &availableSize) override;
+    void Arrange(const RectF &finalRect) override;
+    void Render(msimeui::DeviceResources &dr) override;
+    msimeui::Visual *FindVisualAt(const PointF &point) override;
+    bool OnMouseDown(const POINT &point, WPARAM keyState) override;
+    bool OnMouseUp(const POINT &point, WPARAM keyState) override;
+    void OnMouseEnter() override;
+    void OnMouseLeave() override;
+    HCURSOR GetCursor() const override;
+
+  private:
+    VisualPtr leading_;
+    VisualPtr body_;
+    VisualPtr trailing_;
+    Look look_;
+    SizeF leadingSize_ = {};
+    SizeF bodySize_ = {};
+    SizeF trailingSize_ = {};
+    std::function<void()> onClick_;
+    bool hovered_ = false;
+    bool pressed_ = false;
+};
+
+// Wrapping body text with inline `.doc-code` and `.doc-kbd` runs (`Win + Space`).
+class DocText : public msimeui::Visual
+{
+  public:
+    enum class Kind
+    {
+        Plain,
+        Code,   // `.doc-code`: Consolas on a faded box
+        Kbd,    // `.doc-kbd`: 11px key cap
+        KbdSep, // `.doc-kbd-sep`: the 11px `+` with 4px either side
+    };
+    struct Run
+    {
+        std::wstring text;
+        Kind kind = Kind::Plain;
+    };
+
+    DocText(std::vector<Run> runs, float fontSize, float lineHeight, TextRole role);
+
+    SizeF Measure(const SizeF &availableSize) override;
+    void Arrange(const RectF &finalRect) override;
+    void Render(msimeui::DeviceResources &dr) override;
+
+  private:
+    IDWriteTextLayout *Get(float width);
+
+    std::vector<Run> runs_;
+    float fontSize_ = kFontBody;
+    float lineHeight_ = 1.6f;
+    TextRole role_ = TextRole::Muted;
+    std::vector<std::pair<Kind, DWRITE_TEXT_RANGE>> spans_;
+    float width_ = -1.0f;
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout_;
+};
+
+// `.doc-chip`: 22px, 8px padding, 6px radius, 11px faded text on neutral-faded.
+class DocChip : public msimeui::Visual
+{
+  public:
+    explicit DocChip(std::wstring text);
+    SizeF Measure(const SizeF &availableSize) override;
+    void Arrange(const RectF &finalRect) override;
+    void Render(msimeui::DeviceResources &dr) override;
+
+  private:
+    std::wstring text_;
+};
+
+// `.doc-resource-grid`: `repeat(auto-fit, minmax(220px, 1fr))` with a 10px gap.
+class DocGrid : public msimeui::Panel
+{
+  public:
+    DocGrid(float minColumn, float gap);
+    DocGrid &Add(VisualPtr child);
+    SizeF Measure(const SizeF &availableSize) override;
+    void Arrange(const RectF &finalRect) override;
+    void Render(msimeui::DeviceResources &dr) override;
+
+  private:
+    size_t Columns(float width) const;
+
+    float minColumn_ = 220.0f;
+    float gap_ = 10.0f;
+    std::vector<float> rowHeights_;
+};
+
+// `.doc-card.doc-note`: the card in neutral-faded without the shadow; the child brings its padding.
+class DocNoteCard : public msimeui::Container
+{
+  public:
+    explicit DocNoteCard(VisualPtr child);
+    SizeF Measure(const SizeF &availableSize) override;
+    void Render(msimeui::DeviceResources &dr) override;
+};
+
+// `.doc-hero-body`: caption-1 bold faded eyebrow (0.08em tracking), featured-5 bold title, and the
+// body-2 faded text at `lineHeight` (0 = normal). The title enters the search index.
+std::shared_ptr<Column> MakeDocHeroBody(const std::wstring &eyebrow, const std::wstring &title,
+                                        const std::wstring &text, float lineHeight = 0.0f);
+
 // Text styles of the document pages.
 TextStyle DocStyle(float size, DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL, float lineHeight = 0.0f,
                    bool wrap = false);
 TextStyle MonoStyle(float size, DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL);
 // Label whose color follows the palette through `color`.
 std::shared_ptr<Label> MakeLabel(std::wstring text, TextStyle style, TextRole role);
-// `.document-hero` content: eyebrow, title and paragraph.
-VisualPtr MakeDocumentHero(const std::wstring &eyebrow, const std::wstring &title, const std::wstring &text);
 } // namespace native_settings

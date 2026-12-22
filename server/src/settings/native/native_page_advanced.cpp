@@ -224,6 +224,12 @@ std::wstring DescribeDefaultIme(const Json &response)
     return L"水杉输入法没有排在中文（简体）键盘列表的第一位";
 }
 
+// The choices the page shows: the built-in icons and a custom image.
+bool IsOfferedIcon(const std::string &icon)
+{
+    return icon == profile_icon::kCustomChoice || profile_icon::FindBuiltin(icon) != nullptr;
+}
+
 std::wstring DescribeProfileIcon(const Json &response)
 {
     const std::string icon = response.value("icon", std::string());
@@ -238,6 +244,8 @@ std::wstring DescribeProfileIcon(const Json &response)
         return L"当前使用自定义图标";
     if (const profile_icon::Builtin *builtin = profile_icon::FindBuiltin(icon))
         return std::wstring(L"当前使用「") + builtin->label + L"」";
+    if (!icon.empty())
+        return L"当前使用的图标已不再提供，点「应用」换成选中的图标";
     return L"当前图标：" + iconFile;
 }
 
@@ -446,7 +454,9 @@ VisualPtr BuildAdvancedPage(PageContext &context)
             if (!icon.empty())
             {
                 locked->iconCurrent = icon;
-                locked->iconChoices.SetValue(icon);
+                // A choice that is no longer offered (the retired "logo-v2") selects the default: one icon
+                // is always selected, and「应用」stays available to replace the retired one.
+                locked->iconChoices.SetValue(IsOfferedIcon(icon) ? icon : profile_icon::kDefaultChoice);
             }
             const bool custom = icon == profile_icon::kCustomChoice;
             locked->iconCustomTile->SetVisible(custom);
