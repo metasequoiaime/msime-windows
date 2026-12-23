@@ -79,6 +79,11 @@ bool RemeasureDirtyPath(Visual *source, Visual *root)
 
 void Scene::SetRoot(std::shared_ptr<Visual> root)
 {
+    if (root_ && root_ != root && window_)
+    {
+        const std::shared_ptr<Visual> leaving = root_;
+        window_->LeaveSubtree(*leaving);
+    }
     root_ = std::move(root);
     if (root_ && window_)
     {
@@ -104,6 +109,17 @@ void Scene::SetRootOffset(const PointF &offset)
     measureDirtySource_ = root_.get();
     arrangeDirtyRoot_ = root_.get();
     InvalidateVisual();
+}
+
+void Scene::ForgetSubtree(const Visual &subtree)
+{
+    for (Visual **dirty : {&measureDirtySource_, &arrangeDirtyRoot_})
+    {
+        if (*dirty && (*dirty)->IsWithin(subtree))
+        {
+            *dirty = root_.get();
+        }
+    }
 }
 
 void Scene::Attach(Window *window)
@@ -222,11 +238,24 @@ void Scene::RemovePopup(Visual *popup, bool notify)
         return;
     }
 
-    auto it = std::find_if(popups_.begin(), popups_.end(),
-                           [popup](const PopupEntry &entry) { return entry.visual.get() == popup; });
+    const auto find = [this, popup] {
+        return std::find_if(popups_.begin(), popups_.end(),
+                            [popup](const PopupEntry &entry) { return entry.visual.get() == popup; });
+    };
+    auto it = find();
     if (it == popups_.end())
     {
         return;
+    }
+    if (window_)
+    {
+        const std::shared_ptr<Visual> leaving = it->visual;
+        window_->LeaveSubtree(*leaving);
+        it = find();
+        if (it == popups_.end())
+        {
+            return;
+        }
     }
 
     std::function<void()> onClose = std::move(it->onClose);
@@ -243,6 +272,19 @@ void Scene::ClearPopups(bool notify)
     if (popups_.empty())
     {
         return;
+    }
+
+    if (window_)
+    {
+        std::vector<std::shared_ptr<Visual>> leaving;
+        for (const auto &entry : popups_)
+        {
+            leaving.push_back(entry.visual);
+        }
+        for (const auto &visual : leaving)
+        {
+            window_->LeaveSubtree(*visual);
+        }
     }
 
     auto popups = std::move(popups_);
