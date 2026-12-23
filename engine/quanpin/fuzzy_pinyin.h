@@ -248,12 +248,14 @@ std::vector<WordItem> place_whole_fuzzy_candidates(std::vector<WordItem> merged,
     const auto covers_whole_input = [&](const WordItem &item) {
         return is_exact_dictionary_row(item) && group(item) == letters;
     };
-    // 模糊行和猜出来的整句可以让位给整串模糊行；其余同词行（别的读音的用户词、前缀精确行、
-    // 云候选、固定位）代表用户或词库的真实选择，删了会丢调频和固定位，同词时改为不放模糊行。
-    const auto yields_to_whole_fuzzy = [](const WordItem &item) { return item.fuzzy || is_guessed_sentence(item); };
     // 纠错裁决和固定位不让整串模糊行插到前面，和 merge_fuzzy_candidates 一样保持原位。
     const auto keeps_position = [](const WordItem &item) {
         return item.fixed_position > 0 || !item.corrected_from.empty();
+    };
+    // 同词的行里，带固定位、带纠错裁决或盖住整串的（模糊行和猜出来的整句除外）代表用户或词库
+    // 对这串输入的真实选择，有它就不放模糊行；其余的（简拼、前缀行）让位给整串模糊行。
+    const auto blocks_whole_fuzzy = [&](const WordItem &item) {
+        return !item.fuzzy && !is_guessed_sentence(item) && (keeps_position(item) || group(item) >= letters);
     };
     std::stable_sort(whole.begin(), whole.end(),
                      [](const WordItem &a, const WordItem &b) { return a.weight > b.weight; });
@@ -264,15 +266,14 @@ std::vector<WordItem> place_whole_fuzzy_candidates(std::vector<WordItem> merged,
         if (!seen.insert(row.word).second)
             continue;
         const bool kept_row_present = std::any_of(merged.begin(), merged.end(), [&](const WordItem &item) {
-            return item.word == row.word && !yields_to_whole_fuzzy(item);
+            return item.word == row.word && blocks_whole_fuzzy(item);
         });
         if (!kept_row_present)
             placed_rows.push_back(std::move(row));
     }
     for (const auto &row : placed_rows)
         merged.erase(
-            std::remove_if(merged.begin(), merged.end(),
-                           [&](const WordItem &item) { return item.word == row.word && yields_to_whole_fuzzy(item); }),
+            std::remove_if(merged.begin(), merged.end(), [&](const WordItem &item) { return item.word == row.word; }),
             merged.end());
     std::size_t next = 0;
     for (auto &row : placed_rows)
