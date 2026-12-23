@@ -1,0 +1,13 @@
+{
+  "config-key-not-in-template": {},
+  "config-template-dev-drift": {
+    "installer/default_config/config.default.toml": [
+      "candidate_window_diagnostic_log = false"
+    ],
+    "server/assets/config/config.toml": [
+      "enable_emoji = true"
+    ]
+  },
+  "settings-dispatch-without-snapshot": {},
+  "settings-snapshot-without-dispatch": {}
+}

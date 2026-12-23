@@ -28,6 +28,11 @@ jobs:
       # job is already a required check, so the guard starts protecting both branches immediately.
       - name: Reject developer-specific paths in build inputs
         run: bash scripts/ci/check-developer-paths.sh
+      - name: Check structural rules
+        run: bash scripts/check-structure.sh
+      - name: Test structural rules
+        if: ${{ !cancelled() }}
+        run: python3 -B -m unittest discover -s scripts/ci -p 'test_*.py'
       # Formatting is platform independent, so it runs here on Ubuntu rather than costing a Windows
       # runner. Cheap and early: a formatting slip fails in seconds instead of after the full compile.
       - name: Check formatting
