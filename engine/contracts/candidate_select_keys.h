@@ -10,7 +10,7 @@
 //   input.quanpin_quote_selects_third 时才算进来。
 // - TSF 只在有候选（与数字选词同一个条件）时把生效的键分成「数字选词」，并且让位给编码用途：双拼 ing 韵母、
 //   辅助码引导键、日语模式、英文候选模式下的单引号都照旧。左右 Shift / Ctrl 是单按松开时触发，沿用切换中英文的
-//   那套「中间没按过别的键、500 ms 内松开」判定，触发后这次松开就不再切换中英文。
+//   那套「中间没按过别的键和鼠标键、500 ms 内松开」判定，触发后这次松开就不再切换中英文。
 // - 派发时 TSF 给这颗键打上 FanyImePipeFlags::CandidateSlotSelect。Server 以标记为准，不再查配置：把它改写成对应的
 //   数字键（DigitForKey），之后与按数字 2、3 选词走同一条路径。
 namespace FanyImeCandidateSelectKeys
