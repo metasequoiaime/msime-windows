@@ -386,3 +386,46 @@ TEST_CASE(FloatingToolbarCheckboxesWriteTheirKeysInScreenOrder)
     };
     REQUIRE(paths == expected);
 }
+
+TEST_CASE(VoicePageKeptVolumeFollowsTheMuteSwitchAndWritesAnInteger)
+{
+    SettingsWindowHarness window(96.0f, {800.0f, 4000.0f});
+    NullHost host(window.Window());
+    static std::vector<std::string> sent;
+    static SettingsModel model([](const std::string &message) { sent.push_back(message); });
+    static PageContext context(model, host);
+    window.SetRoot(native_settings::BuildVoicePage(context));
+    const auto receive = [&window](bool mute) {
+        native_settings::Json voice = {{"mute_system_audio", mute}, {"duck_volume_percent", 20}};
+        model.Receive(native_settings::Json{{"type", "configSnapshot"}, {"data", {{"voice_input", voice}}}}.dump());
+        window.Layout();
+    };
+    const auto find = [&window]() -> native_settings::Dropdown * {
+        for (float y = 0.0f; y < 4000.0f; y += 6.0f)
+            for (float x = 0.0f; x < 800.0f; x += 6.0f)
+                if (auto *dropdown = dynamic_cast<native_settings::Dropdown *>(window.VisualAt(x, y)))
+                    for (const auto &option : dropdown->GetOptions())
+                        if (option.label == L"静音" && option.value == "0")
+                            return dropdown;
+        return nullptr;
+    };
+
+    receive(false);
+    REQUIRE(find() == nullptr);
+    receive(true);
+    native_settings::Dropdown *kept = find();
+    REQUIRE(kept != nullptr);
+    REQUIRE_EQ(kept->GetValue(), std::string("20"));
+
+    sent.clear();
+    const msimeui::RectF toggle = kept->GetBounds();
+    window.Click(toggle.x + 20.0f, toggle.y + toggle.height * 0.5f);
+    window.GiveWindowKeyboardFocus();
+    window.Key(VK_END);
+    window.Key(VK_RETURN);
+    REQUIRE_EQ(sent.size(), static_cast<size_t>(1));
+    const native_settings::Json update = native_settings::Json::parse(sent.front());
+    REQUIRE(update["data"]["path"] == "voice_input.duck_volume_percent");
+    REQUIRE(update["data"]["value"].is_number_integer());
+    REQUIRE(update["data"]["value"] == 90);
+}

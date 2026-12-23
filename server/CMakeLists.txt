@@ -433,6 +433,8 @@ set(SRC_FILES
     "./src/voice-input/voice_input_service.h"
     "./src/voice-input/system_audio_muter.cpp"
     "./src/voice-input/system_audio_muter.h"
+    "./src/voice-input/system_audio_ducking_policy.cpp"
+    "./src/voice-input/system_audio_ducking_policy.h"
     "./src/voice-input/doubao_asr_client.cpp"
     "./src/voice-input/doubao_asr_client.h"
     # 本地离线识别：sherpa-onnx 运行库按需下载、运行时 LoadLibrary，不参与链接。
