@@ -23,6 +23,24 @@ target_compile_definitions(test_host_pointer_dispatch PRIVATE NOMINMAX=1)
 target_link_libraries(test_host_pointer_dispatch PRIVATE msimeui)
 add_test(NAME host_pointer_dispatch COMMAND test_host_pointer_dispatch)
 
+add_executable(test_shadow_overlay
+    portable/main.cpp
+    src/test_shadow_overlay.cpp
+    ../src/window/shadow_overlay.cpp)
+target_include_directories(test_shadow_overlay PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(test_shadow_overlay PRIVATE NOMINMAX=1)
+target_link_libraries(test_shadow_overlay PRIVATE msimeui d2d1 dwmapi ole32 user32 windowscodecs)
+add_test(NAME shadow_overlay COMMAND test_shadow_overlay)
+
+add_executable(test_shadow_overlay_cloak
+    src/test_shadow_overlay_cloak.cpp
+    ../src/window/shadow_overlay.cpp)
+target_include_directories(test_shadow_overlay_cloak PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(test_shadow_overlay_cloak PRIVATE NOMINMAX=1)
+target_link_libraries(test_shadow_overlay_cloak PRIVATE msimeui d2d1 dwmapi ole32 user32)
+add_test(NAME shadow_overlay_cloak COMMAND test_shadow_overlay_cloak)
+set_tests_properties(shadow_overlay_cloak PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(test_voice_control_dispatch src/test_voice_control_dispatch.cpp
     ../src/ipc/voice_control_dispatch.cpp)
 target_include_directories(test_voice_control_dispatch PRIVATE ../src "${MSIME_ENGINE_DIR}")

@@ -59,6 +59,10 @@ void SetHostWindowCloaked(HWND hwnd, bool cloaked)
     }
     BOOL value = cloaked ? TRUE : FALSE;
     const HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &value, sizeof(value));
+    if (hwnd == ::global_hwnd_ftb)
+    {
+        FloatingToolbarPresenter::Instance().FollowShadowOverlay();
+    }
     if (hwnd == ::global_hwnd)
     {
         CAND_DIAG_LOGF(L"candidate-frame cloak requested={} hr={:#x} actual={} tick={}", cloaked,

@@ -16,6 +16,7 @@
 #include "window/floating_toolbar_image_layout.h"
 #include "window/floating_toolbar_skin.h"
 #include "window/host_pointer_dispatch.h"
+#include "window/shadow_overlay.h"
 
 #include "msimeui/Controls.h"
 #include "msimeui/DeviceResources.h"
@@ -26,6 +27,7 @@
 #include "msimeui/Window.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <d2d1.h>
@@ -89,6 +91,11 @@ constexpr ToolbarIcon kIconEmoji = {0xE76E, L"表"};
 constexpr ToolbarIcon kIconKeyboard = {0xE765, L"键"};
 constexpr ToolbarIcon kIconHandwriting = {0xEE56, L"手"};
 constexpr ToolbarIcon kIconSettings = {0xE713, L"设"};
+
+std::array<msimeui::ShadowPass, 2> ToolbarShadowPasses(bool light)
+{
+    return {{{12.0f, light ? 0.18f : 0.34f, 8.0f, 10.0f}, {4.0f, light ? 0.10f : 0.22f, 2.0f, 3.0f}}};
+}
 
 float ToolbarUserScale()
 {
@@ -291,10 +298,15 @@ struct FloatingToolbarPresenter::Impl
     int shapeHeightPx = 0;
     // 窗口形状：imageShape 再并上每个按钮的框。
     HRGN shape = nullptr;
+    HRGN cardRegion = nullptr;
+    float layoutScale = 1.0f;
+    std::unique_ptr<FanyImeUi::ShadowOverlay> overlay;
+    bool overlayUnavailable = false;
+    msimeui::ShadowCache overlayShadow;
 
     ~Impl()
     {
-        for (HRGN region : {imageShape, shape})
+        for (HRGN region : {imageShape, shape, cardRegion})
         {
             if (region)
             {
@@ -546,10 +558,8 @@ void FloatingToolbarPresenter::RebuildScene()
     impl_->card->SetShadowEnabled(shadow);
     if (shadow)
     {
-        impl_->card->SetShadowPasses({
-            {12.0f, impl_->light ? 0.18f : 0.34f, 8.0f, 10.0f},
-            {4.0f, impl_->light ? 0.10f : 0.22f, 2.0f, 3.0f},
-        });
+        const auto passes = ToolbarShadowPasses(impl_->light);
+        impl_->card->SetShadowPasses({passes.begin(), passes.end()});
         // 卡片底色留空时阴影会透上来把材质压暗，只画在卡片外面（同候选窗）。
         impl_->card->SetShadowOutsideOnly(impl_->backdropActive);
     }
@@ -704,6 +714,7 @@ void FloatingToolbarPresenter::RelayoutHost(FLOAT scaleOverride, const RECT *sug
     const int widthPx = (std::max)(1, static_cast<int>(std::ceil(widthDip * scale)));
     const int heightPx = (std::max)(1, static_cast<int>(std::ceil(heightDip * scale)));
     const RECT insets = ShadowInsetsPx(widthPx, heightPx, scale);
+    impl_->layoutScale = scale;
     const POINT pos = PlaceResizedHost(hwnd_, widthPx, heightPx, suggestedRect, insets,
                                        ::FTB_HOST_INSETS_VALID ? &::FTB_HOST_INSETS_PX : nullptr);
     SetWindowPos(hwnd_, nullptr, pos.x, pos.y, widthPx, heightPx, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -751,7 +762,97 @@ bool FloatingToolbarPresenter::HitCaptionDrag(POINT clientPoint) const
 
 HRGN FloatingToolbarPresenter::ShapeRegion() const
 {
-    return bound_ && impl_ && impl_->imageMode ? impl_->shape : nullptr;
+    if (!bound_ || !impl_)
+    {
+        return nullptr;
+    }
+    if (impl_->imageMode)
+    {
+        return impl_->shape;
+    }
+    RECT client{};
+    if (!impl_->card || impl_->cardHeightDip <= 0.0f || !GetClientRect(hwnd_, &client))
+    {
+        return nullptr;
+    }
+    const float scale = impl_->layoutScale;
+    const RECT insets = ShadowInsetsPx(client.right, client.bottom, scale);
+    const RECT card{insets.left, insets.top, client.right - insets.right, client.bottom - insets.bottom};
+    if (IsRectEmpty(&card))
+    {
+        return nullptr;
+    }
+    if (impl_->cardRegion)
+    {
+        DeleteObject(impl_->cardRegion);
+    }
+    impl_->cardRegion =
+        FanyImeUi::CreateCardRegion(card, (impl_->radius * ToolbarUserScale() + kToolbarStrokeWidth * 0.5f) * scale);
+    return impl_->cardRegion;
+}
+
+void FloatingToolbarPresenter::PaintShadow(msimeui::DeviceResources &resources)
+{
+    if (!impl_->card || impl_->opacity <= 0.0f)
+    {
+        return;
+    }
+    ID2D1RenderTarget *target = resources.GetRenderTarget();
+    const auto passes = ToolbarShadowPasses(impl_->light);
+    target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                            D2D1::IdentityMatrix(), impl_->opacity),
+                      nullptr);
+    impl_->overlayShadow.Render(target, impl_->card->GetBounds(), impl_->radius * ToolbarUserScale(), passes.data(),
+                                passes.size());
+    target->PopLayer();
+    FanyImeUi::ClearRegion(target, ShapeRegion());
+}
+
+void FloatingToolbarPresenter::FollowShadowOverlay()
+{
+    if (impl_ && impl_->overlay)
+    {
+        impl_->overlay->Follow();
+    }
+}
+
+void FloatingToolbarPresenter::SyncShadowOverlay()
+{
+    if (!impl_->card || !impl_->shadow)
+    {
+        impl_->overlay.reset();
+        return;
+    }
+    if (!impl_->overlay)
+    {
+        if (impl_->overlayUnavailable)
+        {
+            return;
+        }
+        impl_->overlay = FanyImeUi::ShadowOverlay::Create(
+            hwnd_, [this](msimeui::DeviceResources &resources) { PaintShadow(resources); },
+            [](HWND overlay) { ClipWindowToVisibleScreens(overlay, ScreenArea::WorkArea, nullptr); });
+        if (!impl_->overlay)
+        {
+            impl_->overlayUnavailable = true;
+            FTB_DIAG_LOGF(L"ftb-d2d shadow overlay unavailable error={}", GetLastError());
+            return;
+        }
+    }
+    impl_->overlay->Follow();
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const RectF card = impl_->card->GetBounds();
+    impl_->overlay->PaintIfChanged({card.x, card.y, card.width, card.height, impl_->radius * ToolbarUserScale(),
+                                    impl_->opacity, impl_->light, client.right, client.bottom, GetDpiForWindow(hwnd_)});
+}
+
+void FloatingToolbarPresenter::InvalidateShadowOverlay()
+{
+    if (impl_->overlay)
+    {
+        impl_->overlay->Invalidate();
+    }
 }
 
 void FloatingToolbarPresenter::UpdateShape(int imageWidthPx, int imageHeightPx, float scale)
@@ -880,6 +981,7 @@ void FloatingToolbarPresenter::Present()
     // 材质合成时设备上下文只在 BeginDraw 与 EndDraw 之间存在，目标要在 BeginDraw 之后取。
     if (!impl_->resources.BeginDraw())
     {
+        InvalidateShadowOverlay();
         return;
     }
     ID2D1RenderTarget *target = impl_->resources.GetRenderTarget();
@@ -915,10 +1017,12 @@ void FloatingToolbarPresenter::Present()
     if (hr == D2DERR_RECREATE_TARGET)
     {
         impl_->resources.DiscardTarget();
+        InvalidateShadowOverlay();
         return;
     }
     impl_->resources.Present();
     ScheduleAnimationFrame();
+    SyncShadowOverlay();
 }
 
 void FloatingToolbarPresenter::ScheduleAnimationFrame()
@@ -976,6 +1080,12 @@ bool FloatingToolbarPresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM
     {
     case WM_ERASEBKGND:
         return true;
+    case WM_WINDOWPOSCHANGED:
+        FollowShadowOverlay();
+        return false;
+    case WM_DESTROY:
+        impl_->overlay.reset();
+        return false;
     case WM_TIMER:
         if (wParam != kToolbarAnimationTimerId)
         {
