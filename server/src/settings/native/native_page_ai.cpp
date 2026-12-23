@@ -448,9 +448,9 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         header->Add(MakeTitle(L"服务商"));
         auto description =
             MakeFadedCaption(L"OpenAI 兼容的 Chat Completions 接口。接口地址与模型留空时使用各家的默认值；"
-                             L"凭据按服务商分开保存。Ollama 连接本机服务，不需要 API Token，"
+                             L"凭据按服务商分开保存。Ollama 连接本机服务，不需要 API Key，"
                              L"模型用「查询模型」从已下载的模型里选；"
-                             L"自定义接口不需要鉴权时可以不填 API Token。");
+                             L"自定义接口不需要鉴权时可以不填 API Key。");
         header->Add(description);
         header->SetPadding({0.0f, 0.0f, 0.0f, 4.0f});
 
@@ -510,7 +510,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
             RefreshStatus();
         });
         // Ollama 不鉴权，选它时整个输入框收起来，不留一个填了也没用的框。
-        tokenField = std::make_shared<Hideable>(std::make_shared<Field>(L"API Token", token));
+        tokenField = std::make_shared<Hideable>(std::make_shared<Field>(L"API Key", token));
         grid->Add(tokenField);
 
         limit = GridInput();

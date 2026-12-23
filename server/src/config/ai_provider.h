@@ -17,7 +17,7 @@ struct AiProvider
     std::string model;
 };
 
-// Ollama 的本机服务默认不做鉴权：选它时设置页不显示 API Token，请求不读存下的 Token，也不带 Authorization 头。
+// Ollama 的本机服务默认不做鉴权：选它时设置页不显示 API Key，请求不读存下的 Token，也不带 Authorization 头。
 inline bool ProviderUsesToken(std::string_view provider)
 {
     return provider != "ollama";

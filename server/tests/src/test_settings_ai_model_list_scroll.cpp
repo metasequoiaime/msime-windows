@@ -443,7 +443,7 @@ TEST_CASE(settings_ai_feedback_reserves_one_row_and_expands_for_two_records)
 
 TEST_CASE(settings_ai_feedback_clears_on_api_edits_and_ignores_superseded_replies)
 {
-    for (const std::wstring field : {L"API Token", L"接口地址", L"模型"})
+    for (const std::wstring field : {L"API Key", L"接口地址", L"模型"})
     {
         auto &scene = AiPageScene::Feedback();
         scene.Reply(true, scene.Start(true), false, "invalid key");
@@ -490,7 +490,7 @@ TEST_CASE(settings_ai_feedback_timeout_stays_separate_and_is_cancelled_by_edit)
     auto &edited = AiPageScene::Feedback();
     edited.context.credentialTestTimeoutMs = 100;
     const auto oldTest = edited.Start(true);
-    edited.Edit(L"API Token");
+    edited.Edit(L"API Key");
     REQUIRE(edited.Messages().empty());
     // Exercise the real timer path with a shortened timer. Keep the same 15 s scheduling
     // slack the old 30 s timer / 45 s deadline pair had, so a slow CI machine still passes.

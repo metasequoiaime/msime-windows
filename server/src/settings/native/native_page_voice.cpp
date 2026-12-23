@@ -1069,7 +1069,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 polishTokens[polishProvider] = Narrow(Trim(text));
                 Write("voice_input.polish_token_" + polishProvider, polishTokens[polishProvider]);
             });
-            grid->Add(std::make_shared<Field>(L"API Token", polishToken, true), true);
+            grid->Add(std::make_shared<Field>(L"API Key", polishToken, true), true);
 
             polishEndpoint = std::make_shared<InputBox>(FadedInput());
             polishEndpoint->SetOnCommit(
