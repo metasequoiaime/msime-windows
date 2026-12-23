@@ -691,15 +691,22 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         g_last_rendered_candidate_tick = updateStartedTick;
         if (CandidatePresenter::Instance().IsBound())
         {
-            CandidatePresenter::Instance().ShowFromGlobalState(layoutCaret);
+            const bool drawn = CandidatePresenter::Instance().ShowFromGlobalState(layoutCaret);
             NotePlacedCandidateCaret(layoutCaret);
-            CAND_DIAG_LOGF(L"candidate-frame path=d2d elapsed_ms={}", GetTickCount64() - updateStartedTick);
+            if (drawn)
+            {
+                CAND_DIAG_LOGF(L"candidate-frame path=d2d elapsed_ms={} since_show_request_ms={}",
+                               GetTickCount64() - updateStartedTick,
+                               GetTickCount64() - g_candidate_show_posted_tick.load());
+            }
         }
         return 0;
     }
 
     if (message == WM_HIDE_MAIN_WINDOW || (message == WM_TIMER && wParam == TIMER_ID_CANDIDATE_HIDE_GRACE))
     {
+        // 排着的绘制重试也是一次显示请求，不能让它取消掉下面这个还在宽限里的隐藏。
+        CandidatePresenter::Instance().CancelPresentRetry();
         // wParam != 0 marks a hide the worker delivered late, i.e. one that may
         // already be superseded by keystrokes queued behind it. Only those get the
         // grace; a hide arriving on time is a real commit or focus loss and is

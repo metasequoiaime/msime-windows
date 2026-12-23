@@ -20,6 +20,8 @@ inline std::shared_ptr<IInputSession> g_inputSession;
 // the latest Global::Point / CandidateString instead of on every cloud refresh
 // or layout notification.
 inline std::atomic<bool> g_candidate_show_msg_pending{false};
+// 最近一次投出显示请求的 GetTickCount64，只给诊断日志算耗时用。
+inline std::atomic<unsigned long long> g_candidate_show_posted_tick{0};
 inline std::atomic<bool> g_candidate_move_msg_pending{false};
 
 namespace FanyNamedPipe

@@ -248,6 +248,7 @@ class CandidatePageSurface : public FanyImeIpc::CandidatePages::SurfacePort
         }
         CAND_DIAG_LOGF(L"show request posted raw_units={} candidate_count={}",
                        GlobalIme::composition.raw_input_with_cases.size(), Global::candidate_ui.items.size());
+        g_candidate_show_posted_tick.store(GetTickCount64());
         if (!PostMessage(::global_hwnd, WM_SHOW_MAIN_WINDOW, 0, 0))
             g_candidate_show_msg_pending.store(false);
     }
