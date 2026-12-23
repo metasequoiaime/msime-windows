@@ -651,7 +651,7 @@ def format_phrases(phrases: list[EnglishPhrase]) -> list[str]:
 
 
 def parse_phrases(text: str, name: str) -> list[EnglishPhrase]:
-    """msime-dictionary 的 sources/english/ecdict-phrases.txt（由 scripts/generate-english-extras.py 生成）。"""
+    """msime-seed-dicts 的 sources/english/ecdict-phrases.txt（由 scripts/generate-english-extras.py 生成）。"""
     phrases: list[EnglishPhrase] = []
     seen = set()
     for number, line in enumerate(textutil.without_bom(text).splitlines(), start=1):
@@ -699,7 +699,7 @@ def write_phrases(connection: sqlite3.Connection, phrases: list[EnglishPhrase]) 
 IPA_FILE = "sources/english/hallelujahim-ipa.txt"
 IPA_NOTICE_SOURCE = "hallelujahIM IPA"
 IPA_NOTICE = (
-    "The en_ipa table is read from msime-dictionary's sources/english/hallelujahim-ipa.txt, which is the ipa field "
+    "The en_ipa table is read from msime-seed-dicts's sources/english/hallelujahim-ipa.txt, which is the ipa field "
     "of hallelujahIM's dictionary/words_with_frequency_and_translation_and_ipa.json "
     "(https://github.com/dongyuwei/hallelujahIM, GPL-3.0, by Dong Yuwei). hallelujahIM generated it with "
     "English-to-IPA (eng_to_ipa, https://github.com/mphilli/English-to-IPA, MIT), which transcribes the "
@@ -736,7 +736,7 @@ def format_ipa(ipa: dict[str, str]) -> list[str]:
 
 
 def parse_ipa(text: str, name: str) -> dict[str, str]:
-    """msime-dictionary 的 sources/english/hallelujahim-ipa.txt（由 scripts/generate-english-extras.py 生成）。"""
+    """msime-seed-dicts 的 sources/english/hallelujahim-ipa.txt（由 scripts/generate-english-extras.py 生成）。"""
     result: dict[str, str] = {}
     for number, line in enumerate(textutil.without_bom(text).splitlines(), start=1):
         if not line.strip() or line.startswith("#"):

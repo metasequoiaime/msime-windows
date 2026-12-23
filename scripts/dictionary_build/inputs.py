@@ -1,9 +1,9 @@
-"""构建输入：msime-dictionary checkout，以及 inputs.lock.json 按大小和 SHA-256 固定、首次使用时下载并缓存的仓外文件。
+"""构建输入：词库源数据 checkout（msime-seed-dicts），以及 inputs.lock.json 按大小和 SHA-256 固定、首次使用时下载并缓存的仓外文件。
 
 仓外文件有三类：msime 仓库 resources/dictionary-sources/ 下人工维护的读音纠错、emoji 和颜文字
-（固定在 Release 所用的 msime 提交；符号表改在 msime-dictionary 的 sources/symbols/）；ECDICT 与 SCOWL Aspell 包（Rust 构建器的锁文件同样固定它们）；
+（固定在 Release 所用的 msime 提交；符号表改在 msime-seed-dicts 的 sources/symbols/）；ECDICT 与 SCOWL Aspell 包（Rust 构建器的锁文件同样固定它们）；
 rime-jp_sela 的 jp_sela.dict.yaml（旧 msime.db 的 japanese_lexicon 来源）。
-英文的音标和短语不在这里下载：它们由 scripts/generate-english-extras.py 生成进 msime-dictionary 的
+英文的音标和短语不在这里下载：它们由 scripts/generate-english-extras.py 生成进 msime-seed-dicts 的
 sources/english/，构建时和其他源数据一样从 checkout 读。
 """
 
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -66,7 +67,7 @@ class Inputs:
     def source(self, relative: str) -> Path:
         path = self.dictionary / relative
         if not path.is_file():
-            raise FileNotFoundError(f"msime-dictionary checkout 缺少 {relative}")
+            raise FileNotFoundError(f"词库源数据 checkout {self.dictionary} 缺少 {relative}")
         return path
 
     def resource(self, relative: str) -> Path:
@@ -104,6 +105,20 @@ def git_state(checkout: Path) -> tuple[str, bool]:
     except (OSError, subprocess.CalledProcessError):
         return "", True
     return commit, bool(status.strip())
+
+
+_GITHUB_REMOTE = re.compile(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?\Z")
+
+
+def repository(checkout: Path, default: str) -> str:
+    """checkout 的 origin 指向的 GitHub 仓库（owner/name），写进清单；没有 origin 或不是 GitHub 时用 default。"""
+    try:
+        url = subprocess.run(["git", "-C", str(checkout), "remote", "get-url", "origin"], capture_output=True,
+                             text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return default
+    match = _GITHUB_REMOTE.search(url)
+    return match.group(1) if match else default
 
 
 def check_upstream(checkout: Path) -> list[str]:

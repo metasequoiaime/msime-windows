@@ -1,6 +1,6 @@
 """msime-zhuyin.db：注音方案的原生繁体注音词库，对应上游 msime 的 crates/dict-builder/src/zhuyin.rs。
 
-输入都在 msime-dictionary checkout 的 sources/zhuyin/ 下，由它的 upstream.lock.json 按大小和 SHA-256 记录：
+输入都在 msime-seed-dicts checkout 的 sources/zhuyin/ 下，由它的 upstream.lock.json 按大小和 SHA-256 记录：
 libchewing-data 的 tsi.csv 与 word.csv（LGPL-2.1-or-later），由 McBopomofo BPMFMappings.txt 转成同样
 `text,frequency,reading` 格式的 mcbopomofo-supplement.txt（libtabe BSD-3-Clause + McBopomofo MIT），
 以及 McBopomofo 的 phrase.occ（MIT，用来给 chewing 没计数的词补权重、打破单字并列）。

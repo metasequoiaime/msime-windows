@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用 Windows 自带字体检查 msime-dictionary 的符号源，把显示不了的符号写进 sources/symbols/wanxiang-unrenderable.txt。
+"""用 Windows 自带字体检查 msime-seed-dicts 的符号源，把显示不了的符号写进 sources/symbols/wanxiang-unrenderable.txt。
 
 build-dictionary.py 构建 others.db 时按这份清单剔除符号，构建本身不读字体，结果与机器无关；
 换了符号源或想按新的 Windows 字体重新判定时，在 Windows 上重跑本脚本并评审清单的变化。
@@ -14,8 +14,8 @@ build-dictionary.py 构建 others.db 时按这份清单剔除符号，构建本�
 需要 fonttools 与 uharfbuzz：python -m pip install fonttools uharfbuzz
 
 用法：
-    python scripts/check-symbol-rendering.py                      # 默认读写与本仓同级的 msime-dictionary
-    python scripts/check-symbol-rendering.py --dictionary D:/msime-dictionary
+    python scripts/check-symbol-rendering.py                      # 默认读写与本仓同级的 msime-seed-dicts
+    python scripts/check-symbol-rendering.py --dictionary D:/msime-seed-dicts
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def git_head(path: Path) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dictionary", type=Path, default=build.ROOT.parent / "msime-dictionary")
+    parser.add_argument("--dictionary", type=Path, default=build.ROOT.parent / build.DEFAULT_CHECKOUT)
     args = parser.parse_args()
     dictionary = args.dictionary.resolve()
 
