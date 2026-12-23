@@ -899,6 +899,7 @@ void CCandidateListUIPresenter::_EndCandidateList()
 void CCandidateListUIPresenter::_PrepareForAsyncCleanup()
 {
     _asyncCleanupPending = TRUE;
+    EndUIElement();
     // Hide and clear the exact Server-side candidate session now. Deferring
     // this until the presenter destructor lets an old cleanup message race a
     // newly started composition and clear its candidates.
