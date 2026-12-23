@@ -8,7 +8,7 @@
 
 ## 构建与测试
 
-产品构建通过 `server/CMakeLists.txt` 的 `add_subdirectory` 引入本目录，所以**改了引擎最省事的验证是跑 server 的构建与测试**，那也是 CI 实际走的路径。
+产品构建通过 `server/CMakeLists.txt` 的 `add_subdirectory` 引入本目录，所以**改了引擎最省事的验证是跑 server 的构建与测试**。CI 另有 `Engine` job 单独构建引擎并跑它的测试（`scripts/ci/test-engine.ps1`）。
 
 要单独构建（迭代引擎本身时快得多）：
 
