@@ -216,16 +216,18 @@ TEST_CASE(voice_page_local_provider_replaces_cloud_fields)
 {
     auto &scene = VoicePageScene::Create();
     scene.Snapshot("doubao", "", Json::object());
-    // ASR 与文本润色各有一个「接口地址」。
+    // ASR 与文本润色各有一个「接口地址」和「API Key」。
     REQUIRE(scene.CountLabels(L"接口地址") == 2);
+    REQUIRE(scene.CountLabels(L"API Key") == 2);
     REQUIRE(scene.PlainButtonVisible(L"测试配置"));
     REQUIRE(!scene.LabelVisible(L"本地模型"));
 
     scene.Snapshot("local", "", Json{{"x-asr-zh-en-streaming", Status("absent")}});
     REQUIRE(scene.LabelVisible(L"本地模型"));
     REQUIRE(scene.CountLabels(L"接口地址") == 1);
+    // 云端 ASR 的凭据栏隐藏，只剩文本润色那一份 API Key。
     REQUIRE(!scene.LabelVisible(L"Access Token / API Key"));
-    REQUIRE(!scene.LabelVisible(L"API Key"));
+    REQUIRE(scene.CountLabels(L"API Key") == 1);
     REQUIRE(scene.LabelVisible(L"未下载"));
     REQUIRE(scene.LabelVisible(L"运行库压缩包"));
     // 流式模型不需要 VAD，不给它的下载链接。
