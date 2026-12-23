@@ -1,5 +1,6 @@
 #pragma once
 
+#include "global/globals.h"
 #include "utils/window_utils.h"
 #include "window/candidate_layout_limits.h"
 
@@ -132,6 +133,8 @@ class CandidatePresenter
     size_t expandRequestedCount_ = 0;
     int expandRows_ = 4;
     float expandRowStepDip_ = 30.0f;
+    // 画在屏上的那一页的快照，右键菜单的词取自它。
+    Global::CandidatePageSnapshotPtr paintedPage_;
     // 最近一次画的候选页第一个候选的绝对下标，横排固定宽度回报「这一页放得下几个」时带上。
     int renderedPageStart_ = 0;
     int lastShownCount_ = -1;

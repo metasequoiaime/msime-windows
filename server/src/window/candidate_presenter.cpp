@@ -409,6 +409,7 @@ void CandidatePresenter::ApplySkin()
 std::uint64_t CandidatePresenter::FillItemsFromUi()
 {
     const Global::CandidatePageSnapshotPtr page = Global::LoadCandidatePageSnapshot();
+    paintedPage_ = page;
     drDictDockWord_ = page->dr_dict_dock_word;
     std::vector<msimeui::CandidateList::Item> items;
     items.reserve(page->page_views.size());
@@ -631,10 +632,14 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     impl_->contextMenuPageIndex = pageIndex;
 
     // A mouse callback has no posted-message handoff at all, so it must not walk the worker's live page either.
-    const Global::CandidatePageSnapshotPtr page = Global::LoadCandidatePageSnapshot();
-    // 冻结的是用户右键时看见的那一页：已发布但还没画出来的一页不算。
-    FanyNamedPipe::NoteCandidateUiInteraction(
-        Global::rendered_candidate_page_generation.load(std::memory_order_acquire));
+    // 菜单的词和随动作发回的代次都取屏上那一页：已发布但还没画出来的一页不算。
+    const Global::CandidatePageSnapshotPtr page = paintedPage_;
+    const std::uint64_t paintedGeneration = Global::rendered_candidate_page_generation.load(std::memory_order_acquire);
+    if (!page)
+    {
+        return;
+    }
+    FanyNamedPipe::NoteCandidateUiInteraction(paintedGeneration);
     std::wstring word;
     if (pageIndex < page->page_words.size())
     {
@@ -651,6 +656,7 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     }
     const bool showDelete = codePoints != 1;
     const WPARAM oneBased = static_cast<WPARAM>(pageIndex + 1);
+    const LPARAM painted = static_cast<LPARAM>(paintedGeneration);
 
     auto makeItem = [this](const std::wstring &text, bool hasSubmenu, std::function<void()> onClick) {
         auto item = std::make_shared<msimeui::MenuFlyoutItem>(text, hasSubmenu);
@@ -663,9 +669,9 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     };
 
     auto stack = std::make_shared<msimeui::StackPanel>(0.0f);
-    auto pin = makeItem(L"置顶", false, [this, oneBased]() {
+    auto pin = makeItem(L"置顶", false, [this, oneBased, painted]() {
         CloseContextMenu(true);
-        PostMessageW(hwnd_, WM_PIN_TO_TOP_CANDIDATE, oneBased, 0);
+        PostMessageW(hwnd_, WM_PIN_TO_TOP_CANDIDATE, oneBased, painted);
     });
     pin->SetOnHover([this](bool hovered) {
         if (hovered)
@@ -684,9 +690,9 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     stack->AddChild(impl_->fixPositionItem);
     if (showDelete)
     {
-        auto del = makeItem(L"删除", false, [this, oneBased]() {
+        auto del = makeItem(L"删除", false, [this, oneBased, painted]() {
             CloseContextMenu(true);
-            PostMessageW(hwnd_, WM_DELETE_CANDIDATE, oneBased, 0);
+            PostMessageW(hwnd_, WM_DELETE_CANDIDATE, oneBased, painted);
         });
         del->SetOnHover([this](bool hovered) {
             if (hovered)
@@ -720,17 +726,17 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     for (int position = 1; position <= 5; ++position)
     {
         const std::wstring label = L"第 " + std::to_wstring(position) + L" 位";
-        subStack->AddChild(makeItem(label, false, [this, oneBased, position]() {
+        subStack->AddChild(makeItem(label, false, [this, oneBased, position, painted]() {
             CloseContextMenu(true);
-            PostMessageW(hwnd_, WM_FIX_CANDIDATE_POSITION, oneBased, position);
+            PostMessageW(hwnd_, WM_FIX_CANDIDATE_POSITION, MAKEWPARAM(oneBased, position), painted);
         }));
     }
     auto separator = std::make_shared<msimeui::MenuSeparator>();
     separator->SetColor(D2D1::ColorF(impl_->menuText.r, impl_->menuText.g, impl_->menuText.b, 0.125f));
     subStack->AddChild(separator);
-    subStack->AddChild(makeItem(L"取消固定", false, [this, oneBased]() {
+    subStack->AddChild(makeItem(L"取消固定", false, [this, oneBased, painted]() {
         CloseContextMenu(true);
-        PostMessageW(hwnd_, WM_CLEAR_CANDIDATE_POSITION, oneBased, 0);
+        PostMessageW(hwnd_, WM_CLEAR_CANDIDATE_POSITION, oneBased, painted);
     }));
 
     impl_->contextMenu = std::make_shared<msimeui::Popup>(stack);

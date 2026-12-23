@@ -171,6 +171,8 @@ struct Task
     bool session_phrase_permanent = false;
     std::shared_ptr<IInputSession> phrase_session;
     int candidate_one_based_index = 0;
+    // 右键菜单与删除快捷键：动作发起时画在屏上的那一页的代次，0 表示从没画出过。
+    std::uint64_t candidate_painted_generation = 0;
     // UiCommitCandidateAt：卷轴展开面板里点中的候选的绝对下标与显示文字。
     int candidate_absolute_index = 0;
     std::wstring candidate_expected_text;
@@ -828,10 +830,16 @@ void WorkerThread()
         case TaskType::UiFixCandidatePosition:
         case TaskType::UiClearCandidatePosition: {
             WordItem item;
-            if (!ResolveCandidateItem(task.candidate_one_based_index, item))
+            const auto target =
+                g_inputSession ? UiActionCandidate(task.candidate_painted_generation, task.candidate_one_based_index)
+                               : std::nullopt;
+            if (!target)
             {
+                CAND_DIAG_LOGF(L"candidate ui action dropped slot={} painted_generation={}",
+                               task.candidate_one_based_index, task.candidate_painted_generation);
                 break;
             }
+            item = *target;
             if (metasequoia::local_modes::is_date_time_menu_item(item))
             {
                 break;
@@ -1599,7 +1607,8 @@ void EnqueuePipeSessionInvalidatedTask(uint64_t client_id, uint64_t invalidation
     EnqueueTask(TaskType::ClientSuspended, disconnectData, invalidation_epoch);
 }
 
-void EnqueueCandidateUiAction(CandidateUiAction action, int one_based_index, int fixed_position)
+void EnqueueCandidateUiAction(CandidateUiAction action, int one_based_index, int fixed_position,
+                              std::uint64_t painted_generation)
 {
     if (!pipe_running || one_based_index <= 0 || one_based_index > 10)
     {
@@ -1644,6 +1653,7 @@ void EnqueueCandidateUiAction(CandidateUiAction action, int one_based_index, int
         task.client_id = owner.client_id;
         task.activation_epoch = owner.activation_epoch;
         task.candidate_one_based_index = one_based_index;
+        task.candidate_painted_generation = painted_generation;
         task.fixed_position = fixed_position;
         PushTaskLocked(std::move(task));
     }

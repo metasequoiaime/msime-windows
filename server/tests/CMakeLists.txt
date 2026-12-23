@@ -142,6 +142,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark_keystroke.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_date_time_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_layout_limits.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_choice.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_present.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_v_mode_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_emoji_query.cpp"

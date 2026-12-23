@@ -18,6 +18,7 @@
 #include <vector>
 #include "ipc.h"
 #include "ipc/async_request_origin.h"
+#include "ipc/candidate_choice.h"
 #include "ipc/candidate_pages.h"
 #include "ipc/candidate_selection_policy.h"
 #include "ipc/candidate_text_policy.h"
@@ -229,6 +230,9 @@ std::optional<FanyImeIpc::CandidateChoice> CommitCandidateSlot(int index_in_page
 std::optional<FanyImeIpc::CandidateChoice> CommitCandidateHighlighted();
 std::optional<FanyImeIpc::CandidateChoice> CommitCandidateAt(int index_in_page);
 bool HasCandidatePage();
+// 按键动作依据的页与界面动作的目标词，规则见 ipc/candidate_choice.h。
+FanyImeIpc::ActingPage ActingCandidatePage();
+std::optional<WordItem> UiActionCandidate(std::uint64_t painted_generation, int one_based_index);
 void NoteCandidatePagePainted(std::uint64_t generation, bool visible, int shown_count = -1);
 // 最近发布的那一版候选页的代次；还没有发布过时为 0。
 std::uint64_t PublishedCandidatePageGeneration();

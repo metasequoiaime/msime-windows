@@ -386,6 +386,16 @@ bool HasCandidatePage()
     return Pages().pages.HasPage();
 }
 
+FanyImeIpc::ActingPage ActingCandidatePage()
+{
+    return FanyImeIpc::ActOnSeenPage(Pages().pages, Global::candidate_ui);
+}
+
+std::optional<WordItem> UiActionCandidate(std::uint64_t painted_generation, int one_based_index)
+{
+    return FanyImeIpc::UiActionTarget(Pages().pages, Global::candidate_ui, painted_generation, one_based_index);
+}
+
 void NoteCandidatePagePainted(std::uint64_t generation, bool visible, int shown_count)
 {
     if (Pages().pages.Painted(generation, visible, shown_count))

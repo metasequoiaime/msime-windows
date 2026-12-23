@@ -960,20 +960,20 @@ void HandleTranslationCommitKey(uint64_t client_id, uint64_t activation_epoch, u
         return;
     }
 
-    // 和数字/空格选词一样，先等画面追上已发布的那一页，否则取到的是用户没看见的那条译文。
-    WaitForCandidateRenderSync(Global::Keycode);
     EnsureCandidatePageReady();
+    // 取用户看着的那一页上的译文。
+    const auto acting = ActingCandidatePage();
 
     auto &ui = Global::candidate_ui;
-    const int highlighted_position = (std::max)(0, ui.selected_index_in_page);
+    const int highlighted_position = (std::max)(0, acting.selected);
     const int page_position = forced_index_in_page >= 0 ? forced_index_in_page : highlighted_position;
     const size_t index = static_cast<size_t>(page_position);
-    if (index >= ui.page_glosses.size())
+    if (index >= acting.glosses.size() || index >= acting.words.size())
     {
         SendCurrentDataToClient(client_id, activation_epoch, request_id);
         return;
     }
-    const auto senses = FanyImeIpc::SplitTranslationGloss(wstring_to_string(ui.page_glosses[index]));
+    const auto senses = FanyImeIpc::SplitTranslationGloss(wstring_to_string(acting.glosses[index]));
     if (senses.empty())
     {
         SendCurrentDataToClient(client_id, activation_epoch, request_id);
@@ -1040,14 +1040,13 @@ void HandleDictionaryLookupKey(uint64_t client_id, uint64_t activation_epoch, ui
     std::wstring word;
     if (GetConfiguredDrDictLookupCandidateHotkey() && !Global::candidate_ui.items.empty())
     {
-        // 和译文上屏一样，先等画面追上已发布的那一页，查的才是用户看见的那个高亮候选。
-        WaitForCandidateRenderSync(Global::Keycode);
+        // 查的是用户看着的那一页上高亮的候选。
         EnsureCandidatePageReady();
-        const auto &ui = Global::candidate_ui;
-        const size_t index = static_cast<size_t>((std::max)(0, ui.selected_index_in_page));
-        if (index < ui.page_words.size())
+        const auto acting = ActingCandidatePage();
+        const size_t index = static_cast<size_t>((std::max)(0, acting.selected));
+        if (index < acting.words.size())
         {
-            word = ui.page_words[index];
+            word = acting.words[index];
         }
     }
     if (!PostDictionaryLookup(std::move(word)))
@@ -1673,26 +1672,25 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             punctuation = Global::Wch;
         if (g_route_japanese_candidate_key && punctuation && !JapaneseKeyTurnsPage(Global::Keycode))
         {
+            const auto acting = ActingCandidatePage();
             auto &ui = Global::candidate_ui;
             // Like Chinese punctuation, commit the highlighted candidate, not the first one.
-            const int highlighted =
-                ui.selected_index_in_page >= 0 && static_cast<size_t>(ui.selected_index_in_page) < ui.page_words.size()
-                    ? ui.selected_index_in_page
-                    : 0;
-            const auto candidate = FanyImeIpc::HighlightedCandidateText(ui.page_words, highlighted);
+            const int highlighted = acting.selected >= 0 && static_cast<size_t>(acting.selected) < acting.words.size()
+                                        ? acting.selected
+                                        : 0;
+            const auto candidate = FanyImeIpc::HighlightedCandidateText(acting.words, highlighted);
             Global::MsgTypeToTsf = Global::DataFromServerMsgType::OutofRange;
             if (g_inputSession)
             {
                 // Preserve unfinished keys when a separator or incomplete spelling has no candidate.
                 const auto &raw = g_inputSession->get_pinyin_sequence_with_cases();
                 std::wstring body = ready ? candidate : std::wstring{};
-                WordItem selected;
+                const WordItem *selected = acting.Item(highlighted);
                 if (body.empty())
                     body = JapaneseScriptText(raw, VK_F6);
-                else if (ResolveCandidateItem(highlighted + 1, selected) && !selected.pinyin.empty() &&
-                         selected.pinyin.size() < raw.size() &&
-                         raw.compare(0, selected.pinyin.size(), selected.pinyin) == 0)
-                    body += JapaneseScriptText(std::string_view(raw).substr(selected.pinyin.size()), VK_F6);
+                else if (selected && !selected->pinyin.empty() && selected->pinyin.size() < raw.size() &&
+                         raw.compare(0, selected->pinyin.size(), selected->pinyin) == 0)
+                    body += JapaneseScriptText(std::string_view(raw).substr(selected->pinyin.size()), VK_F6);
                 Global::MsgTypeToTsf = Global::DataFromServerMsgType::CommitExactText;
                 ui.selected_text = body + punctuation;
             }
@@ -1858,17 +1856,14 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         }
         if (action == FanyImeZhuyin::KeyAction::SelectByNumber && was_list_open)
         {
-            const int page_size =
-                Global::candidate_ui.page_size > 0 ? Global::candidate_ui.page_size : GetConfiguredCandidatePageSize();
-            int slot = Global::candidate_ui.selected_index_in_page;
+            const auto acting = ActingCandidatePage();
+            int slot = acting.selected;
             if (raw_keycode >= '1' && raw_keycode <= '9')
                 slot = static_cast<int>(raw_keycode - '1');
             else if (raw_keycode >= VK_NUMPAD1 && raw_keycode <= VK_NUMPAD9)
                 slot = static_cast<int>(raw_keycode - VK_NUMPAD1);
-            const std::size_t abs_index = static_cast<std::size_t>((std::max)(Global::candidate_ui.page_index, 0)) *
-                                              static_cast<std::size_t>((std::max)(page_size, 1)) +
-                                          static_cast<std::size_t>((std::max)(slot, 0));
-            g_inputSession->select_zhuyin_candidate(abs_index);
+            if (const auto absolute = FanyImeIpc::ZhuyinSelectionIndex(acting, slot))
+                g_inputSession->select_zhuyin_candidate(*absolute);
             const bool now_list_open = g_inputSession->zhuyin_list_open();
             GlobalIme::composition.segmented_pinyin = g_inputSession->get_pinyin_segmentation_with_cases();
             GlobalIme::composition.raw_input_with_cases = g_inputSession->get_pinyin_sequence_with_cases();
@@ -2147,16 +2142,14 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             ScopedKeyStage ensure_punct{client_id, activation_epoch, request_id, L"handle-candidates"};
             const bool page_ready = EnsureCandidatePageForComposition(client_id, activation_epoch);
             ensure_punct.Stop();
+            // 标点带出的是用户看着的那一页上的高亮候选。
+            const auto acting = ActingCandidatePage();
             auto &ui = Global::candidate_ui;
-            if (!ui.page_words.empty())
-            {
-                // A stale highlight must not turn a usable page into a rejected
-                // commit that repeats as a no-op on every punctuation press.
-                ui.selected_index_in_page =
-                    std::clamp(ui.selected_index_in_page, 0, static_cast<int>(ui.page_words.size()) - 1);
-            }
-            const std::wstring highlighted =
-                FanyImeIpc::HighlightedCandidateText(ui.page_words, ui.selected_index_in_page);
+            // A stale highlight must not turn a usable page into a rejected
+            // commit that repeats as a no-op on every punctuation press.
+            const int selected =
+                acting.words.empty() ? 0 : std::clamp(acting.selected, 0, static_cast<int>(acting.words.size()) - 1);
+            const std::wstring highlighted = FanyImeIpc::HighlightedCandidateText(acting.words, selected);
             if (FanyImeIpc::ShouldRejectPunctuationCommit(has_active_composition, page_ready, highlighted.empty()))
             {
                 // TSF would replace the preedit with the punctuation if we sent
@@ -2166,7 +2159,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                 // and a missing reply is read as a transport failure.
                 CAND_DIAG_LOGF(L"punctuation-page-missing keycode=0x{:X} input_units={} page_units={}", Global::Keycode,
                                g_inputSession ? g_inputSession->get_pinyin_sequence_with_cases().size() : 0,
-                               ui.page_words.size());
+                               acting.words.size());
                 ui.selected_text = L"OutofRange";
                 Global::MsgTypeToTsf = Global::DataFromServerMsgType::OutofRange;
                 SendCurrentDataToClient(client_id, activation_epoch, request_id);
@@ -2175,7 +2168,11 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             ui.selected_text = highlighted;
 
             WordItem highlighted_item;
-            const bool highlighted_resolved = ResolveCandidateItem(ui.selected_index_in_page + 1, highlighted_item);
+            const bool highlighted_resolved = acting.Item(selected) != nullptr;
+            if (highlighted_resolved)
+            {
+                highlighted_item = *acting.Item(selected);
+            }
             // 首词命中率：标点收尾带上屏候选时也是一次中文候选提交（用户决策 1：只有
             // 「纯标点收尾不带候选」才排除）。真正上屏的那条候选要么是高亮项，要么（高亮
             // 停在「📅日期」入口上时）是本页第一条；is_first 按实际提交的那条算。
@@ -2189,17 +2186,18 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             if (highlighted_resolved && metasequoia::local_modes::is_date_time_menu_item(highlighted_item))
             {
                 // 「📅日期」入口不是要上屏的字：高亮停在它上面时，标点带出本页首个候选。
-                ui.selected_text = FanyImeIpc::HighlightedCandidateText(ui.page_words, 0);
+                ui.selected_text = FanyImeIpc::HighlightedCandidateText(acting.words, 0);
                 // 计数门要看真正上屏的那条（本页第一条），不是高亮的日期入口（DateTime 会被排除）。
-                if (ResolveCandidateItem(1, committed_item))
+                if (const WordItem *first = acting.Item(0))
                 {
+                    committed_item = *first;
                     committed_index_in_page = 0;
                     committed_verbatim = committed_item.source == CandidateSource::QuickPhrase;
                 }
             }
             else if (highlighted_resolved)
             {
-                committed_index_in_page = ui.selected_index_in_page;
+                committed_index_in_page = selected;
                 committed_item = highlighted_item;
                 committed_verbatim = highlighted_item.source == CandidateSource::QuickPhrase;
                 if (word_character_direction != 0)
@@ -2228,10 +2226,10 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                 const auto &creating_word = GlobalIme::composition.creating_word;
                 const bool prior_segments_first = !creating_word.active || creating_word.all_segments_first;
                 const bool original_row_first =
-                    !ui.items.empty() && FanyImeIpc::IsOriginalInputCandidate(ui.items.front());
-                MsimeStats::RecordCandidateSelection(prior_segments_first &&
-                                                     FanyImeIpc::IsFirstPageFirstBehindOriginalRow(
-                                                         original_row_first, ui.page_index, committed_index_in_page));
+                    !acting.items->empty() && FanyImeIpc::IsOriginalInputCandidate(acting.items->front());
+                MsimeStats::RecordCandidateSelection(
+                    prior_segments_first && FanyImeIpc::IsFirstPageFirstBehindOriginalRow(
+                                                original_row_first, acting.page_index, committed_index_in_page));
             }
             SendCurrentDataToClient(client_id, activation_epoch, request_id);
         }

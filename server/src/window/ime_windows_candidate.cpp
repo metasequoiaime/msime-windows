@@ -1012,7 +1012,8 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
 #ifdef FANY_DEBUG
         (void)0;
 #endif
-        FanyNamedPipe::EnqueueCandidateUiAction(FanyNamedPipe::CandidateUiAction::Pin, one_based);
+        FanyNamedPipe::EnqueueCandidateUiAction(FanyNamedPipe::CandidateUiAction::Pin, one_based, 0,
+                                                static_cast<std::uint64_t>(lParam));
 
         break;
     }
@@ -1022,17 +1023,19 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
 #ifdef FANY_DEBUG
         (void)0;
 #endif
-        FanyNamedPipe::EnqueueCandidateUiAction(FanyNamedPipe::CandidateUiAction::Delete, one_based);
+        FanyNamedPipe::EnqueueCandidateUiAction(FanyNamedPipe::CandidateUiAction::Delete, one_based, 0,
+                                                static_cast<std::uint64_t>(lParam));
 
         break;
     }
     case WM_FIX_CANDIDATE_POSITION:
-        FanyNamedPipe::EnqueueCandidateUiAction(FanyNamedPipe::CandidateUiAction::FixPosition, static_cast<int>(wParam),
-                                                static_cast<int>(lParam));
+        FanyNamedPipe::EnqueueCandidateUiAction(FanyNamedPipe::CandidateUiAction::FixPosition,
+                                                static_cast<int>(LOWORD(wParam)), static_cast<int>(HIWORD(wParam)),
+                                                static_cast<std::uint64_t>(lParam));
         break;
     case WM_CLEAR_CANDIDATE_POSITION:
         FanyNamedPipe::EnqueueCandidateUiAction(FanyNamedPipe::CandidateUiAction::ClearPosition,
-                                                static_cast<int>(wParam));
+                                                static_cast<int>(wParam), 0, static_cast<std::uint64_t>(lParam));
         break;
 
     case WM_PAGE_CANDIDATE:
