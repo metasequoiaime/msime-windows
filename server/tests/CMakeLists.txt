@@ -413,6 +413,7 @@ set(SETTINGS_UI_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_dictionary_panel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_search_field.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_color_picker.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_date_time_format.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_api_credential_optional_token.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_ai_custom_token.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_scene_overflow.cpp"

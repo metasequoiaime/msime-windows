@@ -677,6 +677,8 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/native/native_page_model_combo.cpp"
     "./src/settings/native/native_page_model_combo.h"
     "./src/settings/native/native_page_shortcut.cpp"
+    "./src/settings/native/native_page_date_time_format.cpp"
+    "./src/settings/native/native_page_date_time_format.h"
     "./src/settings/native/native_page_dictionary.cpp"
     "./src/settings/native/native_page_dictionary_panel.cpp"
     "./src/settings/native/native_page_dictionary_panel.h"

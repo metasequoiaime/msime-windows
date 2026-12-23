@@ -48,6 +48,7 @@ set(METASEQUOIA_IME_ENGINE_SOURCES
     japanese/japanese_matrix_search.cpp
     japanese/japanese_sentence_decoder.cpp
     japanese/romaji_converter.cpp
+    local_modes/date_time_format.cpp
     local_modes/date_time_query.cpp
     local_modes/emoji_query.cpp
     local_modes/jianpin_query.cpp

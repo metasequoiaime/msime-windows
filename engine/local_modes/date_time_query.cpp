@@ -2,6 +2,7 @@
 
 #include "../contracts/date_time_input.h"
 #include "../shuangpin/shuangpin_query.h"
+#include "date_time_format.h"
 
 #include <algorithm>
 #include <array>
@@ -52,39 +53,6 @@ std::string format(const char *pattern, unsigned first, unsigned second = 0, uns
     char buffer[96] = {};
     std::snprintf(buffer, sizeof(buffer), pattern, first, second, third);
     return buffer;
-}
-
-std::string chinese_digits(unsigned value)
-{
-    static constexpr const char *kDigits[] = {"〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"};
-    std::string result;
-    for (const char digit : std::to_string(value))
-    {
-        result += kDigits[digit - '0'];
-    }
-    return result;
-}
-
-std::string chinese_number(unsigned value)
-{
-    static constexpr const char *kDigits[] = {"", "一", "二", "三", "四", "五", "六", "七", "八", "九"};
-    if (value < 10)
-    {
-        return kDigits[value];
-    }
-    if (value == 10)
-    {
-        return "十";
-    }
-    if (value < 20)
-    {
-        return std::string("十") + kDigits[value - 10];
-    }
-    if (value % 10 == 0)
-    {
-        return std::string(kDigits[value / 10]) + "十";
-    }
-    return std::string(kDigits[value / 10]) + "十" + kDigits[value % 10];
 }
 
 std::string financial_digits(unsigned value, unsigned minimum_digits = 1)

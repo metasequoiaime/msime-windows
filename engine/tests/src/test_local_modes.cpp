@@ -1,3 +1,4 @@
+#include "../../local_modes/date_time_format.h"
 #include "../../local_modes/date_time_query.h"
 #include "../../local_modes/emoji_query.h"
 #include "../../local_modes/kaomoji_query.h"
@@ -79,10 +80,68 @@ void require_words(const std::vector<WordItem> &actual, const std::array<const c
                 message);
     }
 }
+void test_date_time_format()
+{
+    using metasequoia::local_modes::check_date_time_format;
+    using metasequoia::local_modes::DateTimeFormatError;
+    using metasequoia::local_modes::render_date_time_format;
+    const LocalDateTime afternoon{2026, 1, 2, 5, 13, 5, 9};
+    const LocalDateTime midnight{2026, 12, 31, 4, 0, 0, 0};
+    const auto renders = [](const std::string &pattern, const LocalDateTime &at, const std::string &expected) {
+        const std::string actual = render_date_time_format(pattern, at);
+        if (actual != expected)
+            throw std::runtime_error("Format " + pattern + " rendered " + actual + " instead of " + expected);
+    };
+    renders("YYYY|YY|MM|M|DD|D", afternoon, "2026|26|01|1|02|2");
+    renders("HH|H|hh|h|mm|m|ss|s", afternoon, "13|13|01|1|05|5|09|9");
+    renders("YYYy|Mm|Dd|Hh|hH|mM|sS|Dw|Ap", afternoon, "二〇二六|一|二|十三|一|五|九|五|下午");
+    renders("Mm|Dd|Hh|hH|mM|sS|Dw|Ap", midnight, "十二|三十一|〇|十二|〇|〇|四|上午");
+    renders("hh h H HH Ap", midnight, "12 12 0 00 上午");
+    renders("MMm MMM Dw DwD", afternoon, "015 011 五 五2");
+    renders("Y y d S a A-/.年:D", afternoon, "Y y d S a A-/.年:2");
+    renders("YYY", afternoon, "26Y");
+    renders("'D'D ''s 'a''b'H", afternoon, "D2 '9 a'b13");
+
+    const auto rejects = [](const std::string &pattern, DateTimeFormatError expected) {
+        if (check_date_time_format(pattern) != expected || !render_date_time_format(pattern, sample_time()).empty())
+            throw std::runtime_error("Format was not rejected as expected: " + pattern);
+    };
+    rejects("", DateTimeFormatError::Empty);
+    rejects("YYYY'年", DateTimeFormatError::UnbalancedQuote);
+    rejects("D'", DateTimeFormatError::UnbalancedQuote);
+    rejects("年月日 abc", DateTimeFormatError::NoToken);
+    rejects("'HH:mm'", DateTimeFormatError::NoToken);
+    rejects("''", DateTimeFormatError::NoToken);
+    std::string longest = "D";
+    for (int count = 0; count < 63; ++count)
+        longest += "年";
+    require(check_date_time_format(longest) == DateTimeFormatError::None, "A 64-character format was rejected.");
+    rejects(longest + "年", DateTimeFormatError::TooLong);
+
+    for (const auto &[keyword, category, first, extra] :
+         {std::array<const char *, 4>{"rq", "date", "YYYY年M月D日", "YYYY/M/D"},
+          std::array<const char *, 4>{"sj", "time", "HH:mm", "HH:mm:ss"}})
+    {
+        const auto presets = metasequoia::local_modes::date_time_format_presets(category);
+        require(!presets.empty() && presets.front() == first &&
+                    std::find(presets.begin(), presets.end(), extra) != presets.end(),
+                "Date/time presets lost the factory format or the secondary one.");
+        const auto listed = metasequoia::local_modes::query_date_time(keyword, &afternoon);
+        for (const auto &preset : presets)
+        {
+            const std::string text = render_date_time_format(preset, afternoon);
+            require(preset == "YYYY/M/D" || std::any_of(listed.begin(), listed.end(),
+                                                        [&](const WordItem &item) { return item.word == text; }),
+                    "A date/time preset renders text that T mode does not offer.");
+        }
+    }
+    require(metasequoia::local_modes::date_time_format_presets("week").empty(), "Week has no format presets.");
+}
 } // namespace
 
 int run_test()
 {
+    test_date_time_format();
     const LocalDateTime now = sample_time();
     // 周数（date:iso_week）排在日期组末尾，rq 的候选从 17 条变成 18 条，这是有意的。
     const std::array<const char *, 18> expected_dates = {

@@ -30,6 +30,7 @@ struct Request
     // 日期时间唤醒词（rq / riqi / sj ...），空串表示这次不查。双拼要先换算成全拼才认得出
     // shijian 这类整拼，换算依赖会话，所以在任务线程上算好再交过来。
     std::string date_time_keyword;
+    std::string date_time_format;
 };
 
 struct Result

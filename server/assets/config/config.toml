@@ -717,6 +717,10 @@ quick_phrase_frequency = true # 快捷短语参与调频：常越过它选别的
 mixed_candidates = true
 date_time_candidates = false # 全拼/双拼下输入 rq / riqi / date、sj / shijian / time、xq / xingqi / week / day 时，把当前日期、时间、星期混进候选；输入 rqsj / sjrq / riqishijian / shijianriqi / datetime 时，混进日期加时间
 date_time_menu = true # 日期时间混入候选时，在第三位放一个「📅日期」入口，选中后候选框换成全部日期格式（与 Shift+T 模式相同）
+# 日期时间混入候选时，第 2 位固定用哪种写法；留空是跟随使用习惯（Shift+T 模式里学到的顺序）。记号区分大小写：
+# YYYY YY MM M DD D HH H hh h mm m ss s，中文数字 YYYy Mm Dd Hh hH mM sS，星期 Dw，上午下午 Ap；单引号里原样输出
+date_time_date_format = "" # rq / riqi / date，例如 "YYYY/M/D"
+date_time_time_format = "" # sj / shijian / time，例如 "HH:mm:ss"
 radical_mode = true # Shift+U 进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
 date_time_mode = true # Shift+T 进入日期与时间快捷输入模式（全拼/双拼/五笔）
 emoji_mode = true # Shift+E 进入 Emoji 快捷输入模式（支持全拼/简拼/双拼/英文）
