@@ -201,7 +201,8 @@ TEST_CASE(CustomShuangpinShoudaoWithoutOverridesReportsTheCollisions)
     ShuangpinProfile profile;
     const auto errors = BuildCustomShuangpinProfile(
         LayoutOf(GetShoudaoShuangpinProfile(), ShuangpinZeroInitialRule::FullPinyin), profile);
-    REQUIRE(AnyErrorContains(errors, "音节 she 按 ee 输入时会被读成 e"));
+    REQUIRE(AnyErrorContains(errors, "音节 she 按 ee 输入时会被读成 e（零声母）"));
+    REQUIRE(AnyErrorContains(errors, "[zero_initials]"));
     REQUIRE(AnyErrorContains(errors, "音节 sheng 按 ef 输入时会被读成 eng"));
     REQUIRE(profile.finals.empty());
 }
