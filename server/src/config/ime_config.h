@@ -322,8 +322,8 @@ bool GetConfiguredFirstCandidateBackground();
 bool SetConfiguredFirstCandidateBackground(bool enabled);
 // Installed font family names for settings dropdowns (cached after first call).
 const std::vector<std::string> &GetSystemFontFamilies();
-// Resolve a GDI/legacy face name (for example "Family W03") to the
-// typographic family name Chromium expects in CSS. Returns the input on failure.
+// 返回 DirectWrite 系统字体集合能按名找到的族名：集合里已有的名字原样返回，
+// 旧配置里的 GDI 字面名（例如 "Family W03"）换成对应的族名。解析失败时返回原值。
 std::string ResolveSystemFontFamilyForCss(const std::string &font);
 SchemeType GetConfiguredInputScheme();
 // The Chinese scheme is preserved while Japanese mode is active.

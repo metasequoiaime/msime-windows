@@ -1,4 +1,4 @@
-// 系统字体：用 DirectWrite 枚举字体族（GDI 兜底），并把配置里的字体名解析成 CSS 能匹配的族名。
+// 系统字体：用 DirectWrite 枚举字体族（GDI 兜底），并把配置里的字体名解析成 DirectWrite 系统集合能找到的族名。
 #include "config/ime_config.h"
 #include <Windows.h>
 #include <dwrite.h>
@@ -63,6 +63,15 @@ std::wstring GetPreferredLocalizedFontName(IDWriteLocalizedStrings *names)
     value.resize(length);
     return value;
 }
+
+bool HasSystemFontFamily(IDWriteFactory *factory, const std::wstring &name)
+{
+    ComPtr<IDWriteFontCollection> collection;
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    return SUCCEEDED(factory->GetSystemFontCollection(&collection)) && collection &&
+           SUCCEEDED(collection->FindFamilyName(name.c_str(), &index, &exists)) && exists;
+}
 } // namespace
 
 std::string ResolveSystemFontFamilyForCss(const std::string &font)
@@ -88,6 +97,10 @@ std::string ResolveSystemFontFamilyForCss(const std::string &font)
     if (!factory)
         return remember(font);
 
+    const std::wstring requested = string_to_wstring(font);
+    if (HasSystemFontFamily(factory.Get(), requested))
+        return remember(font);
+
     ComPtr<IDWriteGdiInterop> gdi_interop;
     if (FAILED(factory->GetGdiInterop(&gdi_interop)) || !gdi_interop)
         return remember(font);
@@ -95,7 +108,6 @@ std::string ResolveSystemFontFamilyForCss(const std::string &font)
     LOGFONTW logfont{};
     logfont.lfCharSet = DEFAULT_CHARSET;
     logfont.lfWeight = FW_NORMAL;
-    const std::wstring requested = string_to_wstring(font);
     if (requested.size() >= LF_FACESIZE)
         return remember(font);
     wcscpy_s(logfont.lfFaceName, requested.c_str());
@@ -111,7 +123,7 @@ std::string ResolveSystemFontFamilyForCss(const std::string &font)
         has_typographic_names)
     {
         const std::wstring name = GetPreferredLocalizedFontName(typographic_names.Get());
-        if (!name.empty())
+        if (!name.empty() && HasSystemFontFamily(factory.Get(), name))
             return remember(wstring_to_string(name));
     }
 
