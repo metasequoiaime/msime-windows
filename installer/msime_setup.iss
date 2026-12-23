@@ -1618,6 +1618,44 @@ begin
   end;
 end;
 
+{ 升级安装只在 [Files] 之前删旧版本目录；删不掉的目录说明里面的 TSF DLL 正被某个在升级前
+  就已经启动的宿主进程（QQ、浏览器等）加载。那个进程直到重启都会继续使用旧版输入法行为，
+  完成页会提醒用户重启它。这里只判断旧版本目录是否还在。}
+function LegacyVersionDirStillPresentIn(const RootPath: String): Boolean;
+var
+  FindRec: TFindRec;
+begin
+  Result := False;
+  if FindFirst(AddBackslash(RootPath) + 'msime_v*', FindRec) then
+  begin
+    try
+      repeat
+        if
+          ((FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and
+          (FindRec.Name <> '.') and
+          (FindRec.Name <> '..') and
+          (CompareText(FindRec.Name, VersionDirName) <> 0)
+        then
+        begin
+          Result := True;
+          Break;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+function LegacyTsfVersionDirsRemain: Boolean;
+begin
+  Result :=
+    LegacyVersionDirStillPresentIn(TsfRoot64) or
+    LegacyVersionDirStillPresentIn(TsfRoot32) or
+    LegacyVersionDirStillPresentIn(ExpandConstant('{commonpf64}\metasequoiaime')) or
+    LegacyVersionDirStillPresentIn(ExpandConstant('{commonpf32}\metasequoiaime'));
+end;
+
 { 用户改了数据目录：把上一处的用户数据搬过来。只搬真正属于用户、装不回来的东西——
   词库主体、界面资源和辅助码都会由本次安装重新写入新目录。
   用 robocopy 而不是 RenameFile：跨盘移动目录时 MoveFile 会直接失败。}
@@ -1953,6 +1991,28 @@ begin
       IntToStr(ErrorCode))
   else
     Log('keyboard list registration exit code: ' + IntToStr(ErrorCode));
+end;
+
+{ 旧版本目录删不掉，说明有升级前已启动的宿主进程仍加载着旧版 TSF DLL。这些进程不会重新
+  加载新目录里的 DLL，只会一直用旧行为到重启；完成页明确告诉用户需要重启已打开的应用。}
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Notice: String;
+begin
+  if (CurPageID = wpFinished) and LegacyTsfVersionDirsRemain then
+  begin
+    Notice :=
+      '检测到部分应用仍在使用升级前加载的输入法组件。' + #13#10 +
+      '请退出并重新打开这些应用（例如 QQ、浏览器），或注销 / 重启电脑，' +
+      '否则新版本的输入法功能在这些应用中不会生效。';
+    Log('Old TSF version directory remains; running applications keep the old DLL until restarted.');
+    if not WizardSilent then
+    begin
+      WizardForm.FinishedLabel.Caption :=
+        WizardForm.FinishedLabel.Caption + #13#10#13#10 + Notice;
+      WizardForm.FinishedLabel.AdjustHeight;
+    end;
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);begin
