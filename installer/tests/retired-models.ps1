@@ -127,3 +127,6 @@ end;
 } finally {
     if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 }
+
+# 同属升级场景的探针：升级前已启动的宿主进程仍加载旧版 TSF DLL 时，安装完成页会提示重启这些应用。
+& (Join-Path $PSScriptRoot 'legacy-tsf-notice.ps1')
