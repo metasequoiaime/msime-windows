@@ -1685,8 +1685,7 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             }
             else
             {
-                const WCHAR *punctuation = _pCompositionProcessorEngine->GetPunctuation(wch);
-                punctuationCommitText = punctuation ? punctuation : L"";
+                punctuationCommitText = _pCompositionProcessorEngine->ResolvePunctuation(wch, 0);
             }
             _PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, requestId, std::move(punctuationCommitText), 0,
                                  0, deferredReplayToken);

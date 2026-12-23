@@ -16,6 +16,7 @@
 #include <fmt/xchar.h>
 #include "Ipc.h"
 #include "FanyUtils.h"
+#include "PunctuationLockPolicy.h"
 #include "FanyLog.h"
 #include "EditSession.h"
 #include "TfTextLayoutSink.h"
@@ -290,6 +291,11 @@ WCHAR CCompositionProcessorEngine::GetSmartPunctuationAscii(WCHAR chinese)
 
 std::wstring CCompositionProcessorEngine::ResolvePunctuation(WCHAR wch, WCHAR precedingChar)
 {
+    if (Global::LockKeepsAsciiPunctuation() && IsPunctuation(wch))
+    {
+        return std::wstring(1, wch);
+    }
+
     // Direct ASCII output is opt-in (smart_punctuation_direct_digit and
     // smart_punctuation_direct_letter, both default off): the default path
     // leaves ',' '.' ':' to the reversible space conversion.
@@ -488,6 +494,7 @@ BOOL CCompositionProcessorEngine::GetIMEMode(_In_ ITfThreadMgr *pThreadMgr, TfCl
 void CCompositionProcessorEngine::SetPunctuationMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL bOpen)
 {
     FanyUtils::RefreshPunctuationLockFromConfig();
+    _punctuationHeldByLock = Global::IsPunctuationLocked();
     bOpen = Global::ResolvePunctuationOpen(bOpen);
 
     BOOL isOpen = FALSE;
@@ -504,6 +511,14 @@ void CCompositionProcessorEngine::SetPunctuationMode(_In_ ITfThreadMgr *pThreadM
             // different character for it.
             _pTextService->_ClearPairedPunctuationStack();
         }
+    }
+}
+
+void CCompositionProcessorEngine::ApplyPunctuationLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
+{
+    if (ShouldResyncPunctuationForLock(Global::IsPunctuationLocked(), _punctuationHeldByLock))
+    {
+        SyncPunctuationWithImeMode(pThreadMgr, tfClientId, GetIMEMode(pThreadMgr, tfClientId));
     }
 }
 
@@ -698,6 +713,13 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
         if (ownerWindow && IsWindow(ownerWindow))
         {
             PostMessage(ownerWindow, WM_UpdatePuncMode, (WPARAM)(isPunctuation ? 1 : 0), 0);
+            // The language bar button writes the compartment directly. Undone by message because a
+            // compartment cannot be rewritten from inside its own change notification.
+            if (ShouldRestoreLockedPunctuation(Global::IsPunctuationLocked(),
+                                               Global::ResolvePunctuationOpen(FALSE) != FALSE, isPunctuation != FALSE))
+            {
+                PostMessage(ownerWindow, WM_ApplyPunctuationLock, 0, 0);
+            }
         }
         fakeThis->PrivateCompartmentsUpdated(pThreadMgr);
     }
@@ -731,6 +753,7 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
             fakeThis->ReleaseConfiguredImeModeDefense();
         }
         FanyUtils::RefreshPunctuationLockFromConfig();
+        fakeThis->_punctuationHeldByLock = Global::IsPunctuationLocked();
         BOOL isPunctuation = FALSE;
         CCompartment CompartmentPunctuation(pThreadMgr, fakeThis->_tfClientId,
                                             Global::MetasequoiaIMEGuidCompartmentPunctuation);

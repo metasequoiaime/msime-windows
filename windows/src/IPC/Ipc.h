@@ -374,6 +374,13 @@ inline std::atomic_bool ChineseAsciiSpacingEnabled{false};
 // Shift / Ctrl 照旧。规则见 engine/contracts/candidate_select_keys.h。
 inline std::atomic<unsigned> CandidateSelectKeys{0};
 inline std::atomic_bool JapaneseInputModeEnabled{false};
+
+// The compartment only decides whether an idle key is claimed; a key that commits a candidate is
+// converted regardless, so the English lock has to be applied to the text as well.
+inline bool LockKeepsAsciiPunctuation()
+{
+    return PunctuationLockMode.load(std::memory_order_relaxed) == PunctuationLock::AlwaysEnglish;
+}
 inline std::atomic_bool ZhuyinSchemeEnabled{false};
 inline std::atomic_bool ZhuyinCandidateListOpen{false};
 // Destination policy for language-switch hotkeys, received from the Server

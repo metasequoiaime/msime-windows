@@ -1243,9 +1243,9 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
     }
     case WM_ApplyPunctuationLock: {
         CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
-        if (engine && Global::IsPunctuationLocked())
+        if (engine)
         {
-            engine->SetPunctuationMode(pIME->_GetThreadMgr(), pIME->_GetClientId(), TRUE);
+            engine->ApplyPunctuationLock(pIME->_GetThreadMgr(), pIME->_GetClientId());
         }
         SendCurrentImeStatusSnapshot(pIME);
         break;

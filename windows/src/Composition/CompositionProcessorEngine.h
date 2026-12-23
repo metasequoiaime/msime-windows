@@ -143,6 +143,7 @@ class CCompositionProcessorEngine
     {
         return _englishCandidatesPunctuationApplied;
     }
+    void ApplyPunctuationLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     BOOL GetPunctuationMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void SetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL bOpen);
     BOOL GetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
@@ -339,6 +340,8 @@ class CCompositionProcessorEngine
     bool _capsLockPunctuationApplied = false;
     // The English-candidates state punctuation was last synced for. Starts off, like the mode itself.
     bool _englishCandidatesPunctuationApplied = false;
+    // The compartment may still hold a locked value that "follow" has to replace.
+    bool _punctuationHeldByLock = false;
     BOOL _suppressKeyboardCloseCommit;
     // After Activate applies input.default_ime_mode, Chromium (and Electron)
     // often rewrites TF_CONVERSIONMODE_* (NATIVE / SYMBOL / FULLSHAPE) while

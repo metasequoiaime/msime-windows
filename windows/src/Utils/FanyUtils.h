@@ -1,5 +1,6 @@
 #pragma once
 #include <Windows.h>
+#include <optional>
 #include <string>
 #include "../../../engine/contracts/input_state_shortcuts.h"
 
@@ -19,7 +20,8 @@ BOOL ReadConfiguredDefaultImeModeChinese();
 BOOL ReadConfiguredJapaneseInputMode();
 // Read input.punctuation_lock from shared config.toml.
 // 0 = follow IME, 1 = always Chinese punctuation, 2 = always English punctuation.
-int ReadConfiguredPunctuationLock();
+// Empty when the file cannot be read, which says nothing about the setting.
+std::optional<int> ReadConfiguredPunctuationLock();
 // Refresh the in-process lock cache from config.toml.
 void RefreshPunctuationLockFromConfig();
 

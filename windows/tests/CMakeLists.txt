@@ -15,6 +15,22 @@ target_include_directories(test_vim_mode PRIVATE ../src)
 target_compile_features(test_vim_mode PRIVATE cxx_std_17)
 add_test(NAME vim_mode COMMAND test_vim_mode)
 
+# The real config reader, so the unreadable-file cases are the ones a host process meets.
+find_package(fmt CONFIG QUIET)
+if(WIN32 AND fmt_FOUND)
+    add_executable(test_punctuation_lock punctuation_lock.cpp ../src/Utils/FanyUtils.cpp ../src/Key/VimMode.cpp)
+    target_include_directories(test_punctuation_lock PRIVATE
+        ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
+    if(DEFINED VCPKG_TARGET_TRIPLET)
+        target_include_directories(test_punctuation_lock PRIVATE
+            "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    endif()
+    target_compile_definitions(test_punctuation_lock PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_punctuation_lock PRIVATE cxx_std_17)
+    target_link_libraries(test_punctuation_lock PRIVATE fmt::fmt-header-only advapi32 user32)
+    add_test(NAME punctuation_lock COMMAND test_punctuation_lock)
+endif()
+
 add_executable(test_client_fallback client_fallback.cpp)
 target_include_directories(test_client_fallback PRIVATE ../src)
 target_compile_features(test_client_fallback PRIVATE cxx_std_17)
