@@ -147,13 +147,21 @@ void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pC
         }
 
         // Read the committed text before any COM call below can change or end
-        // the composition. A cancelled or discarded composition commits nothing
-        // and is skipped explicitly: hosts such as Chromium can keep the
+        // the composition. Only an explicit commit counts. A cancel commits
+        // nothing, and a discard (selection leaving the range, deactivation)
+        // is not a user commit even when the text stays in the document. Both
+        // are skipped explicitly: hosts such as Chromium can keep the
         // surrounding draft inside the composition range, so sampling it there
         // would count existing document text as fresh input. The strict path
         // counts only once the host has accepted the end: a refused end is
         // cancelled by the failure reset and never reaches the document.
         const bool captureStats = MsimeStats::ShouldCaptureCompositionStats(!discardPreview && countStatistics);
+        if (!captureStats)
+        {
+            // Claim the first-observer slot, so a re-entrant
+            // OnCompositionTerminated for this composition cannot sample it.
+            _compositionStatsCaptured.store(true, std::memory_order_release);
+        }
         MsimeStats::CharClassCounts deferredStats;
         const bool statsDeferred =
             captureStats && _CaptureCompositionStats(ec, terminatingComposition, result ? &deferredStats : nullptr);

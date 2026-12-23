@@ -281,8 +281,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _SetComposition(_In_ ITfComposition *pComposition);
     // A result output requests strict cycle handling: retain a refused composition
     // for the existing failure reset instead of relinquishing its ownership.
-    // countStatistics is false on cancel/discard exits: those commit nothing,
-    // and the composition range may still cover host text outside the preedit.
+    // countStatistics is false on the cancel exit, which commits nothing; a
+    // discardPreview exit is never counted either. In both cases the composition
+    // range may still cover host text outside the preedit.
     void _TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL discardPreview = FALSE,
                                _Out_opt_ HRESULT *endResult = nullptr, bool countStatistics = true);
     void _SaveCompositionContext(_In_ ITfContext *pContext);
