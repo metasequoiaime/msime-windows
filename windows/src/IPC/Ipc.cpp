@@ -2377,7 +2377,13 @@ int SendIMEStatusSnapshotToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthI
     namedpipeData.modifiers_down = fullwidthIsOpen ? 1u : 0u;
     namedpipeData.pinyin_length = puncIsOpen ? 1 : 0;
     namedpipeData.wch = (GetKeyState(VK_CAPITAL) & 0x0001) != 0 ? 1 : 0;
+    const int punctuationPick = Global::ManualPunctuation.Unreported();
+    namedpipeData.point[0] = punctuationPick;
     const bool sent = SendToNamedpipe();
+    if (sent)
+    {
+        Global::ManualPunctuation.Reported(punctuationPick);
+    }
     return sent ? 0 : -1;
 }
 

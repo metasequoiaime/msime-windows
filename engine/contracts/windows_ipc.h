@@ -598,7 +598,8 @@ constexpr std::uint32_t CandidateSelectKeysChanged = 51;
 // negotiated FanyImeProtocol::LanguageSwitchTarget; the Server is the single
 // reader of config.toml so AppContainer hosts still receive the target.
 constexpr std::uint32_t LanguageSwitchTargetChanged = 52;
-constexpr std::uint32_t MaxKnown = LanguageSwitchTargetChanged;
+constexpr std::uint32_t ManualPunctuationChanged = 54;
+constexpr std::uint32_t MaxKnown = ManualPunctuationChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

@@ -67,6 +67,7 @@ const DWORD WM_InsertVoiceText = WM_USER + 34;
 const DWORD WM_RejectVoiceInsert = WM_USER + 35;
 // The Server's English-candidates mode changed (wParam 1 = on): re-sync the followed punctuation.
 const DWORD WM_SyncEnglishCandidatesPunctuation = WM_USER + 36;
+const DWORD WM_ApplyManualPunctuation = WM_USER + 39;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -1055,6 +1056,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     std::atomic<FanyImeTemporaryJapanese::Policy> _temporaryJapanesePolicy{0};
     FanyImeTemporaryJapanese::Policy _deferredProjectedTemporaryJapanesePolicy = 0;
     bool _deferredProjectedPunctuationOpen;
+    bool _deferredProjectedPrefersChinesePunctuation = true;
     bool _deferredProjectedDoubleSingleByteOpen;
     size_t _deferredProjectedInputLength;
     std::wstring _deferredProjectedRawInput;

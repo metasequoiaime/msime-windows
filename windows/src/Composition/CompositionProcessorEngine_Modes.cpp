@@ -420,10 +420,43 @@ void CCompositionProcessorEngine::SyncPunctuationWithImeMode(_In_ ITfThreadMgr *
                                                              BOOL isOpen)
 {
     SetPunctuationMode(pThreadMgr, tfClientId,
-                       FollowedPunctuationOpen(isOpen != FALSE, Global::CapsLockEnabled.load(std::memory_order_relaxed),
-                                               Global::EnglishCandidatesActive())
-                           ? TRUE
-                           : FALSE);
+                       Global::PreferredPunctuationOpen(isOpen, Global::CapsLockEnabled.load(std::memory_order_relaxed),
+                                                        Global::EnglishCandidatesActive()));
+}
+
+bool CCompositionProcessorEngine::IsInChinesePunctuationState(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
+{
+    return IsChinesePunctuationState(
+        GetIMEMode(pThreadMgr, tfClientId) != FALSE, Global::CapsLockEnabled.load(std::memory_order_relaxed),
+        Global::EnglishCandidatesActive(), Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed));
+}
+
+void CCompositionProcessorEngine::RememberManualPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
+                                                            BOOL chinese)
+{
+    if (!Global::IsPunctuationLocked() && IsInChinesePunctuationState(pThreadMgr, tfClientId))
+    {
+        Global::ManualPunctuation.Pick(chinese != FALSE);
+    }
+}
+
+void CCompositionProcessorEngine::ApplyAdoptedPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
+{
+    if (!Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed))
+    {
+        ResyncPunctuationForLanguage(pThreadMgr, tfClientId);
+    }
+}
+
+void CCompositionProcessorEngine::ResyncPunctuationForLanguage(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
+{
+    const bool capsLockEnabled = Global::CapsLockEnabled.load(std::memory_order_relaxed);
+    const bool englishCandidates = Global::EnglishCandidatesActive();
+    if (FollowedPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId) != FALSE, capsLockEnabled, englishCandidates))
+    {
+        SetPunctuationMode(pThreadMgr, tfClientId,
+                           Global::PreferredPunctuationOpen(TRUE, capsLockEnabled, englishCandidates));
+    }
 }
 
 void CCompositionProcessorEngine::SyncPunctuationWithCapsLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
@@ -436,10 +469,8 @@ void CCompositionProcessorEngine::SyncPunctuationWithCapsLock(_In_ ITfThreadMgr 
     _capsLockPunctuationKnown = true;
     _capsLockPunctuationApplied = capsLockEnabled;
     SetPunctuationMode(pThreadMgr, tfClientId,
-                       FollowedPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId) != FALSE, capsLockEnabled,
-                                               Global::EnglishCandidatesActive())
-                           ? TRUE
-                           : FALSE);
+                       Global::PreferredPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId), capsLockEnabled,
+                                                        Global::EnglishCandidatesActive()));
 }
 
 void CCompositionProcessorEngine::SyncPunctuationWithEnglishCandidates(_In_ ITfThreadMgr *pThreadMgr,
@@ -451,11 +482,9 @@ void CCompositionProcessorEngine::SyncPunctuationWithEnglishCandidates(_In_ ITfT
     }
     _englishCandidatesPunctuationApplied = englishCandidates;
     SetPunctuationMode(pThreadMgr, tfClientId,
-                       FollowedPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId) != FALSE,
-                                               Global::CapsLockEnabled.load(std::memory_order_relaxed),
-                                               englishCandidates)
-                           ? TRUE
-                           : FALSE);
+                       Global::PreferredPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId),
+                                                        Global::CapsLockEnabled.load(std::memory_order_relaxed),
+                                                        englishCandidates));
 }
 
 void CCompositionProcessorEngine::ApplyPendingImeModeAfterCompositionCommit(_In_ ITfThreadMgr *pThreadMgr,
@@ -503,7 +532,7 @@ void CCompositionProcessorEngine::SetPunctuationMode(_In_ ITfThreadMgr *pThreadM
 
     if (isOpen != bOpen)
     {
-        CompartmentPunctuation._SetCompartmentBOOL(bOpen);
+        WritePunctuationCompartment(CompartmentPunctuation, bOpen);
         if (_pTextService != nullptr)
         {
             // The closing halves already on screen can no longer be stepped
@@ -520,6 +549,14 @@ void CCompositionProcessorEngine::ApplyPunctuationLock(_In_ ITfThreadMgr *pThrea
     {
         SyncPunctuationWithImeMode(pThreadMgr, tfClientId, GetIMEMode(pThreadMgr, tfClientId));
     }
+}
+
+void CCompositionProcessorEngine::WritePunctuationCompartment(CCompartment &compartment, BOOL bOpen)
+{
+    const BOOL previous = _writingPunctuation;
+    _writingPunctuation = TRUE;
+    compartment._SetCompartmentBOOL(bOpen);
+    _writingPunctuation = previous;
 }
 
 /**
@@ -710,6 +747,10 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
         CCompartment CompartmentPunctuation(pThreadMgr, fakeThis->_tfClientId,
                                             Global::MetasequoiaIMEGuidCompartmentPunctuation);
         CompartmentPunctuation._GetCompartmentBOOL(isPunctuation);
+        if (!fakeThis->_writingPunctuation)
+        {
+            fakeThis->RememberManualPunctuation(pThreadMgr, fakeThis->_tfClientId, isPunctuation);
+        }
         if (ownerWindow && IsWindow(ownerWindow))
         {
             PostMessage(ownerWindow, WM_UpdatePuncMode, (WPARAM)(isPunctuation ? 1 : 0), 0);
@@ -761,7 +802,7 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
         const BOOL desiredPunctuation = Global::ResolveFollowedPunctuationOpen(isOpen);
         if (desiredPunctuation != isPunctuation)
         {
-            CompartmentPunctuation._SetCompartmentBOOL(desiredPunctuation);
+            fakeThis->WritePunctuationCompartment(CompartmentPunctuation, desiredPunctuation);
         }
 
         if (ownerWindow && IsWindow(ownerWindow))

@@ -145,6 +145,9 @@ class CCompositionProcessorEngine
     }
     void ApplyPunctuationLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     BOOL GetPunctuationMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
+    void RememberManualPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL chinese);
+    void ApplyAdoptedPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
+    void ResyncPunctuationForLanguage(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void SetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL bOpen);
     BOOL GetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
 
@@ -253,6 +256,8 @@ class CCompositionProcessorEngine
     void KeyboardOpenCompartmentUpdated(_In_ ITfThreadMgr *pThreadMgr);
     HRESULT SetKeyboardOpenCompartment(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL isOpen);
     void SyncPunctuationWithImeMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL isOpen);
+    void WritePunctuationCompartment(CCompartment &compartment, BOOL bOpen);
+    bool IsInChinesePunctuationState(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void CommitCompositionOnExternalKeyboardClose();
     void ReleaseConfiguredImeModeDefense();
     // Requests the transient caret badge for a user action. Never call it for
@@ -343,6 +348,7 @@ class CCompositionProcessorEngine
     // The compartment may still hold a locked value that "follow" has to replace.
     bool _punctuationHeldByLock = false;
     BOOL _suppressKeyboardCloseCommit;
+    BOOL _writingPunctuation = FALSE;
     // After Activate applies input.default_ime_mode, Chromium (and Electron)
     // often rewrites TF_CONVERSIONMODE_* (NATIVE / SYMBOL / FULLSHAPE) while
     // focus is still on the non-editable shell. ConversionModeCompartmentUpdated

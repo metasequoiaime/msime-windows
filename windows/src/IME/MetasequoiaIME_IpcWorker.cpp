@@ -468,6 +468,10 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             validFrame = hasTerminator && (buf.data[0] == L'0' || buf.data[0] == L'1' || buf.data[0] == L'2') &&
                          buf.data[1] == L'\0';
         }
+        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged)
+        {
+            validFrame = FanyImeManualPunctuation::DecodePayload(buf.data) != FanyImeManualPunctuation::None;
+        }
         if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LanguageSwitchTargetChanged)
         {
             FanyImeMultilingualInput::Target target = FanyImeMultilingualInput::Target::Follow;
@@ -580,6 +584,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
@@ -785,12 +790,28 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                             (policy & FanyImeTemporaryJapanese::EnglishCandidates) != 0 ? 1 : 0, 0);
             }
         }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged)
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged)
         {
-            Global::JapaneseInputModeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+            Global::ManualPunctuation.Adopt(FanyImeManualPunctuation::DecodePayload(buf.data) ==
+                                            FanyImeManualPunctuation::Chinese);
             const HWND ownerWindow = pIME->_msgWndHandle;
             if (ownerWindow && IsWindow(ownerWindow))
             {
+                PostMessage(ownerWindow, WM_ApplyManualPunctuation, 0, 0);
+            }
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged)
+        {
+            const bool japanese = buf.data[0] == L'1';
+            const bool languageChanged =
+                Global::JapaneseInputModeEnabled.exchange(japanese, std::memory_order_relaxed) != japanese;
+            const HWND ownerWindow = pIME->_msgWndHandle;
+            if (ownerWindow && IsWindow(ownerWindow))
+            {
+                if (languageChanged)
+                {
+                    PostMessage(ownerWindow, WM_ApplyManualPunctuation, TRUE, 0);
+                }
                 PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
             }
         }

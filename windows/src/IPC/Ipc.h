@@ -19,6 +19,7 @@
 #include "../../../engine/contracts/v_mode_input.h"
 #include "../../../engine/contracts/temporary_japanese_input.h"
 #include "../../../engine/contracts/multilingual_input.h"
+#include "../../../engine/contracts/manual_punctuation.h"
 
 class CMetasequoiaIME;
 
@@ -394,14 +395,29 @@ inline bool EnglishCandidatesActive()
     return (::GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::EnglishCandidates) != 0;
 }
 
+inline FanyImeManualPunctuation::Memory ManualPunctuation;
+
+inline BOOL PreferredPunctuationOpen(BOOL imeOpen, bool capsLockEnabled, bool englishCandidates, bool japanese,
+                                     bool prefersChinese)
+{
+    return FollowedPunctuationOpen(imeOpen != FALSE, capsLockEnabled, englishCandidates) && (japanese || prefersChinese)
+               ? TRUE
+               : FALSE;
+}
+
+inline BOOL PreferredPunctuationOpen(BOOL imeOpen, bool capsLockEnabled, bool englishCandidates)
+{
+    return PreferredPunctuationOpen(imeOpen, capsLockEnabled, englishCandidates,
+                                    JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+                                    ManualPunctuation.PrefersChinese());
+}
+
 // The punctuation the mode-following paths select; a configured lock still wins. englishCandidates is
 // passed explicitly where the caller knows a newer value than the one last received from the Server.
 inline BOOL ResolveFollowedPunctuationOpen(BOOL imeOpen, bool englishCandidates)
 {
     return ResolvePunctuationOpen(
-        FollowedPunctuationOpen(imeOpen != FALSE, CapsLockEnabled.load(std::memory_order_relaxed), englishCandidates)
-            ? TRUE
-            : FALSE);
+        PreferredPunctuationOpen(imeOpen, CapsLockEnabled.load(std::memory_order_relaxed), englishCandidates));
 }
 
 inline BOOL ResolveFollowedPunctuationOpen(BOOL imeOpen)

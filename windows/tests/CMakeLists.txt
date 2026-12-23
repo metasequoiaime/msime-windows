@@ -170,6 +170,20 @@ target_include_directories(test_date_time_mode_sync PRIVATE "${CMAKE_CURRENT_BIN
 target_compile_features(test_date_time_mode_sync PRIVATE cxx_std_17)
 add_test(NAME date_time_mode_sync COMMAND test_date_time_mode_sync)
 
+if(WIN32 AND fmt_FOUND)
+    add_executable(test_manual_punctuation manual_punctuation.cpp)
+    target_include_directories(test_manual_punctuation PRIVATE
+        ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
+    if(DEFINED VCPKG_TARGET_TRIPLET)
+        target_include_directories(test_manual_punctuation PRIVATE
+            "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    endif()
+    target_compile_definitions(test_manual_punctuation PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_manual_punctuation PRIVATE cxx_std_17)
+    target_link_libraries(test_manual_punctuation PRIVATE fmt::fmt-header-only)
+    add_test(NAME manual_punctuation COMMAND test_manual_punctuation)
+endif()
+
 # Exercise both production extent handlers with clipped and collapsed host rectangles
 set(caret_layout_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Tf/TfTextLayoutSink.cpp")
 set(caret_edit_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Edit/GetTextExtentEditSession.cpp")

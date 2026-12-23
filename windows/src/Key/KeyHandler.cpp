@@ -366,8 +366,11 @@ HRESULT CMetasequoiaIME::_HandleLanguageSwitchMode(TfEditCookie ec, _In_ ITfCont
     }
     if (destination != FanyImeMultilingualInput::Mode::English)
     {
-        Global::JapaneseInputModeEnabled.store(destination == FanyImeMultilingualInput::Mode::Japanese,
-                                               std::memory_order_relaxed);
+        const bool toJapanese = destination == FanyImeMultilingualInput::Mode::Japanese;
+        if (Global::JapaneseInputModeEnabled.exchange(toJapanese, std::memory_order_relaxed) != toJapanese)
+        {
+            _pCompositionProcessorEngine->ResyncPunctuationForLanguage(_GetThreadMgr(), _GetClientId());
+        }
     }
     _ClearPairedPunctuationStack();
     // CN <-> JP leaves OPENCLOSE alone, so no compartment callback announces

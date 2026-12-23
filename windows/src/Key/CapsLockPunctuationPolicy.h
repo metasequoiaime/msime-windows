@@ -15,6 +15,11 @@ inline bool FollowedPunctuationOpen(bool imeOpen, bool capsLockEnabled, bool eng
     return FollowedPunctuationOpen(imeOpen && !englishCandidates, capsLockEnabled);
 }
 
+inline bool IsChinesePunctuationState(bool imeOpen, bool capsLockEnabled, bool englishCandidates, bool japanese)
+{
+    return !japanese && FollowedPunctuationOpen(imeOpen, capsLockEnabled, englishCandidates);
+}
+
 // Caps Lock re-syncs punctuation only on a real edge. The key sink and the Server broadcast both
 // report the same press; repeating it must not undo a manual toggle made after the first report.
 inline bool ShouldResyncPunctuationForCapsLock(bool known, bool lastApplied, bool capsLockEnabled)

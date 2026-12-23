@@ -423,7 +423,10 @@ void CMetasequoiaIME::_ApplyCapsLockKeyDownSideEffects(bool capsLockEnabled)
         // it classify against the punctuation the edge selects.
         FanyUtils::RefreshPunctuationLockFromConfig();
         _deferredProjectedPunctuationOpen =
-            Global::ResolveFollowedPunctuationOpen(_deferredProjectedImeOpen ? TRUE : FALSE) != FALSE;
+            Global::ResolvePunctuationOpen(Global::PreferredPunctuationOpen(
+                _deferredProjectedImeOpen, capsLockEnabled,
+                (_deferredProjectedTemporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0,
+                _deferredProjectedJapaneseMode, _deferredProjectedPrefersChinesePunctuation)) != FALSE;
     }
     if (_pCompositionProcessorEngine)
     {
