@@ -26,7 +26,6 @@ class CuePlayer
     bool open();
     bool load_sound(const std::wstring &path, ma_sound *sound, bool *loaded_flag, const char *label);
     bool play_sound(ma_sound *sound, bool loaded_flag, const char *label);
-    std::string wstring_to_utf8(const std::wstring &wstr) const;
 
     ma_engine *engine_ = nullptr;
     ma_sound *start_sound_ = nullptr;
