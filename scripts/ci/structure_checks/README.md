@@ -13,7 +13,7 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 
 `baseline.json` 记存量违反：按规则、文件列出每处那一行的内容。判红只比每条规则的总数，搬文件、改名、拆文件不算新增。超出时只列基线里没有的行。
 
-`scripts/check-structure.sh --update-baseline` 按当前分布重写基线，判红的规则总数只能持平或减少（基线里整条规则还没有记录时写入当前数量）。总数没超但分布变了，检查会提示跑它。
+`scripts/check-structure.sh --update-baseline` 按当前分布重写基线，判红的规则总数只能持平或减少，只提示的规则可以上调（基线里整条规则还没有记录时写入当前数量）。总数没超但分布变了，检查会提示跑它。
 
 基线文件能手工改大，检查拦不住。每次输出末尾打一行各规则的存量总数，评审时看它和 `baseline.json` 有没有变大。
 
@@ -25,6 +25,12 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 | `config-template-dev-drift` | 出厂模板与 `server/assets/config/config.toml` 的键一致 |
 | `settings-snapshot-without-dispatch` | 设置窗口快照下发的字段，`ApplyConfigUpdate` 都处理 |
 | `settings-dispatch-without-snapshot` | `ApplyConfigUpdate` 按完整路径处理的字段，快照都下发 |
+| `host-reads-config` | `windows/src` 不新增读 `config.toml` 的地方：AppContainer 宿主读不到它，设置应由 Server 下发 |
+| `config-parsed-outside-module` | `server/src` 里只有 `config/` 解析配置文件（`skin/` 解析的是 `skin.toml`） |
+| `outbound-bypasses-proxy` | `server/src`、`windows/src` 的出站请求经 `NetworkProxy`，用户配置的代理才生效 |
+| `candidate-shown-write` | `candidate_presenter.cpp` 以外写 `is_global_wnd_cand_shown` 的地方只减不增：窗口线程经 `CandidatePresenter`，`server/src/ipc` 发窗口消息 |
+| `ipc-mutable-global` | 只提示，不判红：`server/src/ipc` 的文件级可变全局比基线多时列出新增的。会话状态还没有统一的归属类型，等有了再转红 |
+| `tip-guid-copy` | TIP 的 CLSID 与 profile GUID 只写在 `windows/src/Global/Globals.cpp` 和约定的共享头 `engine/contracts/tip_identity.h`（要给别处用时新建）；其他文件里的二进制写法和字符串写法都算副本 |
 
 有意的例外写在规则源码里并注明原因：改名前的旧键在 `config_keys.py` 的 `LEGACY_KEYS`，快照与分发的不对称在 `settings_bridge.py` 的 `SNAPSHOT_ONLY`、`DISPATCH_ONLY`。
 
@@ -61,3 +67,12 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 - `auto input = tbl["input"]; input["键"]`、`tbl.at_path(…)`。
 - 经共用读取函数传节名和键名（例如 `ReadConfigBool("input", "键")`）。宿主侧的行扫描若收敛成这种函数，需要同时在 `config_keys.py` 里认它。
 - 同一条规则里修掉一处存量、又在别处添一处。
+
+边界规则认得：
+
+- 宿主读配置：`SharedConfigPath()` 的调用，和它函数体之外的 `"config.toml"` 字面量。在已有的读取函数里多读一个键不算新增。
+- 配置解析：`toml::parse`、`toml::parse_file`，和节名在出厂模板里的 `"[节]"` 窄字符串。`(void)toml::parse(…)`、`static_cast<void>(toml::parse(…))` 只校验不取值，不算；`surface_theme_config.cpp` 是面板程序的配置读取处，不算；解析别的 TOML 文件的登记进 `boundaries.py` 的 `OTHER_TOML`。
+- 出站请求：`curl_easy_init` 的个数不多于同一文件里 `ApplyToCurl` 的个数；`WinHttpOpen` 只在 `network_proxy.cpp`；`InternetOpen`、`URLDownloadToFile` 一律不许。按个数比，分不出是哪一个请求漏了；代理设置藏在共用准备函数里时会误报，在发请求的文件里也直接调一次。原始套接字和 `engine/` 不查。
+- 候选可见标志：赋值、复合赋值和取地址；`candidate_presenter.cpp` 归它自己管，不查。
+- 可变全局：命名空间作用域上、没有 `const` / `constexpr` 的变量声明（指向常量的指针仍算可变）。函数内的 `static`、类的静态成员、函数指针、带圆括号初始化的变量不算；互斥量、条件变量、`once_flag`、`thread_local`、运算符声明、单独一行的宏不算。
+- GUID：两个 GUID 的首段，不分大小写。安装脚本 `installer/` 不查。
