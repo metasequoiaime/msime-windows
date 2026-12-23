@@ -1755,14 +1755,17 @@ VisualPtr BuildInputPage(PageContext &context)
         auto initialList = OptionList(initials);
         auto finalList = OptionList(finals);
         // The group titles grey out with their lists while the master switch is off.
-        s->fuzzyRules = {std::make_shared<Dimmable>(Card({MakeSubTitle(L"声母"), initialList})),
-                         std::make_shared<Dimmable>(Card({MakeSubTitle(L"韵母"), finalList}))};
+        s->fuzzyRules = {
+            std::make_shared<Dimmable>(Card({MakeSubTitle(L"声母"), initialList})),
+            std::make_shared<Dimmable>(Card({MakeSubTitle(L"韵母"), finalList})),
+            std::make_shared<Dimmable>(DetailsRow(
+                L"标出正确拼写",
+                L"每页首个模糊音候选在读音不同的字后显示规范拼写，如 亲(qing)电；仅影响候选显示，不改变上屏文字",
+                Toggle(context, "input.fuzzy_pinyin_hint")))};
         s->fuzzyHint = std::make_shared<Hideable>(DisabledHint(), false);
         auto details =
-            Card({Description(L"开启后两个读音互相匹配，如输入 zhang 也可命中 zang "
-                              L"开头的词；全拼与双拼均生效。每页首个模糊音候选只在读音不同的字后显示正确拼写",
-                              0.0f),
-                  s->fuzzyRules[0], s->fuzzyRules[1], s->fuzzyHint});
+            Card({Description(L"开启后两个读音互相匹配，如输入 zhang 也可命中 zang 开头的词；全拼与双拼均生效", 0.0f),
+                  s->fuzzyRules[0], s->fuzzyRules[1], s->fuzzyRules[2], s->fuzzyHint});
         auto section = MakeToggleSection(L"模糊音", details);
         s->quanpinSections.push_back(
             AddHideableSection(page, Card({std::make_shared<SettingRow>(section.expander, master), section.details})));

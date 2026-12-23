@@ -475,6 +475,8 @@ fuzzy_en_eng = false
 fuzzy_in_ing = false
 fuzzy_ian_iang = false
 fuzzy_uan_uang = false
+# 模糊音候选在读音不同的字后标出规范拼写（如 亲(qing)电）；仅影响候选显示，不改变上屏文字（默认开启）
+fuzzy_pinyin_hint = true
 
 #
 # Helpcode
