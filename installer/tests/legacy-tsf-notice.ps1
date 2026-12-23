@@ -61,11 +61,11 @@ end;
     function Invoke-Probe([string]$Root) {
         $env:MSIME_PROBE_ROOT = $Root
         try {
+            # InitializeSetup 写完后返回 False 结束探针，Inno Setup 会以非 0 退出；以探针写下的文件为准。
             $process = Start-Process $probeExe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -PassThru -Wait
         } finally {
             Remove-Item Env:MSIME_PROBE_ROOT -ErrorAction SilentlyContinue
         }
-        if ($process.ExitCode -ne 0) { throw "Probe exited with $($process.ExitCode)" }
     }
 
     $clean = Join-Path $work 'clean'
