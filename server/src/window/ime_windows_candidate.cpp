@@ -7,6 +7,7 @@
 #include "ipc/ipc.h"
 #include "ime_windows.h"
 #include "window/candidate_presenter.h"
+#include "window/candidate_caret_follow_policy.h"
 #include "window/floating_toolbar_presenter.h"
 #include "window/caret_fallback.h"
 #include "defines/defines.h"
@@ -14,7 +15,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string>
@@ -40,6 +40,7 @@ bool g_candidate_hide_pending = false;
 // the next session always paints.
 std::wstring g_last_rendered_candidate_signature;
 ULONGLONG g_last_rendered_candidate_tick = 0;
+FanyImeUi::FirstKeyPlacement g_first_key_placement;
 
 // Server-side caret lookup for compositions whose TSF anchor stays unresolved.
 // The generation changes on every hide, so a lookup finishing after its
@@ -205,16 +206,10 @@ bool CandidateCaretNeedsStableFollow(HWND hwnd, POINT caret)
     // Following every horizontal glyph advance makes the card move and
     // re-layout continuously. Keep it anchored on the current text line; a real
     // line change or vertical scroll still follows after the settle timer.
-    FLOAT scale = QueryHalfScreenDipLimitsForPoint(caret).scale;
-    if (scale <= 0.0f)
-    {
-        scale = 1.0f;
-    }
-    const int lineChangeThresholdPx = (std::max)(1, static_cast<int>(std::lround(12.0 * static_cast<double>(scale))));
-    const int visibleLineThresholdPx =
-        (std::max)(lineChangeThresholdPx, static_cast<int>(std::lround(48.0 * static_cast<double>(scale))));
-    const int thresholdPx = IsCandidateHostPaintedVisible(hwnd) ? visibleLineThresholdPx : lineChangeThresholdPx;
-    return std::abs(caret.y - previous.y) >= thresholdPx;
+    // 例外：组字首键时有的宿主先报上一处的旧位置，之后才报本行的真实位置。
+    return FanyImeUi::ShouldFollowCandidateCaret(previous, caret, QueryHalfScreenDipLimitsForPoint(caret).scale,
+                                                 IsCandidateHostPaintedVisible(hwnd),
+                                                 g_first_key_placement.AwaitsCaretCorrection());
 }
 } // namespace ime_windows_detail
 
@@ -275,6 +270,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         {
             KillTimer(hwnd, TIMER_ID_CANDIDATE_HIDE_GRACE);
             g_candidate_hide_pending = false;
+            g_first_key_placement.EndComposition();
             CAND_DIAG_LOGF(L"hide cancelled by show within grace");
         }
         // This handler always renders the newest published state, never a payload
@@ -320,6 +316,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         const bool showPreedit = GetConfiguredCandidateWindowPreeditStyle() != "empty";
         japanese::PreeditRange confirmed;
         const std::wstring preedit = GetPreeditWithCaretMarker(&confirmed);
+        g_first_key_placement.NoteShow(preedit);
         // Suppress a repaint that would reproduce the frame already on screen.
         // g_candidate_force_layout marks the cases (DPI / display change) where
         // the same content must still be re-laid out, so never dedup through it.
@@ -378,6 +375,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         ::is_global_wnd_cand_shown = false;
         FanyNamedPipe::NoteCandidatePageVisibility(false);
         g_last_rendered_candidate_signature.clear();
+        g_first_key_placement.EndComposition();
         KillTimer(hwnd, TIMER_ID_CANDIDATE_MOVE_SETTLE);
         g_candidate_session_anchor_valid = false;
         ResetCaretFallback(hwnd);
