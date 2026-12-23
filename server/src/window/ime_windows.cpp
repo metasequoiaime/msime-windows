@@ -404,6 +404,7 @@ int CreateCandidateWindow(HINSTANCE hInstance)
 
     /* 监听文本配置文件变化，并同步到运行中的候选框。Settings 已是独立进程。 */
     SetTimer(hwnd_cand, TIMER_ID_CONFIG_SYNC, 300, nullptr);
+    PostMessage(hwnd_cand, WM_TIMER, TIMER_ID_CONFIG_SYNC, 0);
 
     /* floating toolbar：再确认一次落在主屏右下角 */
     SetTimer(hwnd_ftb, TIMER_ID_PLACE_FTB, 200, nullptr);

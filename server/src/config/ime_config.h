@@ -10,8 +10,10 @@
 #include "engine/contracts/multilingual_input.h"
 #include <toml++/toml.h>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -281,6 +283,20 @@ bool NotifyImeServerStopForBackup();
 std::string MergeConfigIntoTemplate(const std::string &template_text, const std::string &user_text,
                                     const std::string &baseline_text);
 bool ReloadImeConfigIfChanged();
+
+// Identifies the loaded config: two equal revisions hold the same file contents.
+struct ImeConfigRevision
+{
+    std::optional<uint64_t> content;
+    std::optional<std::filesystem::file_time_type> provider_store;
+
+    bool operator==(const ImeConfigRevision &other) const
+    {
+        return content == other.content && provider_store == other.provider_store;
+    }
+};
+// Runs read while no reload is in progress and says which load it saw.
+ImeConfigRevision ReadLoadedImeConfig(const std::function<void()> &read);
 const std::filesystem::path &GetImeConfigPath();
 const std::string &GetConfiguredSessionBackend();
 int GetConfiguredCandidatePageSize();

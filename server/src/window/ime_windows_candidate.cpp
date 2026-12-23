@@ -3,6 +3,7 @@
 #include "window/ime_windows_internal.h"
 #include "global/globals.h"
 #include "config/ime_config.h"
+#include "config/ime_config_change_tracker.h"
 #include "conversion/chinese_converter.h"
 #include "ipc/ipc.h"
 #include "ime_windows.h"
@@ -224,6 +225,353 @@ int FineTuneWindow(HWND /*hwnd*/)
     }
     return 0;
 }
+
+namespace
+{
+std::string TranslationDisplaySignature()
+{
+    return std::string{GetConfiguredCandidateTranslationShowPos() ? '1' : '0',
+                       GetConfiguredCandidateTranslationSingleSense() ? '1' : '0',
+                       GetConfiguredEnglishCandidateTranslationShowPos() ? '1' : '0',
+                       GetConfiguredEnglishCandidateTranslationSingleSense() ? '1' : '0',
+                       GetConfiguredCandidateTranslationPhonetics() ? '1' : '0',
+                       GetConfiguredEnglishCandidatePhonetics() ? '1' : '0'};
+}
+
+struct ConfigSyncSnapshot
+{
+    SchemeType input_scheme = GetConfiguredActiveInputScheme();
+    std::decay_t<decltype(GetConfiguredLanguageSwitchTarget())> language_switch_target =
+        GetConfiguredLanguageSwitchTarget();
+    std::string shuangpin_schema = GetConfiguredShuangpinSchema();
+    std::string character_set = GetConfiguredCharacterSet();
+    std::string translation_display = TranslationDisplaySignature();
+    std::string layout = GetConfiguredCandidateWindowLayout();
+    std::string candidate_skin = GetConfiguredCandidateSkin();
+    bool fit_content = GetConfiguredCandidateWindowFitContent();
+    bool single_line = GetConfiguredCandidateWindowSingleLine();
+    bool fixed_width = GetConfiguredCandidateWindowFixedWidth();
+    double fixed_width_ratio = GetConfiguredCandidateWindowFixedWidthRatio();
+    bool fixed_height = GetConfiguredCandidateWindowFixedHeight();
+    double fixed_height_ratio = GetConfiguredCandidateWindowFixedHeightRatio();
+    bool floating_toolbar = GetConfiguredFloatingToolbarEnabled();
+    bool caret_state_indicator = GetConfiguredCaretStateIndicatorEnabled();
+    FloatingToolbarItemsConfig floating_toolbar_items = GetConfiguredFloatingToolbarItems();
+    double floating_toolbar_scale = GetConfiguredFloatingToolbarScale();
+    int floating_toolbar_font_size = GetConfiguredFloatingToolbarFontSize();
+    bool floating_toolbar_auto_hide = GetConfiguredFloatingToolbarAutoHide();
+    int floating_toolbar_auto_hide_delay = GetConfiguredFloatingToolbarAutoHideDelay();
+    bool floating_toolbar_shadow = GetConfiguredFloatingToolbarShadow();
+    bool cloud_candidates = GetConfiguredCloudCandidatesEnabled();
+    bool comma_period = GetConfiguredPagingCommaPeriodEnabled();
+    bool smart_punctuation = GetConfiguredSmartPunctuationEnabled();
+    bool smart_punctuation_space_convert = GetConfiguredSmartPunctuationSpaceConvertEnabled();
+    bool smart_punctuation_direct_digit = GetConfiguredSmartPunctuationDirectDigitEnabled();
+    bool smart_punctuation_direct_letter = GetConfiguredSmartPunctuationDirectLetterEnabled();
+    bool smart_punctuation_repeat_to_chinese = GetConfiguredSmartPunctuationRepeatToChineseEnabled();
+    bool paired_punctuation = GetConfiguredPairedPunctuationEnabled();
+    bool discard_spelling_on_blur = GetConfiguredDiscardSpellingOnBlurEnabled();
+    std::wstring enumeration_comma = FormatEnumerationCommaWorkerPayload();
+    std::wstring horizontal_arrow_selection = FormatHorizontalArrowSelectionWorkerPayload();
+    std::string punctuation_lock = GetConfiguredPunctuationLock();
+    bool tsf_diagnostic_log = GetConfiguredTsfDiagnosticLogEnabled();
+    bool statistics_enabled = GetConfiguredStatisticsEnabled();
+    bool ai_assistant_enabled = GetConfiguredAiAssistant().enabled;
+    std::wstring mid_sentence_helpcode = FormatMidSentenceHelpcodeWorkerPayload();
+    std::wstring mid_sentence_helpcode_semicolon = FormatMidSentenceHelpcodeSemicolonWorkerPayload();
+    std::wstring direct_helpcode = FormatDirectHelpcodeWorkerPayload();
+    std::wstring direct_helpcode_end_trigger = FormatDirectHelpcodeEndTriggerWorkerPayload();
+    std::wstring paging_helpcode = FormatPagingHelpcodeWorkerPayload();
+    std::wstring v_mode = FormatVModeWorkerPayload();
+    std::wstring date_time_mode = FormatDateTimeModeWorkerPayload();
+    std::wstring chinese_ascii_spacing = FormatChineseAsciiSpacingWorkerPayload();
+    std::wstring candidate_select_keys = FormatCandidateSelectKeysWorkerPayload();
+    std::wstring mid_sentence_helpcode_uppercase = FormatMidSentenceHelpcodeUppercaseWorkerPayload();
+    std::wstring end_helpcode_triggers = FormatEndHelpcodeTriggersWorkerPayload();
+    std::wstring paging_worker_payload = FormatPagingCommaPeriodWorkerPayload();
+    std::string theme_mode = GetConfiguredThemeMode();
+    std::string theme_cand = GetConfiguredThemeCand();
+    std::string theme_ftb = GetConfiguredThemeFtb();
+    std::string theme_menu = GetConfiguredThemeMenu();
+    std::string font = GetConfiguredCandidateFont();
+    std::string english_font = GetConfiguredCandidateEnglishFont();
+    std::string default_font = GetConfiguredCandidateDefaultFont();
+    int font_size = GetConfiguredCandidateFontSize();
+    int preedit_font_size = GetConfiguredCandidateWindowPreeditFontSize();
+    std::string translation_font = GetConfiguredCandidateTranslationFont();
+    int translation_font_size = GetConfiguredCandidateTranslationFontSize();
+    std::string cand_text_color = GetConfiguredCandidateTextColor();
+    std::string first_color = GetConfiguredFirstCandidateTextColor();
+    bool first_background = GetConfiguredFirstCandidateBackground();
+    std::decay_t<decltype(GetConfiguredJapanesePreeditStyle(true))> japanese_candidate_style =
+        GetConfiguredJapanesePreeditStyle(true);
+    std::decay_t<decltype(FanyNamedPipe::TemporaryJapanesePolicy())> temporary_japanese_policy =
+        FanyNamedPipe::TemporaryJapanesePolicy();
+    VoiceInputConfig voice_input = GetConfiguredVoiceInput();
+};
+
+// Only the candidate window thread calls this, so the tracker belongs to that thread. It compares with
+// what this function acted on last, not with what was loaded before its own reload: any thread may
+// have reloaded in between.
+void SyncConfiguredState(bool apply_input_scheme)
+{
+    static ImeConfigChangeTracker<ConfigSyncSnapshot> tracker;
+    const std::optional<ConfigSyncSnapshot> previous = tracker.Poll([] { return ConfigSyncSnapshot{}; });
+    if (!previous)
+    {
+        if (apply_input_scheme)
+            ApplyConfiguredInputScheme();
+        return;
+    }
+    // 下面入队的任务会按新字形换写法，切到繁体时先在后台载入转换字典。
+    if (previous->character_set != GetConfiguredCharacterSet() && GetConfiguredCharacterSet() == "traditional")
+        ChineseConverter::PreloadInBackground();
+    FanyNamedPipe::EnqueueApplyCandidatePageSizeTask();
+    // ApplyConfiguredInputScheme broadcasts the policy with the rest of the mode state.
+    const bool scheme_applied = apply_input_scheme || previous->input_scheme != GetConfiguredActiveInputScheme();
+    if (scheme_applied)
+        ApplyConfiguredInputScheme();
+    if (previous->shuangpin_schema != GetConfiguredShuangpinSchema())
+        ApplyConfiguredShuangpinSchema();
+    if (!scheme_applied && previous->temporary_japanese_policy != FanyNamedPipe::TemporaryJapanesePolicy())
+        BroadcastToTsfWorkerThreadViaNamedpipe(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged,
+                                               FanyNamedPipe::TemporaryJapanesePolicyPayload());
+    if (previous->language_switch_target != GetConfiguredLanguageSwitchTarget())
+        BroadcastLanguageSwitchState();
+    if (previous->character_set != GetConfiguredCharacterSet())
+    {
+        UpdateFtbCharacterSetState();
+    }
+    if (previous->character_set != GetConfiguredCharacterSet() ||
+        previous->translation_display != TranslationDisplaySignature())
+    {
+        FanyNamedPipe::EnqueueRefreshCandidatePageTask();
+    }
+    // 候选窗由皮肤指纹在下一次显示时重新套用；常驻的工具栏跟着候选窗皮肤走，要立刻刷新。
+    // 外部皮肤可能只声明了部分布局，换布局后皮肤是否生效会变，所以布局变了也要刷新。
+    if (previous->layout != GetConfiguredCandidateWindowLayout() ||
+        previous->fit_content != GetConfiguredCandidateWindowFitContent())
+        ApplyConfiguredUiThemes();
+    if (previous->candidate_skin != GetConfiguredCandidateSkin() || previous->theme_mode != GetConfiguredThemeMode() ||
+        previous->theme_cand != GetConfiguredThemeCand() || previous->theme_ftb != GetConfiguredThemeFtb() ||
+        previous->theme_menu != GetConfiguredThemeMenu())
+    {
+        ApplyConfiguredUiThemes();
+    }
+    if (::is_global_wnd_cand_shown &&
+        (previous->layout != GetConfiguredCandidateWindowLayout() ||
+         previous->fit_content != GetConfiguredCandidateWindowFitContent() ||
+         previous->japanese_candidate_style != GetConfiguredJapanesePreeditStyle(true) ||
+         previous->single_line != GetConfiguredCandidateWindowSingleLine() ||
+         previous->fixed_width != GetConfiguredCandidateWindowFixedWidth() ||
+         previous->fixed_width_ratio != GetConfiguredCandidateWindowFixedWidthRatio() ||
+         previous->fixed_height != GetConfiguredCandidateWindowFixedHeight() ||
+         previous->fixed_height_ratio != GetConfiguredCandidateWindowFixedHeightRatio() ||
+         previous->candidate_skin != GetConfiguredCandidateSkin() || previous->theme_mode != GetConfiguredThemeMode() ||
+         previous->theme_cand != GetConfiguredThemeCand() || previous->font != GetConfiguredCandidateFont() ||
+         previous->font_size != GetConfiguredCandidateFontSize() ||
+         previous->preedit_font_size != GetConfiguredCandidateWindowPreeditFontSize() ||
+         previous->translation_font != GetConfiguredCandidateTranslationFont() ||
+         previous->translation_font_size != GetConfiguredCandidateTranslationFontSize() ||
+         previous->cand_text_color != GetConfiguredCandidateTextColor() ||
+         previous->first_color != GetConfiguredFirstCandidateTextColor() ||
+         previous->first_background != GetConfiguredFirstCandidateBackground()))
+    {
+        if (CandidatePresenter::Instance().IsBound())
+        {
+            CandidatePresenter::Instance().ShowFromGlobalState(GetCandidateLayoutCaret());
+        }
+    }
+    if (previous->floating_toolbar != GetConfiguredFloatingToolbarEnabled())
+    {
+        RestartFloatingToolbarAutoHide(L"config-sync");
+        SyncMenuFloatingToolbarToggle();
+    }
+    else if (previous->floating_toolbar_auto_hide != GetConfiguredFloatingToolbarAutoHide() ||
+             previous->floating_toolbar_auto_hide_delay != GetConfiguredFloatingToolbarAutoHideDelay())
+    {
+        RestartFloatingToolbarAutoHide(L"config-sync-auto-hide");
+    }
+    if (previous->caret_state_indicator != GetConfiguredCaretStateIndicatorEnabled() &&
+        !GetConfiguredCaretStateIndicatorEnabled() && ::global_hwnd_caret_state)
+    {
+        PostMessage(::global_hwnd_caret_state, WM_HIDE_CARET_STATE, 0, 0);
+    }
+    if (!FloatingToolbarItemsEqual(previous->floating_toolbar_items, GetConfiguredFloatingToolbarItems()))
+    {
+        ApplyConfiguredFloatingToolbarItems();
+    }
+    else if (std::fabs(previous->floating_toolbar_scale - GetConfiguredFloatingToolbarScale()) > 0.001 ||
+             previous->floating_toolbar_font_size != GetConfiguredFloatingToolbarFontSize() ||
+             previous->floating_toolbar_shadow != GetConfiguredFloatingToolbarShadow())
+    {
+        ApplyConfiguredFloatingToolbarSize();
+    }
+    if (previous->cloud_candidates && !GetConfiguredCloudCandidatesEnabled())
+        FanyNamedPipe::CancelCloudCandidateRequest();
+    if (previous->comma_period != GetConfiguredPagingCommaPeriodEnabled() ||
+        previous->paging_worker_payload != FormatPagingCommaPeriodWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::PagingCommaPeriodChanged,
+                                               FormatPagingCommaPeriodWorkerPayload());
+    }
+    if (previous->smart_punctuation != GetConfiguredSmartPunctuationEnabled())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationChanged,
+                                               GetConfiguredSmartPunctuationEnabled() ? L"1" : L"0");
+    }
+    if (previous->smart_punctuation_space_convert != GetConfiguredSmartPunctuationSpaceConvertEnabled())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationSpaceConvertChanged,
+            GetConfiguredSmartPunctuationSpaceConvertEnabled() ? L"1" : L"0");
+    }
+    if (previous->smart_punctuation_direct_digit != GetConfiguredSmartPunctuationDirectDigitEnabled())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationDirectDigitChanged,
+            GetConfiguredSmartPunctuationDirectDigitEnabled() ? L"1" : L"0");
+    }
+    if (previous->smart_punctuation_direct_letter != GetConfiguredSmartPunctuationDirectLetterEnabled())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationDirectLetterChanged,
+            GetConfiguredSmartPunctuationDirectLetterEnabled() ? L"1" : L"0");
+    }
+    if (previous->smart_punctuation_repeat_to_chinese != GetConfiguredSmartPunctuationRepeatToChineseEnabled())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationRepeatToChineseChanged,
+            GetConfiguredSmartPunctuationRepeatToChineseEnabled() ? L"1" : L"0");
+    }
+    if (previous->paired_punctuation != GetConfiguredPairedPunctuationEnabled())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::PairedPunctuationChanged,
+                                               GetConfiguredPairedPunctuationEnabled() ? L"1" : L"0");
+    }
+    if (previous->discard_spelling_on_blur != GetConfiguredDiscardSpellingOnBlurEnabled())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged,
+            GetConfiguredDiscardSpellingOnBlurEnabled() ? L"1" : L"0");
+    }
+    if (previous->enumeration_comma != FormatEnumerationCommaWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::EnumerationCommaKeysChanged,
+            FormatEnumerationCommaWorkerPayload());
+    }
+    // 开关和候选窗布局任一变化都可能改变生效状态。
+    if (previous->horizontal_arrow_selection != FormatHorizontalArrowSelectionWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::HorizontalArrowSelectionChanged,
+            FormatHorizontalArrowSelectionWorkerPayload());
+    }
+    if (previous->punctuation_lock != GetConfiguredPunctuationLock())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::PunctuationLockChanged,
+                                               FormatPunctuationLockWorkerPayload());
+        const std::string &punctuation_lock = GetConfiguredPunctuationLock();
+        if (punctuation_lock == "chinese")
+        {
+            UpdateFtbPuncState(1);
+        }
+        else if (punctuation_lock == "english")
+        {
+            UpdateFtbPuncState(0);
+        }
+    }
+    if (previous->tsf_diagnostic_log != GetConfiguredTsfDiagnosticLogEnabled())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::TsfDiagnosticLogChanged,
+                                               GetConfiguredTsfDiagnosticLogEnabled() ? L"1" : L"0");
+    }
+    if (previous->statistics_enabled != GetConfiguredStatisticsEnabled())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::StatisticsEnabledChanged,
+                                               GetConfiguredStatisticsEnabled() ? L"1" : L"0");
+    }
+    if (previous->ai_assistant_enabled != GetConfiguredAiAssistant().enabled)
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged,
+                                               GetConfiguredAiAssistant().enabled ? L"1" : L"0");
+    }
+    if (previous->mid_sentence_helpcode != FormatMidSentenceHelpcodeWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeChanged,
+            FormatMidSentenceHelpcodeWorkerPayload());
+    }
+    if (previous->mid_sentence_helpcode_semicolon != FormatMidSentenceHelpcodeSemicolonWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeSemicolonChanged,
+            FormatMidSentenceHelpcodeSemicolonWorkerPayload());
+    }
+    if (previous->direct_helpcode != FormatDirectHelpcodeWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeChanged,
+                                               FormatDirectHelpcodeWorkerPayload());
+    }
+    if (previous->direct_helpcode_end_trigger != FormatDirectHelpcodeEndTriggerWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeEndTriggerChanged,
+            FormatDirectHelpcodeEndTriggerWorkerPayload());
+    }
+    if (previous->paging_helpcode != FormatPagingHelpcodeWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::PagingHelpcodeKeysChanged,
+            FormatPagingHelpcodeWorkerPayload());
+    }
+    if (previous->v_mode != FormatVModeWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::VModeChanged,
+                                               FormatVModeWorkerPayload());
+    }
+    if (previous->date_time_mode != FormatDateTimeModeWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::DateTimeModeChanged,
+                                               FormatDateTimeModeWorkerPayload());
+    }
+    if (previous->chinese_ascii_spacing != FormatChineseAsciiSpacingWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged,
+            FormatChineseAsciiSpacingWorkerPayload());
+    }
+    if (previous->candidate_select_keys != FormatCandidateSelectKeysWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged,
+            FormatCandidateSelectKeysWorkerPayload());
+    }
+    if (previous->mid_sentence_helpcode_uppercase != FormatMidSentenceHelpcodeUppercaseWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeUppercaseChanged,
+            FormatMidSentenceHelpcodeUppercaseWorkerPayload());
+    }
+    if (previous->end_helpcode_triggers != FormatEndHelpcodeTriggersWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::EndHelpcodeTriggersChanged,
+            FormatEndHelpcodeTriggersWorkerPayload());
+    }
+    const VoiceInputConfig &voice_input = GetConfiguredVoiceInput();
+    if (previous->voice_input.enabled != voice_input.enabled ||
+        previous->voice_input.hotkey_ralt != voice_input.hotkey_ralt ||
+        previous->voice_input.hotkey_ctrl_f9 != voice_input.hotkey_ctrl_f9 ||
+        previous->voice_input.hotkey_ctrl_win != voice_input.hotkey_ctrl_win ||
+        previous->voice_input.hotkey_rctrl_ralt != voice_input.hotkey_rctrl_ralt)
+    {
+        VoiceInput::RefreshKeyboardHook();
+    }
+}
+
+} // namespace
 
 LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
@@ -530,8 +878,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
     if (message == WM_APPLY_IME_INPUT_SCHEME)
     {
         InvalidateImeConfigWriteTime();
-        ReloadImeConfigIfChanged();
-        ApplyConfiguredInputScheme();
+        SyncConfiguredState(true);
         return 0;
     }
 
@@ -616,346 +963,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         }
         if (wParam == TIMER_ID_CONFIG_SYNC)
         {
-            const SchemeType previous_input_scheme = GetConfiguredActiveInputScheme();
-            const auto previous_language_switch_target = GetConfiguredLanguageSwitchTarget();
-            const std::string previous_shuangpin_schema = GetConfiguredShuangpinSchema();
-            const std::string previous_character_set = GetConfiguredCharacterSet();
-            // 译文与音标的显示方式（中文候选、英文候选各一套）：变了就重组当前页。
-            const auto translation_display = [] {
-                return std::string{GetConfiguredCandidateTranslationShowPos() ? '1' : '0',
-                                   GetConfiguredCandidateTranslationSingleSense() ? '1' : '0',
-                                   GetConfiguredEnglishCandidateTranslationShowPos() ? '1' : '0',
-                                   GetConfiguredEnglishCandidateTranslationSingleSense() ? '1' : '0',
-                                   GetConfiguredCandidateTranslationPhonetics() ? '1' : '0',
-                                   GetConfiguredEnglishCandidatePhonetics() ? '1' : '0'};
-            };
-            const std::string previous_translation_display = translation_display();
-            const std::string previous_layout = GetConfiguredCandidateWindowLayout();
-            const std::string previous_candidate_skin = GetConfiguredCandidateSkin();
-            const bool previous_fit_content = GetConfiguredCandidateWindowFitContent();
-            const bool previous_single_line = GetConfiguredCandidateWindowSingleLine();
-            const bool previous_fixed_width = GetConfiguredCandidateWindowFixedWidth();
-            const double previous_fixed_width_ratio = GetConfiguredCandidateWindowFixedWidthRatio();
-            const bool previous_fixed_height = GetConfiguredCandidateWindowFixedHeight();
-            const double previous_fixed_height_ratio = GetConfiguredCandidateWindowFixedHeightRatio();
-            const bool previous_floating_toolbar = GetConfiguredFloatingToolbarEnabled();
-            const bool previous_caret_state_indicator = GetConfiguredCaretStateIndicatorEnabled();
-            const FloatingToolbarItemsConfig previous_floating_toolbar_items = GetConfiguredFloatingToolbarItems();
-            const double previous_floating_toolbar_scale = GetConfiguredFloatingToolbarScale();
-            const int previous_floating_toolbar_font_size = GetConfiguredFloatingToolbarFontSize();
-            const bool previous_floating_toolbar_auto_hide = GetConfiguredFloatingToolbarAutoHide();
-            const int previous_floating_toolbar_auto_hide_delay = GetConfiguredFloatingToolbarAutoHideDelay();
-            const bool previous_floating_toolbar_shadow = GetConfiguredFloatingToolbarShadow();
-            const bool previous_cloud_candidates = GetConfiguredCloudCandidatesEnabled();
-            const bool previous_comma_period = GetConfiguredPagingCommaPeriodEnabled();
-            const bool previous_smart_punctuation = GetConfiguredSmartPunctuationEnabled();
-            const bool previous_smart_punctuation_space_convert = GetConfiguredSmartPunctuationSpaceConvertEnabled();
-            const bool previous_smart_punctuation_direct_digit = GetConfiguredSmartPunctuationDirectDigitEnabled();
-            const bool previous_smart_punctuation_direct_letter = GetConfiguredSmartPunctuationDirectLetterEnabled();
-            const bool previous_smart_punctuation_repeat_to_chinese =
-                GetConfiguredSmartPunctuationRepeatToChineseEnabled();
-            const bool previous_paired_punctuation = GetConfiguredPairedPunctuationEnabled();
-            const bool previous_discard_spelling_on_blur = GetConfiguredDiscardSpellingOnBlurEnabled();
-            const std::wstring previous_enumeration_comma = FormatEnumerationCommaWorkerPayload();
-            const std::wstring previous_horizontal_arrow_selection = FormatHorizontalArrowSelectionWorkerPayload();
-            const std::string previous_punctuation_lock = GetConfiguredPunctuationLock();
-            const bool previous_tsf_diagnostic_log = GetConfiguredTsfDiagnosticLogEnabled();
-            const bool previous_statistics_enabled = GetConfiguredStatisticsEnabled();
-            const bool previous_ai_assistant_enabled = GetConfiguredAiAssistant().enabled;
-            const std::wstring previous_mid_sentence_helpcode = FormatMidSentenceHelpcodeWorkerPayload();
-            const std::wstring previous_mid_sentence_helpcode_semicolon =
-                FormatMidSentenceHelpcodeSemicolonWorkerPayload();
-            const std::wstring previous_direct_helpcode = FormatDirectHelpcodeWorkerPayload();
-            const std::wstring previous_direct_helpcode_end_trigger = FormatDirectHelpcodeEndTriggerWorkerPayload();
-            const std::wstring previous_paging_helpcode = FormatPagingHelpcodeWorkerPayload();
-            const std::wstring previous_v_mode = FormatVModeWorkerPayload();
-            const std::wstring previous_date_time_mode = FormatDateTimeModeWorkerPayload();
-            const std::wstring previous_chinese_ascii_spacing = FormatChineseAsciiSpacingWorkerPayload();
-            const std::wstring previous_candidate_select_keys = FormatCandidateSelectKeysWorkerPayload();
-            const std::wstring previous_mid_sentence_helpcode_uppercase =
-                FormatMidSentenceHelpcodeUppercaseWorkerPayload();
-            const std::wstring previous_end_helpcode_triggers = FormatEndHelpcodeTriggersWorkerPayload();
-            const std::wstring previous_paging_worker_payload = FormatPagingCommaPeriodWorkerPayload();
-            const std::string previous_theme_mode = GetConfiguredThemeMode();
-            const std::string previous_theme_cand = GetConfiguredThemeCand();
-            const std::string previous_theme_ftb = GetConfiguredThemeFtb();
-            const std::string previous_theme_menu = GetConfiguredThemeMenu();
-            const std::string previous_font = GetConfiguredCandidateFont();
-            const std::string previous_english_font = GetConfiguredCandidateEnglishFont();
-            const std::string previous_default_font = GetConfiguredCandidateDefaultFont();
-            const int previous_font_size = GetConfiguredCandidateFontSize();
-            const int previous_preedit_font_size = GetConfiguredCandidateWindowPreeditFontSize();
-            const std::string previous_translation_font = GetConfiguredCandidateTranslationFont();
-            const int previous_translation_font_size = GetConfiguredCandidateTranslationFontSize();
-            const std::string previous_cand_text_color = GetConfiguredCandidateTextColor();
-            const std::string previous_first_color = GetConfiguredFirstCandidateTextColor();
-            const bool previous_first_background = GetConfiguredFirstCandidateBackground();
-            const auto previous_japanese_candidate_style = GetConfiguredJapanesePreeditStyle(true);
-            const auto previous_temporary_japanese_policy = FanyNamedPipe::TemporaryJapanesePolicy();
-            const VoiceInputConfig previous_voice_input = GetConfiguredVoiceInput();
-            if (ReloadImeConfigIfChanged())
-            {
-                // 下面入队的任务会按新字形换写法，切到繁体时先在后台载入转换字典。
-                if (previous_character_set != GetConfiguredCharacterSet() &&
-                    GetConfiguredCharacterSet() == "traditional")
-                    ChineseConverter::PreloadInBackground();
-                FanyNamedPipe::EnqueueApplyCandidatePageSizeTask();
-                // ApplyConfiguredInputScheme broadcasts the policy with the rest of the mode state.
-                if (previous_input_scheme != GetConfiguredActiveInputScheme())
-                    ApplyConfiguredInputScheme();
-                else if (previous_shuangpin_schema != GetConfiguredShuangpinSchema())
-                    ApplyConfiguredShuangpinSchema();
-                if (previous_input_scheme == GetConfiguredActiveInputScheme() &&
-                    previous_temporary_japanese_policy != FanyNamedPipe::TemporaryJapanesePolicy())
-                    BroadcastToTsfWorkerThreadViaNamedpipe(FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged,
-                                                           FanyNamedPipe::TemporaryJapanesePolicyPayload());
-                if (previous_input_scheme == GetConfiguredActiveInputScheme() &&
-                    previous_language_switch_target != GetConfiguredLanguageSwitchTarget())
-                    BroadcastLanguageSwitchState();
-                if (previous_character_set != GetConfiguredCharacterSet())
-                {
-                    UpdateFtbCharacterSetState();
-                }
-                if (previous_character_set != GetConfiguredCharacterSet() ||
-                    previous_translation_display != translation_display())
-                {
-                    FanyNamedPipe::EnqueueRefreshCandidatePageTask();
-                }
-                // 候选窗由皮肤指纹在下一次显示时重新套用；常驻的工具栏跟着候选窗皮肤走，要立刻刷新。
-                // 外部皮肤可能只声明了部分布局，换布局后皮肤是否生效会变，所以布局变了也要刷新。
-                if (previous_layout != GetConfiguredCandidateWindowLayout() ||
-                    previous_fit_content != GetConfiguredCandidateWindowFitContent())
-                    ApplyConfiguredUiThemes();
-                if (previous_candidate_skin != GetConfiguredCandidateSkin() ||
-                    previous_theme_mode != GetConfiguredThemeMode() ||
-                    previous_theme_cand != GetConfiguredThemeCand() || previous_theme_ftb != GetConfiguredThemeFtb() ||
-                    previous_theme_menu != GetConfiguredThemeMenu())
-                {
-                    ApplyConfiguredUiThemes();
-                }
-                if (::is_global_wnd_cand_shown &&
-                    (previous_layout != GetConfiguredCandidateWindowLayout() ||
-                     previous_fit_content != GetConfiguredCandidateWindowFitContent() ||
-                     previous_japanese_candidate_style != GetConfiguredJapanesePreeditStyle(true) ||
-                     previous_single_line != GetConfiguredCandidateWindowSingleLine() ||
-                     previous_fixed_width != GetConfiguredCandidateWindowFixedWidth() ||
-                     previous_fixed_width_ratio != GetConfiguredCandidateWindowFixedWidthRatio() ||
-                     previous_fixed_height != GetConfiguredCandidateWindowFixedHeight() ||
-                     previous_fixed_height_ratio != GetConfiguredCandidateWindowFixedHeightRatio() ||
-                     previous_candidate_skin != GetConfiguredCandidateSkin() ||
-                     previous_theme_mode != GetConfiguredThemeMode() ||
-                     previous_theme_cand != GetConfiguredThemeCand() || previous_font != GetConfiguredCandidateFont() ||
-                     previous_font_size != GetConfiguredCandidateFontSize() ||
-                     previous_preedit_font_size != GetConfiguredCandidateWindowPreeditFontSize() ||
-                     previous_translation_font != GetConfiguredCandidateTranslationFont() ||
-                     previous_translation_font_size != GetConfiguredCandidateTranslationFontSize() ||
-                     previous_cand_text_color != GetConfiguredCandidateTextColor() ||
-                     previous_first_color != GetConfiguredFirstCandidateTextColor() ||
-                     previous_first_background != GetConfiguredFirstCandidateBackground()))
-                {
-                    if (CandidatePresenter::Instance().IsBound())
-                    {
-                        CandidatePresenter::Instance().ShowFromGlobalState(GetCandidateLayoutCaret());
-                    }
-                }
-                if (previous_floating_toolbar != GetConfiguredFloatingToolbarEnabled())
-                {
-                    RestartFloatingToolbarAutoHide(L"config-sync");
-                    SyncMenuFloatingToolbarToggle();
-                }
-                else if (previous_floating_toolbar_auto_hide != GetConfiguredFloatingToolbarAutoHide() ||
-                         previous_floating_toolbar_auto_hide_delay != GetConfiguredFloatingToolbarAutoHideDelay())
-                {
-                    RestartFloatingToolbarAutoHide(L"config-sync-auto-hide");
-                }
-                if (previous_caret_state_indicator != GetConfiguredCaretStateIndicatorEnabled() &&
-                    !GetConfiguredCaretStateIndicatorEnabled() && ::global_hwnd_caret_state)
-                {
-                    PostMessage(::global_hwnd_caret_state, WM_HIDE_CARET_STATE, 0, 0);
-                }
-                if (!FloatingToolbarItemsEqual(previous_floating_toolbar_items, GetConfiguredFloatingToolbarItems()))
-                {
-                    ApplyConfiguredFloatingToolbarItems();
-                }
-                else if (std::fabs(previous_floating_toolbar_scale - GetConfiguredFloatingToolbarScale()) > 0.001 ||
-                         previous_floating_toolbar_font_size != GetConfiguredFloatingToolbarFontSize() ||
-                         previous_floating_toolbar_shadow != GetConfiguredFloatingToolbarShadow())
-                {
-                    ApplyConfiguredFloatingToolbarSize();
-                }
-                if (previous_cloud_candidates && !GetConfiguredCloudCandidatesEnabled())
-                    FanyNamedPipe::CancelCloudCandidateRequest();
-                if (previous_comma_period != GetConfiguredPagingCommaPeriodEnabled() ||
-                    previous_paging_worker_payload != FormatPagingCommaPeriodWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::PagingCommaPeriodChanged,
-                        FormatPagingCommaPeriodWorkerPayload());
-                }
-                if (previous_smart_punctuation != GetConfiguredSmartPunctuationEnabled())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationChanged,
-                        GetConfiguredSmartPunctuationEnabled() ? L"1" : L"0");
-                }
-                if (previous_smart_punctuation_space_convert != GetConfiguredSmartPunctuationSpaceConvertEnabled())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationSpaceConvertChanged,
-                        GetConfiguredSmartPunctuationSpaceConvertEnabled() ? L"1" : L"0");
-                }
-                if (previous_smart_punctuation_direct_digit != GetConfiguredSmartPunctuationDirectDigitEnabled())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationDirectDigitChanged,
-                        GetConfiguredSmartPunctuationDirectDigitEnabled() ? L"1" : L"0");
-                }
-                if (previous_smart_punctuation_direct_letter != GetConfiguredSmartPunctuationDirectLetterEnabled())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationDirectLetterChanged,
-                        GetConfiguredSmartPunctuationDirectLetterEnabled() ? L"1" : L"0");
-                }
-                if (previous_smart_punctuation_repeat_to_chinese !=
-                    GetConfiguredSmartPunctuationRepeatToChineseEnabled())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::SmartPunctuationRepeatToChineseChanged,
-                        GetConfiguredSmartPunctuationRepeatToChineseEnabled() ? L"1" : L"0");
-                }
-                if (previous_paired_punctuation != GetConfiguredPairedPunctuationEnabled())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::PairedPunctuationChanged,
-                        GetConfiguredPairedPunctuationEnabled() ? L"1" : L"0");
-                }
-                if (previous_discard_spelling_on_blur != GetConfiguredDiscardSpellingOnBlurEnabled())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged,
-                        GetConfiguredDiscardSpellingOnBlurEnabled() ? L"1" : L"0");
-                }
-                if (previous_enumeration_comma != FormatEnumerationCommaWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::EnumerationCommaKeysChanged,
-                        FormatEnumerationCommaWorkerPayload());
-                }
-                // 开关和候选窗布局任一变化都可能改变生效状态。
-                if (previous_horizontal_arrow_selection != FormatHorizontalArrowSelectionWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::HorizontalArrowSelectionChanged,
-                        FormatHorizontalArrowSelectionWorkerPayload());
-                }
-                if (previous_punctuation_lock != GetConfiguredPunctuationLock())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::PunctuationLockChanged,
-                        FormatPunctuationLockWorkerPayload());
-                    const std::string &punctuation_lock = GetConfiguredPunctuationLock();
-                    if (punctuation_lock == "chinese")
-                    {
-                        UpdateFtbPuncState(1);
-                    }
-                    else if (punctuation_lock == "english")
-                    {
-                        UpdateFtbPuncState(0);
-                    }
-                }
-                if (previous_tsf_diagnostic_log != GetConfiguredTsfDiagnosticLogEnabled())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::TsfDiagnosticLogChanged,
-                        GetConfiguredTsfDiagnosticLogEnabled() ? L"1" : L"0");
-                }
-                if (previous_statistics_enabled != GetConfiguredStatisticsEnabled())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::StatisticsEnabledChanged,
-                        GetConfiguredStatisticsEnabled() ? L"1" : L"0");
-                }
-                if (previous_ai_assistant_enabled != GetConfiguredAiAssistant().enabled)
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged,
-                        GetConfiguredAiAssistant().enabled ? L"1" : L"0");
-                }
-                if (previous_mid_sentence_helpcode != FormatMidSentenceHelpcodeWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeChanged,
-                        FormatMidSentenceHelpcodeWorkerPayload());
-                }
-                if (previous_mid_sentence_helpcode_semicolon != FormatMidSentenceHelpcodeSemicolonWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeSemicolonChanged,
-                        FormatMidSentenceHelpcodeSemicolonWorkerPayload());
-                }
-                if (previous_direct_helpcode != FormatDirectHelpcodeWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeChanged,
-                        FormatDirectHelpcodeWorkerPayload());
-                }
-                if (previous_direct_helpcode_end_trigger != FormatDirectHelpcodeEndTriggerWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::DirectHelpcodeEndTriggerChanged,
-                        FormatDirectHelpcodeEndTriggerWorkerPayload());
-                }
-                if (previous_paging_helpcode != FormatPagingHelpcodeWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::PagingHelpcodeKeysChanged,
-                        FormatPagingHelpcodeWorkerPayload());
-                }
-                if (previous_v_mode != FormatVModeWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::VModeChanged,
-                                                           FormatVModeWorkerPayload());
-                }
-                if (previous_date_time_mode != FormatDateTimeModeWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::DateTimeModeChanged,
-                        FormatDateTimeModeWorkerPayload());
-                }
-                if (previous_chinese_ascii_spacing != FormatChineseAsciiSpacingWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::ChineseAsciiSpacingChanged,
-                        FormatChineseAsciiSpacingWorkerPayload());
-                }
-                if (previous_candidate_select_keys != FormatCandidateSelectKeysWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::CandidateSelectKeysChanged,
-                        FormatCandidateSelectKeysWorkerPayload());
-                }
-                if (previous_mid_sentence_helpcode_uppercase != FormatMidSentenceHelpcodeUppercaseWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::MidSentenceHelpcodeUppercaseChanged,
-                        FormatMidSentenceHelpcodeUppercaseWorkerPayload());
-                }
-                if (previous_end_helpcode_triggers != FormatEndHelpcodeTriggersWorkerPayload())
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::EndHelpcodeTriggersChanged,
-                        FormatEndHelpcodeTriggersWorkerPayload());
-                }
-                const VoiceInputConfig &voice_input = GetConfiguredVoiceInput();
-                if (previous_voice_input.enabled != voice_input.enabled ||
-                    previous_voice_input.hotkey_ralt != voice_input.hotkey_ralt ||
-                    previous_voice_input.hotkey_ctrl_f9 != voice_input.hotkey_ctrl_f9 ||
-                    previous_voice_input.hotkey_ctrl_win != voice_input.hotkey_ctrl_win ||
-                    previous_voice_input.hotkey_rctrl_ralt != voice_input.hotkey_rctrl_ralt)
-                {
-                    VoiceInput::RefreshKeyboardHook();
-                }
-            }
+            SyncConfiguredState(false);
             FanyNamedPipe::EnqueueEnsureInputSessionMatchesConfigTask();
         }
         break;
