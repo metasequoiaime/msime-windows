@@ -16,6 +16,8 @@
 #include "ipc/traditional_variant_expansion_policy.h"
 #include "ipc/async_request_origin.h"
 #include "ipc/candidate_ui_owner.h"
+#include "ipc/status_caps_lock_policy.h"
+#include "window/window_hook.h"
 #include "defines/defines.h"
 #include "ipc.h"
 #include "defines/globals.h"
@@ -612,7 +614,8 @@ void PublishStatusSnapshotValue(int packed_state)
     const bool has_window = g_status_snapshot_window && IsWindow(g_status_snapshot_window);
     if (has_window)
     {
-        PostMessage(g_status_snapshot_window, UPDATE_FTB_STATUS, packed_state, 0);
+        PostMessage(g_status_snapshot_window, UPDATE_FTB_STATUS,
+                    FanyImeIpc::WithCapsLockBit(packed_state, GetServerCapsLockState() != 0), 0);
     }
 }
 } // namespace event_listener_detail
@@ -1045,7 +1048,8 @@ void RegisterStatusSnapshotWindow(HWND toolbar_window)
     g_status_snapshot_window = toolbar_window;
     if (g_latest_status_snapshot >= 0 && g_status_snapshot_window && IsWindow(g_status_snapshot_window))
     {
-        PostMessage(g_status_snapshot_window, UPDATE_FTB_STATUS, g_latest_status_snapshot, 0);
+        PostMessage(g_status_snapshot_window, UPDATE_FTB_STATUS,
+                    FanyImeIpc::WithCapsLockBit(g_latest_status_snapshot, GetServerCapsLockState() != 0), 0);
     }
     if (g_status_snapshot_window && IsWindow(g_status_snapshot_window))
     {

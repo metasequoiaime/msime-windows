@@ -135,6 +135,7 @@ bool ClientNegotiatedReverseTemporaryInput(uint64_t client_id);
 // True only for a versioned client that advertised CaretStateIndicator, i.e.
 // its character-set shortcut KeyEvent carries a caret anchor in point[].
 bool ClientNegotiatedCaretStateIndicator(uint64_t client_id);
+bool ClientSpeaksVersionedProtocol(uint64_t client_id);
 // Only clients that advertised the language-switch destination reply can receive it.
 bool ClientNegotiatedLanguageSwitchRequest(uint64_t client_id);
 bool ClientNegotiatedLanguageSwitchTarget(uint64_t client_id);

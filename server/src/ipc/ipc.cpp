@@ -854,6 +854,13 @@ bool ClientNegotiatedCompositionRestore(uint64_t client_id)
            (it->second.protocol.capabilities & FanyImeProtocol::CompositionRestore) != 0;
 }
 
+bool ClientSpeaksVersionedProtocol(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy;
+}
+
 bool ClientNegotiatedCaretStateIndicator(uint64_t client_id)
 {
     // Legacy clients are excluded for the same reason as above: their key

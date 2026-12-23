@@ -15,6 +15,7 @@
 #include "ipc/async_request_origin.h"
 #include "ipc/candidate_ui_owner.h"
 #include "ipc/input_key_policy.h"
+#include "ipc/status_caps_lock_policy.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
 #include "utils/common_utils.h"
@@ -757,6 +758,9 @@ void WorkerThread()
                 g_last_status_snapshot_client_id = task.client_id;
             }
 
+            if (const auto caps = FanyImeIpc::CapsLockFromStatusSnapshot(ClientSpeaksVersionedProtocol(task.client_id),
+                                                                         task.pipe_data.wch))
+                SyncServerCapsLockState(*caps);
             const int caps_state = GetServerCapsLockState();
             const int packed_state =
                 (caps_state << 3) | (effective_cn << 2) | (fullwidth_state << 1) | punctuation_state;
