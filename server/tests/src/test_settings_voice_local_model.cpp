@@ -324,3 +324,20 @@ TEST_CASE(voice_page_switching_to_local_keeps_token_slots_untouched)
     for (const Json &message : scene.Sent("configUpdate"))
         REQUIRE(message["data"].value("path", std::string()) != "voice_input.asr_token_local");
 }
+
+TEST_CASE(voice_page_switching_polish_to_groq_fills_the_current_default_model)
+{
+    auto &scene = VoicePageScene::Create();
+    scene.Snapshot("doubao", "", Json::object());
+    native_settings::Dropdown *provider = nullptr;
+    for (auto *dropdown : scene.Visible<native_settings::Dropdown>())
+        if (dropdown->GetValue() == "siliconflow")
+            provider = dropdown;
+    REQUIRE(provider != nullptr && provider->GetOptions().back().value == "groq");
+    scene.harness.GiveWindowKeyboardFocus();
+    const auto rect = provider->GetBounds();
+    scene.harness.Click(rect.x + 20.0f, rect.y + rect.height * 0.5f);
+    scene.harness.Key(VK_UP);
+    scene.harness.Key(VK_RETURN);
+    REQUIRE(scene.ConfigWritten("voice_input.polish_model", "qwen/qwen3.8-27b"));
+}

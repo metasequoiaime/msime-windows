@@ -16,8 +16,8 @@ namespace
 {
 struct ProviderDefaults
 {
-    const char *endpoint;
-    const char *model;
+    std::string endpoint;
+    std::string model;
 };
 
 const std::map<std::string, ProviderDefaults> &AsrDefaults()
@@ -33,12 +33,17 @@ const std::map<std::string, ProviderDefaults> &AsrDefaults()
 
 const std::map<std::string, ProviderDefaults> &PolishDefaults()
 {
-    static const std::map<std::string, ProviderDefaults> defaults = {
-        {"siliconflow", {"https://api.siliconflow.cn/v1/chat/completions", "Qwen/Qwen3-8B"}},
-        {"openai", {"https://api.openai.com/v1/chat/completions", "gpt-4o-mini"}},
-        {"deepseek", {"https://api.deepseek.com/chat/completions", "deepseek-v4-flash"}},
-        {"groq", {"https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"}},
-    };
+    static const std::map<std::string, ProviderDefaults> defaults = [] {
+        std::map<std::string, ProviderDefaults> table = {
+            {"siliconflow", {"https://api.siliconflow.cn/v1/chat/completions"}},
+            {"openai", {"https://api.openai.com/v1/chat/completions"}},
+            {"deepseek", {"https://api.deepseek.com/chat/completions"}},
+            {"groq", {"https://api.groq.com/openai/v1/chat/completions"}},
+        };
+        for (auto &[provider, entry] : table)
+            entry.model = VoiceInput::DefaultPolishModel(provider);
+        return table;
+    }();
     return defaults;
 }
 
@@ -284,8 +289,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
         std::vector<std::string> known = extra;
         for (const auto &[name, defaults] : table)
         {
-            const char *value = model ? defaults.model : defaults.endpoint;
-            if (*value)
+            const std::string &value = model ? defaults.model : defaults.endpoint;
+            if (!value.empty())
                 known.emplace_back(value);
         }
         if (!current.empty() && std::find(known.begin(), known.end(), current) == known.end())
@@ -311,7 +316,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
         asrTestBox->SetVisible(!local);
         localBlock->SetVisible(local);
         const auto it = AsrDefaults().find(asrProvider);
-        if (it != AsrDefaults().end() && *it->second.model)
+        if (it != AsrDefaults().end() && !it->second.model.empty())
             asrModel->SetPlaceholder(Widen(it->second.model));
         asrTokenField->SetLabel(doubao && authMode != "legacy" ? L"API Key" : L"Access Token / API Key");
     }

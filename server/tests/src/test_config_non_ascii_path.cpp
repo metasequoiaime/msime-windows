@@ -7,6 +7,7 @@
 #include "global/globals.h"
 #include "ai/ai_candidate_position.h"
 #include "ipc/candidate_selection_policy.h"
+#include "voice-input/voice_providers.h"
 
 #include <windows.h>
 
@@ -1008,13 +1009,16 @@ TEST_CASE(ai_provider_retired_default_model_follows_new_default)
     // 早期版本把 Groq 当时的默认模型原样写进了旧版 model 和 model_groq。
     WriteText(data_dir / L"config.toml", "[ai_assistant]\nprovider = \"groq\"\n"
                                          "model = \"llama-3.3-70b-versatile\"\n"
-                                         "model_groq = \"llama-3.3-70b-versatile\"\n");
+                                         "model_groq = \"llama-3.3-70b-versatile\"\n"
+                                         "[voice_input]\npolish_provider = \"groq\"\n"
+                                         "polish_model = \"llama-3.3-70b-versatile\"\n");
     {
         ScopedConfigLocation location(unique_root);
         const AiAssistantConfig defaults;
         InitImeConfig();
         REQUIRE_EQ(GetConfiguredAiAssistant().model, defaults.models.at("groq"));
         REQUIRE_EQ(GetConfiguredAiAssistant().models.at("groq"), defaults.models.at("groq"));
+        REQUIRE_EQ(VoiceInput::ResolvePolishModel(GetConfiguredVoiceInput()), defaults.models.at("groq"));
     }
     fs::remove_all(unique_root, ec);
 }
