@@ -16,6 +16,8 @@ constexpr UINT_PTR TIMER_ID_PLACE_FTB = 4;
 constexpr UINT_PTR TIMER_ID_CONFIG_SYNC = 7;
 // Remeasure FTB after live DPI / display-mode changes.
 constexpr UINT_PTR TIMER_ID_FTB_DPI_REMEASURE = 10;
+constexpr UINT_PTR TIMER_ID_FTB_DISPLAY_SETTLE = 18;
+constexpr UINT kFloatingToolbarDisplaySettleMs = 500;
 constexpr UINT_PTR TIMER_ID_CANDIDATE_MOVE_SETTLE = 11;
 constexpr UINT kCandidateMoveSettleMs = 50;
 // A hide that is immediately followed by another show is not a teardown: it is
