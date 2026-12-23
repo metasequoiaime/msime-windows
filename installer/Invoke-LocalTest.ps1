@@ -72,13 +72,13 @@ try {
     # 轻量包不带任何数据文件，所以只有完整包需要准备数据。词格语言模型 sc.lm 不随包发布，
     # 这里不再生成它。
     if (-not $Light) {
-        # 词库从本仓同级的 msime-dictionary 构建，不下载 Release。源数据提交和构建脚本
+        # 词库从本仓同级的 msime-seed-dicts 构建，不下载 Release。源数据提交和构建脚本
         # 都没变、工作区干净时直接跳过；有变化就整套重建（约 45 秒）。
         # 词库构建需要 pypinyin，首次运行时自动安装。
         python -m pip install -q pypinyin
         if ($LASTEXITCODE -ne 0) { throw "安装 pypinyin 依赖失败（$LASTEXITCODE）" }
         python (Join-Path $repoRoot 'scripts\build-dictionary.py') --if-stale
-        if ($LASTEXITCODE -ne 0) { throw "从 msime-dictionary 构建词库失败（$LASTEXITCODE）" }
+        if ($LASTEXITCODE -ne 0) { throw "从 msime-seed-dicts 构建词库失败（$LASTEXITCODE）" }
         # 神经整句模型：从 chinese-ime-lm Release 下载。幂等脚本，摘要对上时直接返回。
         & (Join-Path $repoRoot 'scripts\download-neural-model.ps1')
     }

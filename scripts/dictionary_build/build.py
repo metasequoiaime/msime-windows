@@ -1,4 +1,4 @@
-"""构建流程：按 Rust 构建器的阶段顺序生成四个产物和注音词库，写清单与校验和，整套检查通过后再替换 MetasequoiaImeDict/out/。"""
+"""构建流程（读 msime-seed-dicts 的源数据）：按 Rust 构建器的阶段顺序生成四个产物和注音词库，写清单与校验和，整套检查通过后再替换 MetasequoiaImeDict/out/。"""
 
 from __future__ import annotations
 
@@ -21,7 +21,10 @@ BACKUP = DICT_ROOT / "out.bak"
 CACHE = DICT_ROOT / "cache" / "inputs"
 NOTICE = DICT_ROOT / "source" / "mozc_dictionary_oss" / "README.txt"
 MARKER = "local-dictionary.json"
-REPOSITORY = "metasequoiaime/msime-dictionary"
+# 词库源数据仓库（水杉种子词库）。--dictionary 也可以指向布局相同的 msime-dictionary；清单里记录的仓库取自
+# checkout 的 origin（inputs.repository），认不出时才用这个默认值。
+REPOSITORY = "metasequoiaime/msime-seed-dicts"
+DEFAULT_CHECKOUT = "msime-seed-dicts"
 
 # 随产物放在 out/ 里的声明：Mozc 要求分发模型时附上 README 与 LICENSE，SCOWL 要求每份拷贝附上它的版权声明。
 NOTICE_FILES = ("mozc_dictionary_oss_README.txt", "mozc_LICENSE.txt", "scowl_Copyright.txt")
@@ -276,7 +279,7 @@ def check_outputs(directory: Path) -> None:
     zhuyin_db.verify(directory / zhuyin_db.DATABASE_NAME)
 
 
-def write_manifests(directory: Path, commit: str, dirty: bool, msime_commit: str) -> None:
+def write_manifests(directory: Path, commit: str, dirty: bool, msime_commit: str, repository: str = REPOSITORY) -> None:
     files = {name: {"sha256": inputs.sha256(directory / name), "size": (directory / name).stat().st_size}
              for name in sorted(_product.DESKTOP_FILES)}
     lock = json.loads(inputs.LOCK.read_text(encoding="utf-8"))
@@ -286,11 +289,11 @@ def write_manifests(directory: Path, commit: str, dirty: bool, msime_commit: str
         "profile": "desktop",
         "format_version": 1,
         "engine_compatibility": {"dictionary_format": 1, "japanese_model_magic": "MSJPDT1"},
-        "source": {"repository": REPOSITORY, "path": ".", "commit": commit, "dirty": dirty},
+        "source": {"repository": repository, "path": ".", "commit": commit, "dirty": dirty},
         "sqlite_journal_mode": "delete",
         "format_contract_commit": msime_commit,
         "custom_dictionary_commit": commit,
-        "custom_dictionary_repository": REPOSITORY,
+        "custom_dictionary_repository": repository,
         "custom_dictionary_path": "custom",
         "references": {
             "msime": {"repository": f"https://github.com/{lock['msime']['repository']}.git", "commit": msime_commit},
@@ -308,7 +311,7 @@ def write_manifests(directory: Path, commit: str, dirty: bool, msime_commit: str
         "".join(f"{inputs.sha256(directory / name)}  {name}\n" for name in outputs), encoding="utf-8")
     marker = {
         "built_from": "source",
-        "repository": REPOSITORY,
+        "repository": repository,
         "custom_dictionary_commit": commit,
         "dirty": dirty,
         "msime_commit": msime_commit,
@@ -329,18 +332,20 @@ def builder_digest() -> str:
     return digest.hexdigest()
 
 
-def stale_reason(commit: str, dirty: bool) -> str | None:
-    """out/ 不是由这份 msime-dictionary 提交和当前构建器构建的就返回原因；工作区有未提交改动时总是重建。"""
+def stale_reason(commit: str, dirty: bool, repository: str = REPOSITORY) -> str | None:
+    """out/ 不是由这份词库源数据提交和当前构建器构建的就返回原因；工作区有未提交改动时总是重建。"""
     try:
         marker = verify_out()
     except ValueError as error:
         return str(error)
     if dirty or not commit:
-        return "msime-dictionary 有未提交的改动"
+        return "词库源数据有未提交的改动"
     if marker.get("dirty"):
-        return "上次构建时 msime-dictionary 有未提交的改动"
+        return "上次构建时词库源数据有未提交的改动"
+    if marker.get("repository") != repository:
+        return f"词库源数据仓库已从 {marker.get('repository', '?')} 换成 {repository}"
     if marker.get("custom_dictionary_commit") != commit:
-        return f"msime-dictionary 已从 {marker.get('custom_dictionary_commit', '')[:12]} 变为 {commit[:12]}"
+        return f"词库源数据已从 {marker.get('custom_dictionary_commit', '')[:12]} 变为 {commit[:12]}"
     if marker.get("builder") != builder_digest():
         return "构建脚本有改动"
     return None

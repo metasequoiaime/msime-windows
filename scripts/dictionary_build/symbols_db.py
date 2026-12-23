@@ -1,6 +1,6 @@
 """others.db 的符号部分：表情面板的 symbol_catalog 与 S 模式、符号混输查的 symbol_code。
 
-源数据在 msime-dictionary 的 sources/symbols/：
+源数据在 msime-seed-dicts 的 sources/symbols/：
     wanxiang_symbols.yaml  rime-wanxiang 的符号表，取 symbols: 下 `'/编码': [符号, ...]` 分组
     codex_sym.txt          rime-wanxiang 从 typst/codex 生成的 `名称<TAB>符号`
     wanxiang-unrenderable.txt  Windows 自带字体显示不了的符号（scripts/check-symbol-rendering.py 生成），一律不入库

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 msime-dictionary 里只给本仓本地构建器读的两份英文数据，写到 checkout 的 sources/english/：
+"""生成 msime-seed-dicts 里只给本仓本地构建器读的两份英文数据，写到 checkout 的 sources/english/：
 
     hallelujahim-ipa.txt  英文候选的音标：hallelujahIM 词表里的 ipa 字段（CMUdict 经 eng_to_ipa 转写），
                           每行 `小写单词<TAB>音标`；eng_to_ipa 转不出来（带 *）和含空格的不收
@@ -12,8 +12,8 @@ MetasequoiaImeDict/cache/inputs/。文件头记下本仓提交，工作区 scrip
 msime 的 Rust 构建器不读这两份文件。
 
 用法：
-    python scripts/generate-english-extras.py                              # 默认写到与本仓同级的 msime-dictionary
-    python scripts/generate-english-extras.py --dictionary D:/msime-dictionary
+    python scripts/generate-english-extras.py                              # 默认写到与本仓同级的 msime-seed-dicts
+    python scripts/generate-english-extras.py --dictionary D:/msime-seed-dicts
     python scripts/generate-english-extras.py --check                      # 只检查数据行是否与重新生成的一致
 """
 
@@ -96,13 +96,13 @@ def phrases_file(commit: str) -> tuple[list[str], list[str]]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dictionary", type=Path, default=None,
-                        help="msime-dictionary checkout，默认取环境变量 MSIME_DICTIONARY，否则是本仓同级的 msime-dictionary")
+                        help="词库源数据 checkout，默认取环境变量 MSIME_DICTIONARY，否则是本仓同级的 msime-seed-dicts")
     parser.add_argument("--check", action="store_true", help="只检查两份文件的数据行是否与重新生成的一致，不写文件")
     args = parser.parse_args()
-    dictionary = (args.dictionary or Path(os.environ.get("MSIME_DICTIONARY") or build.ROOT.parent / "msime-dictionary"))
+    dictionary = (args.dictionary or Path(os.environ.get("MSIME_DICTIONARY") or build.ROOT.parent / build.DEFAULT_CHECKOUT))
     dictionary = dictionary.resolve()
     if not (dictionary / "sources" / "english").is_dir():
-        raise SystemExit(f"{dictionary} 不是 msime-dictionary checkout（没有 sources/english/），用 --dictionary 指定")
+        raise SystemExit(f"{dictionary} 不是词库源数据 checkout（没有 sources/english/），用 --dictionary 指定")
 
     commit = generator_commit()
     stale = []

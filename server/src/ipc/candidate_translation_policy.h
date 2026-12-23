@@ -20,7 +20,7 @@ constexpr bool IsTranslationCommitKey(uint32_t keycode, uint32_t modifiers_down)
     return keycode == kVirtualKeyReturn && (modifiers_down & kKeyModifierMask) == kModifierControl;
 }
 
-// The machine-translated zh->en glosses (sources/cn-en/ in msime-dictionary) lead
+// The machine-translated zh->en glosses (sources/cn-en/ in msime-seed-dicts) lead
 // each sense with a part-of-speech label: "n. silver medal", "proper n. Wanshan
 // District", "adj. spreading; n. sound of laughter". The label is shown in the
 // candidate window but must not reach the committed text.
