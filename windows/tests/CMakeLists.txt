@@ -98,6 +98,22 @@ target_include_directories(test_statistics PRIVATE ../src)
 target_compile_features(test_statistics PRIVATE cxx_std_17)
 add_test(NAME statistics COMMAND test_statistics)
 
+# The real config reader, not a copy of its parsing.
+find_package(fmt CONFIG QUIET)
+if(WIN32 AND fmt_FOUND)
+    add_executable(test_translation_chords translation_chords.cpp ../src/Utils/FanyUtils.cpp ../src/Key/VimMode.cpp)
+    target_include_directories(test_translation_chords PRIVATE
+        ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
+    if(DEFINED VCPKG_TARGET_TRIPLET)
+        target_include_directories(test_translation_chords PRIVATE
+            "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    endif()
+    target_compile_definitions(test_translation_chords PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_translation_chords PRIVATE cxx_std_17)
+    target_link_libraries(test_translation_chords PRIVATE fmt::fmt-header-only advapi32 user32)
+    add_test(NAME translation_chords COMMAND test_translation_chords)
+endif()
+
 add_executable(test_key_focus_recovery key_focus_recovery.cpp)
 target_include_directories(test_key_focus_recovery PRIVATE ../src)
 target_compile_features(test_key_focus_recovery PRIVATE cxx_std_17)

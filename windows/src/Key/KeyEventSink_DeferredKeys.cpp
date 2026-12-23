@@ -632,10 +632,20 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     const bool projectedInputActive = _deferredKeyProjectionValid
                                           ? _deferredProjectedInputLength > 0
                                           : _pCompositionProcessorEngine->GetVirtualKeyLength() > 0;
+    const CStringRange &composingInput = _pCompositionProcessorEngine->GetKeystrokeBuffer();
+    const bool serverTakesTranslationKeys =
+        _deferredKeyProjectionValid
+            ? Global::ServerTakesTranslationKeys(_deferredProjectedJapaneseMode,
+                                                 _deferredProjectedTemporaryJapanesePolicy,
+                                                 _deferredProjectedRawInput.data(), _deferredProjectedRawInput.size())
+            : Global::ServerTakesTranslationKeys(Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+                                                 GetTemporaryJapanesePolicy(), composingInput.Get(),
+                                                 composingInput.GetLength());
     // DR Dict 查高亮候选（Ctrl+Shift+Enter）同理，与同步分类器一致。
     if (projectedImeOpen && !_IsKeyboardDisabled() &&
-        ((projectedCandidateActive && (IsTranslationCommitShortcut(*classifiedCode, capturedModifiers) ||
-                                       IsTranslationDigitShortcut(*classifiedCode, capturedModifiers))) ||
+        ((projectedCandidateActive &&
+          (IsTranslationCommitShortcut(*classifiedCode, capturedModifiers, serverTakesTranslationKeys) ||
+           IsTranslationDigitShortcut(*classifiedCode, capturedModifiers, serverTakesTranslationKeys))) ||
          (!_serverUnavailableFallbackActive && projectedCandidateActive &&
           IsDictionaryCandidateLookupShortcut(*classifiedCode, capturedModifiers)) ||
          (!_serverUnavailableFallbackActive && projectedInputActive &&

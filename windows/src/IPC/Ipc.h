@@ -382,6 +382,14 @@ inline bool LockKeepsAsciiPunctuation()
 {
     return PunctuationLockMode.load(std::memory_order_relaxed) == PunctuationLock::AlwaysEnglish;
 }
+
+// The Server has no translation to commit for a Japanese composition or in a UI-less host, whatever the switches say.
+template <typename Char>
+inline bool ServerTakesTranslationKeys(bool japaneseMode, FanyImeTemporaryJapanese::Policy policy, const Char *raw,
+                                       std::size_t length)
+{
+    return !FanyImeTemporaryJapanese::IsMode(japaneseMode, policy, raw, length) && !IsUiLessMode();
+}
 inline std::atomic_bool ZhuyinSchemeEnabled{false};
 inline std::atomic_bool ZhuyinCandidateListOpen{false};
 // Destination policy for language-switch hotkeys, received from the Server

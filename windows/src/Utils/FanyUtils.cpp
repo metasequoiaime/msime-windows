@@ -666,9 +666,9 @@ bool ReadConfiguredCandidateTranslationsEnabled()
                         }
                         const std::string key = TrimAscii(line.substr(0, eq));
                         const std::string raw = line.substr(eq + 1);
-                        if (key == "candidate_translations")
+                        if (key == "candidate_translations" || key == "english_candidate_translations")
                         {
-                            parsed = ParseTomlBool(raw, false);
+                            parsed = ParseTomlBool(raw, false) || parsed;
                         }
                     }
                     cache.value = parsed;
