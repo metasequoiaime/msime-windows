@@ -8,6 +8,7 @@
 #include "config/ime_config.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
+#include "voice-input/voice_providers.h"
 
 #include <filesystem>
 #include <fstream>
@@ -166,6 +167,7 @@ TEST_CASE(ai_provider_store_defaults_match_the_config_struct)
         REQUIRE_EQ(config.endpoints.at(id), AiAssistant::ProviderStore::BuiltinDefaultEndpoint(id));
         REQUIRE_EQ(config.models.at(id), AiAssistant::ProviderStore::BuiltinDefaultModel(id));
     }
+    REQUIRE_EQ(VoiceInput::DefaultPolishModel("moonshot"), config.models.at("moonshot"));
     // custom 不预设地址与模型，全部由用户填写。
     REQUIRE_EQ(AiAssistant::ProviderStore::BuiltinDefaultEndpoint("custom"), std::string());
     REQUIRE_EQ(AiAssistant::ProviderStore::BuiltinDefaultModel("custom"), std::string());

@@ -112,7 +112,7 @@ struct AiAssistantConfig
                                               {"siliconflow", "Qwen/Qwen3-8B"},
                                               {"groq", "qwen/qwen3.8-27b"},
                                               {"minimax", "MiniMax-M3.1-Flash-Preview"},
-                                              {"moonshot", "kimi-k2-0905-preview"},
+                                              {"moonshot", "kimi-k3"},
                                               {"zhipu", "glm-4-flash"},
                                               {"dashscope", "qwen-plus"},
                                               {"volcengine", "doubao-seed-1.6-flash"},

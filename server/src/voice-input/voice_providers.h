@@ -49,7 +49,8 @@ enum class ChatVendor
     DeepSeek,
     SiliconFlow,
     Groq,
-    OpenAI
+    OpenAI,
+    Moonshot
 };
 
 ChatVendor VendorFromChatEndpoint(std::string_view endpoint);
