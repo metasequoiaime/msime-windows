@@ -262,7 +262,7 @@ TEST_CASE(model_path_cache_sees_every_change_on_the_next_apply)
     std::error_code ec;
     {
         ModelPathCache cache;
-        // models 目录还不存在：监视建不起来，照旧逐次解析。
+        // models 目录还不存在：盯着上一级目录，等它出现。
         REQUIRE(!std::filesystem::exists(models));
         cache.Revalidate();
         REQUIRE(cache.Collocation("zh-moqi").empty());
@@ -313,6 +313,46 @@ TEST_CASE(model_path_cache_sees_every_change_on_the_next_apply)
         REQUIRE(cache.Collocation("missing").empty());
         REQUIRE(!cache.Collocation("zh-moqi").empty());
     }
+}
+
+// 没下载过任何模型时 models 目录不存在。这个状态也要能缓存，否则每次按键都重新查找。
+TEST_CASE(model_directory_watch_stays_quiet_while_models_is_absent)
+{
+    ScopedCollocationEnvironment env;
+    const std::filesystem::path models = env.models_dir();
+    std::error_code ec;
+    ModelDirectoryWatch watch;
+    REQUIRE(!std::filesystem::exists(models));
+    REQUIRE(!watch.Unchanged(models));
+    REQUIRE(watch.Unchanged(models));
+    SeedModelFile(models.parent_path(), L"unrelated");
+    REQUIRE(!watch.Unchanged(models));
+    {
+        std::ofstream file(models.parent_path() / L"config.toml", std::ios::binary);
+        REQUIRE(static_cast<bool>(file));
+    }
+    REQUIRE(watch.Unchanged(models));
+
+    std::filesystem::create_directory(models, ec);
+    REQUIRE(!ec);
+    REQUIRE(!watch.Unchanged(models));
+    REQUIRE(watch.Unchanged(models));
+    SeedModelFile(models, L"zh-moqi");
+    REQUIRE(!watch.Unchanged(models));
+
+    std::filesystem::remove_all(models, ec);
+    REQUIRE(!ec);
+    REQUIRE(!watch.Unchanged(models));
+    // 删除会连续置位几次通知，读完之后回到安静状态。
+    bool quiet = false;
+    for (int attempt = 0; attempt < 5 && !quiet; ++attempt)
+    {
+        quiet = watch.Unchanged(models);
+    }
+    REQUIRE(quiet);
+    std::filesystem::create_directory(models, ec);
+    REQUIRE(!ec);
+    REQUIRE(!watch.Unchanged(models));
 }
 
 TEST_CASE(collocation_download_sources_prefer_mirror_with_primary_fallback)
