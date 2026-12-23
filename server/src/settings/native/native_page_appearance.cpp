@@ -1,3 +1,4 @@
+#include "settings/native/native_color_picker.h"
 #include "settings/native/native_page_skin_common.h"
 #include "settings/native/native_settings_pages.h"
 
@@ -5,7 +6,6 @@
 #include "msimeui/Fonts.h"
 #include "msimeui/Window.h"
 
-#include <commdlg.h>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
@@ -14,8 +14,6 @@
 #include <cmath>
 #include <optional>
 #include <set>
-
-#pragma comment(lib, "comdlg32.lib")
 
 // partials/appearance.html + modules/appearance.ts (+ the appearance part of
 // config-sync.ts and theme.ts), candidate preview from partials/candidate/*.html with
@@ -390,69 +388,6 @@ class FallbackFontEditor
     std::vector<std::wstring> fontList_;
     bool adding_ = false;
     bool rendered_ = false;
-};
-
-// ---------------------------------------------------------------------------------
-// 候选文字颜色: <input type="color"> + 跟随主题.
-// ---------------------------------------------------------------------------------
-class ColorSwatch : public msimeui::Visual
-{
-  public:
-    void SetColor(D2D1_COLOR_F color)
-    {
-        color_ = color;
-        InvalidateVisual();
-    }
-    void SetOnClick(std::function<void()> handler)
-    {
-        onClick_ = std::move(handler);
-    }
-    SizeF Measure(const SizeF &) override
-    {
-        return {36.0f, 28.0f};
-    }
-    void Arrange(const RectF &finalRect) override
-    {
-        bounds_ = finalRect;
-    }
-    void Render(msimeui::DeviceResources &dr) override
-    {
-        // border 1px var(--control-border), radius 6; the swatch wrapper pads 4px 2px and
-        // the swatch has Chrome's 1px #777 border.
-        StrokeRounded(dr, bounds_, 6.0f, CurrentPalette().controlBorder, 1.0f);
-        const float b = CssBorder();
-        const RectF swatch = {bounds_.x + b + 2.0f, bounds_.y + b + 4.0f, bounds_.width - 2.0f * (b + 2.0f),
-                              bounds_.height - 2.0f * (b + 4.0f)};
-        FillRect(dr, swatch, color_);
-        StrokeRounded(dr, swatch, 0.0f, Hex(0x777777), 1.0f);
-    }
-    bool OnMouseDown(const POINT &, WPARAM) override
-    {
-        pressed_ = true;
-        return true;
-    }
-    bool OnMouseUp(const POINT &point, WPARAM) override
-    {
-        if (!pressed_)
-            return false;
-        pressed_ = false;
-        if (window_ && HitTest(window_->ClientPixelsToDips(point)) && onClick_)
-        {
-            // A handler may tear down the visual that owns onClick_ while it runs.
-            const auto handler = onClick_;
-            handler();
-        }
-        return true;
-    }
-    HCURSOR GetCursor() const override
-    {
-        return LoadCursor(nullptr, IDC_HAND);
-    }
-
-  private:
-    D2D1_COLOR_F color_ = Hex(0xE9E8E8);
-    std::function<void()> onClick_;
-    bool pressed_ = false;
 };
 
 // ---------------------------------------------------------------------------------
@@ -971,39 +906,22 @@ VisualPtr BuildAppearancePage(PageContext &context)
         };
         auto addColorRow = [&](const wchar_t *title, const char *key, const char *fallbackKey,
                                const wchar_t *resetText) {
-            auto swatch = std::make_shared<ColorSwatch>();
+            auto swatch = std::make_shared<ColorField>();
             auto reset = std::make_shared<Button>(resetText, ButtonKind::Soft);
             auto colorControl = std::make_shared<Row>(10.0f);
             colorControl->Add(swatch);
             colorControl->Add(reset);
             addRow(MakeRow(title, L"", colorControl));
-            swatch->SetOnClick([model, host, key, fallbackKey, effectiveColor]() {
-                D2D1_COLOR_F color{};
-                effectiveColor(*model, key, fallbackKey, color);
-                static COLORREF custom[16] = {};
-                CHOOSECOLORW dialog{sizeof(dialog)};
-                dialog.hwndOwner = host->Hwnd();
-                dialog.rgbResult = RGB(static_cast<int>(std::lround(color.r * 255.0f)),
-                                       static_cast<int>(std::lround(color.g * 255.0f)),
-                                       static_cast<int>(std::lround(color.b * 255.0f)));
-                dialog.lpCustColors = custom;
-                dialog.Flags = CC_FULLOPEN | CC_RGBINIT;
-                if (!ChooseColorW(&dialog))
-                    return;
-                const D2D1_COLOR_F chosen = {GetRValue(dialog.rgbResult) / 255.0f, GetGValue(dialog.rgbResult) / 255.0f,
-                                             GetBValue(dialog.rgbResult) / 255.0f, 1.0f};
-                model->Update(key, ToCssHex(chosen));
-            });
+            swatch->SetOnChanged([model, key](const std::string &css) { model->Update(key, css); });
             reset->SetOnClick([model, key]() { model->Update(key, "auto"); });
-            context.OnConfig([model, key, fallbackKey, effectiveColor, weakSwatch = std::weak_ptr<ColorSwatch>(swatch),
-                              weakReset = std::weak_ptr<Button>(reset)]() {
-                D2D1_COLOR_F parsed{};
-                const bool automatic = effectiveColor(*model, key, fallbackKey, parsed);
-                if (auto swatch = weakSwatch.lock())
-                    swatch->SetColor(parsed);
-                if (auto reset = weakReset.lock())
-                    reset->SetActive(automatic);
-            });
+            // 「跟随主题」就是个普通按钮，当前是不是 auto 不改变它的样子。
+            context.OnConfig(
+                [model, key, fallbackKey, effectiveColor, weakSwatch = std::weak_ptr<ColorField>(swatch)]() {
+                    D2D1_COLOR_F parsed{};
+                    effectiveColor(*model, key, fallbackKey, parsed);
+                    if (auto swatch = weakSwatch.lock())
+                        swatch->SetColor(parsed);
+                });
         };
         addColorRow(L"候选文字颜色", "appearance.cand_text_color", nullptr, L"跟随主题");
         // 配置键沿用 first_candidate_*：first 指选中行（候选窗 CSS 的 .first），跟着选中项走，不是固定第一项。

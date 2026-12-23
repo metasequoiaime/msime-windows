@@ -682,6 +682,28 @@ TEST_CASE(DictionaryActionButtonsStayInsideANarrowTable)
     }
 }
 
+// 「编辑」「删除」是一对紧凑的小幽灵按钮：词库和快捷短语都一样，22 高、按钮之间只隔 2，
+// 两组字之间是 5 + 2 + 5 = 12 DIP，和 msime-design 参考稿的 `.row-action` 一致。
+TEST_CASE(DictionaryRowActionsArePackedTightly)
+{
+    for (const auto kind : {DictionaryPanel::Kind::Dictionary, DictionaryPanel::Kind::Quick})
+    {
+        PanelHarness harness(kind);
+        harness.Build();
+        harness.Show();
+        harness.Respond(harness.Queries().front(), QueryPage(0, 1, false, 1));
+        harness.Window().Layout();
+        const auto bodies = Visible<native_settings::DictTableBody>(harness.Window(), 1600.0f);
+        REQUIRE_EQ(bodies.size(), size_t{1});
+        native_settings::DictTableBody &body = **bodies.begin();
+        const msimeui::RectF edit = body.ActionRect(0, false);
+        const msimeui::RectF remove = body.ActionRect(0, true);
+        REQUIRE(std::fabs(edit.height - 22.0f) < 0.01f && std::fabs(remove.height - 22.0f) < 0.01f);
+        REQUIRE(std::fabs(remove.x - (edit.x + edit.width) - 2.0f) < 0.01f);
+        REQUIRE(std::fabs(edit.y - remove.y) < 0.01f);
+    }
+}
+
 // 表头的全选框勾上当前页全部行，再点一次全取消；勾选本身不产生请求。
 TEST_CASE(DictionaryHeaderSelectsEveryRowOnThePage)
 {
@@ -1273,4 +1295,87 @@ TEST_CASE(PartialBatchFailureStillReportsEntryCounts)
     REQUIRE(summary.find(L"共导入 100 条，跳过 3 条，失败 2 条") != std::wstring::npos);
     REQUIRE(summary.find(L"b.txt：文件内容为空") != std::wstring::npos);
     REQUIRE(!harness.Host().toasts.back().second);
+}
+
+TEST_CASE(QuickPhraseToolTipTextKeepsTheWholePhrase)
+{
+    using native_settings::QuickPhraseToolTipText;
+    REQUIRE(QuickPhraseToolTipText(L"第一行\r\n第二行") == L"第一行\n第二行");
+    // 长短语不截断，整段放进可以滚动的 tips 里。
+    const std::wstring longPhrase(4096, L'字');
+    REQUIRE(QuickPhraseToolTipText(longPhrase) == longPhrase);
+}
+
+// 显示不全的快捷短语（多行只显示第一行、超长、单元格放不下）停 500ms 弹出完整内容；
+// 显示得下的不弹。tips 是个小框，长内容在框里滚动；指针在框里时 tips 一直在，
+// 离开单元格和 tips 之后才收起。
+TEST_CASE(QuickPhraseCellShowsTheFullPhraseOnHover)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Quick);
+    harness.Build();
+    harness.Show();
+    const std::string multi = "第一行\n第二行";
+    const std::string longPhrase(1500, 'a');
+    Json rows = Json::array();
+    rows.push_back({{"code", "a"}, {"word", "短"}, {"weight", 10}});
+    rows.push_back({{"code", "b"}, {"word", multi}, {"weight", 10}});
+    rows.push_back({{"code", "c"}, {"word", longPhrase}, {"weight", 10}});
+    harness.Respond(
+        harness.Queries().front(),
+        Json{{"ok", true}, {"message", "查询成功"}, {"rows", rows}, {"offset", 0}, {"hasMore", false}, {"total", 3}});
+
+    SettingsWindowHarness &window = harness.Window();
+    window.Layout();
+    const auto bodies = Visible<native_settings::DictTableBody>(window, 1600.0f);
+    REQUIRE_EQ(bodies.size(), size_t{1});
+    native_settings::DictTableBody &body = **bodies.begin();
+    const auto centre = [&](size_t row) {
+        const msimeui::RectF cell = body.TipCellRect(row);
+        return msimeui::PointF{cell.x + cell.width * 0.5f, cell.y + cell.height * 0.5f};
+    };
+    const msimeui::PointF away = {centre(0).x, body.GetBounds().y + body.GetBounds().height + 300.0f};
+
+    auto point = centre(1);
+    window.Move(point.x, point.y);
+    REQUIRE(body.ShownTip().empty());
+    window.PumpFor(800);
+    REQUIRE(body.ShownTip() == L"第一行\n第二行");
+
+    // 换到另一条长短语：立即跟过去，内容完整不截断，框保持小巧、可以滚动。
+    point = centre(2);
+    window.Move(point.x, point.y);
+    REQUIRE(body.ShownTip() == std::wstring(1500, L'a'));
+    const native_settings::PhraseToolTip *tip = body.ShownTipView();
+    REQUIRE(tip != nullptr);
+    const msimeui::RectF box = tip->GetBounds();
+    REQUIRE(box.width <= native_settings::PhraseToolTip::kMaxWidth + 0.01f);
+    REQUIRE(box.height <= native_settings::PhraseToolTip::kMaxHeight + 0.01f);
+    REQUIRE(tip->MaxScrollOffset() > 0.0f);
+
+    // 移进 tips：表格收到离开，但 tips 留着；滚轮滚的是框里的内容。
+    window.Move(box.x + box.width * 0.5f, box.y + box.height * 0.5f);
+    window.PumpFor(500);
+    REQUIRE(body.ShownTipView() == tip);
+    window.Wheel(box.x + box.width * 0.5f, box.y + box.height * 0.5f, -WHEEL_DELTA);
+    REQUIRE(tip->ScrollOffset() > 0.0f);
+    REQUIRE(body.ShownTipView() == tip);
+
+    // 移出 tips 到别处：宽限之后收起。
+    window.Move(away.x, away.y);
+    REQUIRE(body.ShownTipView() == tip);
+    window.PumpFor(500);
+    REQUIRE(body.ShownTip().empty());
+
+    // 显示得下的短语不弹 tips。
+    point = centre(0);
+    window.Move(point.x, point.y);
+    window.PumpFor(800);
+    REQUIRE(body.ShownTip().empty());
+
+    // 等待显示期间移出：计时取消，不会凭空弹出。
+    point = centre(1);
+    window.Move(point.x, point.y);
+    window.Move(away.x, away.y);
+    window.PumpFor(800);
+    REQUIRE(body.ShownTip().empty());
 }

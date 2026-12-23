@@ -670,6 +670,8 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/native/native_settings_window.cpp"
     "./src/settings/native/native_settings_window.h"
     "./src/settings/native/native_page_appearance.cpp"
+    "./src/settings/native/native_color_picker.cpp"
+    "./src/settings/native/native_color_picker.h"
     "./src/settings/native/native_page_input.cpp"
     "./src/settings/native/native_page_helpcode.cpp"
     "./src/settings/native/native_page_model_combo.cpp"

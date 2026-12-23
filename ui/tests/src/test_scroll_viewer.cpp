@@ -401,6 +401,25 @@ TEST_CASE(scroll_viewer_wheel_without_smoothing_jumps_by_the_system_notch)
     REQUIRE(!f.viewer->OnMouseWheel(f.Pixels(100.0f, 350.0f), -WHEEL_DELTA, 0));
 }
 
+TEST_CASE(scroll_viewer_chained_wheel_leaves_notches_past_the_edge_to_ancestors)
+{
+    ScrollViewer::Appearance appearance;
+    appearance.chainWheelAtEdge = true;
+    WheelLinesOverride setting(3);
+    ScrollViewerFixture f(400.0f, 96.0f, appearance);
+    // At the top: an upward notch is left for the page, a downward one scrolls.
+    REQUIRE(!f.viewer->OnMouseWheel(f.Pixels(100.0f, 100.0f), WHEEL_DELTA, 0));
+    REQUIRE_NEAR(f.viewer->GetScrollOffset(), 0.0f);
+    REQUIRE(f.viewer->OnMouseWheel(f.Pixels(100.0f, 100.0f), -WHEEL_DELTA, 0));
+    REQUIRE_NEAR(f.viewer->GetScrollOffset(), 72.0f);
+    // The last notch reaches the bottom (100 here) and is still taken; the next one is not.
+    REQUIRE(f.viewer->OnMouseWheel(f.Pixels(100.0f, 100.0f), -WHEEL_DELTA, 0));
+    REQUIRE_NEAR(f.viewer->GetScrollOffset(), 100.0f);
+    REQUIRE(!f.viewer->OnMouseWheel(f.Pixels(100.0f, 100.0f), -WHEEL_DELTA, 0));
+    REQUIRE(f.viewer->OnMouseWheel(f.Pixels(100.0f, 100.0f), WHEEL_DELTA, 0));
+    REQUIRE_NEAR(f.viewer->GetScrollOffset(), 28.0f);
+}
+
 TEST_CASE(scroll_viewer_smooth_wheel_does_not_jump_and_stacks_notches_to_the_end)
 {
     ScrollViewer::Appearance appearance;

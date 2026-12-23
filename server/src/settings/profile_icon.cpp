@@ -531,7 +531,7 @@ const std::vector<Builtin> &Builtins()
 {
     static const std::vector<Builtin> builtins = {
         {kDefaultChoice, L"水杉（默认）", L"profile-icons/default.ico"},
-        {"logo-v2", L"水杉 v2", L"profile-icons/logo-v2.ico"},
+        {"legacy", L"水杉（旧版）", L"profile-icons/legacy.ico"},
     };
     return builtins;
 }

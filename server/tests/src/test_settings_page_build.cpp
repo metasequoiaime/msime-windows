@@ -300,6 +300,52 @@ TEST_CASE(InputPageSecondThirdSemicolonReleasesHelpcodeLeaderAndSaysSo)
     REQUIRE(!PageShowsText(window, kHeight, L"勾选「; 与 '」会把分号从引导键里撤下"));
 }
 
+// The recorded icon choice can be one the page no longer offers (the retired "logo-v2"). The page
+// then selects the default icon rather than none, and leaves「应用」enabled to replace it.
+TEST_CASE(AdvancedPageSelectsDefaultIconForRetiredChoice)
+{
+    constexpr float kHeight = 4000.0f;
+    SettingsWindowHarness window(96.0f, {800.0f, kHeight});
+    NullHost host(window.Window());
+    std::vector<std::string> sent;
+    SettingsModel model([&sent](const std::string &message) { sent.push_back(message); });
+    PageContext context(model, host);
+    window.SetRoot(native_settings::BuildAdvancedPage(context));
+
+    std::string requestId;
+    for (const std::string &raw : sent)
+    {
+        const native_settings::Json message = native_settings::Json::parse(raw, nullptr, false);
+        if (message.is_object() && message.value("type", std::string()) == "profileIconRequest")
+            requestId = message["data"].value("requestId", std::string());
+    }
+    REQUIRE(!requestId.empty());
+
+    std::vector<native_settings::RadioOption *> radios;
+    for (float y = 0.0f; y < kHeight && radios.size() < 2; y += 3.0f)
+    {
+        for (float x = 20.0f; x < 600.0f; x += 20.0f)
+        {
+            auto *radio = dynamic_cast<native_settings::RadioOption *>(window.VisualAt(x, y));
+            if (radio && std::find(radios.begin(), radios.end(), radio) == radios.end())
+                radios.push_back(radio);
+        }
+    }
+    // The first two radios on the page are the icon choices: 水杉（默认）, 水杉（旧版）.
+    REQUIRE_EQ(radios.size(), size_t{2});
+
+    model.Receive(
+        native_settings::Json{{"type", "profileIconResponse"},
+                              {"requestId", requestId},
+                              {"ok", true},
+                              {"icon", "logo-v2"},
+                              {"iconFile", "C:\\Windows\\System32\\IME\\MetasequoiaIME\\MetasequoiaImeTip-1.ico"}}
+            .dump());
+    REQUIRE(radios[0]->IsChecked());
+    REQUIRE(!radios[1]->IsChecked());
+    REQUIRE(PageShowsText(window, kHeight, L"当前使用的图标已不再提供"));
+}
+
 TEST_CASE(FloatingToolbarCheckboxesWriteTheirKeysInScreenOrder)
 {
     SettingsWindowHarness window(96.0f, {800.0f, 3000.0f});

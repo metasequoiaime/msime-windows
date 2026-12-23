@@ -145,6 +145,20 @@ void CheckThumbDrag(float dpi)
 }
 } // namespace
 
+// A regular (non-compact) menu caps at six rows too: 24 DIP rows 1 apart inside a 4 DIP inset,
+// so 4 + 6 * 24 + 5 * 1 + 4 = 157 DIPs inside the border, and the wheel reaches the rest.
+TEST_CASE(settings_dropdown_regular_menu_shows_six_rows_and_scrolls_the_rest)
+{
+    WheelLinesOverride setting(3);
+    DropdownScene scene(96.0f, 20, false, false);
+    scene.OpenAnyHeight();
+    REQUIRE(std::fabs(scene.bounds.height - 157.0f) < 0.01f);
+    scene.harness.Wheel(scene.RowX(), scene.Y(60.0f), -WHEEL_DELTA * 10);
+    // Content is 8 + 20 * 24 + 19 = 507, so the list scrolls to 350 at the end; row 19 is in view.
+    scene.harness.Click(scene.RowX(), scene.Y(157.0f - 4.0f - 12.0f));
+    REQUIRE(scene.committed == std::vector<size_t>{19});
+}
+
 TEST_CASE(settings_dropdown_dragging_the_thumb_scrolls_the_list)
 {
     CheckThumbDrag(96.0f);

@@ -429,6 +429,13 @@ class InputBox::Scroller : public msimeui::Visual
 
 InputBox::InputBox(Options options) : options_(std::move(options))
 {
+    // Every secret shares the credential fields' compact dots (ApiField on the translation
+    // page): 13px monospace, no letter-spacing.
+    if (options_.password)
+    {
+        options_.font = MonospaceStyle(13.0f);
+        options_.letterSpacing = 0.0f;
+    }
     box_ = std::make_shared<msimeui::TextBox>(std::max(options_.height, 20.0f), options_.placeholder);
     box_->SetChromeVisible(false);
     box_->SetMultiline(options_.multiline);

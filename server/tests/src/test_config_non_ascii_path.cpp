@@ -109,10 +109,18 @@ TEST_CASE(first_candidate_appearance_round_trips_independently)
     REQUIRE(SetConfiguredCandidateTextColor("#007AFF"));
     REQUIRE(SetConfiguredFirstCandidateTextColor("#FF3300"));
     REQUIRE(!SetConfiguredFirstCandidateTextColor("#FF33"));
+    // 设置页取色器的半透明颜色：#RRGGBBAA 和 rgba() 都能存，越界或缺分量的不行。
+    REQUIRE(SetConfiguredFirstCandidateTextColor("#FF330080"));
+    REQUIRE(SetConfiguredFirstCandidateTextColor("rgba(255,51,0,0.5)"));
+    REQUIRE(!SetConfiguredFirstCandidateTextColor("rgba(255,51,0)"));
+    REQUIRE(!SetConfiguredFirstCandidateTextColor("rgba(256,51,0,0.5)"));
+    REQUIRE(!SetConfiguredFirstCandidateTextColor("rgba(255,51,0,1.5)"));
+    REQUIRE(!SetConfiguredFirstCandidateTextColor("rgb(255,51,0"));
     REQUIRE(SetConfiguredFirstCandidateBackground(false));
     InitImeConfig();
     REQUIRE_EQ(GetConfiguredCandidateTextColor(), std::string("#007AFF"));
-    REQUIRE_EQ(GetConfiguredFirstCandidateTextColor(), std::string("#FF3300"));
+    REQUIRE_EQ(GetConfiguredFirstCandidateTextColor(), std::string("rgba(255,51,0,0.5)"));
+    REQUIRE(SetConfiguredFirstCandidateTextColor("#FF3300"));
     REQUIRE(!GetConfiguredFirstCandidateBackground());
     REQUIRE(SetConfiguredFirstCandidateTextColor("auto"));
     REQUIRE(SetConfiguredFirstCandidateBackground(true));

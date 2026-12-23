@@ -1,13 +1,20 @@
 #include "settings/native/native_page_help_widgets.h"
 
+#include "settings/native/native_settings_icons.h"
+
 #include "msimeui/DeviceResources.h"
+#include "msimeui/Fonts.h"
 #include "msimeui/Window.h"
+
+#include <dwrite_1.h>
 
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <mutex>
 #include <thread>
+
+using Microsoft::WRL::ComPtr;
 
 namespace native_settings
 {
@@ -41,22 +48,6 @@ TextStyle MonoStyle(float size, DWRITE_FONT_WEIGHT weight)
 std::shared_ptr<Label> MakeLabel(std::wstring text, TextStyle style, TextRole role)
 {
     return std::make_shared<Label>(std::move(text), std::move(style), role);
-}
-
-VisualPtr MakeDocumentHero(const std::wstring &eyebrow, const std::wstring &title, const std::wstring &text)
-{
-    // <View gap={1}>: caption-1 bold primary eyebrow (0.08em tracking), featured-5 bold
-    // title, caption-1 neutral-faded text.
-    auto column = std::make_shared<Column>(4.0f);
-    TextStyle eyebrowStyle = CaptionStyle();
-    eyebrowStyle.weight = DWRITE_FONT_WEIGHT_BOLD;
-    eyebrowStyle.letterSpacing = eyebrowStyle.size * 0.08f;
-    column->Add(MakeLabel(eyebrow, eyebrowStyle, TextRole::Accent));
-    column->Add(MakeLabel(title, DocStyle(18.0f, DWRITE_FONT_WEIGHT_BOLD), TextRole::Primary));
-    TextStyle textStyle = CaptionStyle();
-    textStyle.wrap = true;
-    column->Add(MakeLabel(text, textStyle, TextRole::Muted));
-    return column;
 }
 
 // ---------------------------------------------------------------------------------
@@ -211,118 +202,6 @@ void CssButton::OnMouseLeave()
 HCURSOR CssButton::GetCursor() const
 {
     return LoadCursor(nullptr, disabled_ ? IDC_ARROW : IDC_HAND);
-}
-
-// ---------------------------------------------------------------------------------
-RichParagraph::RichParagraph(std::vector<Run> runs, TextStyle style, std::function<D2D1_COLOR_F()> color,
-                             std::function<void(const std::string &url)> onLink)
-    : color_(std::move(color)), onLink_(std::move(onLink))
-{
-    std::wstring text;
-    for (const Run &run : runs)
-    {
-        if (!run.url.empty())
-            links_.push_back({static_cast<UINT32>(text.size()), static_cast<UINT32>(run.text.size()), run.url});
-        text += run.text;
-    }
-    style.wrap = true;
-    layout_.Set(std::move(text), std::move(style));
-}
-
-SizeF RichParagraph::Measure(const SizeF &availableSize)
-{
-    const SizeF size = layout_.Measure(availableSize.width);
-    return {std::min(size.width, availableSize.width), size.height};
-}
-
-void RichParagraph::Arrange(const RectF &finalRect)
-{
-    bounds_ = finalRect;
-}
-
-void RichParagraph::Render(msimeui::DeviceResources &dr)
-{
-    IDWriteTextLayout *layout = layout_.Get(bounds_.width);
-    if (!layout)
-        return;
-    const Palette &p = CurrentPalette();
-    for (size_t i = 0; i < links_.size(); ++i)
-    {
-        const DWRITE_TEXT_RANGE range = {links_[i].start, links_[i].length};
-        const bool hot = static_cast<int>(i) == hovered_;
-        // Reshaped Link：primary 色、常驻下划线，悬停加深。
-        if (ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(hot ? p.accentStrong : p.fgPrimary))
-            layout->SetDrawingEffect(brush, range);
-        layout->SetUnderline(TRUE, range);
-    }
-    layout_.Draw(dr, {bounds_.x, bounds_.y}, color_ ? color_() : p.textSecondary, bounds_.width);
-    for (const Range &link : links_)
-        layout->SetDrawingEffect(nullptr, {link.start, link.length});
-}
-
-int RichParagraph::LinkAt(const POINT &point)
-{
-    if (!window_)
-        return -1;
-    IDWriteTextLayout *layout = layout_.Get(bounds_.width);
-    if (!layout)
-        return -1;
-    const PointF dip = window_->ClientPixelsToDips(point);
-    BOOL trailing = FALSE;
-    BOOL inside = FALSE;
-    DWRITE_HIT_TEST_METRICS metrics{};
-    if (FAILED(layout->HitTestPoint(dip.x - bounds_.x, dip.y - bounds_.y, &trailing, &inside, &metrics)) || !inside)
-        return -1;
-    for (size_t i = 0; i < links_.size(); ++i)
-    {
-        if (metrics.textPosition >= links_[i].start && metrics.textPosition < links_[i].start + links_[i].length)
-            return static_cast<int>(i);
-    }
-    return -1;
-}
-
-bool RichParagraph::OnMouseMove(const POINT &point, WPARAM)
-{
-    const int link = LinkAt(point);
-    if (link != hovered_)
-    {
-        hovered_ = link;
-        InvalidateVisual();
-    }
-    return true;
-}
-
-void RichParagraph::OnMouseLeave()
-{
-    if (hovered_ != -1)
-    {
-        hovered_ = -1;
-        InvalidateVisual();
-    }
-}
-
-bool RichParagraph::OnMouseDown(const POINT &point, WPARAM)
-{
-    pressed_ = LinkAt(point);
-    return pressed_ >= 0;
-}
-
-bool RichParagraph::OnMouseUp(const POINT &point, WPARAM)
-{
-    const int link = LinkAt(point);
-    const bool clicked = link >= 0 && link == pressed_;
-    pressed_ = -1;
-    if (clicked && onLink_)
-    {
-        const auto handler = onLink_;
-        handler(links_[static_cast<size_t>(link)].url);
-    }
-    return true;
-}
-
-HCURSOR RichParagraph::GetCursor() const
-{
-    return LoadCursor(nullptr, hovered_ >= 0 ? IDC_HAND : IDC_ARROW);
 }
 
 // ---------------------------------------------------------------------------------
@@ -579,5 +458,518 @@ void RunInBackground(HWND hwnd, std::function<std::string()> work, std::function
         job->result = std::move(result);
         PostMessageW(hwnd, BackgroundJobMessage(), id, 0);
     }).detach();
+}
+
+// ---------------------------------------------------------------------------------
+// Document pages (msime-design `.doc-*`)
+// ---------------------------------------------------------------------------------
+namespace
+{
+// The doc-card clips its rows (`overflow: hidden`) to its 10px radius inside the 1px border.
+constexpr float kDocCardInnerRadius = 9.0f;
+
+// One path, so a translucent fill is not darkened where a rounded and a square piece would overlap.
+void FillCornerRounded(msimeui::DeviceResources &dr, const RectF &rect, float radius, bool top, bool bottom,
+                       const D2D1_COLOR_F &color)
+{
+    ID2D1RenderTarget *target = dr.GetRenderTarget();
+    if (!target || rect.width <= 0.0f || rect.height <= 0.0f || color.a <= 0.0f)
+        return;
+    if (!top && !bottom)
+    {
+        FillRect(dr, rect, color);
+        return;
+    }
+    ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(color);
+    ComPtr<ID2D1Factory> factory;
+    target->GetFactory(factory.GetAddressOf());
+    ComPtr<ID2D1PathGeometry> path;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (!brush || !factory || FAILED(factory->CreatePathGeometry(path.GetAddressOf())) ||
+        FAILED(path->Open(sink.GetAddressOf())))
+        return;
+    const float r = std::min(radius, std::min(rect.width, rect.height) * 0.5f);
+    const float rt = top ? r : 0.0f;
+    const float rb = bottom ? r : 0.0f;
+    const float l = rect.x, t = rect.y, rr = rect.x + rect.width, b = rect.y + rect.height;
+    const auto arc = [&](float x, float y, float size) {
+        if (size > 0.0f)
+            sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(x, y), D2D1::SizeF(size, size), 0.0f,
+                                          D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+    };
+    sink->BeginFigure(D2D1::Point2F(l, t + rt), D2D1_FIGURE_BEGIN_FILLED);
+    arc(l + rt, t, rt);
+    sink->AddLine(D2D1::Point2F(rr - rt, t));
+    arc(rr, t + rt, rt);
+    sink->AddLine(D2D1::Point2F(rr, b - rb));
+    arc(rr - rb, b, rb);
+    sink->AddLine(D2D1::Point2F(l + rb, b));
+    arc(l, b - rb, rb);
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    sink->Close();
+    target->FillGeometry(path.Get(), brush);
+}
+
+constexpr float kDocArrowSize = 16.0f;
+} // namespace
+
+DocIconTile::DocIconTile(std::string_view markup, Look look) : markup_(markup), look_(look)
+{
+}
+
+SizeF DocIconTile::Measure(const SizeF &)
+{
+    return {look_.size, look_.size};
+}
+
+void DocIconTile::Arrange(const RectF &finalRect)
+{
+    bounds_ = finalRect;
+}
+
+void DocIconTile::Render(msimeui::DeviceResources &dr)
+{
+    const Palette &p = CurrentPalette();
+    const RectF box = {bounds_.x, bounds_.y, look_.size, look_.size};
+    FillRounded(dr, box, look_.radius, p.bgNeutralFaded);
+    if (look_.border)
+        StrokeRounded(dr, box, look_.radius, p.borderNeutralFaded, CssBorder());
+    const RectF icon = {box.x + (box.width - look_.iconWidth) * 0.5f, box.y + (box.height - look_.iconHeight) * 0.5f,
+                        look_.iconWidth, look_.iconHeight};
+    switch (look_.ink)
+    {
+    case Ink::Original: {
+        static std::map<const char *, std::string> copies;
+        auto it = copies.find(markup_.data());
+        if (it == copies.end())
+            it = copies.emplace(markup_.data(), std::string(markup_)).first;
+        DrawSvg(dr, it->second, icon);
+        break;
+    }
+    case Ink::Fixed:
+        DrawIcon(dr, markup_, icon, look_.color);
+        break;
+    case Ink::Neutral:
+        DrawIcon(dr, markup_, icon, p.fgNeutral);
+        break;
+    case Ink::Faded:
+    default:
+        DrawIcon(dr, markup_, icon, p.fgNeutralFaded);
+        break;
+    }
+}
+
+DocRow::DocRow(VisualPtr leading, VisualPtr body, VisualPtr trailing, Look look)
+    : leading_(std::move(leading)), body_(std::move(body)), trailing_(std::move(trailing)), look_(look)
+{
+    if (leading_)
+        AddChild(leading_);
+    AddChild(body_);
+    if (trailing_)
+        AddChild(trailing_);
+}
+
+void DocRow::SetOnClick(std::function<void()> handler)
+{
+    onClick_ = std::move(handler);
+}
+
+SizeF DocRow::Measure(const SizeF &availableSize)
+{
+    const float inner = std::max(availableSize.width - look_.paddingX * 2.0f, 0.0f);
+    float rest = inner;
+    leadingSize_ = leading_ ? leading_->MeasureInLayout({inner, availableSize.height}) : SizeF{};
+    if (leading_)
+        rest -= leadingSize_.width + look_.gap;
+    trailingSize_ = trailing_ ? trailing_->MeasureInLayout({std::max(rest, 0.0f), availableSize.height}) : SizeF{};
+    if (trailing_)
+        rest -= trailingSize_.width + look_.gap;
+    if (look_.arrow)
+        rest -= kDocArrowSize + look_.gap;
+    bodySize_ = body_->MeasureInLayout({std::max(rest, 0.0f), availableSize.height});
+    bodySize_.width = std::max(rest, 0.0f);
+    const float content =
+        std::max({leadingSize_.height, bodySize_.height, trailingSize_.height, look_.arrow ? kDocArrowSize : 0.0f});
+    return {availableSize.width, std::max(look_.minHeight, content + look_.paddingY * 2.0f)};
+}
+
+void DocRow::Arrange(const RectF &finalRect)
+{
+    bounds_ = finalRect;
+    const float top = finalRect.y + look_.paddingY;
+    const float height = std::max(finalRect.height - look_.paddingY * 2.0f, 0.0f);
+    const auto y = [&](float h) { return look_.alignTop ? top : top + (height - h) * 0.5f; };
+    float x = finalRect.x + look_.paddingX;
+    if (leading_)
+    {
+        leading_->ArrangeInLayout({x, y(leadingSize_.height), leadingSize_.width, leadingSize_.height});
+        x += leadingSize_.width + look_.gap;
+    }
+    body_->ArrangeInLayout({x, y(bodySize_.height), bodySize_.width, bodySize_.height});
+    if (trailing_)
+    {
+        float right = finalRect.x + finalRect.width - look_.paddingX;
+        if (look_.arrow)
+            right -= kDocArrowSize + look_.gap;
+        trailing_->ArrangeInLayout(
+            {right - trailingSize_.width, y(trailingSize_.height), trailingSize_.width, trailingSize_.height});
+    }
+}
+
+void DocRow::Render(msimeui::DeviceResources &dr)
+{
+    const Palette &p = CurrentPalette();
+    const bool hot = hovered_ && onClick_;
+    if (look_.boxed)
+    {
+        // `.doc-resource`, `:hover` -> background-neutral and border-neutral.
+        FillRounded(dr, bounds_, 8.0f, hot ? p.bgNeutral : p.bgNeutralFaded);
+        StrokeRounded(dr, bounds_, 8.0f, hot ? p.borderNeutral : p.borderNeutralFaded, CssBorder());
+    }
+    else if (hot)
+    {
+        FillCornerRounded(dr, bounds_, kDocCardInnerRadius, look_.roundTop, look_.roundBottom, p.bgNeutralFaded);
+    }
+    if (look_.divider)
+        FillRect(dr, {bounds_.x, bounds_.y, bounds_.width, CssBorder()}, p.borderDivider);
+    if (leading_)
+        leading_->Render(dr);
+    body_->Render(dr);
+    if (trailing_)
+        trailing_->Render(dr);
+    if (look_.arrow)
+    {
+        // The arrow only changes colour on hover; it stays in place.
+        const float top =
+            look_.alignTop ? bounds_.y + look_.paddingY : bounds_.y + (bounds_.height - kDocArrowSize) * 0.5f;
+        DrawIcon(dr, icons::doc::kArrowUpRight,
+                 {bounds_.x + bounds_.width - look_.paddingX - kDocArrowSize, top, kDocArrowSize, kDocArrowSize},
+                 hot ? p.fgNeutral : p.fgNeutralFaded);
+    }
+}
+
+msimeui::Visual *DocRow::FindVisualAt(const PointF &point)
+{
+    if (onClick_)
+        return HitTest(point) ? this : nullptr;
+    return msimeui::Panel::FindVisualAt(point);
+}
+
+bool DocRow::OnMouseDown(const POINT &point, WPARAM)
+{
+    pressed_ = onClick_ && Hit(window_, *this, point);
+    return pressed_;
+}
+
+bool DocRow::OnMouseUp(const POINT &point, WPARAM)
+{
+    if (!pressed_)
+        return false;
+    pressed_ = false;
+    if (onClick_ && Hit(window_, *this, point))
+    {
+        // The handler may tear down the page that owns this row.
+        const auto handler = onClick_;
+        handler();
+    }
+    return true;
+}
+
+void DocRow::OnMouseEnter()
+{
+    hovered_ = true;
+    InvalidateVisual();
+}
+
+void DocRow::OnMouseLeave()
+{
+    hovered_ = false;
+    pressed_ = false;
+    InvalidateVisual();
+}
+
+HCURSOR DocRow::GetCursor() const
+{
+    return LoadCursor(nullptr, onClick_ ? IDC_HAND : IDC_ARROW);
+}
+
+// ---------------------------------------------------------------------------------
+namespace
+{
+constexpr float kKbdFontSize = 11.0f;
+constexpr float kKbdPaddingX = 7.0f;
+constexpr float kKbdHeight = 20.0f;
+constexpr float kKbdSepMargin = 4.0f;
+
+// Leading space on the first character of `range` and trailing space on its last.
+void PadRange(IDWriteTextLayout *layout, DWRITE_TEXT_RANGE range, float leading, float trailing)
+{
+    ComPtr<IDWriteTextLayout1> layout1;
+    if (range.length == 0 || FAILED(layout->QueryInterface(IID_PPV_ARGS(layout1.GetAddressOf()))))
+        return;
+    const UINT32 last = range.startPosition + range.length - 1;
+    layout1->SetCharacterSpacing(leading, range.length == 1 ? trailing : 0.0f, 0.0f, {range.startPosition, 1});
+    if (range.length > 1)
+        layout1->SetCharacterSpacing(0.0f, trailing, 0.0f, {last, 1});
+}
+} // namespace
+
+DocText::DocText(std::vector<Run> runs, float fontSize, float lineHeight, TextRole role)
+    : runs_(std::move(runs)), fontSize_(fontSize), lineHeight_(lineHeight), role_(role)
+{
+}
+
+IDWriteTextLayout *DocText::Get(float width)
+{
+    width = std::max(width, 1.0f);
+    if (layout_ && width_ == width)
+        return layout_.Get();
+    layout_.Reset();
+    width_ = width;
+    IDWriteFactory *factory = DWriteFactory();
+    if (!factory)
+        return nullptr;
+    ComPtr<IDWriteTextFormat> format;
+    if (FAILED(factory->CreateTextFormat(UiFontFamily().c_str(), nullptr, kWeightRegular, DWRITE_FONT_STYLE_NORMAL,
+                                         DWRITE_FONT_STRETCH_NORMAL, fontSize_, L"zh-cn", format.GetAddressOf())))
+        return nullptr;
+    msimeui::ApplyUiFontFallback(factory, format.Get());
+    std::wstring text;
+    std::vector<std::pair<Kind, DWRITE_TEXT_RANGE>> spans;
+    for (const Run &run : runs_)
+    {
+        const std::wstring shown = msimeui::DisplayText(run.text);
+        if (run.kind != Kind::Plain)
+            spans.push_back({run.kind, {static_cast<UINT32>(text.size()), static_cast<UINT32>(shown.size())}});
+        text += shown;
+    }
+    if (FAILED(factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format.Get(), width, 100000.0f,
+                                         layout_.GetAddressOf())))
+        return nullptr;
+    layout_->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    for (const auto &[kind, range] : spans)
+    {
+        switch (kind)
+        {
+        case Kind::Code:
+            StyleCodeRun(layout_.Get(), range, fontSize_ * kCodeFontScale);
+            break;
+        case Kind::Kbd:
+            layout_->SetFontSize(kKbdFontSize, range);
+            // padding 1px 7px inside the 1px border.
+            PadRange(layout_.Get(), range, kKbdPaddingX + 1.0f, kKbdPaddingX + 1.0f);
+            break;
+        case Kind::KbdSep:
+            layout_->SetFontSize(kKbdFontSize, range);
+            PadRange(layout_.Get(), range, kKbdSepMargin, kKbdSepMargin);
+            break;
+        default:
+            break;
+        }
+    }
+    // line-height as a multiple of the font size, the extra space split above and below each line.
+    if (lineHeight_ > 0.0f)
+    {
+        UINT32 count = 0;
+        layout_->GetLineMetrics(nullptr, 0, &count);
+        std::vector<DWRITE_LINE_METRICS> lines(std::max<UINT32>(count, 1));
+        layout_->GetLineMetrics(lines.data(), static_cast<UINT32>(lines.size()), &count);
+        if (count > 0 && lines[0].height > 0.0f)
+        {
+            const float spacing = fontSize_ * lineHeight_;
+            layout_->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, spacing,
+                                    lines[0].baseline + (spacing - lines[0].height) * 0.5f);
+        }
+    }
+    spans_ = std::move(spans);
+    return layout_.Get();
+}
+
+SizeF DocText::Measure(const SizeF &availableSize)
+{
+    IDWriteTextLayout *layout = Get(availableSize.width);
+    if (!layout)
+        return {};
+    DWRITE_TEXT_METRICS metrics{};
+    layout->GetMetrics(&metrics);
+    return {std::min(std::ceil(metrics.widthIncludingTrailingWhitespace), availableSize.width),
+            std::ceil(metrics.height)};
+}
+
+void DocText::Arrange(const RectF &finalRect)
+{
+    bounds_ = finalRect;
+}
+
+void DocText::Render(msimeui::DeviceResources &dr)
+{
+    IDWriteTextLayout *layout = Get(bounds_.width);
+    ID2D1RenderTarget *target = dr.GetRenderTarget();
+    if (!layout || !target)
+        return;
+    const Palette &p = CurrentPalette();
+    for (const auto &[kind, range] : spans_)
+    {
+        if (kind == Kind::Code)
+        {
+            FillCodeBoxes(dr, layout, {bounds_.x, bounds_.y}, range, fontSize_ * kCodeFontScale);
+            continue;
+        }
+        if (kind != Kind::Kbd)
+            continue;
+        // The key cap's text is foreground-neutral; the brush is set per frame so a theme switch
+        // repaints it in the new color.
+        if (ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(p.fgNeutral))
+            layout->SetDrawingEffect(brush, range);
+        UINT32 count = 0;
+        layout->HitTestTextRange(range.startPosition, range.length, bounds_.x, bounds_.y, nullptr, 0, &count);
+        std::vector<DWRITE_HIT_TEST_METRICS> runs(count);
+        if (count == 0 || FAILED(layout->HitTestTextRange(range.startPosition, range.length, bounds_.x, bounds_.y,
+                                                          runs.data(), count, &count)))
+            continue;
+        for (const DWRITE_HIT_TEST_METRICS &run : runs)
+        {
+            const float top = std::round(run.top + (run.height - kKbdHeight) * 0.5f);
+            const RectF cap = {run.left, top, run.width, kKbdHeight};
+            // box-shadow: 0 1px 0 border-neutral-faded under the cap; the cap's bottom edge is the
+            // stronger border-neutral.
+            FillRounded(dr, {cap.x, cap.y + 1.0f, cap.width, cap.height}, 5.0f, p.borderNeutralFaded);
+            FillRounded(dr, cap, 5.0f, Over(p.bgNeutralFaded, p.bgElevationBase));
+            StrokeRounded(dr, cap, 5.0f, p.borderNeutralFaded, CssBorder());
+            FillRect(dr, {cap.x + 4.0f, cap.y + cap.height - CssBorder(), cap.width - 8.0f, CssBorder()},
+                     p.borderNeutral);
+        }
+    }
+    if (ID2D1SolidColorBrush *brush = dr.GetSolidColorBrush(RoleColor(role_)))
+        target->DrawTextLayout(D2D1::Point2F(bounds_.x, bounds_.y), layout, brush,
+                               D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+}
+
+// ---------------------------------------------------------------------------------
+DocChip::DocChip(std::wstring text) : text_(std::move(text))
+{
+}
+
+namespace
+{
+TextStyle ChipText()
+{
+    TextStyle style;
+    style.size = 11.0f;
+    style.weight = kWeightRegular;
+    return style;
+}
+} // namespace
+
+SizeF DocChip::Measure(const SizeF &)
+{
+    return {MeasureTextWidth(text_, ChipText()) + 16.0f, 22.0f};
+}
+
+void DocChip::Arrange(const RectF &finalRect)
+{
+    bounds_ = finalRect;
+}
+
+void DocChip::Render(msimeui::DeviceResources &dr)
+{
+    const Palette &p = CurrentPalette();
+    FillRounded(dr, bounds_, 6.0f, p.bgNeutralFaded);
+    DrawTextInRect(dr, text_, ChipText(), {bounds_.x + 8.0f, bounds_.y, bounds_.width - 16.0f, bounds_.height},
+                   p.fgNeutralFaded);
+}
+
+// ---------------------------------------------------------------------------------
+DocGrid::DocGrid(float minColumn, float gap) : minColumn_(minColumn), gap_(gap)
+{
+}
+
+DocGrid &DocGrid::Add(VisualPtr child)
+{
+    AddChild(std::move(child));
+    return *this;
+}
+
+size_t DocGrid::Columns(float width) const
+{
+    if (children_.empty())
+        return 1;
+    const auto fit = static_cast<size_t>(std::max(std::floor((width + gap_) / (minColumn_ + gap_)), 1.0f));
+    // auto-fit collapses the empty tracks, so the items share the whole row.
+    return std::min(fit, children_.size());
+}
+
+SizeF DocGrid::Measure(const SizeF &availableSize)
+{
+    const size_t columns = Columns(availableSize.width);
+    const float cell = (availableSize.width - gap_ * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+    rowHeights_.assign((children_.size() + columns - 1) / columns, 0.0f);
+    for (size_t i = 0; i < children_.size(); ++i)
+    {
+        const SizeF size = children_[i]->MeasureInLayout({std::max(cell, 0.0f), availableSize.height});
+        rowHeights_[i / columns] = std::max(rowHeights_[i / columns], size.height);
+    }
+    float height = 0.0f;
+    for (size_t row = 0; row < rowHeights_.size(); ++row)
+        height += rowHeights_[row] + (row > 0 ? gap_ : 0.0f);
+    return {availableSize.width, height};
+}
+
+void DocGrid::Arrange(const RectF &finalRect)
+{
+    bounds_ = finalRect;
+    const size_t columns = Columns(finalRect.width);
+    const float cell = (finalRect.width - gap_ * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+    float y = finalRect.y;
+    for (size_t row = 0; row * columns < children_.size(); ++row)
+    {
+        const float height = row < rowHeights_.size() ? rowHeights_[row] : 0.0f;
+        for (size_t column = 0; column < columns && row * columns + column < children_.size(); ++column)
+            children_[row * columns + column]->ArrangeInLayout(
+                {finalRect.x + (cell + gap_) * static_cast<float>(column), y, std::max(cell, 0.0f), height});
+        y += height + gap_;
+    }
+}
+
+void DocGrid::Render(msimeui::DeviceResources &dr)
+{
+    for (const auto &child : children_)
+        child->Render(dr);
+}
+
+DocNoteCard::DocNoteCard(VisualPtr child) : msimeui::Container(std::move(child))
+{
+}
+
+SizeF DocNoteCard::Measure(const SizeF &availableSize)
+{
+    const float border = CssBorder();
+    padding_ = {border, border, border, border};
+    return msimeui::Container::Measure(availableSize);
+}
+
+void DocNoteCard::Render(msimeui::DeviceResources &dr)
+{
+    const Palette &p = CurrentPalette();
+    // --rs-radius-large, as Section.
+    constexpr float kRadius = 10.0f;
+    FillRounded(dr, bounds_, kRadius, Over(p.bgNeutralFaded, p.bgPageFaded));
+    StrokeRounded(dr, bounds_, kRadius, p.borderNeutralFaded, CssBorder());
+    msimeui::Container::Render(dr);
+}
+
+std::shared_ptr<Column> MakeDocHeroBody(const std::wstring &eyebrow, const std::wstring &title,
+                                        const std::wstring &text, float lineHeight)
+{
+    auto column = std::make_shared<Column>(4.0f);
+    TextStyle eyebrowStyle = CaptionStyle();
+    eyebrowStyle.weight = kWeightBold;
+    eyebrowStyle.letterSpacing = eyebrowStyle.size * 0.08f;
+    column->Add(MakeLabel(eyebrow, eyebrowStyle, TextRole::Muted));
+    auto heading = MakeLabel(title, DocStyle(kFontPageTitle, kWeightBold), TextRole::Primary);
+    IndexSettingTitle(heading, title, text);
+    column->Add(heading);
+    column->Add(MakeLabel(text, DocStyle(kFontBody, kWeightRegular, lineHeight, true), TextRole::Muted));
+    return column;
 }
 } // namespace native_settings
