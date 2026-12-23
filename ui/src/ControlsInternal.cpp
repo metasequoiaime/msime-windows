@@ -221,6 +221,7 @@ ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const 
     {
         layout.Reset();
     }
+    ApplyKeycapFont(layout.Get(), displayText);
 
     return layout;
 }
