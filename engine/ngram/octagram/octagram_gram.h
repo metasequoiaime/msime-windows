@@ -125,6 +125,10 @@ size_t codepoint_count(std::string_view utf8);
 std::string first_codepoints(std::string_view utf8, size_t n);
 std::string last_codepoints(std::string_view utf8, size_t n);
 
+// 文件身份的摘要：同一路径换上另一个文件后值不同，文件不在时为 0。宿主把它随模型路径一起下发，
+// 词典据此发现「路径没变、模型换了」。
+std::uint64_t gram_file_revision(const std::filesystem::path &file);
+
 // 进程内按路径共享的模型，照 ngram::shared_language_model 的范式：查询全是
 // 只读（mmap 页 + const 方法），多会话可同时持有返回的引用；载入失败返回
 // valid() == false 的实例，调用方判空降级。全拼和双拼词典各持一份引用、共享
@@ -133,7 +137,7 @@ std::string last_codepoints(std::string_view utf8, size_t n);
 // 引用是 shared_ptr：查询按值持有副本，在飞查询不受缓存淘汰影响。设置侧删除
 // 模型包后调 shared_gram_db_evict 摘掉缓存引用，词典在下一次
 // set_sentence_association（换路径或留空）时松手，最后一个引用松开才真正
-// unmap，被删的 .gram 随之可以物理删除。
+// unmap，被删的 .gram 随之可以物理删除。路径上换了文件时重新载入，旧实例留给还持有它的查询。
 std::shared_ptr<const GramDb> shared_gram_db(const std::filesystem::path &file);
 
 // 摘掉指定路径的缓存引用（不强制析构：仍有会话持有时由 shared_ptr 兜底）。

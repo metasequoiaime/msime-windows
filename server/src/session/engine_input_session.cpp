@@ -104,7 +104,10 @@ void EngineInputSession::ApplyConfiguration()
     // 不解析，省一次 stat。
     auto prefix_completion = GetConfiguredPrefixCompletionOptions();
     if (prefix_completion.enabled)
+    {
         prefix_completion.collocation_model = model_paths_.Collocation(GetConfiguredAssocSentenceCollocationModel());
+        prefix_completion.collocation_revision = model_paths_.CollocationRevision();
+    }
     session_.set_prefix_completion_options(prefix_completion);
     // 整句候选来源与去重补位选项，每次击键重读，改设置立即生效。
     SentenceAssociationOptions association;
@@ -129,6 +132,7 @@ void EngineInputSession::ApplyConfiguration()
     const bool collocation_enabled = GetConfiguredAssocSentenceCollocationEnabled();
     association.collocation_model =
         collocation_enabled ? model_paths_.Collocation(GetConfiguredAssocSentenceCollocationModel()) : std::string();
+    association.collocation_revision = collocation_enabled ? model_paths_.CollocationRevision() : 0;
     association.collocation_weight = GetConfiguredAssocSentenceCollocationWeight();
     association.collocation_rerank = collocation_enabled && !association.collocation_model.empty();
     // octagram 六参数（万象现行默认），随配置下发；这些键不进设置页，只由配置文件调。

@@ -1,6 +1,7 @@
 #include "model_path_cache.h"
 #include "engine_input_session.h"
 #include "engine/core/data_path.h"
+#include "engine/ngram/octagram/octagram_gram.h"
 #include "settings/lattice_model.h"
 #include "settings/model_download.h"
 
@@ -97,11 +98,17 @@ void ModelPathCache::Revalidate()
 
 std::string ModelPathCache::Collocation(const std::string &model_id)
 {
-    if (!collocation_ || collocation_->first != model_id)
+    if (!collocation_ || collocation_->id != model_id)
     {
-        collocation_.emplace(model_id, ResolveCollocationModelPath(model_id));
+        const std::string path = ResolveCollocationModelPath(model_id);
+        collocation_ = ResolvedModel{model_id, path, gram::gram_file_revision(std::filesystem::u8path(path))};
     }
-    return collocation_->second;
+    return collocation_->path;
+}
+
+std::uint64_t ModelPathCache::CollocationRevision() const
+{
+    return collocation_ ? collocation_->revision : 0;
 }
 
 std::string ModelPathCache::NeuralDesktop()

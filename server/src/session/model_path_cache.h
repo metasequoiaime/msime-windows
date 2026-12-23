@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -39,12 +40,20 @@ class ModelPathCache
     void Revalidate();
 
     std::string Collocation(const std::string &model_id);
+    // 上一次 Collocation 解析到的那个文件的 gram::gram_file_revision。
+    std::uint64_t CollocationRevision() const;
     std::string NeuralDesktop();
     std::string LatticeLanguageModel();
 
   private:
     ModelDirectoryWatch watch_;
-    std::optional<std::pair<std::string, std::string>> collocation_;
+    struct ResolvedModel
+    {
+        std::string id;
+        std::string path;
+        std::uint64_t revision = 0;
+    };
+    std::optional<ResolvedModel> collocation_;
     std::optional<std::string> neural_desktop_;
     std::optional<std::string> lattice_language_model_;
 };
