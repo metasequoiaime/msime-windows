@@ -185,6 +185,17 @@ void TestEventQueue()
     Check(118, queue.TakeDroppedCount() == 0xFFFFFFFFu);
 }
 
+void TestCompositionCapturePredicate()
+{
+    using MsimeStats::ShouldCaptureCompositionStats;
+
+    // A cancelled or discarded composition commits nothing. Hosts can keep the
+    // surrounding draft inside the composition range, so sampling that range on
+    // cancel would count existing document text as fresh input.
+    Check(401, !ShouldCaptureCompositionStats(false));
+    Check(402, ShouldCaptureCompositionStats(true));
+}
+
 void TestWireContract()
 {
     Check(201, sizeof(FanyImeStatsBatchHeader) == 28);
@@ -210,6 +221,7 @@ int main()
     TestWireContract();
     TestClassification();
     TestPassthroughPredicate();
+    TestCompositionCapturePredicate();
     TestEventQueue();
     return gFirstFailure;
 }

@@ -194,7 +194,9 @@ HRESULT CMetasequoiaIME::_HandleCancel(TfEditCookie ec, _In_ ITfContext *pContex
 
     _DeleteCandidateList(FALSE, pContext);
 
-    _TerminateComposition(ec, pContext);
+    // A cancel commits nothing: do not sample the composition range (a host
+    // may still expose the surrounding draft through it).
+    _TerminateComposition(ec, pContext, FALSE, nullptr, false);
 
     return S_OK;
 }
