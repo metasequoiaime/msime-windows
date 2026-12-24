@@ -133,6 +133,12 @@ constexpr std::uint32_t FocusFieldState = 18;
 // Main, negotiated VoiceInsertReceipt. request_id identifies the worker
 // insertion and keycode is 1 (written) or 0 (edit failed).
 constexpr std::uint32_t VoiceInsertReceipt = 19;
+// Main, only sent when the Server negotiated FullwidthFollowsLanguageChanged.
+// The user explicitly toggled fullwidth for the active language: keycode is
+// the resulting width (1 fullwidth / 0 halfwidth) and wch is the language
+// (1 Japanese / 0 Chinese). Arbitrary status snapshots and host conversion-mode
+// mirrors never update the remembered preference.
+constexpr std::uint32_t FullwidthPreferenceChanged = 20;
 constexpr bool IsRouteDeactivation(std::uint32_t event_type)
 {
     return event_type == ClientDeactivated || event_type == ClientSuspended;

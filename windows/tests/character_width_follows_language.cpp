@@ -4,6 +4,7 @@
 
 int main()
 {
+    using FanyCharacterWidthFollowsLanguage::ShouldLearnWidthPreference;
     using FanyCharacterWidthFollowsLanguage::WidthModeForLanguage;
     // Off: leave whatever the user chose.
     if (WidthModeForLanguage(false, true, false, true, true) != -1 ||
@@ -23,6 +24,12 @@ int main()
     {
         std::cerr << "enabled setting must restore the remembered per-language width\n";
         return 2;
+    }
+    if (!ShouldLearnWidthPreference(false, true, true) || ShouldLearnWidthPreference(true, true, true) ||
+        ShouldLearnWidthPreference(false, false, true) || ShouldLearnWidthPreference(false, true, false))
+    {
+        std::cerr << "only a non-suppressed user width change may update the preference\n";
+        return 3;
     }
     return 0;
 }

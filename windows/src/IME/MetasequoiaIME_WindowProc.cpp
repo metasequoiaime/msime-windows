@@ -1271,6 +1271,9 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         }
         break;
     }
+    case WM_NotifyFullwidthPreference:
+        SendFullwidthPreferenceEventToUIProcessViaNamedPipe(wParam != 0, lParam != 0);
+        break;
     case WM_SyncCapsLockPunctuation: {
         CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
         if (engine)

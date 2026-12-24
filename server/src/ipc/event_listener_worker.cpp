@@ -565,6 +565,28 @@ void WorkerThread()
             break;
         }
 
+        case TaskType::FullwidthPreferenceChanged: {
+            // This is the only path that records a user's width choice. It is
+            // emitted by TSF only for a real user toggle, never for activation,
+            // focus snapshots, or a host's conversion-mode mirror.
+            const bool japanese = task.pipe_data.wch != 0;
+            const bool fullwidth = task.pipe_data.keycode != 0;
+            const bool current = japanese ? GetConfiguredJapaneseFullwidth() : GetConfiguredChineseFullwidth();
+            if (FanyImeIpc::ShouldUpdateFullwidthPreference(GetConfiguredFullwidthFollowsLanguage(), current,
+                                                            fullwidth))
+            {
+                const bool changed =
+                    japanese ? SetConfiguredJapaneseFullwidth(fullwidth) : SetConfiguredChineseFullwidth(fullwidth);
+                if (changed)
+                {
+                    BroadcastToTsfWorkerThreadViaNamedpipe(
+                        Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged,
+                        FormatFullwidthFollowsLanguageWorkerPayload());
+                }
+            }
+            break;
+        }
+
         case TaskType::ApplyCloudCandidate: {
             ApplyCloudCandidate(task.cloud_candidate, task.cloud_pinyin, task.cloud_generation, task.online_query);
             break;
@@ -744,30 +766,6 @@ void WorkerThread()
             if (task.client_id != 0)
             {
                 g_last_status_snapshot_client_id = task.client_id;
-            }
-
-            if (cn_state != 0 && GetConfiguredFullwidthFollowsLanguage())
-            {
-                // A width toggle made while a CJK language is active updates
-                // that language's remembered value. English reports are ignored
-                // so switching out never overwrites the language we left.
-                const bool fullwidth = fullwidth_state != 0;
-                bool changed = false;
-                if (GetActiveInputMode() == "japanese")
-                {
-                    if (GetConfiguredJapaneseFullwidth() != fullwidth)
-                        changed = SetConfiguredJapaneseFullwidth(fullwidth);
-                }
-                else if (GetConfiguredChineseFullwidth() != fullwidth)
-                {
-                    changed = SetConfiguredChineseFullwidth(fullwidth);
-                }
-                if (changed)
-                {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged,
-                        FormatFullwidthFollowsLanguageWorkerPayload());
-                }
             }
 
             const int caps_state = GetServerCapsLockState();

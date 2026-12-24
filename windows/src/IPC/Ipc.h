@@ -126,6 +126,9 @@ int SendClientSuspendedEventToServerViaNamedPipe();
 int SendIMEStatusSnapshotToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthIsOpen, bool puncIsOpen,
                                                  bool assertsFocusOwnership = false);
 int SendIMEStatusEventToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthIsOpen, bool puncIsOpen);
+// Explicit user width toggle for the active language: keycode is the resulting
+// width, wch is 1 for Japanese / 0 for Chinese. Never used for automatic syncs.
+int SendFullwidthPreferenceEventToUIProcessViaNamedPipe(bool fullwidth, bool japanese);
 // eventType is IMESwitch, PuncSwitch or DoubleSingleByteSwitch. No-op unless
 // the Server negotiated FanyImeProtocol::CaretStateIndicator.
 int SendCaretStateSwitchEventToUIProcessViaNamedPipe(UINT eventType, bool enabled, POINT anchor, UINT trigger,

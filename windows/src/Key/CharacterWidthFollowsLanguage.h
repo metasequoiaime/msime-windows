@@ -14,4 +14,12 @@ inline constexpr int WidthModeForLanguage(bool enabled, bool imeOpen, bool japan
         return 0;
     return japanese ? (japaneseFullwidth ? 1 : 0) : (chineseFullwidth ? 1 : 0);
 }
+
+// Only a real user width change (shortcut, language bar, toolbar) may update
+// the remembered per-language value. Programmatic syncs and host conversion-mode
+// mirrors are suppressed by the caller.
+inline constexpr bool ShouldLearnWidthPreference(bool suppressed, bool followsLanguage, bool imeOpen)
+{
+    return !suppressed && followsLanguage && imeOpen;
+}
 } // namespace FanyCharacterWidthFollowsLanguage

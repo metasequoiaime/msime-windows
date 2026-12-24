@@ -593,6 +593,17 @@ TEST_CASE(japanese_comma_period_paging_only_while_composing)
     REQUIRE(!JapaneseCommaPeriodTurnsPage(true, true, 0xDD));
 }
 
+TEST_CASE(fullwidth_preference_updates_only_from_explicit_user_toggle)
+{
+    using FanyImeIpc::ShouldUpdateFullwidthPreference;
+    REQUIRE(ShouldUpdateFullwidthPreference(true, false, true));
+    REQUIRE(ShouldUpdateFullwidthPreference(true, true, false));
+    REQUIRE(!ShouldUpdateFullwidthPreference(true, true, true));
+    REQUIRE(!ShouldUpdateFullwidthPreference(true, false, false));
+    REQUIRE(!ShouldUpdateFullwidthPreference(false, false, true));
+    REQUIRE(!ShouldUpdateFullwidthPreference(false, true, false));
+}
+
 TEST_CASE(temporary_japanese_key_route_excludes_paging_and_word_conversion)
 {
     using namespace FanyImeIpc;

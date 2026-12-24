@@ -41,6 +41,8 @@ int main()
     std::memcpy(&legacy, bytes.data(), bytes.size());
     CHECK(legacy.client_id == 7);
     CHECK(FanyImePipeEventType::InputStateAction == 17);
+    CHECK(FanyImePipeEventType::VoiceInsertReceipt == 19);
+    CHECK(FanyImePipeEventType::FullwidthPreferenceChanged == 20);
     CHECK(FanyImeProtocol::InputStateShortcuts == (1u << 7));
     CHECK(FanyImeProtocol::TemporaryJapaneseLongVowel == (1u << 8));
     const auto receiptCaps = FanyImeProtocol::Capabilities | FanyImeProtocol::VoiceInsertReceipt;
