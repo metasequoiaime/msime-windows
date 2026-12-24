@@ -380,3 +380,35 @@ TEST_CASE(candidate_lone_combining_marks_stay_visible_in_any_primary_font)
         REQUIRE(column > 8);
     }
 }
+
+TEST_CASE(candidate_keycap_draws_as_one_emoji_and_plain_digits_stay_text)
+{
+    GridHiddenWindow window;
+    msimeui::DeviceResources resources;
+    REQUIRE(resources.EnsureForComposition(window.hwnd));
+    for (const wchar_t *primary : {L"Segoe UI", L"Noto Sans SC"})
+        for (const std::wstring text : {L"1\uFE0F\u20E3", L"#\u20E3", L"a*\uFE0F\u20E3b", L"1.", L"#12*"})
+        {
+            msimeui::CandidateList list(30.0f);
+            msimeui::CandidateList::Appearance appearance;
+            appearance.fontFamily = primary;
+            appearance.fontSize = 24.0f;
+            appearance.selectable = false;
+            list.SetAppearance(appearance);
+            list.SetOrientation(msimeui::CandidateList::Orientation::Horizontal);
+            list.SetItems({{L"1", text, {}, {}, {}}});
+            const auto size = list.Measure({1000.0f, 1000.0f});
+            list.Arrange({0.0f, 0.0f, size.width, size.height});
+            const Pixels pixels =
+                RenderTo(resources.GetDeviceContext(), 200, 60, 96.0f, [&]() { list.Render(resources); });
+            int coloured = 0;
+            for (size_t i = 0; i < pixels.bgra.size(); i += 4)
+            {
+                const uint8_t *p = &pixels.bgra[i];
+                const bool saturated = (std::max)({p[0], p[1], p[2]}) - (std::min)({p[0], p[1], p[2]}) > 0x60;
+                coloured += saturated;
+                REQUIRE((!saturated || static_cast<float>(i / 4 % 200) < size.width));
+            }
+            REQUIRE((coloured > 100) == (text.find(L'\u20E3') != std::wstring::npos));
+        }
+}

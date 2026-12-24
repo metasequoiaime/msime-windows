@@ -232,6 +232,7 @@ ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const 
     // 很多字体把记号画到圆圈的排版宽度之外、被裁掉；Segoe UI 能叠在圆圈上。
     if (layout && IsCircledCombiningMarks(displayText))
         layout->SetFontFamilyName(L"Segoe UI", {0, static_cast<UINT32>(displayText.size())});
+    ApplyKeycapFont(layout.Get(), displayText);
 
     return layout;
 }
