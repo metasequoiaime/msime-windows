@@ -270,6 +270,7 @@ struct ConfigSyncSnapshot
     bool smart_punctuation_direct_letter = GetConfiguredSmartPunctuationDirectLetterEnabled();
     bool smart_punctuation_repeat_to_chinese = GetConfiguredSmartPunctuationRepeatToChineseEnabled();
     bool paired_punctuation = GetConfiguredPairedPunctuationEnabled();
+    std::wstring fullwidth_follows_language = FormatFullwidthFollowsLanguageWorkerPayload();
     bool discard_spelling_on_blur = GetConfiguredDiscardSpellingOnBlurEnabled();
     std::wstring enumeration_comma = FormatEnumerationCommaWorkerPayload();
     std::wstring horizontal_arrow_selection = FormatHorizontalArrowSelectionWorkerPayload();
@@ -448,6 +449,12 @@ void SyncConfiguredState(bool apply_input_scheme)
     {
         BroadcastToTsfWorkerThreadViaNamedpipe(Global::DataFromServerMsgTypeToTsfWorkerThread::PairedPunctuationChanged,
                                                GetConfiguredPairedPunctuationEnabled() ? L"1" : L"0");
+    }
+    if (previous->fullwidth_follows_language != FormatFullwidthFollowsLanguageWorkerPayload())
+    {
+        BroadcastToTsfWorkerThreadViaNamedpipe(
+            Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged,
+            FormatFullwidthFollowsLanguageWorkerPayload());
     }
     if (previous->discard_spelling_on_blur != GetConfiguredDiscardSpellingOnBlurEnabled())
     {

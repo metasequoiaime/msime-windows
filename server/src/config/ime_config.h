@@ -359,6 +359,13 @@ const std::string &GetConfiguredJapaneseSchema();
 bool SetConfiguredJapaneseSchema(const std::string &schema);
 bool GetConfiguredJapaneseEditByKana();
 bool SetConfiguredJapaneseEditByKana(bool enabled);
+// 日语组字时逗号 / 句点翻页（input.japanese_comma_period_paging，默认关）。Active 还要求通用的
+// general.paging_comma_period 开启；设置页读写的是开关本身。
+bool GetConfiguredJapaneseCommaPeriodPaging();
+bool SetConfiguredJapaneseCommaPeriodPaging(bool enabled);
+bool JapaneseCommaPeriodPagingActive();
+bool GetConfiguredJapaneseBracketCandidates();
+bool SetConfiguredJapaneseBracketCandidates(bool enabled);
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window);
 bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value);
 const std::string &GetConfiguredCharacterSet();
@@ -729,10 +736,7 @@ double GetConfiguredAssocSentenceCollocationRearPenalty();
 // Shift+U 部件拆字反查（U 模式）。
 bool GetConfiguredRadicalModeEnabled();
 bool SetConfiguredRadicalModeEnabled(bool enabled);
-// Shift+K 快捷短语模式。
-bool GetConfiguredQuickPhraseEnabled();
-bool SetConfiguredQuickPhraseEnabled(bool enabled);
-// 全拼/双拼里把编码精确匹配的快捷短语混进候选，与 K 模式各自开关。
+// 全拼/双拼里把编码精确匹配的快捷短语混进候选。
 bool GetConfiguredQuickPhraseCandidatesEnabled();
 bool SetConfiguredQuickPhraseCandidatesEnabled(bool enabled);
 // 快捷短语参与调频：关掉后快捷短语组固定在首位，选择也不再学习。
@@ -841,6 +845,17 @@ bool GetConfiguredSmartPunctuationRepeatToChineseEnabled();
 bool SetConfiguredSmartPunctuationRepeatToChineseEnabled(bool enabled);
 bool GetConfiguredPairedPunctuationEnabled();
 bool SetConfiguredPairedPunctuationEnabled(bool enabled);
+// 按语言记忆全半角（input.fullwidth_follows_language）：开启后切换语言时使用
+// 中文/日文各自的记忆值（默认都是半角），英文始终半角。经 TSF Worker 同步。
+bool GetConfiguredFullwidthFollowsLanguage();
+bool SetConfiguredFullwidthFollowsLanguage(bool enabled);
+// 按语言记忆的宽度值；默认半角。输入中手动切换全半角时会更新对应语言的记忆值。
+bool GetConfiguredChineseFullwidth();
+bool SetConfiguredChineseFullwidth(bool enabled);
+bool GetConfiguredJapaneseFullwidth();
+bool SetConfiguredJapaneseFullwidth(bool enabled);
+// FullwidthFollowsLanguageChanged 的载荷，三位 "0"/"1"：总开关、中文记忆、日文记忆。
+std::wstring FormatFullwidthFollowsLanguageWorkerPayload();
 // 离开输入（切换窗口、点到输入区外、宿主结束或切走输入法）时是否删掉还没选词的拼音（input.discard_spelling_on_blur）。
 // 默认关：拼音留在原处。经 DiscardSpellingOnBlurChanged 告诉 TSF。
 bool GetConfiguredDiscardSpellingOnBlurEnabled();

@@ -1,0 +1,96 @@
+#include "../src/Key/JapanesePairPunctuation.h"
+
+#include <iostream>
+
+int main()
+{
+    using namespace FanyPairedPunctuation;
+
+    const auto expect = [](bool value, int code) {
+        if (!value)
+        {
+            std::cerr << "Japanese pair punctuation check failed: " << code << '\n';
+            return code;
+        }
+        return 0;
+    };
+
+    if (const int code = expect(ClosingFor(L'「') == L'」', 1))
+        return code;
+    if (const int code = expect(ClosingFor(L'『') == L'』', 2))
+        return code;
+    if (const int code = expect(ClosingFor(L'〔') == L'〕', 3))
+        return code;
+    if (const int code = expect(ClosingFor(L'［') == L'］', 4))
+        return code;
+    if (const int code = expect(ClosingFor(L'｛') == L'｝', 5))
+        return code;
+    if (const int code = expect(ClosingFor(L'（') == L'）', 6))
+        return code;
+    if (const int code = expect(ClosingFor(L'【') == L'】', 7))
+        return code;
+    if (const int code = expect(ClosingFor(L'{') == L'}', 8))
+        return code;
+    if (const int code = expect(ClosingFor(L'[') == 0, 9))
+        return code;
+    for (const wchar_t closing : {L'」', L'』', L'〕', L'］', L'｝', L'}', L'）'})
+    {
+        if (const int code = expect(IsClosing(closing), 10))
+            return code;
+    }
+    if (const int code = expect(!IsClosing(L'「'), 11))
+        return code;
+    if (const int code = expect(!IsClosing(L'['), 12))
+        return code;
+
+    const std::uint32_t navigationKeys[] = {
+        0x09, // VK_TAB
+        0x21, // VK_PRIOR
+        0x22, // VK_NEXT
+        0x23, // VK_END
+        0x24, // VK_HOME
+        0x25, // VK_LEFT
+        0x26, // VK_UP
+        0x27, // VK_RIGHT
+        0x28, // VK_DOWN
+    };
+    for (const std::uint32_t key : navigationKeys)
+    {
+        if (const int code = expect(KeepsPairStackInCandidateSession(key, true), 13))
+            return code;
+        if (const int code = expect(!KeepsPairStackInCandidateSession(key, false), 14))
+            return code;
+    }
+    if (const int code = expect(!KeepsPairStackInCandidateSession(0x08, true), 15)) // VK_BACK
+        return code;
+    if (const int code = expect(!KeepsPairStackInCandidateSession(0x0D, true), 16)) // VK_RETURN
+        return code;
+    if (const int code = expect(!KeepsPairStackInCandidateSession(0x1B, true), 17)) // VK_ESCAPE
+        return code;
+
+    // 列表打开时直接输入字母或标点：左括号补右半边，右括号只在光标右边确实是已补的那一个时跳过。
+    if (const int code = expect(DecideBracketTextAction(L'「', 0, 0) == BracketTextAction::OpenPair, 18))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'『', L'」', L'」') == BracketTextAction::OpenPair, 19))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'」', L'」', L'」') == BracketTextAction::StepOver, 20))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'」', L'」', 0) == BracketTextAction::Write, 21))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'」', L'』', L'」') == BracketTextAction::Write, 22))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'」', 0, L'」') == BracketTextAction::Write, 23))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'。', L'」', L'」') == BracketTextAction::Write, 24))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'[', 0, 0) == BracketTextAction::Write, 25))
+        return code;
+
+    if (const int code = expect(CanStepOver(L'」', L'」', false) && CanStepOver(L'」', L'」', true), 26))
+        return code;
+    if (const int code = expect(CanStepOver(L'」', 0, false) && !CanStepOver(L'」', 0, true), 27))
+        return code;
+    if (const int code = expect(!CanStepOver(L'」', L'あ', false), 28))
+        return code;
+    return 0;
+}

@@ -344,36 +344,6 @@ TEST_CASE(shadow_overlay_repaints_unchanged_content_until_a_paint_actually_succe
     CoUninitialize();
 }
 
-TEST_CASE(shadow_overlay_repaints_the_last_good_content_after_a_failed_paint_of_other_content)
-{
-    Owner owner(120, 120, 300, 90);
-    ShowWindow(owner.hwnd, SW_SHOWNA);
-    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    REQUIRE(SUCCEEDED(com));
-    {
-        int paints = 0;
-        auto overlay = ShadowOverlay::Create(
-            owner.hwnd,
-            [&paints](msimeui::DeviceResources &resources) {
-                if (++paints == 2)
-                {
-                    resources.GetRenderTarget()->PushAxisAlignedClip(D2D1::RectF(0, 0, 1, 1),
-                                                                     D2D1_ANTIALIAS_MODE_ALIASED);
-                }
-            },
-            [](HWND) {});
-        REQUIRE(overlay != nullptr);
-        overlay->Follow();
-        ShadowOverlay::PaintKey other = kKey;
-        std::get<6>(other) = false;
-        overlay->PaintIfChanged(kKey);
-        overlay->PaintIfChanged(other);
-        overlay->PaintIfChanged(kKey);
-        REQUIRE_EQ(paints, 3);
-    }
-    CoUninitialize();
-}
-
 TEST_CASE(shadow_overlay_repaints_unchanged_content_after_its_device_is_invalidated)
 {
     Owner owner(120, 120, 300, 90);

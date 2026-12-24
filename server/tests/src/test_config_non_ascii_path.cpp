@@ -2809,3 +2809,118 @@ TEST_CASE(a_config_change_reloaded_by_another_thread_is_still_reported_exactly_o
 
     fs::remove_all(unique_root, ec);
 }
+
+TEST_CASE(japanese_comma_period_paging_defaults_off_and_needs_the_common_switch)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-japanese-comma-paging-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        // The shipped template turns on the common comma/period paging keys. Japanese must still
+        // commit with a mark until the user opts in.
+        InitImeConfig();
+        REQUIRE(SetConfiguredPagingCommaPeriodEnabled(true));
+        REQUIRE(!GetConfiguredJapaneseCommaPeriodPaging());
+        REQUIRE(!JapaneseCommaPeriodPagingActive());
+
+        REQUIRE(SetConfiguredJapaneseCommaPeriodPaging(true));
+        REQUIRE(JapaneseCommaPeriodPagingActive());
+        InitImeConfig();
+        REQUIRE(GetConfiguredJapaneseCommaPeriodPaging());
+
+        REQUIRE(SetConfiguredPagingCommaPeriodEnabled(false));
+        REQUIRE(!JapaneseCommaPeriodPagingActive());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(fullwidth_follows_language_defaults_off_and_persists)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-fullwidth-follows-language-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(!GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = false") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = false") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_japanese = false") != std::string::npos);
+        REQUIRE_EQ(FormatFullwidthFollowsLanguageWorkerPayload(), std::wstring(L"000"));
+
+        REQUIRE(SetConfiguredFullwidthFollowsLanguage(true));
+        REQUIRE(GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(SetConfiguredChineseFullwidth(true));
+        REQUIRE(GetConfiguredChineseFullwidth());
+        REQUIRE(SetConfiguredJapaneseFullwidth(false));
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = true") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = true") != std::string::npos);
+        REQUIRE_EQ(FormatFullwidthFollowsLanguageWorkerPayload(), std::wstring(L"110"));
+        InitImeConfig();
+        REQUIRE(GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(!GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(japanese_bracket_candidates_default_off_and_persists)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-japanese-bracket-candidates-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredJapaneseBracketCandidates());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = false") != std::string::npos);
+
+        REQUIRE(SetConfiguredJapaneseBracketCandidates(true));
+        REQUIRE(GetConfiguredJapaneseBracketCandidates());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = true") != std::string::npos);
+        InitImeConfig();
+        REQUIRE(GetConfiguredJapaneseBracketCandidates());
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredJapaneseBracketCandidates());
+    }
+
+    fs::remove_all(unique_root, ec);
+}

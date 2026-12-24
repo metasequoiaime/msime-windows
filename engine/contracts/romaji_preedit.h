@@ -28,6 +28,10 @@ struct RomajiPreedit
 RomajiPreedit FormatRomajiPreedit(std::string_view raw, bool temporary, std::wstring_view selected = {});
 RomajiPreedit FormatJapanesePreedit(std::string_view raw, bool temporary, std::wstring_view selected,
                                     PreeditStyle style, bool jis, bool edit_by_kana = false);
+// Enter commits the kana shown by the inline kana preedit, with selected text
+// first and unresolved romaji preserved. The temporary mode's display-only R
+// marker and display separators are not part of the committed text.
+std::wstring FormatKanaCommit(std::string_view raw, bool temporary, std::wstring_view selected = {});
 // Edits the original spelling. Motion never rewrites it; a cut through a kana
 // spelling rewrites only the detached pieces. The caret counts raw keystrokes.
 inline constexpr std::size_t JapaneseRawCapacity = 64;

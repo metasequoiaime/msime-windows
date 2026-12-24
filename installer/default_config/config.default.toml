@@ -380,6 +380,13 @@ smart_punctuation_direct_letter = false
 smart_punctuation_repeat_to_chinese = false
 # 成对标点补全：输入左侧符号时自动补全右侧符号，并将光标置于中间
 paired_punctuation = true
+# 按语言记忆全半角：开启后切到中文/日文时使用各自记忆值（默认都是半角），英文保持半角；
+# 在输入中按 Ctrl+Shift+Space 会修改当前语言的记忆
+fullwidth_follows_language = false
+# 中文输入使用全角（全半角跟随语言开启时）
+fullwidth_chinese = false
+# 日文输入使用全角（全半角跟随语言开启时）
+fullwidth_japanese = false
 # 顿号自定义：中文标点下 \ 和 / 是否输出顿号「、」，至少保留一个；没开的键按原样输出
 enumeration_comma_backslash = true
 enumeration_comma_slash = true
@@ -436,6 +443,10 @@ japanese_schema = "romaji"
 japanese_inline_style = "kana"
 japanese_candidate_style = "kana"
 japanese_edit_by_kana = true
+# 日语组字时逗号 / 句点翻页（还需开启 general.paging_comma_period）；默认关闭，按「、」「。」提交候选并上屏标点
+japanese_comma_period_paging = false
+# 日语标点模式下，[ ] { } 先显示括号候选列表（空格/数字选择）；关闭或半角标点时直接上屏
+japanese_bracket_candidates = false
 # 造词时按 Esc：true 只清掉还没选的拼音、保留已选的词，再按一次才整体取消（小狼毫风格）；false 直接整体取消
 escape_keeps_selected_word = false
 # 回车上屏英文时把该英文单词写入英文词库，下次可作为候选
@@ -710,7 +721,6 @@ background_img = "" # 默认是空，没有背景图片
 #
 [utility]
 clipboard_history = false # 表情面板剪贴板历史，仅记录文本；关闭后立即清空。默认关闭：它记录用户复制的内容，属于需要用户主动开启的功能
-quick_phrase = true # Shift+K 进入快捷短语模式
 quick_phrase_candidates = true # 全拼/双拼下把编码精确匹配的快捷短语混进候选，排在固定位置候选之后的首位
 quick_phrase_frequency = true # 快捷短语参与调频：常越过它选别的候选时整组后退，最多退到首页末位
 # 候选混输总开关：关闭后英文（general.cn_en_mixed_input）、emoji（general.emoji_mixed_input）、

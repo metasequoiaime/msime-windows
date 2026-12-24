@@ -67,6 +67,11 @@ const DWORD WM_InsertVoiceText = WM_USER + 34;
 const DWORD WM_RejectVoiceInsert = WM_USER + 35;
 // The Server's English-candidates mode changed (wParam 1 = on): re-sync the followed punctuation.
 const DWORD WM_SyncEnglishCandidatesPunctuation = WM_USER + 36;
+// 全半角跟随语言开关变化：按当前 IME 开关同步全角/半角 compartment。
+const DWORD WM_SyncCharacterWidthFollowsLanguage = WM_USER + 37;
+// A genuine user width toggle was observed; notify the Server so it can update
+// the remembered per-language preference (wParam: fullwidth, lParam: Japanese).
+const DWORD WM_NotifyFullwidthPreference = WM_USER + 38;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -363,9 +368,20 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // still waiting to be closed is tracked. Pressing the closing half steps
     // over the existing one instead of typing a second.
     static WCHAR _GetPairedPunctuationClosingFor(WCHAR opening);
-    void _PushPairedPunctuation(WCHAR opening, WCHAR closing);
+    void _PushPairedPunctuation(WCHAR opening, WCHAR closing, bool requiresReadback = false);
     void _ClearPairedPunctuationStack();
     bool _TryStepOverPairedPunctuation(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR closing);
+    // True while the composition is a single Japanese bracket key with its
+    // candidate list open and paired punctuation applies to this host.
+    bool _IsPairedJapaneseBracketComposition();
+    // Replaces that composition with `text` (the chosen bracket plus whatever
+    // was committed with it), completing or stepping over pairs. The caret has
+    // to be right before anything else is written, so it moves inside this edit
+    // session; only a pair that ends the commit uses the deferred arrow key.
+    HRESULT _CommitBracketTextWithPairs(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text,
+                                        bool compositionFollows);
+    bool _TryOpenPairInSession(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR opening, WCHAR closing);
+    bool _TryStepOverPairInSession(TfEditCookie ec, _In_ ITfContext *pContext);
     void _NoteKeyForPairedPunctuation(UINT code);
     void _QueuePairedPunctuationCaretMove(int delta);
     void _RunPairedPunctuationCaretMove();
@@ -953,6 +969,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
         WCHAR opening = 0;
         WCHAR closing = 0;
         uint64_t focusToken = 0;
+        // The closing half was written inside an edit session, so stepping over
+        // it needs the document to confirm it is there.
+        bool requiresReadback = false;
     };
     std::vector<PairedPunctuationEntry> _pairedPunctuationStack;
     // Caret steps owed to the paired-punctuation feature: negative is VK_LEFT
