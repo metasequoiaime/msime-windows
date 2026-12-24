@@ -92,6 +92,17 @@ void Classification()
     }
     CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DECIMAL, L'.', 0));
     CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DIVIDE, L'/', 0));
+    // Enabled bracket paging keys must win over Japanese punctuation commits;
+    // a disabled bracket switch keeps the punctuation path.
+    for (UINT key : {VK_OEM_4, VK_OEM_6})
+    {
+        CHECK(CandidateKeyTurnsPage(true, false, key, 0, 0, true));
+        CHECK(!CandidateKeyTurnsPage(true, false, key, 0, 0, false));
+        CHECK(!CandidateKeyTurnsPage(false, true, key, 0, 0, true));
+    }
+    CHECK(!CandidateKeyTurnsPage(true, true, VK_OEM_MINUS, L'-', 0));
+    CHECK(CandidateKeyTurnsPage(true, true, VK_OEM_MINUS, L'-', 1));
+    CHECK(CandidateKeyTurnsPage(true, true, VK_OEM_PLUS, L'=', 0));
     // Fresh compositions intentionally ignore the previous session's R prefix.
     CHECK(Classify(L"", L'-').Function == FUNCTION_NONE);
     CHECK(Classify(L"", L'-', true).Function == FUNCTION_INPUT);

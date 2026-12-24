@@ -188,10 +188,26 @@ constexpr bool RouteScriptKey(bool negotiated, bool japanese, Policy policy, con
            IsMode(japanese, policy, raw, length);
 }
 
-constexpr bool CandidateKeyTurnsPage(bool routed, bool enabled, std::uint32_t key, std::uint32_t character, int page)
+// Configured candidate paging keys take precedence over Japanese punctuation
+// commits. Minus keeps its first-page long-vowel exception; brackets page only
+// when the bracket paging switch is enabled.
+constexpr bool CandidateKeyTurnsPage(bool routed, bool minus_equal_enabled, std::uint32_t key, std::uint32_t character,
+                                     int page, bool brackets_enabled = false)
 {
-    return routed && enabled &&
-           ((key == 0xBB && (character == '=' || character == '+')) || (key == 0xBD && character == '-' && page > 0));
+    if (!routed)
+        return false;
+    switch (key)
+    {
+    case 0xBB:
+        return minus_equal_enabled && (character == '=' || character == '+');
+    case 0xBD:
+        return minus_equal_enabled && character == '-' && page > 0;
+    case 0xDB:
+    case 0xDD:
+        return brackets_enabled;
+    default:
+        return false;
+    }
 }
 
 enum class KeyAction
