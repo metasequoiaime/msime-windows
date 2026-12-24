@@ -1322,6 +1322,7 @@ bool LoadImeConfig()
         voice.start_sound = tbl["voice_input"]["start_sound"].value_or(legacy_notification_sound);
         voice.end_sound = tbl["voice_input"]["end_sound"].value_or(legacy_notification_sound);
         voice.mute_system_audio = tbl["voice_input"]["mute_system_audio"].value_or(false);
+        voice.duck_volume_percent = std::clamp(tbl["voice_input"]["duck_volume_percent"].value_or(0), 0, 90);
         voice.polish_text = tbl["voice_input"]["polish_text"].value_or(false);
         voice.stream_inline_preedit = tbl["voice_input"]["stream_inline_preedit"].value_or(false);
         voice.commit_mode = tbl["voice_input"]["commit_mode"].value_or(std::string("tsf"));

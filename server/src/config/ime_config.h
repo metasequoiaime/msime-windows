@@ -64,6 +64,8 @@ struct VoiceInputConfig
     bool end_sound = true;
     // Temporarily mute other apps' playback while the microphone is recording.
     bool mute_system_audio = false;
+    // 静音时其他应用保留原音量的百分比；0 是完全静音。
+    int duck_volume_percent = 0;
     bool polish_text = false;
     // When true, Doubao streaming partials are shown as TSF inline preedit.
     bool stream_inline_preedit = false;
@@ -920,6 +922,7 @@ bool IsSystemAppsLightTheme();
 VoiceInputConfig GetConfiguredVoiceInput();
 bool SetConfiguredVoiceInputString(const std::string &key, const std::string &value);
 bool SetConfiguredVoiceInputBool(const std::string &key, bool value);
+bool SetConfiguredVoiceInputInt(const std::string &key, int value);
 const AiAssistantConfig &GetConfiguredAiAssistant();
 // Replaces the whole provider registry (settings page "save providers"). Persists the store,
 // keeps the active provider valid (falls back to the first entry when it disappeared) and

@@ -1425,7 +1425,7 @@ void ControlQueueCheckpoint(bool idle)
 }
 } // namespace Detail
 
-void MuteOtherSystemAudio()
+void MuteOtherSystemAudio(int)
 {
 }
 

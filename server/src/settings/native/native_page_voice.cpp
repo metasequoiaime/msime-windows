@@ -830,9 +830,30 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             page.AddSection(column);
         }
 
-        page.AddSection(
-            MakeRows({MakeRow(L"录音时静音其他声音", L"录音期间暂时关闭系统中其他应用的播放声音，结束后自动恢复",
-                              BindToggle(context, "voice_input.mute_system_audio"))}));
+        {
+            std::vector<DropdownOption> levels = {{L"静音", "0"}};
+            for (int percent = 10; percent <= 90; percent += 10)
+                levels.push_back({std::to_wstring(percent) + L"%", std::to_string(percent)});
+            auto keptRow = std::make_shared<Column>(0.0f);
+            keptRow->Add(std::make_shared<Divider>());
+            keptRow->Add(MakeRow(
+                L"保留音量", L"选百分比时，其他应用按各自原音量的这个比例继续播放",
+                BindDropdown(context, "voice_input.duck_volume_percent", std::move(levels), {}, ValueKind::Integer)));
+            auto kept = std::make_shared<Hideable>(keptRow, false);
+            context.OnConfig([model = &context.model, weak = std::weak_ptr<Hideable>(kept)]() {
+                if (auto row = weak.lock())
+                    row->SetVisible(model->GetBool("voice_input.mute_system_audio"));
+            });
+            auto column = std::make_shared<Column>(0.0f);
+            column->Add(MakeRow(
+                L"录音时静音其他声音", L"录音期间暂时关闭或压低其他应用的播放声音，结束后自动恢复",
+                BindToggle(context, "voice_input.mute_system_audio", [weak = std::weak_ptr<Hideable>(kept)](bool on) {
+                    if (auto row = weak.lock())
+                        row->SetVisible(on);
+                })));
+            column->Add(kept);
+            page.AddSection(MakeRows({column}));
+        }
 
         // 语音输入快捷键: `.shortcut-section` has no padding of its own.
         {

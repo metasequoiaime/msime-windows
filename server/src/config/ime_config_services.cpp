@@ -172,6 +172,16 @@ bool SetConfiguredVoiceInputString(const std::string &key, const std::string &va
     return true;
 }
 
+bool SetConfiguredVoiceInputInt(const std::string &key, int value)
+{
+    if (key != "duck_volume_percent" || value < 0 || value > 90 ||
+        !WriteConfiguredValue("voice_input", key, std::to_string(value)))
+        return false;
+    std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
+    g_voice_input.duck_volume_percent = value;
+    return true;
+}
+
 bool SetConfiguredVoiceInputBool(const std::string &key, bool value)
 {
     bool VoiceInputConfig::*target = nullptr;

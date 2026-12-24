@@ -159,7 +159,7 @@ void MuteSystemAudioIfEnabled(const VoiceInputConfig &config)
 {
     if (!config.mute_system_audio)
         return;
-    VoiceInput::MuteOtherSystemAudio();
+    VoiceInput::MuteOtherSystemAudio(config.duck_volume_percent);
     g_muted_system_audio = true;
 }
 
