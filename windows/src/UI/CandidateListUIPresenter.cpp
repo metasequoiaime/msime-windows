@@ -17,6 +17,9 @@
 #include "Ipc.h"
 #include "MultilineCommit.h"
 #include "fmt/xchar.h"
+#include "FanyUtils.h"
+#include "../../../engine/contracts/romaji_preedit.h"
+#include "../../../engine/contracts/temporary_japanese_input.h"
 
 //////////////////////////////////////////////////////////////////////
 //
@@ -225,8 +228,19 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalizeForVKReturn(TfEditCookie ec, _I
     // matches the Normal branch of _HandleCandidateFinalize and mirrors the
     // Server, which drops its own creating_word state when the candidate
     // presenter teardown below sends HideCandidateWnd.
-    const std::wstring commitText =
-        _ApplyCharacterWidthForCommit(GlobalIme::word_for_creating_word + keyStrokebuffer.ToWString());
+    const std::wstring rawBuffer = keyStrokebuffer.ToWString();
+    const bool fullJapanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    const auto japanesePolicy = GetTemporaryJapanesePolicy();
+    std::wstring commitSource = GlobalIme::word_for_creating_word + rawBuffer;
+    if (FanyImeTemporaryJapanese::KanaEnterCommit(fullJapanese, japanesePolicy, rawBuffer.data(), rawBuffer.size()))
+    {
+        // The inline preedit displays kana while the keystroke buffer keeps the
+        // romaji spelling. Commit the displayed reading, including the already
+        // selected prefix, rather than the raw English-looking buffer.
+        commitSource = japanese::FormatKanaCommit(FanyUtils::wstring_to_string(rawBuffer), !fullJapanese,
+                                                  GlobalIme::word_for_creating_word);
+    }
+    const std::wstring commitText = _ApplyCharacterWidthForCommit(commitSource);
     GlobalIme::word_for_creating_word.clear();
     GlobalIme::pending_create_word_preedit.clear();
 

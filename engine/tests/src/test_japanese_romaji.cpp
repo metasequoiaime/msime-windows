@@ -234,6 +234,15 @@ void run_test(const std::filesystem::path &root)
         require(japanese::FormatJapanesePreedit("Rchita", true, {}, style, true).text == L"Rちた",
                 "JIS layout must always display direct kana.");
     }
+    require(japanese::FormatKanaCommit("ka", false) == L"か", "Enter must commit the displayed kana reading.");
+    require(japanese::FormatKanaCommit("Rka", true) == L"か",
+            "Temporary Japanese must not commit its display-only R marker.");
+    require(japanese::FormatKanaCommit("Rsh", true, L"前") == L"前sh",
+            "Enter must keep the selected prefix and unresolved romaji.");
+    require(japanese::FormatKanaCommit("kitte", false, L"前") == L"前きって",
+            "Enter must convert completed kana after the selected prefix.");
+    require(japanese::FormatKanaCommit("R'ta", true) == L"た",
+            "Display separators must not leak into the Enter commit text.");
     // Exercise the same open suffix after different completed syllables and mode markers.
     for (const bool temporary : {false, true})
         for (const std::string stem : {"", "you", "kitte"})
