@@ -588,7 +588,6 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"linear_step", frequency.linear_step}}},
           {"utility",
            {{"radical_mode", GetConfiguredRadicalModeEnabled()},
-            {"quick_phrase", GetConfiguredQuickPhraseEnabled()},
             {"quick_phrase_candidates", GetConfiguredQuickPhraseCandidatesEnabled()},
             {"quick_phrase_frequency", GetConfiguredQuickPhraseFrequencyEnabled()},
             {"mixed_candidates", GetConfiguredMixedCandidatesEnabled()},
@@ -1121,8 +1120,6 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredAssocSentenceCollocationModel(json::value_to<std::string>(data.at("value")));
     if (path == "utility.radical_mode")
         return SetConfiguredRadicalModeEnabled(json::value_to<bool>(data.at("value")));
-    if (path == "utility.quick_phrase")
-        return SetConfiguredQuickPhraseEnabled(json::value_to<bool>(data.at("value")));
     if (path == "utility.quick_phrase_candidates")
         return SetConfiguredQuickPhraseCandidatesEnabled(json::value_to<bool>(data.at("value")));
     if (path == "utility.quick_phrase_frequency")

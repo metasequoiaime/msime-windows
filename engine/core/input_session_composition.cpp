@@ -868,7 +868,7 @@ bool InputSession::has_active_helpcode() const
 std::optional<std::string> InputSession::paging_helpcode_prefix(const std::string &typed)
 {
     constexpr char kEndMarker = FanyImeMidSentenceHelpcode::kEndMarker;
-    // 大写字母开头的是 U/V/K 等本地模式，它们的字母不是拼音；串尾的 ' 说明最后一节还没开始。
+    // 大写字母开头的是 U/V 等本地模式，它们的字母不是拼音；串尾的 ' 说明最后一节还没开始。
     if (dedicated_english_mode_ || local_input_mode_ != LocalInputMode::None || typed.empty() || typed.front() < 'a' ||
         typed.front() > 'z' || typed.back() == '\'')
     {
@@ -1000,7 +1000,7 @@ int InputSession::store_user_phrase_from_canonical_pinyin(std::string pinyin, st
 // 走正常调频。
 std::optional<std::string> InputSession::learn_sentence_candidate(const WordItem &selected)
 {
-    // 本地模式（U/K/E/M/J/Y/R、日期时间）和英文模式也用 Generated 装自己的候选，
+    // 本地模式（U/E/M/J/Y/R、日期时间）和英文模式也用 Generated 装自己的候选，
     // 那些不是拼音整句，不能往拼音用户词库里塞。五笔码表候选也不进这里：混输追加的整句
     // 候选自带 Quanpin 方案，按候选自己的方案判断，不看会话方案。
     if (local_input_mode_ != LocalInputMode::None || dedicated_english_mode_ || is_japanese() ||

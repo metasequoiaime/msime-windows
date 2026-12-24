@@ -189,8 +189,7 @@ VisualPtr BuildToolsPage(PageContext &context)
                        symbol));
         details.Add(
             DetailsRow(context, L"快捷短语混入候选",
-                       L"输入的编码与快捷短语的编码完全一致时，快捷短语直接出现在候选首位（固定位置的候选之后），"
-                       L"不用按 Shift+K",
+                       L"输入的编码与快捷短语的编码完全一致时，快捷短语直接出现在候选首位（固定位置的候选之后）",
                        quickCandidates));
         details.Add(
             DetailsRow(context, L"快捷短语参与调频",
@@ -238,17 +237,13 @@ VisualPtr BuildToolsPage(PageContext &context)
         page.AddSection(section.body);
     }
 
-    // 快捷短语(K 模式): .dict-card.quick-phrase-card
+    // 快捷短语: .dict-card.quick-phrase-card
     auto panel = std::make_shared<DictionaryPanel>(context, DictionaryPanel::Kind::Quick);
     {
         // <Card>: the title row, the toolbar, the caption, the bordered table and the pager, 8px apart.
         auto body = std::make_shared<Column>(8.0f);
-        auto heading = std::make_shared<TopAlignedRow>(
-            QuickTitleBlock(L"快捷短语(K 模式)",
-                            L"中文模式下按 Shift+K，再输入编码即可调用快捷短语。要让快捷短语直接混进"
-                            L"候选，见上方「候选混输」"),
-            BindToggle(context, "utility.quick_phrase"), 2.0f);
-        body->Add(heading);
+        body->Add(QuickTitleBlock(L"快捷短语",
+                                  L"输入的编码与快捷短语的编码完全一致时，短语直接出现在候选里，见上方「候选混输」"));
         panel->AddTo(*body);
         page.AddSection(body);
     }

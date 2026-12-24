@@ -95,19 +95,6 @@ void run()
     require(has(paths, "wq", "拟好", SchemeType::Wubi), "Wubi entry is missing");
     require(has(paths, "metasequoia", "Metasequoia", SchemeType::Quanpin, true), "English entry is missing");
     {
-        SessionOptions options;
-        options.paths = paths;
-        options.local_modes.quick_phrase = true;
-        Session session(options);
-        session.character('K', true);
-        for (char ch : quick.key)
-            session.character(ch);
-        const auto snapshot = session.snapshot();
-        require(std::any_of(snapshot.candidates.begin(), snapshot.candidates.end(),
-                            [&](const auto &candidate) { return candidate.word == quick.value; }),
-                "Quick phrase is missing from the local input mode");
-    }
-    {
         // 快捷短语按编码精确匹配、混在普通候选首位。
         PersonalDictionaryEntry letters{PersonalDictionaryKind::QuickPhrase, "qpfixture", "letters phrase", 10};
         require(edit_personal_dictionary(paths, std::nullopt, letters).success, "Quick phrase add failed");
