@@ -1687,7 +1687,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             GetConfiguredJapaneseSchema() == "romaji" &&
             FanyImeJapaneseBrackets::ShouldStartCandidates(GetConfiguredJapaneseBracketCandidates(),
                                                            ClientNegotiatedJapaneseBracketCandidates(client_id),
-                                                           halfwidth_punctuation, Global::Wch))
+                                                           ascii_punctuation, Global::Wch))
         {
             StartJapaneseBracketCandidateComposition(std::string(1, static_cast<char>(Global::Wch)), client_id,
                                                      activation_epoch, request_id);
