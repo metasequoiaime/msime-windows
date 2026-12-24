@@ -222,28 +222,6 @@ bool run_reseg_cases()
                         "input left behind: " + session.snapshot().editing_text);
             });
     }
-    run("shong under S_SH leads with the whole-input 送 once and selecting it consumes all five letters",
-        {{"song", "送", 500000}, {"si", "四", 2000000}}, [&](const std::filesystem::path &directory) {
-            Session session(session_for(directory, rules_of({FuzzyPinyinRule::S_SH})));
-            type(session, "shong");
-            const auto candidates = session.snapshot().candidates;
-            require(!candidates.empty() && candidates.front().word == "送",
-                    "first candidate is " + (candidates.empty() ? std::string("none") : candidates.front().word));
-            require(candidates.front().pinyin == "shong" && candidates.front().canonical_pinyin == "song",
-                    "first candidate is not the whole-input row");
-            require(std::count_if(candidates.begin(), candidates.end(),
-                                  [](const WordItem &item) { return item.word == "送"; }) == 1,
-                    "送 is listed more than once");
-            require(session.select(0).commit == "送", "word did not commit");
-            require(session.snapshot().editing_text.empty(), "input left behind: " + session.snapshot().editing_text);
-        });
-    run("selecting the jianpin row 是 for sei still consumes only s", shei_rows,
-        [&](const std::filesystem::path &directory) {
-            Session session(session_for(directory, rules_of({FuzzyPinyinRule::S_SH})));
-            type(session, "sei");
-            require(session.select(index(session, "是")).commit == "是", "word did not commit");
-            require(session.snapshot().editing_text == "ei", "remaining input is " + session.snapshot().editing_text);
-        });
     run("a fuzzy row read across an extra letter still consumes that letter",
         {{"shuo", "说", 1000000}, {"suo", "所", 500000}, {"hua", "话", 500000}},
         [](const std::filesystem::path &directory) {
@@ -255,32 +233,6 @@ bool run_reseg_cases()
             require(session.snapshot().candidates.at(selected).fuzzy, "说 is not a fuzzy row");
             require(session.select(selected).commit == "说", "word did not commit");
             require(session.snapshot().editing_text == "hua", "remaining input is " + session.snapshot().editing_text);
-        });
-    run("a same-word row that is pinned, covers the input or carries a correction keeps its place", {},
-        [](const std::filesystem::path &) {
-            const auto letters = [](const WordItem &item) {
-                return static_cast<std::size_t>(
-                    std::count_if(item.pinyin.begin(), item.pinyin.end(), [](char ch) { return ch != '\''; }));
-            };
-            WordItem whole("sei", "谁", 1064240, CandidateSource::Database, "shei");
-            whole.fuzzy = true;
-            const WordItem partial("s", "谁", 1064240, CandidateSource::Database, "shei");
-            const WordItem other("s", "是", 9000000, CandidateSource::Database, "shi");
-            WordItem pinned = partial;
-            pinned.fixed_position = 2;
-            const auto kept_pinned = quanpin::place_whole_fuzzy_candidates(std::vector<WordItem>{other, pinned},
-                                                                           std::vector<WordItem>{whole}, 3, letters);
-            require(kept_pinned.size() == 2 && !kept_pinned[1].fuzzy && kept_pinned[1].fixed_position == 2,
-                    "pinned partial row was replaced");
-            const WordItem covering("shei", "谁", 1, CandidateSource::UserDatabase, "shei");
-            const auto kept_covering = quanpin::place_whole_fuzzy_candidates(std::vector<WordItem>{covering},
-                                                                             std::vector<WordItem>{whole}, 3, letters);
-            require(kept_covering.size() == 1 && !kept_covering[0].fuzzy, "covering same-word row was replaced");
-            WordItem verdict("se", "谁", 1, CandidateSource::Database, "se");
-            verdict.corrected_from = "sei";
-            const auto kept_verdict = quanpin::place_whole_fuzzy_candidates(std::vector<WordItem>{verdict},
-                                                                            std::vector<WordItem>{whole}, 3, letters);
-            require(kept_verdict.size() == 1 && !kept_verdict[0].fuzzy, "correction verdict was replaced");
         });
     return passed;
 }

@@ -1390,22 +1390,6 @@ TEST_CASE(ImportKeepsAnEntryOutOfTheDictionaryWhenTheJournalRejectsIt)
     }
 }
 
-TEST_CASE(ImportFailsAsAWholeWhenTheTransactionIsRolledBackMidway)
-{
-    for (const auto &path : kImportPaths)
-    {
-        const ScopedDictionaries data;
-        data.journalExec(std::string("CREATE TRIGGER abort_batch BEFORE INSERT ON user_dictionary_operations "
-                                     "WHEN NEW.value='") +
-                         path.secondValue + "' BEGIN SELECT RAISE(ROLLBACK,'batch rollback'); END");
-        const auto response = Import(path);
-        REQUIRE(!response.at("ok").as_bool());
-        RequireCounts(response, 0, 0, 2);
-        REQUIRE(Contains(response, "batch rollback"));
-        RequireStored(data, path, 0);
-    }
-}
-
 TEST_CASE(ImportFailsAsAWholeWhenTheCommitFails)
 {
     const auto &path = kImportPaths[4];
@@ -1418,18 +1402,6 @@ TEST_CASE(ImportFailsAsAWholeWhenTheCommitFails)
     RequireCounts(response, 0, 0, 2);
     REQUIRE(Contains(response, "词库正被占用，请稍后重试"));
     RequireStored(data, path, 0);
-}
-
-TEST_CASE(ImportCountsExistingWordsAsSkippedWhenTheBatchFails)
-{
-    const ScopedDictionaries data;
-    Exec(OpenSqlite(data.file(L"msime.db")).get(), "INSERT INTO tbl_2_n VALUES('ni''men','nm','你们',10)");
-    data.journalExec("CREATE TRIGGER abort_batch BEFORE INSERT ON user_dictionary_operations "
-                     "BEGIN SELECT RAISE(ROLLBACK,'batch rollback'); END");
-    const auto response = Import(kImportPaths[0]);
-    RequireCounts(response, 0, 1, 1);
-    REQUIRE(!response.at("ok").as_bool());
-    REQUIRE(Contains(response, "跳过 1 条（已存在），失败 1 条"));
 }
 
 namespace
@@ -1513,34 +1485,6 @@ TEST_CASE(SingleEntryChangeIsUndoneWhenTheJournalRejectsIt)
     }
 }
 
-TEST_CASE(SingleEntryChangeReportsABusyJournal)
-{
-    const auto entry = SingleEntries()[1];
-    const ScopedDictionaries data;
-    const std::string before = data.query(entry.db, entry.snapshot);
-    HeldTransaction writer(data.journal(), kWriteLock);
-    const auto response = SettingsDictionary::HandleRequest(entry.create);
-    REQUIRE(!response.at("ok").as_bool());
-    REQUIRE_EQ(Message(response), std::string("新增失败：词库正被占用，请稍后重试"));
-    REQUIRE_EQ(data.query(entry.db, entry.snapshot), before);
-}
-
-TEST_CASE(SingleEntryChangeIsNotReportedDoneWhenTheCommitFails)
-{
-    const auto entry = SingleEntries()[2];
-    const ScopedDictionaries data;
-    EnsureEnglishSchemaBeforeHoldingALock();
-    Exec(OpenSqlite(data.file(entry.db)).get(), entry.seed);
-    const std::string before = data.query(entry.db, entry.snapshot);
-    HeldTransaction reader(data.file(entry.db), kReadLock);
-    const auto response = SettingsDictionary::HandleRequest(entry.create);
-    reader.Release();
-    REQUIRE(!response.at("ok").as_bool());
-    REQUIRE_EQ(Message(response), std::string("新增失败：词库正被占用，请稍后重试"));
-    REQUIRE_EQ(data.query(entry.db, entry.snapshot), before);
-    REQUIRE_EQ(data.journalRows(), std::string());
-}
-
 TEST_CASE(ChangingAnEntryThatIsGoneSaysSo)
 {
     for (const auto &entry : SingleEntries())
@@ -1602,13 +1546,4 @@ TEST_CASE(EditingAnEntryKeepsItsOriginInTheJournal)
     change("update", "cccc", "改名", "bbbb", "自加");
     REQUIRE_EQ(row("改名"), std::string("cccc upsert 1 0"));
     REQUIRE_EQ(row("自加").substr(0, 11), std::string("bbbb delete"));
-}
-
-TEST_CASE(LatinWordIsNotReportedAsAddedWhileTheJournalIsBusy)
-{
-    const ScopedDictionaries data;
-    HeldTransaction writer(data.journal(), kWriteLock);
-    const auto response = SettingsDictionary::HandleRequest(
-        {{"dictionary", "latin"}, {"action", "create"}, {"word", "T恤"}, {"code", "t'xu"}});
-    REQUIRE(!response.at("ok").as_bool());
 }

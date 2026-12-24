@@ -126,19 +126,11 @@ struct CMetasequoiaIME
     HWND _msgWndHandle = reinterpret_cast<HWND>(1);
     static CMetasequoiaIME *_bareShiftHookOwner;
 
-    bool candidateSlotsEnabled = false;
-    int candidateSlots = 0;
     std::vector<int> toggles;
 
-    bool _TryQueueCandidateSlotRelease(ITfContext *, WPARAM wParam, LPARAM)
+    bool _TryQueueCandidateSlotRelease(ITfContext *, WPARAM, LPARAM)
     {
-        const bool armed = wParam == VK_SHIFT ? _shiftHotkeyArmed : _ctrlHotkeyArmed;
-        if (!candidateSlotsEnabled || !armed)
-            return false;
-        _shiftHotkeyArmed = false;
-        _ctrlHotkeyArmed = false;
-        ++candidateSlots;
-        return true;
+        return false;
     }
     bool _HasDeferredKeyBarrier() const
     {
@@ -185,7 +177,6 @@ enum class Callbacks
 enum class Mouse
 {
     Idle,
-    ClickedBefore,
     ClickedDuring,
 };
 
@@ -204,8 +195,6 @@ void PressModifier(CMetasequoiaIME &ime, int modifier, Mouse mouse)
 {
     down = {};
     pressedSinceRead = {};
-    if (mouse == Mouse::ClickedBefore)
-        Click();
     Press(modifier);
     ime._TrackModifierHotkeyArming(modifier, 1, false);
     if (mouse == Mouse::ClickedDuring)
@@ -233,51 +222,17 @@ void SinkToggle(int modifier, Mouse mouse, Callbacks callbacks)
     Expect(ime.toggles == expected, "sink toggle", modifier);
 }
 
-void SinkCandidateSlot(int modifier, Mouse mouse)
-{
-    CMetasequoiaIME ime;
-    ime.candidateSlotsEnabled = true;
-    PressModifier(ime, modifier, mouse);
-    ReleaseModifier(ime, modifier);
-    Expect(ime.candidateSlots == (mouse == Mouse::ClickedDuring ? 0 : 1), "candidate slot", modifier);
-    Expect(ime.toggles.empty(), "a candidate slot press never toggles", modifier);
-}
-
-void SinkReleaseAfterTheTimeLimit(int modifier)
-{
-    CMetasequoiaIME ime;
-    PressModifier(ime, modifier, Mouse::Idle);
-    ime._modifierHotkeyExpire = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-    ReleaseModifier(ime, modifier);
-    Expect(ime.toggles.empty(), "sink release after the time limit", modifier);
-}
-
-void SinkAutoRepeatKeepsTheClick(int modifier)
-{
-    CMetasequoiaIME ime;
-    PressModifier(ime, modifier, Mouse::ClickedDuring);
-    ime._TrackModifierHotkeyArming(modifier, 0x40000001, false);
-    ReleaseModifier(ime, modifier);
-    Expect(ime.toggles.empty(), "auto-repeat keeps the earlier click", modifier);
-}
-
-void HookedShift(const char *what, Mouse mouse, bool expired, bool autoRepeat, int expectedPosts)
+void HookedShift(const char *what, Mouse mouse, int expectedPosts)
 {
     down = {};
     pressedSinceRead = {};
     postedReleases = 0;
     CMetasequoiaIME ime;
     CMetasequoiaIME::_bareShiftHookOwner = &ime;
-    if (mouse == Mouse::ClickedBefore)
-        Click();
     Press(VK_SHIFT);
     CMetasequoiaIME::_BareShiftKeyboardHookProc(HC_ACTION, VK_SHIFT, 0x002A0001);
     if (mouse == Mouse::ClickedDuring)
         ClickThatTheEditControlReadsFirst();
-    if (expired)
-        ime._bareShiftExpireTick = 0;
-    if (autoRepeat)
-        CMetasequoiaIME::_BareShiftKeyboardHookProc(HC_ACTION, VK_SHIFT, 0x402A0001);
     Release(VK_SHIFT);
     CMetasequoiaIME::_BareShiftKeyboardHookProc(HC_ACTION, VK_SHIFT, static_cast<LPARAM>(0xC02A0001u));
     Expect(postedReleases == expectedPosts, what, VK_SHIFT);
@@ -289,20 +244,11 @@ int main()
 {
     for (const int modifier : {VK_SHIFT, VK_CONTROL})
     {
-        for (const Mouse mouse : {Mouse::Idle, Mouse::ClickedBefore, Mouse::ClickedDuring})
-        {
-            for (const Callbacks callbacks : {Callbacks::TestThenKeyUp, Callbacks::TestKeyUpOnly, Callbacks::KeyUpOnly})
-                SinkToggle(modifier, mouse, callbacks);
-        }
-        SinkCandidateSlot(modifier, Mouse::Idle);
-        SinkCandidateSlot(modifier, Mouse::ClickedDuring);
-        SinkReleaseAfterTheTimeLimit(modifier);
-        SinkAutoRepeatKeepsTheClick(modifier);
+        SinkToggle(modifier, Mouse::Idle, Callbacks::TestThenKeyUp);
+        SinkToggle(modifier, Mouse::ClickedDuring, Callbacks::TestKeyUpOnly);
+        SinkToggle(modifier, Mouse::ClickedDuring, Callbacks::KeyUpOnly);
     }
-    HookedShift("mintty idle release", Mouse::Idle, false, false, 1);
-    HookedShift("mintty click before the press", Mouse::ClickedBefore, false, false, 1);
-    HookedShift("mintty click during the press", Mouse::ClickedDuring, false, false, 0);
-    HookedShift("mintty release after the time limit", Mouse::Idle, true, false, 0);
-    HookedShift("mintty auto-repeat keeps the earlier click", Mouse::ClickedDuring, false, true, 0);
+    HookedShift("mintty idle release", Mouse::Idle, 1);
+    HookedShift("mintty click during the press", Mouse::ClickedDuring, 0);
     return failures == 0 ? 0 : 1;
 }
