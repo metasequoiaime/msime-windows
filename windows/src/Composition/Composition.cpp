@@ -10,6 +10,8 @@
 #include <string>
 #include "FanyDefines.h"
 #include "Ipc.h"
+#include "JapanesePairPunctuation.h"
+#include "../../../engine/contracts/japanese_bracket_candidates.h"
 #include "char_classify.h"
 #include "stats_collector.h"
 #include "../../../engine/contracts/character_width.h"
@@ -611,28 +613,10 @@ bool CMetasequoiaIME::_SmartPunctuationFingerprintMatches(TfEditCookie ec, _In_ 
 
 WCHAR CMetasequoiaIME::_GetPairedPunctuationClosingFor(WCHAR opening)
 {
-    switch (opening)
-    {
-    case L'“':
-        return L'”';
-    case L'‘':
-        return L'’';
-    case L'【':
-        return L'】';
-    case L'{':
-        return L'}';
-    case L'《':
-        return L'》';
-    case L'〈':
-        return L'〉';
-    case L'（':
-        return L'）';
-    default:
-        return 0;
-    }
+    return FanyPairedPunctuation::ClosingFor(opening);
 }
 
-void CMetasequoiaIME::_PushPairedPunctuation(WCHAR opening, WCHAR closing)
+void CMetasequoiaIME::_PushPairedPunctuation(WCHAR opening, WCHAR closing, bool requiresReadback)
 {
     if (opening == 0 || closing == 0)
     {
@@ -650,6 +634,7 @@ void CMetasequoiaIME::_PushPairedPunctuation(WCHAR opening, WCHAR closing)
     entry.opening = opening;
     entry.closing = closing;
     entry.focusToken = _CaptureFocusSessionToken();
+    entry.requiresReadback = requiresReadback;
     _pairedPunctuationStack.push_back(entry);
 }
 
@@ -678,7 +663,7 @@ bool CMetasequoiaIME::_TryStepOverPairedPunctuation(TfEditCookie ec, _In_ ITfCon
     // nothing read back 0, and there the stack is the only evidence available
     // and is trusted, exactly as the smart-punctuation shadow does.
     const WCHAR following = _GetFollowingDocumentChar(ec, pContext);
-    if (following != 0 && following != closing)
+    if (!FanyPairedPunctuation::CanStepOver(closing, following, top.requiresReadback))
     {
         _ClearPairedPunctuationStack();
         return false;
@@ -693,6 +678,151 @@ bool CMetasequoiaIME::_TryStepOverPairedPunctuation(TfEditCookie ec, _In_ ITfCon
     return true;
 }
 
+bool CMetasequoiaIME::_IsPairedJapaneseBracketComposition()
+{
+    if (_pComposition == nullptr || _pCompositionProcessorEngine == nullptr ||
+        !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) ||
+        !Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) ||
+        Global::IsPairedPunctuationExcludedProcess(Global::current_process_name))
+    {
+        return false;
+    }
+    const std::wstring buffer = _pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString();
+    return !buffer.empty() && FanyImeJapaneseBrackets::IsCandidateKey(static_cast<std::uint32_t>(buffer.front()));
+}
+
+bool CMetasequoiaIME::_TryStepOverPairInSession(TfEditCookie ec, _In_ ITfContext *pContext)
+{
+    TF_SELECTION selection = {};
+    ULONG fetched = 0;
+    if (pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched) != S_OK || fetched != 1 ||
+        selection.range == nullptr)
+    {
+        return false;
+    }
+    bool moved = false;
+    LONG shifted = 0;
+    if (SUCCEEDED(selection.range->Collapse(ec, TF_ANCHOR_END)) &&
+        SUCCEEDED(SafeRangeShiftEnd(selection.range, ec, 1, &shifted)) && shifted == 1 &&
+        SUCCEEDED(selection.range->Collapse(ec, TF_ANCHOR_END)))
+    {
+        moved = SUCCEEDED(pContext->SetSelection(ec, 1, &selection));
+    }
+    selection.range->Release();
+    return moved;
+}
+
+// Writes the closing half to the right of the caret, which already sits just
+// past the opening half, and leaves the caret between the two.
+bool CMetasequoiaIME::_TryOpenPairInSession(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR opening, WCHAR closing)
+{
+    // A CUAS transitory context forwards text to the application but not the
+    // caret, so the text that follows would land behind the closing half.
+    TF_STATUS status = {};
+    if (FAILED(pContext->GetStatus(&status)) || (status.dwStaticFlags & TF_SS_TRANSITORY) != 0)
+    {
+        return false;
+    }
+    TF_SELECTION selection = {};
+    ULONG fetched = 0;
+    if (pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched) != S_OK || fetched != 1 ||
+        selection.range == nullptr)
+    {
+        return false;
+    }
+    bool opened = false;
+    if (SUCCEEDED(selection.range->Collapse(ec, TF_ANCHOR_END)) &&
+        SafeRangeSetText(selection.range, ec, 0, &closing, 1) == S_OK)
+    {
+        ITfRange *closingRange = nullptr;
+        const bool cloned = SUCCEEDED(selection.range->Clone(&closingRange)) && closingRange != nullptr;
+        opened = cloned && SUCCEEDED(selection.range->Collapse(ec, TF_ANCHOR_START)) &&
+                 SUCCEEDED(pContext->SetSelection(ec, 1, &selection)) &&
+                 _GetFollowingDocumentChar(ec, pContext) == closing;
+        if (!opened)
+        {
+            // The caret did not end up in front of the closing half: take it
+            // back rather than let the following text land outside the pair.
+            SafeRangeSetText(cloned ? closingRange : selection.range, ec, 0, nullptr, 0);
+        }
+        if (closingRange != nullptr)
+        {
+            closingRange->Release();
+        }
+    }
+    selection.range->Release();
+    if (opened)
+    {
+        _PushPairedPunctuation(opening, closing, /*requiresReadback=*/true);
+    }
+    return opened;
+}
+
+HRESULT CMetasequoiaIME::_CommitBracketTextWithPairs(TfEditCookie ec, _In_ ITfContext *pContext,
+                                                     const std::wstring &text, bool compositionFollows)
+{
+    // The composition only holds the raw bracket key. Drop it first, so that
+    // both sides of the caret are document text.
+    HRESULT hr = _HandleCancel(ec, pContext);
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    for (std::size_t i = 0; i < text.size(); ++i)
+    {
+        const WCHAR ch = text[i];
+        const WCHAR closing = _GetPairedPunctuationClosingFor(ch);
+        WCHAR trackedClosing = 0;
+        if (!_pairedPunctuationStack.empty() &&
+            _IsFocusSessionCurrent(_pairedPunctuationStack.back().focusToken, pContext))
+        {
+            trackedClosing = _pairedPunctuationStack.back().closing;
+        }
+        const WCHAR following = trackedClosing != 0 ? _GetFollowingDocumentChar(ec, pContext) : 0;
+        const auto action = FanyPairedPunctuation::DecideBracketTextAction(ch, trackedClosing, following);
+
+        if (action == FanyPairedPunctuation::BracketTextAction::StepOver && _TryStepOverPairInSession(ec, pContext))
+        {
+            _pairedPunctuationStack.pop_back();
+            continue;
+        }
+        if (FanyPairedPunctuation::IsClosing(ch))
+        {
+            _ClearPairedPunctuationStack();
+        }
+
+        // Nothing follows the last character, so its pair can use the deferred
+        // arrow key that every host honours.
+        const bool deferCaret = closing != 0 && !compositionFollows && i + 1 == text.size();
+        std::wstring written = _ApplyCharacterWidthForCommit(std::wstring(1, ch));
+        if (deferCaret)
+        {
+            written.push_back(closing);
+        }
+        CStringRange range;
+        range.Set(written.c_str(), written.length());
+        hr = _AddCharAndFinalize(ec, pContext, &range);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        if (deferCaret)
+        {
+            _PushPairedPunctuation(ch, closing);
+            _QueuePairedPunctuationCaretMove(-1);
+        }
+        else if (closing != 0)
+        {
+            (void)_TryOpenPairInSession(ec, pContext, ch, closing);
+        }
+    }
+
+    _ClearSmartPunctuationAction();
+    _InvalidateSmartPunctuationShadow();
+    return S_OK;
+}
+
 void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code)
 {
     if (_pairedPunctuationStack.empty() && _pendingPairedCaretDelta == 0)
@@ -700,6 +830,7 @@ void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code)
         return;
     }
 
+    const bool candidateSession = _IsComposing() || _candidateMode != CANDIDATE_NONE;
     switch (code)
     {
     case VK_SHIFT:
@@ -718,8 +849,15 @@ void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code)
     case VK_DELETE:
     case VK_INSERT:
     case VK_RETURN:
-    case VK_TAB:
     case VK_ESCAPE:
+        // Anything that moves the caret or deletes text breaks the invariant
+        // that the closing half sits immediately to the right of the caret. A
+        // still-deferred caret move was computed against that invariant too, so
+        // it must not land on whatever the user has just done instead.
+        _ClearPairedPunctuationStack();
+        _CancelPairedPunctuationCaretMove();
+        return;
+    case VK_TAB:
     case VK_LEFT:
     case VK_RIGHT:
     case VK_UP:
@@ -728,10 +866,10 @@ void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code)
     case VK_END:
     case VK_PRIOR:
     case VK_NEXT:
-        // Anything that moves the caret or deletes text breaks the invariant
-        // that the closing half sits immediately to the right of the caret. A
-        // still-deferred caret move was computed against that invariant too, so
-        // it must not land on whatever the user has just done instead.
+        if (FanyPairedPunctuation::KeepsPairStackInCandidateSession(code, candidateSession))
+            return;
+        // Outside a candidate session these keys move the document caret or
+        // focus, so the closing half is no longer guaranteed beside the caret.
         _ClearPairedPunctuationStack();
         _CancelPairedPunctuationCaretMove();
         return;
