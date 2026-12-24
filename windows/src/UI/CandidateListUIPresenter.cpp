@@ -20,6 +20,7 @@
 #include "FanyUtils.h"
 #include "../../../engine/contracts/romaji_preedit.h"
 #include "../../../engine/contracts/temporary_japanese_input.h"
+#include "../../../engine/contracts/japanese_bracket_candidates.h"
 
 //////////////////////////////////////////////////////////////////////
 //
@@ -55,6 +56,21 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
     CStringRange candidateString(keyStrokebuffer);
     const std::wstring pendingCommitCandidate =
         prefetchedText.empty() ? std::wstring{} : _ApplyCharacterWidthForCommit(prefetchedText);
+    const bool japaneseBracketCandidateContext =
+        Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && keystrokeBufLen == 1 &&
+        FanyImeJapaneseBrackets::IsCandidateKey(static_cast<unsigned char>(keyStrokebuffer.Get()[0]));
+    const bool pairedPunctuationEnabled = Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) &&
+                                          !Global::IsPairedPunctuationExcludedProcess(Global::current_process_name);
+    const auto commitJapaneseBracketCandidate = [&](const std::wstring &commitText) -> HRESULT {
+        const HRESULT cancelResult = _HandleCancel(ec, pContext);
+        if (FAILED(cancelResult))
+            return cancelResult;
+        // The bracket candidate is selected text from the Server, not a typed
+        // punctuation key. End the raw-sentinel composition first, then reuse
+        // the normal commit path so the existing pair stack, document
+        // lookahead, smart-punctuation state and caret move stay in one place.
+        return _HandleCompositionPunctuation(ec, pContext, 0, 0, requestId, commitText);
+    };
 
     // _pCandidateListUIPresenter is null in uwp/metro apps; the commit path below does not
     // need it, so there is nothing to branch on here.
@@ -63,6 +79,10 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
     {
         if (!pendingCommitCandidate.empty())
         {
+            if (japaneseBracketCandidateContext && pairedPunctuationEnabled && pendingCommitCandidate.size() == 1)
+            {
+                return commitJapaneseBracketCandidate(pendingCommitCandidate);
+            }
             if (CommitsOutsideComposition(pendingCommitCandidate))
             {
                 // 多行快捷短语：整段塞进组合后 Chromium 系宿主（QQ、Electron）会重排内容。
@@ -117,6 +137,12 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         if (serverMsgType == Global::DataFromServerMsgType::OutofRange) // Candidate index out of range
         {
             return hr;
+        }
+        else if (japaneseBracketCandidateContext && pairedPunctuationEnabled && serverCandidateString.size() == 1 &&
+                 (serverMsgType == Global::DataFromServerMsgType::CommitExactText ||
+                  serverMsgType == Global::DataFromServerMsgType::Normal))
+        {
+            return commitJapaneseBracketCandidate(serverCandidateString);
         }
         else if (serverMsgType == Global::DataFromServerMsgType::CompositionRestored)
         {

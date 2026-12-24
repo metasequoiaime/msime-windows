@@ -10,6 +10,7 @@
 #include <string>
 #include "FanyDefines.h"
 #include "Ipc.h"
+#include "JapanesePairPunctuation.h"
 #include "char_classify.h"
 #include "stats_collector.h"
 #include "../../../engine/contracts/character_width.h"
@@ -611,25 +612,7 @@ bool CMetasequoiaIME::_SmartPunctuationFingerprintMatches(TfEditCookie ec, _In_ 
 
 WCHAR CMetasequoiaIME::_GetPairedPunctuationClosingFor(WCHAR opening)
 {
-    switch (opening)
-    {
-    case L'“':
-        return L'”';
-    case L'‘':
-        return L'’';
-    case L'【':
-        return L'】';
-    case L'{':
-        return L'}';
-    case L'《':
-        return L'》';
-    case L'〈':
-        return L'〉';
-    case L'（':
-        return L'）';
-    default:
-        return 0;
-    }
+    return FanyPairedPunctuation::ClosingFor(opening);
 }
 
 void CMetasequoiaIME::_PushPairedPunctuation(WCHAR opening, WCHAR closing)
