@@ -26,6 +26,14 @@ inline JapaneseKeyRoute ResolveJapaneseKeyRoute(bool japanese, uint32_t key, uin
             japanese && (key == 0xBD || key == 0xBB)};
 }
 
+// Japanese comma/period are paging keys only while a composition is active and
+// their paging switch is enabled. With no composition the standalone mark
+// branch commits 「、」「。」 before this route is consulted.
+constexpr bool JapaneseCommaPeriodTurnsPage(bool routed, bool enabled, uint32_t keycode)
+{
+    return routed && enabled && (keycode == 0xBC || keycode == 0xBE);
+}
+
 inline std::size_t ResolveCompositionCaret(std::size_t caret, const std::string &display_raw,
                                            const std::string &engine_raw, bool temporary_japanese)
 {
