@@ -1763,6 +1763,7 @@ STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM 
     }
 
     Global::UpdateModifiers(wParam, lParam);
+    _DisarmModifierHotkeyAfterMouseClick(wParam);
 
     if (IsShiftVk(LOWORD(wParam)))
     {
@@ -1852,6 +1853,7 @@ STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lPar
         return S_OK;
     }
     Global::UpdateModifiers(wParam, lParam);
+    _DisarmModifierHotkeyAfterMouseClick(wParam);
 
     if (IsShiftVk(LOWORD(wParam)))
     {
