@@ -431,6 +431,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
            {{"mode", GetConfiguredInputMode()},
             {"schema", GetConfiguredInputSchemeName()},
             {"japanese_edit_by_kana", GetConfiguredJapaneseEditByKana()},
+            {"japanese_comma_period_paging", GetConfiguredJapaneseCommaPeriodPaging()},
             {"japanese_bracket_candidates", GetConfiguredJapaneseBracketCandidates()},
             {"japanese_schema", GetConfiguredJapaneseSchema()},
             {"japanese_inline_style", std::string(japanese::PreeditStyleName(GetConfiguredJapanesePreeditStyle(false)))},
@@ -880,6 +881,8 @@ bool ApplyConfigUpdate(const json::object &data)
                                                  json::value_to<std::string>(data.at("value")));
     if (path == "input.japanese_edit_by_kana")
         return SetConfiguredJapaneseEditByKana(json::value_to<bool>(data.at("value")));
+    if (path == "input.japanese_comma_period_paging")
+        return SetConfiguredJapaneseCommaPeriodPaging(json::value_to<bool>(data.at("value")));
     if (path == "input.japanese_bracket_candidates")
         return SetConfiguredJapaneseBracketCandidates(json::value_to<bool>(data.at("value")));
     if (path == "input.japanese_schema")
