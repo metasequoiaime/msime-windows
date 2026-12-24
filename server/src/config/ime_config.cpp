@@ -54,6 +54,7 @@ std::atomic<ActiveInputMode> g_active_input_mode{ActiveInputMode::Configured};
 std::atomic<FanyImeMultilingualInput::Target> g_language_switch_target{FanyImeMultilingualInput::Target::Follow};
 std::atomic_bool g_japanese_kana_layout{false};
 std::atomic<bool> g_japanese_edit_by_kana{true};
+std::atomic<bool> g_japanese_bracket_candidates{false};
 std::atomic<japanese::PreeditStyle> g_japanese_inline_style{japanese::PreeditStyle::Kana};
 std::atomic<japanese::PreeditStyle> g_japanese_candidate_style{japanese::PreeditStyle::Kana};
 std::string g_character_set = "simplified";
@@ -791,6 +792,7 @@ bool LoadImeConfig()
             const std::string schema = tbl["input"]["japanese_schema"].value_or(std::string("romaji"));
             g_japanese_kana_layout.store(schema == "jis_kana");
             g_japanese_edit_by_kana.store(tbl["input"]["japanese_edit_by_kana"].value_or(true));
+            g_japanese_bracket_candidates.store(tbl["input"]["japanese_bracket_candidates"].value_or(false));
             g_japanese_inline_style.store(
                 japanese::ParsePreeditStyle(tbl["input"]["japanese_inline_style"].value_or(std::string("kana"))));
             g_japanese_candidate_style.store(

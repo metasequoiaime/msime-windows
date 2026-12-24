@@ -1,5 +1,6 @@
 #include "event_listener.h"
 #include "engine/contracts/temporary_japanese_input.h"
+#include "engine/contracts/japanese_bracket_candidates.h"
 #include <Windows.h>
 #include <debugapi.h>
 #include <ioapiset.h>
@@ -56,6 +57,8 @@ bool g_date_time_mode_triggered = false;
 bool g_emoji_mode_triggered = false;
 bool g_kaomoji_mode_triggered = false;
 bool g_symbol_mode_triggered = false;
+bool g_japanese_bracket_triggered = false;
+char g_japanese_bracket_key = 0;
 bool g_jianpin_mode_triggered = false;
 bool g_y_mode_triggered = false;
 bool g_r_mode_triggered = false;
@@ -464,6 +467,12 @@ bool IsSymbolCompositionActive(const std::string &raw)
                        [](unsigned char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); });
 }
 
+bool IsJapaneseBracketCompositionActive(const std::string &raw)
+{
+    (void)raw;
+    return g_japanese_bracket_triggered && g_japanese_bracket_key != 0;
+}
+
 bool IsJianpinCompositionActive(const std::string &raw)
 {
     return g_jianpin_mode_triggered && !raw.empty() && raw.front() == 'J';
@@ -500,6 +509,8 @@ void ClearSpecialModeTriggers()
     g_emoji_mode_triggered = false;
     g_kaomoji_mode_triggered = false;
     g_symbol_mode_triggered = false;
+    g_japanese_bracket_triggered = false;
+    g_japanese_bracket_key = 0;
     g_jianpin_mode_triggered = false;
     g_y_mode_triggered = false;
     g_r_mode_triggered = false;
@@ -512,7 +523,7 @@ bool IsSpecialModeCompositionActive(const std::string &raw)
 {
     return IsRadicalCompositionActive(raw) || IsDateTimeCompositionActive(raw) || IsEmojiCompositionActive(raw) ||
            IsKaomojiCompositionActive(raw) || IsSymbolCompositionActive(raw) || IsJianpinCompositionActive(raw) ||
-           IsYModeCompositionActive(raw) || IsVModeCompositionActive(raw);
+           IsYModeCompositionActive(raw) || IsVModeCompositionActive(raw) || IsJapaneseBracketCompositionActive(raw);
 }
 
 bool IsWubiLiteralComposition(const std::string &raw)

@@ -1707,7 +1707,12 @@ VisualPtr BuildInputPage(PageContext &context)
              std::make_shared<Divider>(Divider::Kind::Option),
              FrequencyRow(MakeSubTitle(L"候选窗"), BindDropdown(context, "input.japanese_candidate_style", formats)),
              std::make_shared<Divider>(Divider::Kind::Option),
-             FrequencyRow(MakeSubTitle(L"按假名移动和删除"), BindToggle(context, "input.japanese_edit_by_kana"))});
+             FrequencyRow(MakeSubTitle(L"按假名移动和删除"), BindToggle(context, "input.japanese_edit_by_kana")),
+             std::make_shared<Divider>(Divider::Kind::Option),
+             FrequencyRow(SubBlock(L"括号键显示候选列表",
+                                   L"开启日文标点后，输入 [ ] { } 优先显示「」『』【】等括号候选，"
+                                   L"再用空格、数字或鼠标选择；关闭或半角标点时直接上屏"),
+                          BindToggle(context, "input.japanese_bracket_candidates"))});
         s->japaneseDisplaySection = AddHideableSection(page, Card({MakeTitle(L"罗马音预编辑"), displayRows}), false);
         s->japaneseFrequencySection = AddHideableSection(
             page, frequencySection(L"日语候选词调频", L"", "frequency_adjustment.japanese_mode"), false);

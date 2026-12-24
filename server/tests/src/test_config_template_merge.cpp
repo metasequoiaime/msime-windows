@@ -105,6 +105,7 @@ TEST_CASE(commit_pinyin_shortcut_upgrade_adds_default_and_preserves_choice)
     REQUIRE_EQ(added["input"]["fullwidth_follows_language"].value_or(true), false);
     REQUIRE_EQ(added["input"]["fullwidth_chinese"].value_or(true), false);
     REQUIRE_EQ(added["input"]["fullwidth_japanese"].value_or(true), false);
+    REQUIRE_EQ(added["input"]["japanese_bracket_candidates"].value_or(true), false);
     // 用户在设置页关掉过，升级后必须还是关的。
     const std::string disabled = legacy + "commit_pinyin_shift_enter = false\n";
     const auto merged = toml::parse(MergeConfigIntoTemplate(installed, disabled, legacy));

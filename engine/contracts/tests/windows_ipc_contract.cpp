@@ -193,6 +193,8 @@ int main()
     CHECK(FanyImeReplyType::MaxKnown == FanyImeReplyType::NormalVerbatim);
     CHECK(FanyImeProtocol::LongCommitText == (1u << 20));
     CHECK(FanyImeProtocol::VerbatimCandidate == (1u << 21));
+    CHECK(FanyImeProtocol::JapaneseBracketCandidates == (1u << 22));
+    CHECK((FanyImeProtocol::JapaneseBracketCandidates & FanyImeProtocol::RequiredCapabilities) == 0);
     CHECK(FanyImeLongCommitText::kBaseNormal == FanyImeReplyType::Normal);
     CHECK(FanyImeLongCommitText::kBaseCommitExactText == FanyImeReplyType::CommitExactText);
     CHECK(FanyImeLongCommitText::kBaseNormalVerbatim == FanyImeReplyType::NormalVerbatim);
@@ -229,6 +231,33 @@ int main()
         Target parsed = Target::Follow;
         CHECK(!FanyImeMultilingualInput::DecodeTargetPayload(L'2', parsed));
         CHECK(!FanyImeMultilingualInput::DecodeTargetPayload(L'x', parsed));
+    }
+
+    {
+        using namespace FanyImeJapaneseBrackets;
+        CHECK(IsCandidateKey('[') && IsCandidateKey('{') && IsCandidateKey(']') && IsCandidateKey('}'));
+        CHECK(!IsCandidateKey('(') && !IsCandidateKey('"'));
+        CHECK(IsOpeningKey('[') && IsOpeningKey('{'));
+        CHECK(IsClosingKey(']') && IsClosingKey('}'));
+        CHECK(CandidatesFor('[').front() == "「");
+        CHECK(CandidatesFor('{').front() == "『");
+        CHECK(CandidatesFor(']').front() == "」");
+        CHECK(CandidatesFor('}').front() == "』");
+        CHECK(CandidatesFor('[').size() == 10);
+        CHECK(ShouldStartCandidates(true, true, false, '['));
+        CHECK(!ShouldStartCandidates(false, true, false, '['));
+        CHECK(!ShouldStartCandidates(true, false, false, '['));
+        CHECK(!ShouldStartCandidates(true, true, true, '['));
+        CHECK(!ShouldStartCandidates(true, true, false, '('));
+
+        const auto bracketsCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::JapaneseBracketCandidates;
+        const auto bracketsHello = FanyImeProtocol::Hello(7, 24, bracketsCapabilities);
+        const auto oldServerForBrackets = FanyImeProtocol::Negotiate(bracketsHello);
+        CHECK(oldServerForBrackets.accepted);
+        CHECK((oldServerForBrackets.capabilities & FanyImeProtocol::JapaneseBracketCandidates) == 0);
+        const auto newServerForBrackets = FanyImeProtocol::Negotiate(bracketsHello, bracketsCapabilities);
+        CHECK(newServerForBrackets.accepted && !newServerForBrackets.legacy);
+        CHECK((newServerForBrackets.capabilities & FanyImeProtocol::JapaneseBracketCandidates) != 0);
     }
 
     {
