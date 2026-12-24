@@ -1980,9 +1980,13 @@ VisualPtr BuildInputPage(PageContext &context)
                     !entry.contains("name") || !entry["name"].is_string())
                     continue;
                 ++count;
-                const bool error = !entry.value("error", std::string()).empty();
-                broken += error ? 1 : 0;
-                options.push_back({Widen(entry["name"].get<std::string>()), entry["id"].get<std::string>(), error, {}});
+                const std::string error = entry.value("error", std::string());
+                broken += error.empty() ? 0 : 1;
+                options.push_back({Widen(entry["name"].get<std::string>()),
+                                   entry["id"].get<std::string>(),
+                                   !error.empty(),
+                                   {},
+                                   Widen(error)});
             }
             if (options.size() != s->shuangpin->GetOptions().size() || count > 0)
             {
