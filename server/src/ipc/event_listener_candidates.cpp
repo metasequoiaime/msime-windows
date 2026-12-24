@@ -217,7 +217,7 @@ std::wstring BuildUiLessCandidatePageW()
         {
             page += L',';
         }
-        page += FanyImeIpc::QuickPhraseDisplayText(ui.page_words[i]);
+        page += FanyImeIpc::CandidateDisplayText(ui.page_words[i]);
     }
     return page;
 }
@@ -311,7 +311,7 @@ std::string BuildCurrentCandidatePage()
         page_output_texts.push_back(CandidateOutputText(item));
         CandidateViewItem view;
         // 含换行的候选用首行加 ↵ 显示（目前只有多行快捷短语）。提交与调频读 item.word，不受影响。
-        view.text = FanyImeIpc::QuickPhraseDisplayText(page_output_texts.back());
+        view.text = FanyImeIpc::CandidateDisplayText(page_output_texts.back());
         if (show_autocorrect_marker && !item.corrected_from.empty() && !item.jianpin_expansion)
         {
             // Correction-sourced candidates carry a light visible marker (PRD R5/AC7),
@@ -550,7 +550,7 @@ FanyImeIpc::CandidatePage BuildCandidatePageValue(const std::wstring &candidate_
         snapshot->expanded_start = static_cast<int>(start);
         for (size_t i = start; i < end; ++i)
             snapshot->expanded_words.push_back(
-                string_to_wstring(FanyImeIpc::QuickPhraseDisplayText(CandidateOutputText(ui.items[i]))));
+                string_to_wstring(FanyImeIpc::CandidateDisplayText(CandidateOutputText(ui.items[i]))));
     }
     if (!ui.page_words.empty())
     {
@@ -784,7 +784,7 @@ int MoveToExpandedCandidate(int absolute_index, const std::wstring &expected_tex
     if (ui.page_size <= 0 || expected_text.empty())
         return -1;
     const auto matches = [&](size_t index) {
-        return string_to_wstring(FanyImeIpc::QuickPhraseDisplayText(CandidateOutputText(ui.items[index]))) ==
+        return string_to_wstring(FanyImeIpc::CandidateDisplayText(CandidateOutputText(ui.items[index]))) ==
                expected_text;
     };
     // 点下去之后候选可能被异步结果插队；下标对不上时按显示文字重新定位，同字取最靠前的那个。
