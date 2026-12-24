@@ -525,6 +525,7 @@ void CMetasequoiaIME::_ForgetChineseAsciiSpacingMemory()
 
 void CMetasequoiaIME::_NoteKeyForChineseAsciiSpacing(UINT code, WCHAR wch, bool isEaten)
 {
+    const bool candidateSession = _IsComposing() || _candidateMode != CANDIDATE_NONE;
     switch (code)
     {
     case VK_SHIFT:
@@ -701,8 +702,15 @@ void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code)
     case VK_DELETE:
     case VK_INSERT:
     case VK_RETURN:
-    case VK_TAB:
     case VK_ESCAPE:
+        // Anything that moves the caret or deletes text breaks the invariant
+        // that the closing half sits immediately to the right of the caret. A
+        // still-deferred caret move was computed against that invariant too, so
+        // it must not land on whatever the user has just done instead.
+        _ClearPairedPunctuationStack();
+        _CancelPairedPunctuationCaretMove();
+        return;
+    case VK_TAB:
     case VK_LEFT:
     case VK_RIGHT:
     case VK_UP:
@@ -711,10 +719,10 @@ void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code)
     case VK_END:
     case VK_PRIOR:
     case VK_NEXT:
-        // Anything that moves the caret or deletes text breaks the invariant
-        // that the closing half sits immediately to the right of the caret. A
-        // still-deferred caret move was computed against that invariant too, so
-        // it must not land on whatever the user has just done instead.
+        if (FanyPairedPunctuation::KeepsPairStackInCandidateSession(code, candidateSession))
+            return;
+        // Outside a candidate session these keys move the document caret or
+        // focus, so the closing half is no longer guaranteed beside the caret.
         _ClearPairedPunctuationStack();
         _CancelPairedPunctuationCaretMove();
         return;

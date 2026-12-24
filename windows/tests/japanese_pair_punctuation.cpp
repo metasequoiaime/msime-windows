@@ -42,5 +42,30 @@ int main()
         return code;
     if (const int code = expect(!IsClosing(L'['), 12))
         return code;
+
+    const std::uint32_t navigationKeys[] = {
+        0x09, // VK_TAB
+        0x21, // VK_PRIOR
+        0x22, // VK_NEXT
+        0x23, // VK_END
+        0x24, // VK_HOME
+        0x25, // VK_LEFT
+        0x26, // VK_UP
+        0x27, // VK_RIGHT
+        0x28, // VK_DOWN
+    };
+    for (const std::uint32_t key : navigationKeys)
+    {
+        if (const int code = expect(KeepsPairStackInCandidateSession(key, true), 13))
+            return code;
+        if (const int code = expect(!KeepsPairStackInCandidateSession(key, false), 14))
+            return code;
+    }
+    if (const int code = expect(!KeepsPairStackInCandidateSession(0x08, true), 15)) // VK_BACK
+        return code;
+    if (const int code = expect(!KeepsPairStackInCandidateSession(0x0D, true), 16)) // VK_RETURN
+        return code;
+    if (const int code = expect(!KeepsPairStackInCandidateSession(0x1B, true), 17)) // VK_ESCAPE
+        return code;
     return 0;
 }
