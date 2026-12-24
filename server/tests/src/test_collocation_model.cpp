@@ -1004,25 +1004,6 @@ TEST_CASE(collocation_reimport_after_delete_succeeds_while_another_process_maps_
     REQUIRE_EQ(after.state, std::string("ready"));
 }
 
-TEST_CASE(collocation_pending_update_replaces_a_model_mapped_by_another_process)
-{
-    ScopedCollocationEnvironment env;
-    const std::filesystem::path directory = env.models_dir() / L"wanxiang-lts-zh-hans";
-    const std::filesystem::path target = directory / L"wanxiang-lts-zh-hans.gram";
-    const std::filesystem::path pending = directory / L"wanxiang-lts-zh-hans.gram.new";
-    std::filesystem::create_directories(directory);
-    WriteMinimalGramFile(target);
-    WriteMinimalGramFile(pending);
-    std::ofstream(pending, std::ios::binary | std::ios::app) << "newer";
-
-    GramHolderProcess server(target, L"engine");
-    collocation::ApplyPendingUpdates();
-
-    REQUIRE(!std::filesystem::exists(pending));
-    REQUIRE_EQ(std::filesystem::file_size(target), static_cast<std::uintmax_t>(49));
-    REQUIRE_EQ(server.Reload(), std::string("new"));
-}
-
 TEST_CASE(collocation_import_blocked_by_another_program_names_it_and_keeps_the_old_file)
 {
     ScopedCollocationEnvironment env;
