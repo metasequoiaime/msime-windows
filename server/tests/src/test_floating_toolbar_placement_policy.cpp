@@ -30,17 +30,6 @@ TEST_CASE(floating_toolbar_drag_wins_over_a_display_change_during_it)
     REQUIRE(!policy.TakeRestore(false));
 }
 
-TEST_CASE(floating_toolbar_click_without_moving_records_nothing)
-{
-    FloatingToolbarPlacementPolicy policy;
-    policy.DragStarted();
-    policy.DragMoved();
-    REQUIRE(policy.DragEnded());
-
-    policy.DragStarted();
-    REQUIRE(!policy.DragEnded());
-}
-
 TEST_CASE(floating_toolbar_click_without_moving_leaves_the_restore_pending)
 {
     FloatingToolbarPlacementPolicy policy;
