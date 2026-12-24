@@ -58,7 +58,8 @@ class Visual
 {
   public:
     friend class Scene;
-    virtual ~Visual() = default;
+    friend class Window;
+    virtual ~Visual();
 
     virtual SizeF Measure(const SizeF &availableSize) = 0;
     virtual void Arrange(const RectF &finalRect) = 0;
@@ -124,6 +125,7 @@ class Visual
     bool IsArrangeCacheValid(const RectF &finalRect) const;
     void AdoptChild(const std::shared_ptr<Visual> &child);
     void ReleaseChild(const std::shared_ptr<Visual> &child);
+    void NotifyChildLeaving(const std::shared_ptr<Visual> &child);
     bool HasExplicitWidth() const;
     bool HasExplicitHeight() const;
     void SetParent(Visual *parent);
@@ -150,6 +152,11 @@ class Visual
     bool arrangeDirty_ = true;
     bool hasMeasureCache_ = false;
     bool hasArrangeCache_ = false;
+
+  private:
+    std::weak_ptr<Window *> holder_;
+    std::vector<Visual *> adopted_;
+    bool IsWithin(const Visual &root) const;
 };
 
 class Panel : public Visual

@@ -40,6 +40,7 @@ class SettingsModel
     // that depend on it react at once, as the page does before the host answers; the
     // next snapshot from the host is authoritative either way.
     void Update(std::string_view path, Json value);
+    void UpdateAsText(std::string_view path, Json value);
     // Posts any client message, e.g. Post("openSkinDirectory") or
     // Post("dictionaryRequest", {{"requestId", id}, ...}). `data` null omits the field.
     void Post(const std::string &type, Json data = nullptr);
@@ -54,6 +55,7 @@ class SettingsModel
     void Receive(const std::string &serializedMessage);
 
   private:
+    void Apply(std::string_view path, Json local, Json sent);
     void NotifyConfig();
 
     Sender sender_;
