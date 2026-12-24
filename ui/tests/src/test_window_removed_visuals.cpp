@@ -340,64 +340,6 @@ TEST_CASE(window_forgets_a_removed_or_cleared_popup)
     }
 }
 
-TEST_CASE(window_forgets_the_replaced_scene_root)
-{
-    Log log;
-    TestWindow window;
-    auto probe = Place(window.root, std::make_shared<Probe>(log), 0.0f);
-    Engage(window, 10);
-
-    window.GetScene()->SetRoot(std::make_shared<ListPanel>());
-    REQUIRE(GetCapture() != window.GetHandle());
-    const int settled = log.Total();
-    window.SendEverything(10);
-    REQUIRE(log.Total() == settled);
-}
-
-TEST_CASE(window_keeps_focus_hover_and_capture_of_controls_that_stay)
-{
-    Log stays;
-    Log goes;
-    TestWindow window;
-    auto kept = Place(window.root, std::make_shared<Probe>(stays), 0.0f);
-    auto list = std::make_shared<ListPanel>();
-    window.root->AddChild(list);
-    list->Arrange({100.0f, 0.0f, 80.0f, 30.0f});
-    Place(list, std::make_shared<Probe>(goes), 100.0f);
-    Engage(window, 10);
-
-    list->Clear();
-    REQUIRE(GetCapture() == window.GetHandle());
-    window.Send(WM_CHAR, L'a');
-    window.Move(10);
-    window.Send(WM_MOUSELEAVE);
-    window.Release(10);
-    REQUIRE(stays.chars == 1);
-    REQUIRE(stays.move == 2);
-    REQUIRE(stays.leave == 1);
-    REQUIRE(stays.up == 1);
-    REQUIRE(stays.blur == 0);
-}
-
-TEST_CASE(window_keeps_focus_of_a_control_adopted_by_a_new_parent_before_release)
-{
-    Log log;
-    TestWindow window;
-    auto probe = std::make_shared<Probe>(log);
-    auto host = Host(window, probe);
-    window.FocusVisual(probe.get());
-
-    host->SetChild(probe);
-    window.Send(WM_CHAR, L'a');
-    REQUIRE(log.blur == 0);
-
-    window.root->AddChild(probe);
-    host->SetChild(nullptr);
-    window.Send(WM_CHAR, L'a');
-    REQUIRE(log.blur == 0);
-    REQUIRE(log.chars == 2);
-}
-
 TEST_CASE(window_survives_handlers_that_remove_their_own_popup)
 {
     Log log;

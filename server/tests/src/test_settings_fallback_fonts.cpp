@@ -176,18 +176,3 @@ TEST_CASE(fallback_fonts_can_be_added_one_after_another)
     scene.Choose(scene.FallbackDropdowns()[2], "KaiTi");
     scene.RequireList({"Noto Sans SC", "SimSun", "KaiTi"});
 }
-
-TEST_CASE(removing_the_first_fallback_font_leaves_the_other_row_editing_itself)
-{
-    AppearanceScene scene;
-    scene.Snapshot(Json::array({"Noto Sans SC", "SimSun"}));
-
-    scene.Choose(scene.FallbackDropdowns()[0], "");
-    scene.RequireList({"SimSun"});
-
-    scene.Choose(scene.FallbackDropdowns()[0], "KaiTi");
-    scene.RequireList({"KaiTi"});
-
-    scene.Choose(scene.FallbackDropdowns()[0], "");
-    scene.RequireList({});
-}

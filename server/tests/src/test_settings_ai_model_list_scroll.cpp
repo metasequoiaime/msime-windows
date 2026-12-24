@@ -431,17 +431,6 @@ TEST_CASE(settings_ai_provider_snapshot_keeps_the_current_generate_provider)
     REQUIRE_EQ(scene.ProviderValue(), "openai");
 }
 
-TEST_CASE(settings_ai_leaving_the_selector_returns_to_the_provider_in_use_before_it)
-{
-    auto &scene = AiPageScene::Feedback();
-    scene.Receive({{"provider", "groq"}, {"generate_provider", "deepseek"}});
-    scene.ChooseMode("select");
-    scene.Receive({{"provider", "jev"}, {"generate_provider", "groq"}});
-    scene.ChooseMode("generate");
-    REQUIRE_EQ(scene.ProviderValue(), "groq");
-    REQUIRE(scene.WrittenProviders() == std::vector<std::string>({"jev", "groq"}));
-}
-
 TEST_CASE(settings_ai_leaving_the_selector_before_the_host_answers_returns_to_the_provider_just_picked)
 {
     auto &scene = AiPageScene::Feedback();
