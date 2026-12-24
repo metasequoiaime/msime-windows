@@ -47,6 +47,38 @@ TEST_CASE(candidate_translation_query_uses_canonical_keys)
     REQUIRE(!FanyImeIpc::CandidateTranslationQuery(WordItem("", "", 0), query));
 }
 
+TEST_CASE(quick_phrase_text_is_never_sent_to_an_online_translator)
+{
+    for (const std::string text : {"张三的家庭住址", "my home address"})
+    {
+        const WordItem phrase("", text, 0, CandidateSource::QuickPhrase);
+        EnglishIme::TranslationQuery query;
+        REQUIRE(FanyImeIpc::CandidateTranslationQuery(phrase, query));
+
+        std::vector<EnglishIme::TranslationQuery> alone;
+        FanyImeIpc::AddPageTranslationQuery(alone, query);
+        std::vector<EnglishIme::TranslationQuery> misses;
+        FanyImeIpc::AddOnlineMiss(misses, EnglishIme::LocalTranslationResult(alone.front(), ""));
+        REQUIRE(misses.empty());
+        REQUIRE(FanyImeIpc::MayShowGloss(query, true));
+        REQUIRE(!FanyImeIpc::MayShowGloss(query, false));
+
+        EnglishIme::TranslationQuery ordinary_query;
+        REQUIRE(FanyImeIpc::CandidateTranslationQuery(WordItem("", text, 0), ordinary_query));
+        REQUIRE(FanyImeIpc::MayShowGloss(ordinary_query, false));
+        for (const bool phrase_first : {true, false})
+        {
+            std::vector<EnglishIme::TranslationQuery> both;
+            FanyImeIpc::AddPageTranslationQuery(both, phrase_first ? query : ordinary_query);
+            FanyImeIpc::AddPageTranslationQuery(both, phrase_first ? ordinary_query : query);
+            REQUIRE_EQ(both.size(), size_t{1});
+            std::vector<EnglishIme::TranslationQuery> sent;
+            FanyImeIpc::AddOnlineMiss(sent, EnglishIme::LocalTranslationResult(both.front(), ""));
+            REQUIRE_EQ(sent.size(), size_t{1});
+        }
+    }
+}
+
 // Zhuyin rows come from the native Traditional dictionary: item.word is already Traditional, so the key is whatever
 // the caller's converter makes of it. Other schemes never go through the converter.
 TEST_CASE(candidate_translation_query_converts_zhuyin_rows_only)
