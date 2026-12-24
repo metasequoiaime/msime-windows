@@ -551,7 +551,8 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
                 FanyImeProtocol::ReverseTemporaryInput | FanyImeProtocol::TemporaryJapaneseLongVowel |
                 FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
                 FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
-                FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::LanguageSwitchTarget);
+                FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::JapaneseBracketCandidates |
+                FanyImeProtocol::LanguageSwitchTarget);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.
@@ -2360,6 +2361,20 @@ bool EnsureNamedpipeFocusSessionActivated()
 int SendIMEStatusEventToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthIsOpen, bool puncIsOpen)
 {
     return SendIMEStatusSnapshotToUIProcessViaNamedPipe(kbdIsOpen, fullwidthIsOpen, puncIsOpen);
+}
+
+int SendFullwidthPreferenceEventToUIProcessViaNamedPipe(bool fullwidth, bool japanese)
+{
+    if (!Global::g_connected)
+    {
+        return -1;
+    }
+    namedpipeData = {};
+    namedpipeData.event_type = FanyImePipeEventType::FullwidthPreferenceChanged;
+    namedpipeData.keycode = fullwidth ? 1u : 0u;
+    namedpipeData.wch = japanese ? 1 : 0;
+    const bool sent = SendToNamedpipe();
+    return sent ? 0 : -1;
 }
 
 int SendIMEStatusSnapshotToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthIsOpen, bool puncIsOpen,

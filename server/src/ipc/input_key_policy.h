@@ -26,11 +26,26 @@ inline JapaneseKeyRoute ResolveJapaneseKeyRoute(bool japanese, uint32_t key, uin
             japanese && (key == 0xBD || key == 0xBB)};
 }
 
+// Japanese comma/period are paging keys only while a composition is active and
+// their paging switch is enabled. With no composition the standalone mark
+// branch commits 「、」「。」 before this route is consulted.
+constexpr bool JapaneseCommaPeriodTurnsPage(bool routed, bool enabled, uint32_t keycode)
+{
+    return routed && enabled && (keycode == 0xBC || keycode == 0xBE);
+}
+
 inline std::size_t ResolveCompositionCaret(std::size_t caret, const std::string &display_raw,
                                            const std::string &engine_raw, bool temporary_japanese)
 {
     return !temporary_japanese && display_raw != engine_raw && caret == 0 && !engine_raw.empty() ? engine_raw.size()
                                                                                                  : caret;
+}
+
+// Only an explicit user width toggle may change the remembered language width.
+// Status snapshots and host conversion-mode mirrors must not rewrite it.
+constexpr bool ShouldUpdateFullwidthPreference(bool follows_language, bool current_fullwidth, bool new_fullwidth)
+{
+    return follows_language && current_fullwidth != new_fullwidth;
 }
 
 inline constexpr uint32_t kVirtualKeyShift = 0x10;

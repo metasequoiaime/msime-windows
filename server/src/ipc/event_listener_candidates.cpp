@@ -40,6 +40,7 @@
 #include "engine/local_modes/symbol_query.h"
 #include "engine/local_modes/jianpin_query.h"
 #include "engine/local_modes/v_mode_query.h"
+#include "engine/contracts/japanese_bracket_candidates.h"
 #include "engine/shuangpin/shuangpin_profile.h"
 #include "mixed/date_time_candidates.h"
 #include "log/candidate_diag_log.h"
@@ -76,14 +77,7 @@ bool BuildTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &q
     return CanonicalTranslationQuery(item, query) && CandidateTranslationsEnabledFor(query.direction);
 }
 
-bool IsQuickPhraseInput(const std::string &raw)
-{
-    return g_quick_phrase_triggered && raw.size() > 1 && raw.front() == 'K' &&
-           std::all_of(raw.begin() + 1, raw.end(), [](unsigned char ch) { return ch >= 'a' && ch <= 'z'; });
-}
-
-// 快捷短语混进全拼/双拼的普通候选（Shift+K 模式另走
-// IsQuickPhraseInput）：按整串编码精确匹配，只在输入是纯小写字母、不在造词、光标前缀
+// 快捷短语混进全拼/双拼的普通候选：按整串编码精确匹配，只在输入是纯小写字母、不在造词、光标前缀
 // 没截断时出现。整组插在第 slot 个普通候选之前，槽位由调频学出来，最大是每页候选数减一：
 // 组前面最多有这么多个普通候选。放置在繁体写法展开之前，按候选个数数；前面的候选展开出多种写法时，
 // 组在显示上随之后移，可能落到第二页。
@@ -184,6 +178,23 @@ bool IsKaomojiInput(const std::string &raw)
 bool IsSymbolInput(const std::string &raw)
 {
     return IsSymbolCompositionActive(raw) && raw.size() > 1;
+}
+
+std::vector<WordItem> JapaneseBracketCandidateItems()
+{
+    std::vector<WordItem> items;
+    const auto &candidates = FanyImeJapaneseBrackets::CandidatesFor(g_japanese_bracket_key);
+    items.reserve(candidates.size());
+    for (const std::string_view candidate : candidates)
+    {
+        WordItem item;
+        item.pinyin = std::string(1, g_japanese_bracket_key);
+        item.word = std::string(candidate);
+        item.source = CandidateSource::Symbol;
+        item.scheme = SchemeType::JapaneseRomaji;
+        items.push_back(std::move(item));
+    }
+    return items;
 }
 
 bool IsJianpinInput(const std::string &raw)
@@ -1017,10 +1028,6 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
         items = g_inputSession->query_radical(current_input.substr(1), g_inputSession->current_scheme_type(),
                                               ConfiguredShuangpinProfile());
     }
-    else if (IsQuickPhraseInput(current_input))
-    {
-        items = metasequoia::local_modes::query_quick_phrases(current_input.substr(1)).candidates;
-    }
     else if (IsDateTimeInput(current_input))
     {
         items = OrderedDateTimeCandidates(DateTimeQueryInput(current_input));
@@ -1065,6 +1072,10 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
     {
         // Show the typed English immediately; dictionary completions arrive asynchronously.
         items.emplace_back("", current_input.substr(1), 0, CandidateSource::Generated);
+    }
+    else if (IsJapaneseBracketCompositionActive(current_input))
+    {
+        items = JapaneseBracketCandidateItems();
     }
     else if (!g_english_input_mode && IsVModeCompositionActive(current_input))
     {

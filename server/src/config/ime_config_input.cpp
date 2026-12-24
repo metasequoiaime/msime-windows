@@ -1446,6 +1446,37 @@ bool SetConfiguredJapaneseEditByKana(bool enabled)
     return true;
 }
 
+bool GetConfiguredJapaneseCommaPeriodPaging()
+{
+    return g_japanese_comma_period_paging.load();
+}
+
+bool SetConfiguredJapaneseCommaPeriodPaging(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "japanese_comma_period_paging", enabled ? "true" : "false"))
+        return false;
+    g_japanese_comma_period_paging.store(enabled);
+    return true;
+}
+
+bool JapaneseCommaPeriodPagingActive()
+{
+    return GetConfiguredJapaneseCommaPeriodPaging() && GetConfiguredPagingCommaPeriodEnabled();
+}
+
+bool GetConfiguredJapaneseBracketCandidates()
+{
+    return g_japanese_bracket_candidates.load();
+}
+
+bool SetConfiguredJapaneseBracketCandidates(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "japanese_bracket_candidates", enabled ? "true" : "false"))
+        return false;
+    g_japanese_bracket_candidates.store(enabled);
+    return true;
+}
+
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window)
 {
     return (candidate_window ? g_japanese_candidate_style : g_japanese_inline_style).load();

@@ -568,6 +568,28 @@ void WorkerThread()
             break;
         }
 
+        case TaskType::FullwidthPreferenceChanged: {
+            // This is the only path that records a user's width choice. It is
+            // emitted by TSF only for a real user toggle, never for activation,
+            // focus snapshots, or a host's conversion-mode mirror.
+            const bool japanese = task.pipe_data.wch != 0;
+            const bool fullwidth = task.pipe_data.keycode != 0;
+            const bool current = japanese ? GetConfiguredJapaneseFullwidth() : GetConfiguredChineseFullwidth();
+            if (FanyImeIpc::ShouldUpdateFullwidthPreference(GetConfiguredFullwidthFollowsLanguage(), current,
+                                                            fullwidth))
+            {
+                const bool changed =
+                    japanese ? SetConfiguredJapaneseFullwidth(fullwidth) : SetConfiguredChineseFullwidth(fullwidth);
+                if (changed)
+                {
+                    BroadcastToTsfWorkerThreadViaNamedpipe(
+                        Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged,
+                        FormatFullwidthFollowsLanguageWorkerPayload());
+                }
+            }
+            break;
+        }
+
         case TaskType::ApplyCloudCandidate: {
             ApplyCloudCandidate(task.cloud_candidate, task.cloud_pinyin, task.cloud_generation, task.online_query);
             break;

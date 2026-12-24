@@ -472,6 +472,21 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         {
             validFrame = FanyImeManualPunctuation::DecodePayload(buf.data) != FanyImeManualPunctuation::None;
         }
+        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged)
+        {
+            bool hasTerminator = false;
+            for (const wchar_t ch : buf.data)
+            {
+                if (ch == L'\0')
+                {
+                    hasTerminator = true;
+                    break;
+                }
+            }
+            const auto isFlag = [](wchar_t ch) { return ch == L'0' || ch == L'1'; };
+            validFrame = hasTerminator && buf.data[3] == L'\0' && isFlag(buf.data[0]) && isFlag(buf.data[1]) &&
+                         isFlag(buf.data[2]);
+        }
         if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LanguageSwitchTargetChanged)
         {
             FanyImeMultilingualInput::Target target = FanyImeMultilingualInput::Target::Follow;
@@ -583,6 +598,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
@@ -813,6 +829,9 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                     PostMessage(ownerWindow, WM_ApplyManualPunctuation, TRUE, 0);
                 }
                 PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
+                // CN↔JP keeps KEYBOARD_OPENCLOSE unchanged but is still a
+                // language switch for the width-follows-language setting.
+                PostMessage(ownerWindow, WM_SyncCharacterWidthFollowsLanguage, 0, 0);
             }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinSchemeChanged)
@@ -859,6 +878,17 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged)
         {
             Global::ChineseAsciiSpacingEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+        }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged)
+        {
+            Global::FullwidthFollowsLanguageEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+            Global::ChineseFullwidthEnabled.store(buf.data[1] == L'1', std::memory_order_relaxed);
+            Global::JapaneseFullwidthEnabled.store(buf.data[2] == L'1', std::memory_order_relaxed);
+            const HWND ownerWindow = pIME->_msgWndHandle;
+            if (ownerWindow && IsWindow(ownerWindow))
+            {
+                PostMessage(ownerWindow, WM_SyncCharacterWidthFollowsLanguage, 0, 0);
+            }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged)
         {

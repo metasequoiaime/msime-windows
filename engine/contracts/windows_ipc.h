@@ -133,6 +133,12 @@ constexpr std::uint32_t FocusFieldState = 18;
 // Main, negotiated VoiceInsertReceipt. request_id identifies the worker
 // insertion and keycode is 1 (written) or 0 (edit failed).
 constexpr std::uint32_t VoiceInsertReceipt = 19;
+// Main, only sent when the Server negotiated FullwidthFollowsLanguageChanged.
+// The user explicitly toggled fullwidth for the active language: keycode is
+// the resulting width (1 fullwidth / 0 halfwidth) and wch is the language
+// (1 Japanese / 0 Chinese). Arbitrary status snapshots and host conversion-mode
+// mirrors never update the remembered preference.
+constexpr std::uint32_t FullwidthPreferenceChanged = 20;
 constexpr bool IsRouteDeactivation(std::uint32_t event_type)
 {
     return event_type == ClientDeactivated || event_type == ClientSuspended;
@@ -598,6 +604,14 @@ constexpr std::uint32_t CandidateSelectKeysChanged = 51;
 // negotiated FanyImeProtocol::LanguageSwitchTarget; the Server is the single
 // reader of config.toml so AppContainer hosts still receive the target.
 constexpr std::uint32_t LanguageSwitchTargetChanged = 52;
+// The remembered per-language fullwidth settings. Payload has three "0"/"1"
+// characters: input.fullwidth_follows_language, input.fullwidth_chinese and
+// input.fullwidth_japanese. With the master on, the DLL restores the active
+// Chinese/Japanese language's value on a switch; English always uses halfwidth.
+// One frame carries all three values because every registration-time Worker
+// message occupies the bounded server-to-TSF pipe before FocusSessionReady.
+// Older DLLs drop frames above their MaxKnown and keep their manual width.
+constexpr std::uint32_t FullwidthFollowsLanguageChanged = 53;
 constexpr std::uint32_t ManualPunctuationChanged = 54;
 constexpr std::uint32_t MaxKnown = ManualPunctuationChanged;
 // Source compatibility for the Server's historical spellings.

@@ -139,6 +139,9 @@ class CCompositionProcessorEngine
     // Only an edge re-syncs, so a manual toggle inside the mode survives repeated policy reports.
     void SyncPunctuationWithEnglishCandidates(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
                                               bool englishCandidates);
+    // input.fullwidth_follows_language: restore the remembered Chinese/Japanese
+    // width; English uses halfwidth. A no-op while the setting is off.
+    void SyncCharacterWidthWithImeMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL isOpen);
     bool EnglishCandidatesPunctuationApplied() const
     {
         return _englishCandidatesPunctuationApplied;
@@ -349,6 +352,9 @@ class CCompositionProcessorEngine
     bool _punctuationHeldByLock = false;
     BOOL _suppressKeyboardCloseCommit;
     BOOL _writingPunctuation = FALSE;
+    // Auto-applied width or startup initialization must not overwrite the
+    // remembered per-language width with the transition value.
+    bool _suppressWidthPreferenceLearning = false;
     // After Activate applies input.default_ime_mode, Chromium (and Electron)
     // often rewrites TF_CONVERSIONMODE_* (NATIVE / SYMBOL / FULLSHAPE) while
     // focus is still on the non-editable shell. ConversionModeCompartmentUpdated

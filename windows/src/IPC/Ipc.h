@@ -127,6 +127,9 @@ int SendClientSuspendedEventToServerViaNamedPipe();
 int SendIMEStatusSnapshotToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthIsOpen, bool puncIsOpen,
                                                  bool assertsFocusOwnership = false);
 int SendIMEStatusEventToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthIsOpen, bool puncIsOpen);
+// Explicit user width toggle for the active language: keycode is the resulting
+// width, wch is 1 for Japanese / 0 for Chinese. Never used for automatic syncs.
+int SendFullwidthPreferenceEventToUIProcessViaNamedPipe(bool fullwidth, bool japanese);
 // eventType is IMESwitch, PuncSwitch or DoubleSingleByteSwitch. No-op unless
 // the Server negotiated FanyImeProtocol::CaretStateIndicator.
 int SendCaretStateSwitchEventToUIProcessViaNamedPipe(UINT eventType, bool enabled, POINT anchor, UINT trigger,
@@ -327,6 +330,12 @@ inline std::atomic_bool SmartPunctuationDirectDigitEnabled{false};
 inline std::atomic_bool SmartPunctuationDirectLetterEnabled{false};
 // Default on until the Server sends the persisted setting.
 inline std::atomic_bool PairedPunctuationEnabled{true};
+// 按语言记忆全半角（input.fullwidth_follows_language）。默认关：未收到 Server
+// 的值前保持手动全半角；经 FullwidthFollowsLanguageChanged 同步。
+inline std::atomic_bool FullwidthFollowsLanguageEnabled{false};
+// 按语言记忆的全半角值（input.fullwidth_chinese / input.fullwidth_japanese），默认半角。
+inline std::atomic_bool ChineseFullwidthEnabled{false};
+inline std::atomic_bool JapaneseFullwidthEnabled{false};
 // 中文标点下出顿号的键，FanyImeEnumerationComma::kBackslash / kSlash 的组合。Server 连上之前（以及不发这个
 // 消息的旧 Server）保持历史行为：只有 \。规则见 engine/contracts/enumeration_comma.h。
 inline std::atomic<unsigned> EnumerationCommaKeys{FanyImeEnumerationComma::kLegacyKeys};
