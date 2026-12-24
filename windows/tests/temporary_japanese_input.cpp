@@ -92,6 +92,19 @@ void Classification()
     }
     CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DECIMAL, L'.', 0));
     CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DIVIDE, L'/', 0));
+    for (bool japanese : {false, true})
+    {
+        const auto raw = japanese ? L"ka" : L"Rka";
+        const auto length = japanese ? 2u : 3u;
+        CHECK(KanaEnterCommit(japanese, Policy(Allowed | InlineStyleBits(japanese::PreeditStyle::Kana)), raw, length));
+        CHECK(KanaEnterCommit(japanese, Policy(Allowed | JisKana | InlineStyleBits(japanese::PreeditStyle::Raw)), raw,
+                              length));
+        CHECK(!KanaEnterCommit(japanese, Policy(Allowed | InlineStyleBits(japanese::PreeditStyle::Raw)), raw, length));
+        CHECK(!KanaEnterCommit(japanese, Policy(Allowed | InlineStyleBits(japanese::PreeditStyle::Segmented)), raw,
+                               length));
+    }
+    CHECK(!KanaEnterCommit(true, Policy(Allowed | Reverse | InlineStyleBits(japanese::PreeditStyle::Kana)), L"Rka", 3));
+    CHECK(!KanaEnterCommit(false, Policy(Allowed | InlineStyleBits(japanese::PreeditStyle::Kana)), L"ka", 2));
     // Fresh compositions intentionally ignore the previous session's R prefix.
     CHECK(Classify(L"", L'-').Function == FUNCTION_NONE);
     CHECK(Classify(L"", L'-', true).Function == FUNCTION_INPUT);
