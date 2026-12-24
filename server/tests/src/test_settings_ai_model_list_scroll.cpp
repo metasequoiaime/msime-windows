@@ -183,6 +183,37 @@ class AiPageScene
         return texts;
     }
 
+    void ChooseMode(const std::string &mode)
+    {
+        std::vector<std::pair<float, native_settings::RadioOption *>> radios;
+        for (auto *radio : Visible<native_settings::RadioOption>())
+            radios.emplace_back(radio->GetBounds().y, radio);
+        std::sort(radios.begin(), radios.end());
+        REQUIRE_EQ(radios.size(), size_t{2});
+        const auto rect = radios[mode == "generate" ? 0 : 1].second->GetBounds();
+        harness.Click(rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
+        harness.Layout();
+    }
+
+    void Receive(Json assistant)
+    {
+        model.Receive(Json{{"type", "configSnapshot"}, {"data", {{"ai_assistant", std::move(assistant)}}}}.dump());
+        harness.Layout();
+    }
+
+    std::vector<std::string> WrittenProviders() const
+    {
+        std::vector<std::string> written;
+        for (const std::string &raw : sent)
+        {
+            const Json message = Json::parse(raw, nullptr, false);
+            if (message.is_object() && message.value("type", std::string()) == "configUpdate" &&
+                message["data"].value("path", std::string()) == "ai_assistant.provider")
+                written.push_back(message["data"]["value"].get<std::string>());
+        }
+        return written;
+    }
+
     native_settings::RectF LabelBounds(const std::wstring &text)
     {
         for (auto *label : Visible<native_settings::Label>())
@@ -198,6 +229,28 @@ class AiPageScene
             harness.VisualAt(label.x + 20.0f, label.y + label.height + 20.0f));
         REQUIRE(dropdown != nullptr);
         return dropdown->GetValue();
+    }
+
+    void PickProvider(const std::string &id)
+    {
+        const auto label = LabelBounds(L"服务提供商");
+        auto *dropdown = dynamic_cast<native_settings::Dropdown *>(
+            harness.VisualAt(label.x + 20.0f, label.y + label.height + 20.0f));
+        REQUIRE(dropdown != nullptr);
+        const auto &options = dropdown->GetOptions();
+        const auto row =
+            std::find_if(options.begin(), options.end(), [&id](const auto &option) { return option.value == id; }) -
+            options.begin();
+        constexpr size_t kShownRows = 6;
+        REQUIRE(static_cast<size_t>(row) < std::min(kShownRows, options.size()));
+        const auto toggle = dropdown->GetBounds();
+        harness.Click(toggle.x + 20.0f, toggle.y + toggle.height * 0.5f);
+        auto *menu = harness.VisualAt(toggle.x + 20.0f, toggle.y + toggle.height + 20.0f);
+        REQUIRE(menu != nullptr);
+        const auto rows = menu->GetBounds();
+        harness.Click(toggle.x + 20.0f, rows.y + rows.height * (static_cast<float>(row) + 0.5f) / kShownRows);
+        harness.Layout();
+        REQUIRE_EQ(ProviderValue(), id);
     }
 
     bool LabelVisible(const std::wstring &text)
@@ -376,6 +429,42 @@ TEST_CASE(settings_ai_provider_snapshot_keeps_the_current_generate_provider)
             .dump());
     scene.harness.Layout();
     REQUIRE_EQ(scene.ProviderValue(), "openai");
+}
+
+TEST_CASE(settings_ai_leaving_the_selector_returns_to_the_provider_in_use_before_it)
+{
+    auto &scene = AiPageScene::Feedback();
+    scene.Receive({{"provider", "groq"}, {"generate_provider", "deepseek"}});
+    scene.ChooseMode("select");
+    scene.Receive({{"provider", "jev"}, {"generate_provider", "groq"}});
+    scene.ChooseMode("generate");
+    REQUIRE_EQ(scene.ProviderValue(), "groq");
+    REQUIRE(scene.WrittenProviders() == std::vector<std::string>({"jev", "groq"}));
+}
+
+TEST_CASE(settings_ai_leaving_the_selector_before_the_host_answers_returns_to_the_provider_just_picked)
+{
+    auto &scene = AiPageScene::Feedback();
+    scene.Receive({{"provider", "dashscope"}, {"generate_provider", "openai"}});
+    scene.PickProvider("groq");
+    scene.ChooseMode("select");
+    scene.ChooseMode("generate");
+    REQUIRE_EQ(scene.ProviderValue(), "groq");
+    REQUIRE(scene.WrittenProviders() == std::vector<std::string>({"groq", "jev", "groq"}));
+}
+
+TEST_CASE(settings_ai_reopened_selector_page_returns_to_the_recorded_provider_only_while_it_exists)
+{
+    const Json added = Json::array({{{"id", "my-relay"}, {"name", "My relay"}}});
+    for (const auto &[remembered, returned] :
+         {std::pair<std::string, std::string>{"my-relay", "my-relay"}, {"deleted-relay", "deepseek"}, {"", "deepseek"}})
+    {
+        auto &scene = AiPageScene::Feedback();
+        scene.Receive({{"provider", "jev"}, {"generate_provider", remembered}, {"providers", added}});
+        scene.ChooseMode("generate");
+        REQUIRE_EQ(scene.ProviderValue(), returned);
+        REQUIRE(scene.WrittenProviders() == std::vector<std::string>({returned}));
+    }
 }
 
 TEST_CASE(settings_ai_feedback_keeps_both_operations_in_both_response_orders)
