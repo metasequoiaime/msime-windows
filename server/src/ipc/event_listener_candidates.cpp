@@ -76,14 +76,7 @@ bool BuildTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &q
     return CanonicalTranslationQuery(item, query) && CandidateTranslationsEnabledFor(query.direction);
 }
 
-bool IsQuickPhraseInput(const std::string &raw)
-{
-    return g_quick_phrase_triggered && raw.size() > 1 && raw.front() == 'K' &&
-           std::all_of(raw.begin() + 1, raw.end(), [](unsigned char ch) { return ch >= 'a' && ch <= 'z'; });
-}
-
-// 快捷短语混进全拼/双拼的普通候选（Shift+K 模式另走
-// IsQuickPhraseInput）：按整串编码精确匹配，只在输入是纯小写字母、不在造词、光标前缀
+// 快捷短语混进全拼/双拼的普通候选：按整串编码精确匹配，只在输入是纯小写字母、不在造词、光标前缀
 // 没截断时出现。整组插在第 slot 个普通候选之前，槽位由调频学出来，最大是每页候选数减一：
 // 组前面最多有这么多个普通候选。放置在繁体写法展开之前，按候选个数数；前面的候选展开出多种写法时，
 // 组在显示上随之后移，可能落到第二页。
@@ -1016,10 +1009,6 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
         // 串里混进了 a-z 以外的字符（撇号、大写字母等；双拼的 ; 韵母除外）时查不到任何字，候选为空。
         items = g_inputSession->query_radical(current_input.substr(1), g_inputSession->current_scheme_type(),
                                               ConfiguredShuangpinProfile());
-    }
-    else if (IsQuickPhraseInput(current_input))
-    {
-        items = metasequoia::local_modes::query_quick_phrases(current_input.substr(1)).candidates;
     }
     else if (IsDateTimeInput(current_input))
     {
