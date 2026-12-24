@@ -5,6 +5,7 @@
 #include "../direct_helpcode.h"
 #include "../enumeration_comma.h"
 #include "../ipc_negotiation.h"
+#include "../japanese_bracket_candidates.h"
 #include "../long_commit_text.h"
 #include "../mid_sentence_helpcode.h"
 #include "../paging_helpcode.h"
