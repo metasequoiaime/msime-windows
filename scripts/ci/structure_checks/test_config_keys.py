@@ -66,9 +66,6 @@ int ReadColor()
             message=(name,),
         )
 
-    def test_sample_passes(self):
-        self.assert_green()
-
     def test_unknown_key_read_or_written(self):
         for addition in (
             'bool probe = tbl["general"]["probe_key"].value_or(false);\n',

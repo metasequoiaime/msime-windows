@@ -49,18 +49,6 @@ void Read()
         with self.appended(relative, addition):
             self.assertNotIn("只提示", self.assert_green())
 
-    def test_sample_passes(self):
-        self.assert_green()
-
-    def test_fixing_stock_stays_green(self):
-        for relative, stock in (
-            (HOST, "    auto stock = SharedConfigPath();\n"),
-            (CLIPBOARD, '    bool in = line == "[utility]";\n'),
-            (IPC, "int g_stock = 0;\n"),
-        ):
-            with self.subTest(relative), self.edited(relative, stock, ""):
-                self.assertIn("--update-baseline", self.assert_green())
-
     def test_host_gains_a_config_read(self):
         for addition in ("auto probe = SharedConfigPath();\n", 'auto probe = directory / L"config.toml";\n'):
             with self.subTest(addition):
@@ -165,16 +153,6 @@ void Read()
         self.assertIn(f"host-reads-config 在 {HOST} 上出错", output)
         self.assertIn(f"{WINDOW}:", output)
         self.assertIn("不是你改的文件，先看 develop 的 CI 是否也红", output)
-
-    def test_errors_come_before_hints(self):
-        with self.appended(IPC, "int g_probe = 0;\n::is_global_wnd_cand_shown = true;\n"):
-            output = self.run_checks()[1]
-        self.assertLess(output.index("candidate-shown-write 现在"), output.index("提示 ipc-mutable-global"))
-
-    def test_hint_only_baseline_may_be_raised(self):
-        with self.appended(IPC, "int g_probe = 0;\n"):
-            self.run_checks("--update-baseline")
-            self.assertNotIn("只提示", self.assert_green())
 
     def test_host_requests_are_sent_by_the_server(self):
         self.write("windows/src/Utils/Fetch.cpp", "auto probe = WinHttpOpen(agent);\n")

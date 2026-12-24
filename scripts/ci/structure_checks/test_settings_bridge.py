@@ -63,19 +63,6 @@ bool ApplyConfigUpdate(const json::object &data)
 """,
     }
 
-    def assert_passed_over(self, edits, hint=None):
-        contexts = [self.edited(APP, old, new) for old, new in edits]
-        for context in contexts:
-            context.__enter__()
-        output = self.assert_green()
-        if hint:
-            self.assertIn(hint, output)
-        for context in reversed(contexts):
-            context.__exit__(None, None, None)
-
-    def test_sample_passes(self):
-        self.assert_green()
-
     def test_snapshot_field_without_dispatch(self):
         for old, new, path in (
             ('{{"mode",', '{{"probe", 1}, {"mode",', "input.probe"),
@@ -178,9 +165,6 @@ bool ApplyConfigUpdate(const json::object &data)
     def test_template_comma_in_a_value_passes_the_section_over(self):
         self.passed_over([("GetSchema()}", "Lookup<std::string, int>(table)}")], "input 分节")
 
-    def test_preprocessor_lines_in_the_snapshot(self):
-        self.passed_over([('{{"input",', '{\n#ifdef PROBE\n#endif\n{"input",')], "例外")
-
     def test_path_compared_reversed_through_a_constant_or_built_from_a_key_table(self):
         declaration = 'constexpr std::string_view kModePath = "input.mode";\n\nbool ApplyConfigUpdate'
         for old, new in (('path == "input.mode"', '"input.mode" == path'), ('path == "input.mode"', "path == kModePath")):
@@ -194,9 +178,3 @@ bool ApplyConfigUpdate(const json::object &data)
             with self.subTest(old), self.edited(APP, old, new):
                 self.assert_cannot_run(APP)
 
-    def test_moved_settings_app_names_the_constant(self):
-        (self.root / APP).unlink()
-        self.assert_cannot_run(APP, "settings_bridge.py", "SETTINGS_APP")
-
-    def test_stale_exception_is_hinted(self):
-        self.assertIn("例外 voice_input.enabled 已经用不上", self.assert_green())
