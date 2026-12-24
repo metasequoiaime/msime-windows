@@ -1752,15 +1752,71 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
 
     if (IsJapaneseBracketCompositionActive(previous_raw))
     {
+        const bool letter_key = Global::Keycode >= 'A' && Global::Keycode <= 'Z';
         const bool continuesBracketList = Global::Keycode == VK_ESCAPE || Global::Keycode == VK_BACK ||
                                           Global::Keycode == VK_DELETE || IsSelectionKey(Global::Keycode) ||
                                           IsPagingKey(Global::Keycode) || IsCandidateNavigationKey(Global::Keycode);
         if (!continuesBracketList)
         {
-            // Another printable key typed instead of selecting a bracket
-            // abandons the one-key bracket list and starts the new composition.
-            // Leaving it beside the sentinel would keep the bracket page stale
-            // and desync its preedit from the candidate list about to be rebuilt.
+            if (letter_key)
+            {
+                // A letter typed instead of selecting a bracket commits the
+                // highlighted bracket first, then keeps the letter as the next
+                // composition. CommitCandidateAndContinue trims the old
+                // one-character bracket from TSF's buffer locally, so the new
+                // preedit and the Server's new composition stay identical.
+                ScopedKeyStage commit_bracket{client_id, activation_epoch, request_id, L"handle-selection"};
+                EnsureCandidatePageForComposition(client_id, activation_epoch);
+                ProcessSelectionKey(VK_SPACE, client_id, activation_epoch, /*forced_index_in_page=*/-1,
+                                    /*count_first_word=*/false, /*resolve_live_page=*/true);
+                commit_bracket.Stop();
+                const std::wstring committed_text = Global::candidate_ui.selected_text;
+                if (Global::MsgTypeToTsf == Global::DataFromServerMsgType::Normal && !committed_text.empty())
+                {
+                    const std::string next_raw(1, CompositionLetter(Global::Keycode, Global::Wch));
+                    auto &composition = GlobalIme::composition;
+                    composition.clear_creating_word();
+                    composition.selection_history.clear();
+                    composition.restored_selection_highlight = {};
+                    composition.japanese_romaji = true;
+                    composition.japanese_kana = false;
+                    composition.temporary_japanese = g_r_mode_triggered;
+                    g_inputSession->set_pinyin_sequence(next_raw);
+                    g_inputSession->set_pinyin_sequence_with_cases(next_raw);
+                    g_inputSession->set_caret(std::nullopt);
+                    g_inputSession->recompute_candidates();
+                    composition.raw_input_with_cases = g_inputSession->get_pinyin_sequence_with_cases();
+                    composition.segmented_pinyin = composition.raw_input_with_cases;
+                    composition.caret_position = composition.raw_input_with_cases.size();
+                    SyncShuangpinPreeditForms();
+                    ScopedKeyStage prepare_next_letter{client_id, activation_epoch, request_id, L"handle-candidates"};
+                    PrepareCandidateList(client_id, activation_epoch);
+                    prepare_next_letter.Stop();
+                    RequestShowCandidateWindow();
+                    ScopedKeyStage push_bracket_commit{client_id, activation_epoch, request_id, L"handle-worker-push"};
+                    if (SendToTsfWorkerThreadClientViaNamedpipe(
+                            client_id, activation_epoch,
+                            Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidateAndContinue,
+                            std::to_wstring(1) + L"\t" + committed_text))
+                    {
+                        NoteTopCommitPushed(client_id, activation_epoch);
+                    }
+                    push_bracket_commit.Stop();
+                    if (IsUiLessMode())
+                    {
+                        SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
+                    }
+                    else if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
+                    {
+                        Global::MsgTypeToTsf = Global::DataFromServerMsgType::Preedit;
+                        Global::candidate_ui.selected_text = GetTsfPreedit();
+                        SendCurrentDataToClient(client_id, activation_epoch, request_id);
+                    }
+                    return;
+                }
+            }
+            // Other keys still drop the one-key bracket list without committing.
+            // The letter path above has already reset the state when it succeeds.
             ClearState();
         }
     }
