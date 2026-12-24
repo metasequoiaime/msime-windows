@@ -54,6 +54,8 @@ std::atomic<ActiveInputMode> g_active_input_mode{ActiveInputMode::Configured};
 std::atomic<FanyImeMultilingualInput::Target> g_language_switch_target{FanyImeMultilingualInput::Target::Follow};
 std::atomic_bool g_japanese_kana_layout{false};
 std::atomic<bool> g_japanese_edit_by_kana{true};
+std::atomic<bool> g_japanese_comma_period_paging{false};
+std::atomic<bool> g_japanese_bracket_candidates{false};
 std::atomic<japanese::PreeditStyle> g_japanese_inline_style{japanese::PreeditStyle::Kana};
 std::atomic<japanese::PreeditStyle> g_japanese_candidate_style{japanese::PreeditStyle::Kana};
 std::string g_character_set = "simplified";
@@ -261,6 +263,9 @@ bool g_smart_punctuation_direct_digit_enabled = false;
 bool g_smart_punctuation_direct_letter_enabled = false;
 bool g_smart_punctuation_repeat_to_chinese_enabled = false;
 bool g_paired_punctuation_enabled = true;
+bool g_fullwidth_follows_language = false;
+bool g_chinese_fullwidth = false;
+bool g_japanese_fullwidth = false;
 bool g_discard_spelling_on_blur_enabled = false;
 bool g_enumeration_comma_backslash_enabled = true;
 bool g_enumeration_comma_slash_enabled = true;
@@ -788,6 +793,8 @@ bool LoadImeConfig()
             const std::string schema = tbl["input"]["japanese_schema"].value_or(std::string("romaji"));
             g_japanese_kana_layout.store(schema == "jis_kana");
             g_japanese_edit_by_kana.store(tbl["input"]["japanese_edit_by_kana"].value_or(true));
+            g_japanese_comma_period_paging.store(tbl["input"]["japanese_comma_period_paging"].value_or(false));
+            g_japanese_bracket_candidates.store(tbl["input"]["japanese_bracket_candidates"].value_or(false));
             g_japanese_inline_style.store(
                 japanese::ParsePreeditStyle(tbl["input"]["japanese_inline_style"].value_or(std::string("kana"))));
             g_japanese_candidate_style.store(
@@ -1089,6 +1096,9 @@ bool LoadImeConfig()
         g_smart_punctuation_repeat_to_chinese_enabled =
             tbl["input"]["smart_punctuation_repeat_to_chinese"].value_or(false);
         g_paired_punctuation_enabled = tbl["input"]["paired_punctuation"].value_or(true);
+        g_fullwidth_follows_language = tbl["input"]["fullwidth_follows_language"].value_or(false);
+        g_chinese_fullwidth = tbl["input"]["fullwidth_chinese"].value_or(false);
+        g_japanese_fullwidth = tbl["input"]["fullwidth_japanese"].value_or(false);
         g_discard_spelling_on_blur_enabled = tbl["input"]["discard_spelling_on_blur"].value_or(false);
         g_enumeration_comma_backslash_enabled = tbl["input"]["enumeration_comma_backslash"].value_or(true);
         g_enumeration_comma_slash_enabled = tbl["input"]["enumeration_comma_slash"].value_or(true);

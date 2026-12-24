@@ -1707,7 +1707,17 @@ VisualPtr BuildInputPage(PageContext &context)
              std::make_shared<Divider>(Divider::Kind::Option),
              FrequencyRow(MakeSubTitle(L"候选窗"), BindDropdown(context, "input.japanese_candidate_style", formats)),
              std::make_shared<Divider>(Divider::Kind::Option),
-             FrequencyRow(MakeSubTitle(L"按假名移动和删除"), BindToggle(context, "input.japanese_edit_by_kana"))});
+             FrequencyRow(MakeSubTitle(L"按假名移动和删除"), BindToggle(context, "input.japanese_edit_by_kana")),
+             std::make_shared<Divider>(Divider::Kind::Option),
+             FrequencyRow(SubBlock(L"组字时逗号和句点翻页",
+                                   L"默认关闭：按逗号、句点提交候选并输入「、」「。」；开启后改为翻页，"
+                                   L"还需在快捷键中开启 , / . 翻页"),
+                          BindToggle(context, "input.japanese_comma_period_paging")),
+             std::make_shared<Divider>(Divider::Kind::Option),
+             FrequencyRow(SubBlock(L"括号键显示候选列表",
+                                   L"开启日文标点后，输入 [ ] { } 优先显示「」『』【】等括号候选，"
+                                   L"再用空格、数字或鼠标选择；关闭或半角标点时直接上屏"),
+                          BindToggle(context, "input.japanese_bracket_candidates"))});
         s->japaneseDisplaySection = AddHideableSection(page, Card({MakeTitle(L"罗马音预编辑"), displayRows}), false);
         s->japaneseFrequencySection = AddHideableSection(
             page, frequencySection(L"日语候选词调频", L"", "frequency_adjustment.japanese_mode"), false);
@@ -1942,6 +1952,14 @@ VisualPtr BuildInputPage(PageContext &context)
 
     page.AddSection(MakeRow(L"成对标点自动补全", L"输入左侧符号时自动补全右侧符号，并将光标置于中间",
                             Toggle(context, "input.paired_punctuation")));
+    page.AddSection(MakeRow(L"全半角跟随语言",
+                            L"开启后切换到中文/日文时恢复该语言上次使用的全半角，英文保持半角；默认都为半角，"
+                            L"输入中按 Ctrl+Shift+Space 会修改当前语言的记忆",
+                            Toggle(context, "input.fullwidth_follows_language")));
+    page.AddSection(MakeRow(L"中文使用全角", L"「全半角跟随语言」开启时，中文输入使用全角；关闭为半角",
+                            Toggle(context, "input.fullwidth_chinese")));
+    page.AddSection(MakeRow(L"日文使用全角", L"「全半角跟随语言」开启时，日文输入使用全角；关闭为半角",
+                            Toggle(context, "input.fullwidth_japanese")));
     page.AddSection(MakeRow(
         L"默认中英文", L"",
         BindDropdown(context, "input.default_ime_mode", Options({{"chinese", L"中文"}, {"english", L"英文"}}))));
