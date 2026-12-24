@@ -58,7 +58,8 @@ void LearnQuickPhraseOrder(const WordItem &selected, size_t absolute_index, cons
     if (group == items.end())
         return;
     const size_t group_index = static_cast<size_t>(group - items.begin());
-    // Shift+K 模式的编码带大写 K 前缀，那里的快捷短语按前缀列出，不是混排组，不学槽位。
+    // 混排只在纯小写输入下出现（PlaceQuickPhrases 同一条规则），编码带大写时列表里没有快捷短语组，
+    // 这里再按同一条规则拦一次，防止学到的槽位对不上摆放时的坐标。
     const std::string code = g_inputSession->get_pinyin_sequence_with_cases();
     if (code.empty() || !std::all_of(code.begin(), code.end(), [](unsigned char ch) { return ch >= 'a' && ch <= 'z'; }))
         return;
