@@ -622,3 +622,22 @@ TEST_CASE(temporary_japanese_key_route_excludes_paging_and_word_conversion)
     REQUIRE_EQ(ResolveCompositionCaret(1, "Rko", "ko", true), std::size_t(1));
     REQUIRE_EQ(ResolveCompositionCaret(0, "R", "", true), std::size_t(0));
 }
+
+TEST_CASE(japanese_bracket_paging_takes_precedence_over_punctuation)
+{
+    using namespace FanyImeTemporaryJapanese;
+    // Brackets only turn pages when the bracket paging switch is on; otherwise
+    // they keep their Japanese punctuation meaning.
+    REQUIRE(CandidateKeyTurnsPage(true, false, 0xDB, L'[', 0, true));
+    REQUIRE(CandidateKeyTurnsPage(true, false, 0xDD, L']', 0, true));
+    REQUIRE(!CandidateKeyTurnsPage(true, false, 0xDB, L'[', 0, false));
+    REQUIRE(!CandidateKeyTurnsPage(true, false, 0xDD, L']', 0, false));
+    REQUIRE(!CandidateKeyTurnsPage(false, true, 0xDB, L'[', 0, true));
+    // Minus keeps the existing first-page long-vowel exception and equals keeps
+    // its minus/equal paging switch.
+    REQUIRE(!CandidateKeyTurnsPage(true, true, 0xBD, L'-', 0));
+    REQUIRE(CandidateKeyTurnsPage(true, true, 0xBD, L'-', 1));
+    REQUIRE(!CandidateKeyTurnsPage(true, false, 0xBD, L'-', 1));
+    REQUIRE(CandidateKeyTurnsPage(true, true, 0xBB, L'=', 0));
+    REQUIRE(!CandidateKeyTurnsPage(true, false, 0xBB, L'=', 0));
+}

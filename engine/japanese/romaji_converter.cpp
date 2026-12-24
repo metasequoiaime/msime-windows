@@ -357,6 +357,12 @@ RomajiPreedit FormatKanaPreedit(std::string_view raw, bool temporary, std::wstri
     return out;
 }
 
+std::wstring FormatKanaCommit(std::string_view raw, bool temporary, std::wstring_view selected)
+{
+    const size_t marker = temporary && !raw.empty() && raw.front() == 'R' ? 1 : 0;
+    return FormatKanaPreedit(raw.substr(marker), false, selected).text;
+}
+
 void EditRomajiUnits(std::string &raw, size_t &caret, unsigned key, wchar_t ch, size_t capacity)
 {
     const auto display = FormatKanaPreedit(raw, false, {}, true);
