@@ -348,6 +348,8 @@ bool SetConfiguredJapaneseEditByKana(bool enabled);
 bool GetConfiguredJapaneseCommaPeriodPaging();
 bool SetConfiguredJapaneseCommaPeriodPaging(bool enabled);
 bool JapaneseCommaPeriodPagingActive();
+bool GetConfiguredJapaneseBracketCandidates();
+bool SetConfiguredJapaneseBracketCandidates(bool enabled);
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window);
 bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value);
 const std::string &GetConfiguredCharacterSet();

@@ -1712,7 +1712,12 @@ VisualPtr BuildInputPage(PageContext &context)
              FrequencyRow(SubBlock(L"组字时逗号和句点翻页",
                                    L"默认关闭：按逗号、句点提交候选并输入「、」「。」；开启后改为翻页，"
                                    L"还需在快捷键中开启 , / . 翻页"),
-                          BindToggle(context, "input.japanese_comma_period_paging"))});
+                          BindToggle(context, "input.japanese_comma_period_paging")),
+             std::make_shared<Divider>(Divider::Kind::Option),
+             FrequencyRow(SubBlock(L"括号键显示候选列表",
+                                   L"开启日文标点后，输入 [ ] { } 优先显示「」『』【】等括号候选，"
+                                   L"再用空格、数字或鼠标选择；关闭或半角标点时直接上屏"),
+                          BindToggle(context, "input.japanese_bracket_candidates"))});
         s->japaneseDisplaySection = AddHideableSection(page, Card({MakeTitle(L"罗马音预编辑"), displayRows}), false);
         s->japaneseFrequencySection = AddHideableSection(
             page, frequencySection(L"日语候选词调频", L"", "frequency_adjustment.japanese_mode"), false);

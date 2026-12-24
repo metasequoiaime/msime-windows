@@ -1,5 +1,6 @@
 #include "Private.h"
 #include "../../../engine/contracts/jis_kana.h"
+#include "../../../engine/contracts/japanese_bracket_candidates.h"
 #include "Globals.h"
 #include "EditSession.h"
 #include "MetasequoiaIME.h"
@@ -1223,8 +1224,12 @@ HRESULT CMetasequoiaIME::_HandleApplyCompositionRestore(TfEditCookie ec, _In_ IT
     {
         return S_OK;
     }
+    const bool startsJapaneseBracketCandidate = !_IsComposing() && parsed.remaining_raw.size() == 1 &&
+                                                parsed.word.empty() &&
+                                                FanyImeJapaneseBrackets::IsCandidateKey(parsed.remaining_raw.front()) &&
+                                                Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     if (!_IsComposing() && !parsed.remaining_raw.empty() &&
-        (GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::JisKana))
+        ((GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::JisKana) || startsJapaneseBracketCandidate))
     {
         _StartComposition(pContext);
         if (!_IsComposing())

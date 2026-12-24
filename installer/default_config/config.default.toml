@@ -445,6 +445,8 @@ japanese_candidate_style = "kana"
 japanese_edit_by_kana = true
 # 日语组字时逗号 / 句点翻页（还需开启 general.paging_comma_period）；默认关闭，按「、」「。」提交候选并上屏标点
 japanese_comma_period_paging = false
+# 日语标点模式下，[ ] { } 先显示括号候选列表（空格/数字选择）；关闭或半角标点时直接上屏
+japanese_bracket_candidates = false
 # 造词时按 Esc：true 只清掉还没选的拼音、保留已选的词，再按一次才整体取消（小狼毫风格）；false 直接整体取消
 escape_keeps_selected_word = false
 # 回车上屏英文时把该英文单词写入英文词库，下次可作为候选

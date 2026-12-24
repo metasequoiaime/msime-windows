@@ -2841,3 +2841,36 @@ TEST_CASE(fullwidth_follows_language_defaults_off_and_persists)
 
     fs::remove_all(unique_root, ec);
 }
+
+TEST_CASE(japanese_bracket_candidates_default_off_and_persists)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-japanese-bracket-candidates-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredJapaneseBracketCandidates());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = false") != std::string::npos);
+
+        REQUIRE(SetConfiguredJapaneseBracketCandidates(true));
+        REQUIRE(GetConfiguredJapaneseBracketCandidates());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = true") != std::string::npos);
+        InitImeConfig();
+        REQUIRE(GetConfiguredJapaneseBracketCandidates());
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredJapaneseBracketCandidates());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
