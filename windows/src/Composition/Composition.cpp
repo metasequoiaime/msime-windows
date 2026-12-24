@@ -525,7 +525,6 @@ void CMetasequoiaIME::_ForgetChineseAsciiSpacingMemory()
 
 void CMetasequoiaIME::_NoteKeyForChineseAsciiSpacing(UINT code, WCHAR wch, bool isEaten)
 {
-    const bool candidateSession = _IsComposing() || _candidateMode != CANDIDATE_NONE;
     switch (code)
     {
     case VK_SHIFT:
@@ -684,6 +683,7 @@ void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code)
         return;
     }
 
+    const bool candidateSession = _IsComposing() || _candidateMode != CANDIDATE_NONE;
     switch (code)
     {
     case VK_SHIFT:
