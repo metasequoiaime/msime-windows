@@ -135,12 +135,13 @@ std::vector<std::size_t> InputSession::segment_raw_boundaries() const
         {
             return SyllableHelpcodeRawBoundaries(raw_with_cases, request());
         }
-        const std::size_t helpcode_length =
-            shuangpin::detect_active_double_helpcode_length(raw, raw_with_cases, shuangpin_profile_);
+        const std::size_t helpcode_length = shuangpin::detect_active_double_helpcode_length(
+            raw, raw_with_cases, shuangpin_profile_, request().fuzzy_pinyin);
         const std::string base =
             helpcode_length > 0 ? shuangpin::trim_trailing_letters_preserve_delimiters(raw_with_cases, helpcode_length)
                                 : raw_with_cases;
-        std::vector<std::size_t> boundaries = shuangpin::segment_raw_boundaries(base, shuangpin_profile_);
+        std::vector<std::size_t> boundaries =
+            shuangpin::segment_raw_boundaries(base, shuangpin_profile_, request().fuzzy_pinyin);
         if (helpcode_length > 0 && !boundaries.empty())
         {
             // The active double helpcode is one editable unit of its own, the

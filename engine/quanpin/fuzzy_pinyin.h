@@ -66,11 +66,11 @@ inline std::vector<std::string> fuzzy_syllables(const std::string &syllable, met
                                                 {"ian", "iang", R::IAN_IANG},
                                                 {"uan", "uang", R::UAN_UANG}}};
     const auto &legal = intact_pinyin_set();
-    // 不合法、但又是某个合法音节前缀的拼写（sua 之于 suan、zua 之于 zuan）多半还没敲完，
-    // 照旧走补全，不翻成 shua / zhua，否则敲 zuan 的途中会冒出「抓」再消失。模糊专属拼写
-    // 只认 suang、eng 这类不可能再长成合法音节的串。
-    if (!options.rules || (!legal.count(syllable) && prefix_pinyin_set().count(syllable)))
+    if (!options.rules)
         return {syllable};
+    // 不做「不合法但又是合法音节前缀就不展开」的过滤：sua/zua/cua 既是 suan/cuan/zuan 的前缀，
+    // 也是 shua/chua/zhua 的模糊写法；len、nia 等同理。精确前缀补全由查询侧另行给出，
+    // 模糊层在这里一律按规则翻转，否则这些拼写永远匹配不到目标读音（#1827、#1797）。
     const auto [initial, final] = split_initial_final(syllable);
     std::vector<std::string> starts{initial}, ends{final}, result;
     for (const auto &pair : initials)
@@ -248,9 +248,14 @@ std::vector<WordItem> place_whole_fuzzy_candidates(std::vector<WordItem> merged,
     const auto covers_whole_input = [&](const WordItem &item) {
         return is_exact_dictionary_row(item) && group(item) == letters;
     };
-    // 模糊行和猜出来的整句可以让位给整串模糊行；其余同词行（别的读音的用户词、前缀精确行、
-    // 云候选、固定位）代表用户或词库的真实选择，删了会丢调频和固定位，同词时改为不放模糊行。
-    const auto yields_to_whole_fuzzy = [](const WordItem &item) { return item.fuzzy || is_guessed_sentence(item); };
+    // 模糊行、猜出来的整句，以及同词但只覆盖部分输入的词库前缀行（如 sei 在 s'ei 切分下
+    // 先落出的单字母初始候选 谁[s]）可以让位给覆盖整串的模糊行：后者才是完整解释，选中时
+    // 才能把敲入的字母全部消化掉。用户词、纠错裁决、固定位与云候选代表真实选择，保持不删。
+    const auto yields_to_whole_fuzzy = [&](const WordItem &item) {
+        return item.fuzzy || is_guessed_sentence(item) ||
+               (group(item) < letters && is_exact_dictionary_row(item) && item.source == CandidateSource::Database &&
+                item.corrected_from.empty() && item.fixed_position == 0);
+    };
     // 纠错裁决和固定位不让整串模糊行插到前面，和 merge_fuzzy_candidates 一样保持原位。
     const auto keeps_position = [](const WordItem &item) {
         return item.fixed_position > 0 || !item.corrected_from.empty();

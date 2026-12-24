@@ -67,6 +67,7 @@ class ImeSession
     void set_fuzzy_pinyin_options(metasequoia::FuzzyPinyinOptions options)
     {
         fuzzy_pinyin_ = options;
+        bind_shuangpin_scheme();
     }
     void set_prefix_completion_options(metasequoia::PrefixCompletionOptions options)
     {

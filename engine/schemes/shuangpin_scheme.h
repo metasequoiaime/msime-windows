@@ -2,6 +2,7 @@
 
 #include "input_scheme.h"
 #include "../shuangpin/shuangpin_profile.h"
+#include "../core/fuzzy_pinyin_options.h"
 #include <string>
 #include <vector>
 
@@ -32,12 +33,19 @@ class ShuangpinScheme : public IInputScheme
     {
         end_helpcode_uppercase_trigger_ = enabled;
     }
+    // 模糊音规则决定哪些双拼键位能解成一个音节（如小鹤 sl 在 s/sh 模糊下是 suang），
+    // 切分与规范化必须与查询用同一组规则，否则预编辑、选词消耗与候选对不上。
+    void set_fuzzy_pinyin_options(metasequoia::FuzzyPinyinOptions options)
+    {
+        fuzzy_pinyin_ = options;
+    }
 
   private:
     const ShuangpinProfile profile_;
     bool direct_helpcode_ = false;
     bool mid_sentence_uppercase_trigger_ = false;
     bool end_helpcode_uppercase_trigger_ = false;
+    metasequoia::FuzzyPinyinOptions fuzzy_pinyin_;
     std::string raw_input_;
     std::vector<KeyStroke> key_strokes_;
 };

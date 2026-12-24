@@ -3,6 +3,7 @@
 #include "shuangpin_profile.h"
 #include "../contracts/mid_sentence_helpcode.h"
 #include "../core/syllable_helpcode.h"
+#include "../core/fuzzy_pinyin_options.h"
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -11,20 +12,24 @@
 namespace shuangpin
 {
 
-std::string segment_input(const std::string &raw_input, const ShuangpinProfile &profile = GetXiaoheShuangpinProfile());
+std::string segment_input(const std::string &raw_input, const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
+                          const metasequoia::FuzzyPinyinOptions &fuzzy = metasequoia::FuzzyPinyinOptions{});
 // Raw offsets where one shuangpin syllable starts, always including 0 (when
 // non-empty) and raw_input.size(). A unit is one syllable: 1-2 keys decided by
 // the same forward-greedy acceptance pinyin_segmentation uses, so the Microsoft
 // ';' final and the profile's syllable set are honored. Manual delimiters start
 // a new chunk. Empty input yields an empty vector.
-std::vector<std::size_t> segment_raw_boundaries(const std::string &raw_input,
-                                                const ShuangpinProfile &profile = GetXiaoheShuangpinProfile());
+std::vector<std::size_t> segment_raw_boundaries(
+    const std::string &raw_input, const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
+    const metasequoia::FuzzyPinyinOptions &fuzzy = metasequoia::FuzzyPinyinOptions{});
 std::string to_quanpin_segmentation(const std::string &segmented_input,
-                                    const ShuangpinProfile &profile = GetXiaoheShuangpinProfile());
-std::string normalize_input(const std::string &raw_input,
-                            const ShuangpinProfile &profile = GetXiaoheShuangpinProfile());
-std::string normalize_input_with_delimiters(const std::string &raw_input,
-                                            const ShuangpinProfile &profile = GetXiaoheShuangpinProfile());
+                                    const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
+                                    const metasequoia::FuzzyPinyinOptions &fuzzy = metasequoia::FuzzyPinyinOptions{});
+std::string normalize_input(const std::string &raw_input, const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
+                            const metasequoia::FuzzyPinyinOptions &fuzzy = metasequoia::FuzzyPinyinOptions{});
+std::string normalize_input_with_delimiters(
+    const std::string &raw_input, const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
+    const metasequoia::FuzzyPinyinOptions &fuzzy = metasequoia::FuzzyPinyinOptions{});
 // 本地模式（U 拆字、S 符号、T 日期时间）的编码只由完整音节连成，按双拼从头每两键严格解成一个全拼
 // 音节，不走 pinyin_segmentation 的「两键不成音节就退一键」——那条退路会把一对打错的键解成声母，
 // 查出不相干的结果。返回这串码可能的全拼读法：偶数键时只有一种；末尾落单的一键是下一个音节的开头，
@@ -39,9 +44,12 @@ size_t effective_input_length(const std::string &raw_input);
 size_t raw_length_for_effective_prefix(const std::string &raw_input, size_t effective_length);
 // Drops the trailing `letter_count` effective characters while keeping every delimiter that precedes them.
 std::string trim_trailing_letters_preserve_delimiters(const std::string &raw_input, size_t letter_count);
-size_t detect_active_double_helpcode_length(const std::string &raw_input, const std::string &raw_input_with_cases,
-                                            const ShuangpinProfile &profile = GetXiaoheShuangpinProfile());
-bool is_complete_input(const std::string &raw_input, const ShuangpinProfile &profile = GetXiaoheShuangpinProfile());
+size_t detect_active_double_helpcode_length(
+    const std::string &raw_input, const std::string &raw_input_with_cases,
+    const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
+    const metasequoia::FuzzyPinyinOptions &fuzzy = metasequoia::FuzzyPinyinOptions{});
+bool is_complete_input(const std::string &raw_input, const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
+                       const metasequoia::FuzzyPinyinOptions &fuzzy = metasequoia::FuzzyPinyinOptions{});
 std::string apply_segmentation_cases(const std::string &segmented_input, const std::string &raw_input_with_cases);
 std::string get_first_han_char(const std::string &words);
 std::string get_last_han_char(const std::string &words);
@@ -71,14 +79,16 @@ struct MidSentenceHelpcodeInput
 // triggers：哪种大写字母开段（句中辅助码或末尾辅助码的大写触发），规则见
 // FanyImeMidSentenceHelpcode::StartsUppercaseBlock。返回串里有没有任何一段（句中段或末尾段）。
 bool has_mid_sentence_helpcode(const std::string &raw_input, HelpcodeUppercaseTriggers triggers = {});
-MidSentenceHelpcodeInput parse_mid_sentence_helpcodes(const std::string &raw_input_with_cases,
-                                                      const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
-                                                      HelpcodeUppercaseTriggers triggers = {});
+MidSentenceHelpcodeInput parse_mid_sentence_helpcodes(
+    const std::string &raw_input_with_cases, const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
+    HelpcodeUppercaseTriggers triggers = {},
+    const metasequoia::FuzzyPinyinOptions &fuzzy = metasequoia::FuzzyPinyinOptions{});
 // 把每段反引号段按原样接回切分串里对应音节的后面：ul'pb'ih'fa → ul'pb`x'ih'fa。切分串必须是
 // 由 parse_mid_sentence_helpcodes(...).input 切出来的（音节序号才对得上）。
-std::string decorate_mid_sentence_segmentation(const std::string &segmentation, const std::string &raw_input_with_cases,
-                                               const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(),
-                                               HelpcodeUppercaseTriggers triggers = {});
+std::string decorate_mid_sentence_segmentation(
+    const std::string &segmentation, const std::string &raw_input_with_cases,
+    const ShuangpinProfile &profile = GetXiaoheShuangpinProfile(), HelpcodeUppercaseTriggers triggers = {},
+    const metasequoia::FuzzyPinyinOptions &fuzzy = metasequoia::FuzzyPinyinOptions{});
 // 同上，段文本已经在手：直接辅助码由解析器给出（原串里没有反引号可解析）。
 std::string decorate_segmentation(const std::string &segmentation,
                                   const std::vector<std::pair<std::size_t, std::string>> &decorations);

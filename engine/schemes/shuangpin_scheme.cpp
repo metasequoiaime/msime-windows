@@ -133,7 +133,7 @@ QueryRequest ShuangpinScheme::build_request() const
         // 下游只认 ' 分隔的双拼：每段（反引号段或大写段）换成分隔符，约束单独带着，原串留给宿主回读。
         // 段的位置随请求带走，下游推进与显示不必再按当时的触发规则反推。末尾的末尾段直接去掉，辅码
         // 另外带着。
-        auto parsed = shuangpin::parse_mid_sentence_helpcodes(raw_input_, profile_, triggers);
+        auto parsed = shuangpin::parse_mid_sentence_helpcodes(raw_input_, profile_, triggers, fuzzy_pinyin_);
         request.raw_input_with_cases = std::move(parsed.input);
         request.raw_input_with_syllable_helpcodes = raw_input_;
         request.syllable_helpcodes = std::move(parsed.helpcodes);
@@ -155,11 +155,11 @@ QueryRequest ShuangpinScheme::build_request() const
         return request;
     }
 
-    const std::string raw_segmentation = shuangpin::segment_input(request.raw_input, profile_);
+    const std::string raw_segmentation = shuangpin::segment_input(request.raw_input, profile_, fuzzy_pinyin_);
     request.raw_segmentation = shuangpin::apply_segmentation_cases(raw_segmentation, request.raw_input_with_cases);
-    request.normalized_segmentation = shuangpin::to_quanpin_segmentation(raw_segmentation, profile_);
+    request.normalized_segmentation = shuangpin::to_quanpin_segmentation(raw_segmentation, profile_, fuzzy_pinyin_);
     request.segmentation = request.normalized_segmentation;
-    request.normalized_input = shuangpin::normalize_input(request.raw_input, profile_);
+    request.normalized_input = shuangpin::normalize_input(request.raw_input, profile_, fuzzy_pinyin_);
     return request;
 }
 

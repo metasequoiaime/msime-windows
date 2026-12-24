@@ -53,15 +53,16 @@ std::vector<WordItem> query_normal(ShuangpinDictionary &dictionary, const QueryR
                                    const ShuangpinProfile &profile)
 {
     const std::string pure_input = shuangpin::remove_manual_delimiters(request.raw_input);
-    return dictionary.generateSeries(pure_input, shuangpin::segment_input(request.raw_input, profile),
-                                     request.raw_input);
+    return dictionary.generateSeries(
+        pure_input, shuangpin::segment_input(request.raw_input, profile, request.fuzzy_pinyin), request.raw_input);
 }
 
 std::optional<HelpcodeQuery> build_full_helpcode_query(const std::string &raw_input,
                                                        const std::string &raw_input_with_cases,
-                                                       const ShuangpinProfile &profile)
+                                                       const ShuangpinProfile &profile,
+                                                       const metasequoia::FuzzyPinyinOptions &fuzzy)
 {
-    if (shuangpin::detect_active_double_helpcode_length(raw_input, raw_input_with_cases, profile) != 2)
+    if (shuangpin::detect_active_double_helpcode_length(raw_input, raw_input_with_cases, profile, fuzzy) != 2)
     {
         return std::nullopt;
     }
@@ -69,14 +70,15 @@ std::optional<HelpcodeQuery> build_full_helpcode_query(const std::string &raw_in
     HelpcodeQuery query;
     query.base_raw_input = shuangpin::trim_trailing_letters_preserve_delimiters(raw_input, 2);
     query.base_pure_input = shuangpin::remove_manual_delimiters(query.base_raw_input);
-    query.base_segmentation = shuangpin::segment_input(query.base_raw_input, profile);
+    query.base_segmentation = shuangpin::segment_input(query.base_raw_input, profile, fuzzy);
     query.help_codes = ShuangpinUtil::GetFullHelpCodes(shuangpin::remove_manual_delimiters(raw_input_with_cases));
     return query;
 }
 
 std::optional<HelpcodeQuery> build_single_helpcode_query(const std::string &raw_input,
                                                          const std::string &pure_input_with_cases,
-                                                         const ShuangpinProfile &profile)
+                                                         const ShuangpinProfile &profile,
+                                                         const metasequoia::FuzzyPinyinOptions &fuzzy)
 {
     if (pure_input_with_cases.size() <= 1 || pure_input_with_cases.size() % 2 == 0)
     {
@@ -86,7 +88,7 @@ std::optional<HelpcodeQuery> build_single_helpcode_query(const std::string &raw_
     HelpcodeQuery query;
     query.base_raw_input = shuangpin::trim_trailing_letters_preserve_delimiters(raw_input, 1);
     query.base_pure_input = shuangpin::remove_manual_delimiters(query.base_raw_input);
-    query.base_segmentation = shuangpin::segment_input(query.base_raw_input, profile);
+    query.base_segmentation = shuangpin::segment_input(query.base_raw_input, profile, fuzzy);
     if (has_manual_delimiters(raw_input) && !segmented_parts_are_all_two_chars(query.base_segmentation))
     {
         return std::nullopt;
@@ -169,7 +171,7 @@ ShuangpinEngine::UnfilteredQuery ShuangpinEngine::query_unfiltered(const QueryRe
     // 辅码，也不会和「再打一个声母」混在一起，所以单码不补原拼音的候选。
     if (!request.end_helpcodes.empty())
     {
-        const std::string segmentation = shuangpin::segment_input(raw_input, profile_);
+        const std::string segmentation = shuangpin::segment_input(raw_input, profile_, request.fuzzy_pinyin);
         const auto base = query_normal(dictionary_, request, profile_);
         auto filtered =
             request.end_helpcodes.size() == 2
@@ -182,7 +184,8 @@ ShuangpinEngine::UnfilteredQuery ShuangpinEngine::query_unfiltered(const QueryRe
     if (request.enable_shuangpin_helpcode)
     {
         // 双码辅助
-        if (const auto full_helpcode = build_full_helpcode_query(raw_input, raw_input_with_cases, profile_))
+        if (const auto full_helpcode =
+                build_full_helpcode_query(raw_input, raw_input_with_cases, profile_, request.fuzzy_pinyin))
         {
             return {append_fuzzy(dictionary_.generate_with_helpcodes(full_helpcode->base_pure_input,
                                                                      full_helpcode->base_segmentation, raw_input,
@@ -192,7 +195,8 @@ ShuangpinEngine::UnfilteredQuery ShuangpinEngine::query_unfiltered(const QueryRe
         }
 
         // 单码辅助
-        if (const auto single_helpcode = build_single_helpcode_query(raw_input, pure_input_with_cases, profile_))
+        if (const auto single_helpcode =
+                build_single_helpcode_query(raw_input, pure_input_with_cases, profile_, request.fuzzy_pinyin))
         {
             return {append_fuzzy(dictionary_.generate_with_helpcodes(single_helpcode->base_pure_input,
                                                                      single_helpcode->base_segmentation, raw_input,
@@ -204,8 +208,8 @@ ShuangpinEngine::UnfilteredQuery ShuangpinEngine::query_unfiltered(const QueryRe
         // 不满足辅助码条件，单独查询，比如，cls -> c'ls，也就直接走下面的 query_normal 了
     }
 
-    return {append_fuzzy(query_normal(dictionary_, request, profile_), shuangpin::segment_input(raw_input, profile_),
-                         request.fuzzy_pinyin),
+    return {append_fuzzy(query_normal(dictionary_, request, profile_),
+                         shuangpin::segment_input(raw_input, profile_, request.fuzzy_pinyin), request.fuzzy_pinyin),
             pure_input};
 }
 
@@ -216,7 +220,7 @@ std::string ShuangpinEngine::expandable_initial_code(const QueryRequest &request
         return {};
     }
 
-    const std::string segmentation = shuangpin::segment_input(request.raw_input, profile_);
+    const std::string segmentation = shuangpin::segment_input(request.raw_input, profile_, request.fuzzy_pinyin);
     const size_t separator = segmentation.find('\'');
     std::string initial_code = segmentation.substr(0, separator);
     return initial_code.size() == 1 ? initial_code : std::string{};
@@ -295,8 +299,8 @@ std::vector<WordItem> ShuangpinEngine::append_fuzzy(std::vector<WordItem> exact,
     if (!fuzzy_dictionary_)
         fuzzy_dictionary_ = std::make_unique<QuanpinDictionary>(std::string{}, paths_);
     const auto typed = quanpin::split_segments(raw_segmentation);
-    auto fuzzy =
-        fuzzy_dictionary_->fuzzy_candidates(shuangpin::to_quanpin_segmentation(raw_segmentation, profile_), options);
+    auto fuzzy = fuzzy_dictionary_->fuzzy_candidates(
+        shuangpin::to_quanpin_segmentation(raw_segmentation, profile_, options), options);
     for (auto &item : fuzzy)
     {
         const auto count = quanpin::split_segments(item.pinyin).size();

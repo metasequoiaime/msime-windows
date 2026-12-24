@@ -106,7 +106,7 @@ MidSentenceRest RemapMidSentenceRest(const QueryRequest &request, const std::str
     }
     else
     {
-        parsed = shuangpin::parse_mid_sentence_helpcodes(typed, profile);
+        parsed = shuangpin::parse_mid_sentence_helpcodes(typed, profile, {}, request.fuzzy_pinyin);
     }
     const std::string &clean = parsed.input;
     clean_end = (std::min)(clean_end, clean.size());
@@ -168,10 +168,11 @@ ShuangpinCompositionBase ResolveShuangpinCompositionBase(const QueryRequest &req
         {
             return false;
         }
-        return shuangpin::is_complete_input(base.raw_input.substr(0, raw_prefix_length), profile);
+        return shuangpin::is_complete_input(base.raw_input.substr(0, raw_prefix_length), profile, request.fuzzy_pinyin);
     };
 
-    if (shuangpin::detect_active_double_helpcode_length(base.raw_input, base.raw_input_with_cases, profile) == 2)
+    if (shuangpin::detect_active_double_helpcode_length(base.raw_input, base.raw_input_with_cases, profile,
+                                                        request.fuzzy_pinyin) == 2)
     {
         base.helpcode_length = 2;
         return base;
@@ -671,7 +672,8 @@ std::string InputSession::build_pinyin_segmentation_with_cases(bool shuangpin_ra
     const auto decorate = [&](const std::string &segmentation) {
         return request().has_syllable_helpcode_layout
                    ? shuangpin::decorate_segmentation(segmentation, request().syllable_helpcode_decorations)
-                   : shuangpin::decorate_mid_sentence_segmentation(segmentation, typed, shuangpin_profile_);
+                   : shuangpin::decorate_mid_sentence_segmentation(segmentation, typed, shuangpin_profile_, {},
+                                                                   request().fuzzy_pinyin);
     };
     if (is_shuangpin() && shuangpin_raw)
     {
@@ -778,9 +780,9 @@ bool InputSession::is_all_complete_pure_pinyin() const
             const size_t base_length = base.effective_raw_input.size() - base.helpcode_length;
             return shuangpin::is_complete_input(
                 base.raw_input.substr(0, shuangpin::raw_length_for_effective_prefix(base.raw_input, base_length)),
-                shuangpin_profile_);
+                shuangpin_profile_, request().fuzzy_pinyin);
         }
-        return shuangpin::is_complete_input(base.raw_input, shuangpin_profile_);
+        return shuangpin::is_complete_input(base.raw_input, shuangpin_profile_, request().fuzzy_pinyin);
     }
     const auto &segmentation =
         request().normalized_segmentation.empty() ? request().segmentation : request().normalized_segmentation;
@@ -799,8 +801,8 @@ bool InputSession::reads_as_pinyin() const
     if (is_shuangpin())
     {
         // 双拼两键一个音节，打到一半时末尾会剩一个声母键。
-        return raw.size() == 1 || shuangpin::is_complete_input(raw, shuangpin_profile_) ||
-               shuangpin::is_complete_input(raw.substr(0, raw.size() - 1), shuangpin_profile_);
+        return raw.size() == 1 || shuangpin::is_complete_input(raw, shuangpin_profile_, request().fuzzy_pinyin) ||
+               shuangpin::is_complete_input(raw.substr(0, raw.size() - 1), shuangpin_profile_, request().fuzzy_pinyin);
     }
     if (current_scheme_type() == SchemeType::Quanpin)
         return !quanpin::cut_one_piece_min_segments(raw, false).empty();
@@ -1333,7 +1335,8 @@ InputSession::CloudQueryState InputSession::get_cloud_query_state() const
             base.effective_raw_input_with_cases.empty() ? '\0' : base.effective_raw_input_with_cases.back();
         const bool ends_with_input_key = (last >= 'a' && last <= 'z') || last == ';';
         state.should_query =
-            ends_with_input_key && shuangpin::is_complete_input(base.effective_raw_input, shuangpin_profile_);
+            ends_with_input_key &&
+            shuangpin::is_complete_input(base.effective_raw_input, shuangpin_profile_, request().fuzzy_pinyin);
 
         if (state.should_query)
         {
@@ -1342,7 +1345,7 @@ InputSession::CloudQueryState InputSession::get_cloud_query_state() const
             // 「虐待动物」于是变成「女蛾黛动物」。committed_pinyin / cache_key 不受
             // 影响，仍是双拼原串。
             const std::string quanpin_segmentation =
-                shuangpin::normalize_input_with_delimiters(state.cache_key, shuangpin_profile_);
+                shuangpin::normalize_input_with_delimiters(state.cache_key, shuangpin_profile_, request().fuzzy_pinyin);
             state.query_text = quanpin::to_google_spelling(quanpin_segmentation);
         }
         return state;

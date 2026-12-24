@@ -170,8 +170,8 @@ vector<ShuangpinDictionary::WordItem> ShuangpinDictionary::generateSeries( //
         { /* 可能数据库查询的结果是空，这时就需要联想，这个只适合在此处联想 */
             if (candidate_list.size() == 0 && sentence_association_.google)
             {
-                string quanpin_str =
-                    ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(pinyin_segmentation, profile_);
+                string quanpin_str = ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(
+                    pinyin_segmentation, profile_, fuzzy_pinyin_);
                 // 只有送进解码器的那一份换 ü 写法，quanpin_str 仍是词库那侧的
                 // canonical 拼写，候选要靠它落库。
                 string res = decode_google_sentence(quanpin_str);
@@ -207,7 +207,7 @@ vector<ShuangpinDictionary::WordItem> ShuangpinDictionary::generateSeries( //
         }
 
         const std::string quanpin_segmentation =
-            ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(pinyin_segmentation, profile_);
+            ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(pinyin_segmentation, profile_, fuzzy_pinyin_);
         // 次序与全拼一致：词格（kenlm 三元模型打分）在前，Google 解码器在后。两边都
         // 只出一句，免得近似重复的整句把候选页挤满。两条都插在
         // generated_sentence_insert_position 给的位置上，也就是开头那串整串拼音精确
@@ -379,7 +379,8 @@ void ShuangpinDictionary::filter_with_single_helpcode(           //
         result_list.insert(result_list.end(), last_helpcode_matched_list.begin(), last_helpcode_matched_list.end());
     }
     /* 把原始拼音的候选列表加到辅助码模式的候选列表后面 */
-    const std::string original_segmentation = ShuangpinUtil::pinyin_segmentation(pinyin_sequence, profile_);
+    const std::string original_segmentation =
+        ShuangpinUtil::pinyin_segmentation(pinyin_sequence, profile_, fuzzy_pinyin_);
     auto original_candidate_list = generateSeries(pinyin_sequence, original_segmentation);
     result_list.insert(result_list.end(), original_candidate_list.begin(), original_candidate_list.end());
     /* 把剩下的候选列表加到辅助码模式的候选列表后面 */
@@ -670,7 +671,7 @@ int ShuangpinDictionary::handleVkCode(ImeKeyCode vk, ImeModifierMask modifiers_d
     _pure_pinyin_sequence = _pinyin_sequence;
 
     /* Whether in full help mode */
-    _is_full_help_mode = ShuangpinUtil::IsFullHelpMode(_pinyin_sequence_with_cases, profile_);
+    _is_full_help_mode = ShuangpinUtil::IsFullHelpMode(_pinyin_sequence_with_cases, profile_, fuzzy_pinyin_);
     if (_is_full_help_mode)
     {
         _help_mode_raw_pos = _pinyin_sequence.size() - 2;
@@ -684,7 +685,7 @@ int ShuangpinDictionary::handleVkCode(ImeKeyCode vk, ImeModifierMask modifiers_d
     if (_is_full_help_mode)
     { // 全码辅助，结果只包含根据辅助码筛出来的候选词部分
         _pure_pinyin_sequence = _pinyin_sequence.substr(0, _help_mode_raw_pos);
-        _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pure_pinyin_sequence, profile_);
+        _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pure_pinyin_sequence, profile_, fuzzy_pinyin_);
         _pinyin_helpcodes = ShuangpinUtil::GetFullHelpCodes(_pinyin_sequence_with_cases);
         _cur_candidate_list = generate_with_helpcodes( //
             _pure_pinyin_sequence,                     //
@@ -701,11 +702,12 @@ int ShuangpinDictionary::handleVkCode(ImeKeyCode vk, ImeModifierMask modifiers_d
         if (_pinyin_sequence.size() % 2 == 1 && _pinyin_sequence.size() > 1)
         { /* 1. 奇数长度拼音序列 */
             _pure_pinyin_sequence = _pinyin_sequence.substr(0, _pinyin_sequence.size() - 1);
-            _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pure_pinyin_sequence, profile_);
+            _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pure_pinyin_sequence, profile_, fuzzy_pinyin_);
             if (ShuangpinUtil::is_all_complete_pinyin(_pure_pinyin_sequence, _pinyin_segmentation))
             { /* 双拼部分是完整的拼音，需要触发辅助码 */
                 _pure_pinyin_sequence = _pinyin_sequence.substr(0, _pinyin_sequence.size() - 1);
-                _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pure_pinyin_sequence, profile_);
+                _pinyin_segmentation =
+                    ShuangpinUtil::pinyin_segmentation(_pure_pinyin_sequence, profile_, fuzzy_pinyin_);
                 _pinyin_helpcodes = _pinyin_sequence_with_cases.substr(_pinyin_sequence_with_cases.size() - 1, 1);
                 _cur_candidate_list = generate_with_helpcodes( //
                     _pure_pinyin_sequence,                     //
@@ -716,18 +718,18 @@ int ShuangpinDictionary::handleVkCode(ImeKeyCode vk, ImeModifierMask modifiers_d
             }
             else
             { /* 依然使用纯拼音，不触发辅助码模式 */
-                _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pinyin_sequence, profile_);
+                _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pinyin_sequence, profile_, fuzzy_pinyin_);
                 _cur_candidate_list = generateSeries(_pinyin_sequence, _pinyin_segmentation);
             }
         }
         else
         { /* 偶数长度拼音序列，不需要触发辅助码 */
-            _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pinyin_sequence, profile_);
+            _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pinyin_sequence, profile_, fuzzy_pinyin_);
             _cur_candidate_list = generateSeries(_pinyin_sequence, _pinyin_segmentation);
         }
     }
 
-    _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pinyin_sequence, profile_);
+    _pinyin_segmentation = ShuangpinUtil::pinyin_segmentation(_pinyin_sequence, profile_, fuzzy_pinyin_);
 
     return 0;
 }
@@ -735,14 +737,16 @@ int ShuangpinDictionary::handleVkCode(ImeKeyCode vk, ImeModifierMask modifiers_d
 std::string ShuangpinDictionary::get_quanpin() const
 {
 
-    string quanpin_str = ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(_pinyin_segmentation, profile_);
+    string quanpin_str =
+        ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(_pinyin_segmentation, profile_, fuzzy_pinyin_);
     quanpin_str.erase(std::remove(quanpin_str.begin(), quanpin_str.end(), '\''), quanpin_str.end());
     return quanpin_str;
 }
 
 std::string ShuangpinDictionary::get_quanpin_seg() const
 {
-    string quanpin_str = ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(_pinyin_segmentation, profile_);
+    string quanpin_str =
+        ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(_pinyin_segmentation, profile_, fuzzy_pinyin_);
     return quanpin_str;
 }
 
@@ -753,7 +757,8 @@ vector<ShuangpinDictionary::WordItem> ShuangpinDictionary::generate_for_creating
 
 int ShuangpinDictionary::create_word(string pinyin, string word)
 {
-    return create_word_from_quanpin(shuangpin::normalize_input_with_delimiters(pinyin, profile_), std::move(word));
+    return create_word_from_quanpin(shuangpin::normalize_input_with_delimiters(pinyin, profile_, fuzzy_pinyin_),
+                                    std::move(word));
 }
 
 int ShuangpinDictionary::create_word_from_quanpin(string pinyin, string word)
@@ -923,7 +928,7 @@ vector<ShuangpinDictionary::WordItem> ShuangpinDictionary::query_from_quanpin_da
     }
 
     const std::string quanpin_segmentation =
-        ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(pinyin_segmentation, profile_);
+        ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(pinyin_segmentation, profile_, fuzzy_pinyin_);
     const auto segments = quanpin::split_segments(quanpin_segmentation);
     if (segments.empty())
     {
@@ -1058,7 +1063,7 @@ std::string ShuangpinDictionary::normalize_shuangpin_to_quanpin_segmentation(con
         return {};
     }
 
-    return shuangpin::normalize_input_with_delimiters(pinyin, profile_);
+    return shuangpin::normalize_input_with_delimiters(pinyin, profile_, fuzzy_pinyin_);
 }
 
 std::string ShuangpinDictionary::normalize_shuangpin_to_quanpin_input(const std::string &pinyin) const
@@ -1658,7 +1663,7 @@ bool ShuangpinDictionary::is_all_complete_pure_pinyin()
 {
     bool res = ShuangpinUtil::is_all_complete_pinyin( //
         _pure_pinyin_sequence,                        //
-        ShuangpinUtil::pinyin_segmentation(_pure_pinyin_sequence, profile_));
+        ShuangpinUtil::pinyin_segmentation(_pure_pinyin_sequence, profile_, fuzzy_pinyin_));
     return res;
 }
 
@@ -1784,7 +1789,7 @@ void ShuangpinDictionary::merge_latin_sentence(std::vector<WordItem> &candidates
     const ShuangpinLatinWords &codes = *codes_holder;
     if (codes.empty() || pinyin_sequence.find('\'') != std::string::npos)
         return;
-    const auto boundaries = shuangpin::segment_raw_boundaries(pinyin_sequence, profile_);
+    const auto boundaries = shuangpin::segment_raw_boundaries(pinyin_sequence, profile_, fuzzy_pinyin_);
     if (boundaries.size() != greedy_syllables.size() + 1)
         return;
 
@@ -1809,7 +1814,7 @@ void ShuangpinDictionary::merge_latin_sentence(std::vector<WordItem> &candidates
                 {
                     const auto rest_syllables =
                         quanpin::split_segments(ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(
-                            shuangpin::segment_input(rest, profile_), profile_));
+                            shuangpin::segment_input(rest, profile_, fuzzy_pinyin_), profile_, fuzzy_pinyin_));
                     alternative.insert(alternative.end(), rest_syllables.begin(), rest_syllables.end());
                 }
                 if (alternative.size() >= 2 && alternatives.size() < kAlternativeLimit &&

@@ -8,6 +8,7 @@
 #include <boost/algorithm/string/case_conv.hpp>
 #include "shuangpin_utils.h"
 #include "../core/data_path.h"
+#include "../quanpin/fuzzy_pinyin.h"
 #include "../quanpin/quanpin_utils.h"
 
 using namespace std;
@@ -64,7 +65,8 @@ const std::unordered_set<std::string> &shuangpin_pinyin_set()
  * @param sp_str Shuangpin string
  * @return string Quanpin string
  */
-string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProfile &profile)
+string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProfile &profile,
+                                              const metasequoia::FuzzyPinyinOptions &fuzzy)
 {
     const std::string zero_initial = find_source_by_code(profile.zero_initials, sp_str);
     if (!zero_initial.empty())
@@ -95,6 +97,7 @@ string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProf
     // profile.finals 是 unordered_map，遍历顺序不确定；排序后同一键上有多个合法读法时
     // 结果才与标准库实现无关。
     std::sort(ym_list.begin(), ym_list.end());
+    std::string fuzzy_fallback;
     for (const auto &ym : ym_list)
     {
         std::string normalized_ym = ym;
@@ -102,9 +105,19 @@ string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProf
         {
             normalized_ym = "u";
         }
-        if (shuangpin_pinyin_set().count(sm + normalized_ym) > 0)
+        const std::string candidate = sm + normalized_ym;
+        if (shuangpin_pinyin_set().count(candidate) > 0)
         {
-            return sm + normalized_ym;
+            return candidate;
+        }
+        // 模糊音开着时，双拼键位可能拼出 suang、zua、sei 这类本身不是合法音节、
+        // 翻成合法读音后才是目标音节的拼写（sl 在小鹤里是 s + uang）。只作为后备：
+        // 同一键上能解出精确合法音节时仍以精确音节为准；历史上从双拼音节表排除的
+        // 合法音节（chua、lo、lue 等）不借此回归。
+        if (fuzzy.rules && fuzzy_fallback.empty() && !quanpin::intact_pinyin_set().count(candidate) &&
+            quanpin::fuzzy_spelling_accepted(candidate, fuzzy))
+        {
+            fuzzy_fallback = candidate;
         }
         // üe 的 ue 拼法：jqxy 后写 ue，l/n 后的字典拼法是 ve。方案把 ue 放在哪个键上，
         // l/n 加这个键就读 lve/nve——自定义方案的构建同样把 ue 与 ve 视为同一个韵母。
@@ -115,12 +128,17 @@ string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProf
             res = sm + "ve";
         }
     }
-    return res;
+    return res.empty() ? fuzzy_fallback : res;
 }
 
-bool ShuangpinUtil::is_accepted_syllable_code(const std::string &sp_str, const ShuangpinProfile &profile)
+bool ShuangpinUtil::is_accepted_syllable_code(const std::string &sp_str, const ShuangpinProfile &profile,
+                                              const metasequoia::FuzzyPinyinOptions &fuzzy)
 {
-    return shuangpin_pinyin_set().count(cvt_single_sp_to_pinyin(sp_str, profile)) > 0;
+    const std::string decoded = cvt_single_sp_to_pinyin(sp_str, profile, fuzzy);
+    if (decoded.empty())
+        return false;
+    return shuangpin_pinyin_set().count(decoded) > 0 ||
+           (fuzzy.rules && quanpin::fuzzy_spelling_accepted(decoded, fuzzy));
 }
 
 const std::unordered_set<std::string> &ShuangpinUtil::decodable_syllables()
@@ -134,7 +152,8 @@ const std::unordered_set<std::string> &ShuangpinUtil::decodable_syllables()
  * @param sp_str Shuangpin string
  * @return string Segmented string with '
  */
-string ShuangpinUtil::pinyin_segmentation(string sp_str, const ShuangpinProfile &profile)
+string ShuangpinUtil::pinyin_segmentation(string sp_str, const ShuangpinProfile &profile,
+                                          const metasequoia::FuzzyPinyinOptions &fuzzy)
 {
     if (sp_str.size() == 1)
     {
@@ -148,7 +167,7 @@ string ShuangpinUtil::pinyin_segmentation(string sp_str, const ShuangpinProfile 
         {
             // Try to cut two chars to test
             string cur_sp = sp_str.substr(range_start, 2);
-            if (is_accepted_syllable_code(boost::algorithm::to_lower_copy(cur_sp), profile))
+            if (is_accepted_syllable_code(boost::algorithm::to_lower_copy(cur_sp), profile, fuzzy))
             {
                 res = res + "'" + cur_sp;
                 range_start += 2;
@@ -258,7 +277,8 @@ bool ShuangpinUtil::is_all_complete_pinyin(string pure_pinyin, string seg_pinyin
  * @param seg_shangpin Segmented shuangpin
  * @return string Segmented quanpin
  */
-string ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(string seg_shangpin, const ShuangpinProfile &profile)
+string ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(string seg_shangpin, const ShuangpinProfile &profile,
+                                                                   const metasequoia::FuzzyPinyinOptions &fuzzy)
 {
     vector<string> splitted_shuangpin;
     boost::split(splitted_shuangpin, seg_shangpin, boost::is_any_of("'"));
@@ -272,7 +292,7 @@ string ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(string seg_sh
         }
         else if (each.size() == 2)
         {
-            res += cvt_single_sp_to_pinyin(each, profile) + "'";
+            res += cvt_single_sp_to_pinyin(each, profile, fuzzy) + "'";
         }
     }
     return res.substr(0, res.size() - 1);
@@ -285,7 +305,8 @@ string ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(string seg_sh
  * @return true 长度为偶数，且末尾两个辅助码中至少一个是大写字母，且前面都是完整的双拼
  * @return false
  */
-bool ShuangpinUtil::IsFullHelpMode(std::string pinyin, const ShuangpinProfile &profile)
+bool ShuangpinUtil::IsFullHelpMode(std::string pinyin, const ShuangpinProfile &profile,
+                                   const metasequoia::FuzzyPinyinOptions &fuzzy)
 {
     auto len = pinyin.size();
     if (len == 0 || len == 2)
@@ -293,7 +314,7 @@ bool ShuangpinUtil::IsFullHelpMode(std::string pinyin, const ShuangpinProfile &p
     if (len % 2 != 0)
         return false;
     auto pure_pinyin = pinyin.substr(0, len - 2);
-    if (is_all_complete_pinyin(pure_pinyin, pinyin_segmentation(pure_pinyin, profile)))
+    if (is_all_complete_pinyin(pure_pinyin, pinyin_segmentation(pure_pinyin, profile, fuzzy)))
     {
         const bool first_helpcode_is_upper = pinyin[len - 2] >= 'A' && pinyin[len - 2] <= 'Z';
         const bool second_helpcode_is_upper = pinyin[len - 1] >= 'A' && pinyin[len - 1] <= 'Z';
