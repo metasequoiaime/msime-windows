@@ -1246,6 +1246,11 @@ InputSession::SelectionTransition InputSession::advance_composition_after_select
         quanpin::literal_mixed_pinyin_match(raw_input_without_helpcodes, candidates().front().pinyin,
                                             candidates().front().canonical_pinyin) &&
         raw_input_without_helpcodes.compare(0, consumed_letters, selected_pure_pinyin) == 0;
+    const bool typed_fuzzy_reading =
+        raw_input_without_helpcodes.compare(0, consumed_letters, selected_pure_pinyin) == 0 &&
+        std::any_of(candidates().begin(), candidates().end(), [&](const WordItem &item) {
+            return item.fuzzy && item.pinyin == selected_pinyin && item.canonical_pinyin == selected_canonical_pinyin;
+        });
     if (autocorrect_types != 0 && !literal_mixed_prefix && raw_input_without_helpcodes.find('\'') == std::string::npos)
     {
         if (const auto aligned = quanpin::corrected_reading_raw_length(
@@ -1253,8 +1258,10 @@ InputSession::SelectionTransition InputSession::advance_composition_after_select
         {
             consumed_letters = *aligned;
         }
-        else if (const auto fault_aligned = quanpin::fault_reading_raw_length(raw_input_without_helpcodes,
-                                                                              quanpin::split_segments(selected_pinyin)))
+        else if (const auto fault_aligned =
+                     typed_fuzzy_reading ? std::nullopt
+                                         : quanpin::fault_reading_raw_length(raw_input_without_helpcodes,
+                                                                             quanpin::split_segments(selected_pinyin)))
         {
             // 长句容错仲裁的读音（句中简拼展开、槽内漏字变体）不在 k-best 切分里，
             // corrected_reading_raw_length 对不上；按槽位模型对回原始字母。
