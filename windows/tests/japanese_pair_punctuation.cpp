@@ -67,5 +67,30 @@ int main()
         return code;
     if (const int code = expect(!KeepsPairStackInCandidateSession(0x1B, true), 17)) // VK_ESCAPE
         return code;
+
+    // 列表打开时直接输入字母或标点：左括号补右半边，右括号只在光标右边确实是已补的那一个时跳过。
+    if (const int code = expect(DecideBracketTextAction(L'「', 0, 0) == BracketTextAction::OpenPair, 18))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'『', L'」', L'」') == BracketTextAction::OpenPair, 19))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'」', L'」', L'」') == BracketTextAction::StepOver, 20))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'」', L'」', 0) == BracketTextAction::Write, 21))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'」', L'』', L'」') == BracketTextAction::Write, 22))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'」', 0, L'」') == BracketTextAction::Write, 23))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'。', L'」', L'」') == BracketTextAction::Write, 24))
+        return code;
+    if (const int code = expect(DecideBracketTextAction(L'[', 0, 0) == BracketTextAction::Write, 25))
+        return code;
+
+    if (const int code = expect(CanStepOver(L'」', L'」', false) && CanStepOver(L'」', L'」', true), 26))
+        return code;
+    if (const int code = expect(CanStepOver(L'」', 0, false) && !CanStepOver(L'」', 0, true), 27))
+        return code;
+    if (const int code = expect(!CanStepOver(L'」', L'あ', false), 28))
+        return code;
     return 0;
 }

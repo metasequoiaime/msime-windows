@@ -85,4 +85,35 @@ inline constexpr bool KeepsPairStackInCandidateSession(std::uint32_t key, bool c
         return false;
     }
 }
+
+enum class BracketTextAction
+{
+    Write,
+    OpenPair,
+    StepOver,
+};
+
+// What one character of a bracket commit does to the document when more text
+// follows it in the same commit. `trackedClosing` is the closing half on top of
+// the pair stack (0 if none) and `following` the character read back from the
+// right of the caret (0 if unreadable). Stepping over needs both to agree: the
+// caret is moved inside the edit session, so a host that exposes no text cannot
+// confirm the move and gets the plain character instead.
+inline constexpr BracketTextAction DecideBracketTextAction(wchar_t ch, wchar_t trackedClosing, wchar_t following)
+{
+    if (ClosingFor(ch) != 0)
+        return BracketTextAction::OpenPair;
+    if (IsClosing(ch) && trackedClosing == ch && following == ch)
+        return BracketTextAction::StepOver;
+    return BracketTextAction::Write;
+}
+
+// An unreadable document normally leaves the pair stack as the only evidence,
+// and it is trusted. A pair completed inside an edit session is the exception:
+// the host may have dropped the closing half, and trusting the stack would then
+// swallow the closing key.
+inline constexpr bool CanStepOver(wchar_t closing, wchar_t following, bool requiresReadback)
+{
+    return following == closing || (following == 0 && !requiresReadback);
+}
 } // namespace FanyPairedPunctuation
