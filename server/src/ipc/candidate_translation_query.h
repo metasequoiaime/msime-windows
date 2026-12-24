@@ -106,7 +106,7 @@ inline void AddOnlineMiss(std::vector<EnglishIme::TranslationQuery> &misses,
                                   ? CloudTranslation::IsCloudTranslatableEnglish(result.key)
                                   : CloudTranslation::IsCloudTranslatableChinese(result.key);
     if (translatable)
-        misses.push_back({result.key, result.direction, true});
+        misses.push_back({result.key, result.direction, result.online_allowed});
 }
 
 inline bool MayShowGloss(const EnglishIme::TranslationQuery &query, bool from_dictionary)

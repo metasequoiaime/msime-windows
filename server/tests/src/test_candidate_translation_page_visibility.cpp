@@ -1,3 +1,4 @@
+#include "cloud/cloud_translation.h"
 #include "ipc/candidate_translation_query.h"
 #include "ipc/translation_page_visibility.h"
 #include "tests/includes/test_framework.h"
@@ -29,17 +30,20 @@ TEST_CASE(candidate_translation_query_uses_canonical_keys)
     REQUIRE(FanyImeIpc::CandidateTranslationQuery(TraditionalRow("马上", "馬上"), query));
     REQUIRE_EQ(query.key, std::string("马上"));
     REQUIRE(query.direction == EnglishIme::TranslationDirection::ChineseToEnglish);
+    REQUIRE(query.online_allowed);
 
     // english.db rows key on the dictionary's own key in item.pinyin, not the displayed spelling.
     REQUIRE(FanyImeIpc::CandidateTranslationQuery(
         WordItem("according to", "According To", 0, CandidateSource::EnglishDictionary), query));
     REQUIRE_EQ(query.key, std::string("according to"));
     REQUIRE(query.direction == EnglishIme::TranslationDirection::EnglishToChinese);
+    REQUIRE(query.online_allowed);
 
     // English mixed into Chinese input keys on its lowercased text.
     REQUIRE(FanyImeIpc::CandidateTranslationQuery(WordItem("", "iPhone", 0, CandidateSource::Generated), query));
     REQUIRE_EQ(query.key, std::string("iphone"));
     REQUIRE(query.direction == EnglishIme::TranslationDirection::EnglishToChinese);
+    REQUIRE(query.online_allowed);
 
     // Rows that never carry a gloss.
     REQUIRE(!FanyImeIpc::CandidateTranslationQuery(WordItem("", "😀", 0, CandidateSource::Emoji), query));
@@ -77,6 +81,17 @@ TEST_CASE(quick_phrase_text_is_never_sent_to_an_online_translator)
             REQUIRE_EQ(sent.size(), size_t{1});
         }
     }
+}
+
+TEST_CASE(online_translation_requests_drop_queries_that_must_stay_local)
+{
+    using Direction = EnglishIme::TranslationDirection;
+    std::vector<EnglishIme::TranslationQuery> queries{{"张三的家庭住址", Direction::ChineseToEnglish, false},
+                                                      {"马上", Direction::ChineseToEnglish, true},
+                                                      {"my home address", Direction::EnglishToChinese}};
+    CloudTranslation::DropOfflineQueries(queries);
+    REQUIRE_EQ(queries.size(), size_t{1});
+    REQUIRE_EQ(queries.front().key, std::string("马上"));
 }
 
 // Zhuyin rows come from the native Traditional dictionary: item.word is already Traditional, so the key is whatever
