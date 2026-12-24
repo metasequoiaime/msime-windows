@@ -230,9 +230,6 @@ KeyResult InputSession::insert_at_caret(char character)
         case LocalInputMode::Radical:
             accepted = lower || (character == ';' && accepts_local_mode_semicolon_at(text, caret));
             break;
-        case LocalInputMode::QuickPhrase:
-            accepted = lower;
-            break;
         case LocalInputMode::DateTime:
             // 唤醒词不在中间插字；指定的日期时间按与 TSF、Server 同一条形状规则收数字、/ 和 :。
             // 只有进了日期时间模式才会走到这里，模式开着，所以开头的 / 和 : 也收。
