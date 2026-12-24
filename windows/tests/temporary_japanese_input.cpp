@@ -92,6 +92,18 @@ void Classification()
     }
     CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DECIMAL, L'.', 0));
     CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DIVIDE, L'/', 0));
+    CHECK(IsSmartPunctuationAsciiKey(',') && IsSmartPunctuationAsciiKey('.') && IsSmartPunctuationAsciiKey(':'));
+    CHECK(!IsSmartPunctuationAsciiKey(';') && !IsSmartPunctuationAsciiKey(0));
+    CHECK(ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, true, false, L'.'));
+    CHECK(ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, false, false, true, ','));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, false, false, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, false, true, false, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(false, true, false, false, true, true, true, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, false, false, false, true, true, true, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, true, false, true, true, true, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, true, true, true, true, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, true, true, L';'));
+    CHECK(JapaneseMark(',') == L'、' && JapaneseMark('.') == L'。' && JapaneseMark(':') == L'：');
     // Fresh compositions intentionally ignore the previous session's R prefix.
     CHECK(Classify(L"", L'-').Function == FUNCTION_NONE);
     CHECK(Classify(L"", L'-', true).Function == FUNCTION_INPUT);

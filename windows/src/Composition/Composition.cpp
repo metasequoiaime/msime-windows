@@ -16,6 +16,15 @@
 
 namespace
 {
+WCHAR SmartPunctuationAsciiForCurrentLanguage(WCHAR chinese)
+{
+    // Japanese 、 comes from the comma key; converting it like the Chinese
+    // enumeration comma (\ or /) would make the same-key revert surprising.
+    if (Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && chinese == L'、')
+        return L',';
+    return CCompositionProcessorEngine::GetSmartPunctuationAscii(chinese);
+}
+
 // Keep SEH helpers free of C++ objects with destructors (C2712).
 HRESULT SafeRangeSetText(_In_ ITfRange *range, TfEditCookie ec, DWORD flags, _In_reads_opt_(len) const WCHAR *text,
                          LONG len)
@@ -1083,7 +1092,7 @@ void CMetasequoiaIME::_NoteCommittedChinesePunctuation(const std::wstring &commi
     _smartPunctuationAction = {};
     _smartPunctuationAction.kind = SmartPunctuationAction::Kind::ChineseCommitted;
     _smartPunctuationAction.chineseLeft = tail;
-    _smartPunctuationAction.triggerKey = CCompositionProcessorEngine::GetSmartPunctuationAscii(tail);
+    _smartPunctuationAction.triggerKey = SmartPunctuationAsciiForCurrentLanguage(tail);
     _smartPunctuationAction.beforeChar = beforeChar;
     _smartPunctuationAction.tick = GetTickCount64();
     _smartPunctuationAction.focusToken = _CaptureFocusSessionToken();
@@ -1206,8 +1215,8 @@ std::wstring CMetasequoiaIME::_ResolveSmartPunctuation(WCHAR wch, WCHAR precedin
                                  Global::SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed));
     if (committedAscii)
     {
-        const WCHAR *chinese = _pCompositionProcessorEngine->GetPunctuation(wch);
-        const WCHAR chineseChar = (chinese != nullptr && chinese[0] != L'\0' && chinese[1] == L'\0') ? chinese[0] : 0;
+        const std::wstring fallback = _pCompositionProcessorEngine->ResolvePunctuation(wch, 0);
+        const WCHAR chineseChar = fallback.size() == 1 ? fallback.front() : 0;
         if (chineseChar != 0)
         {
             _WriteDirectSmartPunctuationState(wch, chineseChar, wch, precedingChar);
@@ -1269,7 +1278,7 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ IT
         {
             return insertPlainSpace();
         }
-        const WCHAR asciiOpen = CCompositionProcessorEngine::GetSmartPunctuationAscii(left);
+        const WCHAR asciiOpen = SmartPunctuationAsciiForCurrentLanguage(left);
         if (asciiOpen == 0)
         {
             return insertPlainSpace();
@@ -1305,15 +1314,17 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ IT
     // again inside the window. Replace it back with the Chinese form.
     const auto insertChinesePunctuation = [&]() -> HRESULT {
         std::wstring chinese;
-        const WCHAR *punctuation =
-            _pCompositionProcessorEngine != nullptr ? _pCompositionProcessorEngine->GetPunctuation(wch) : nullptr;
-        if (punctuation != nullptr && punctuation[0] != L'\0')
-        {
-            chinese.assign(punctuation);
-        }
-        else if (state.chineseLeft != 0)
+        if (state.chineseLeft != 0)
         {
             chinese.assign(1, state.chineseLeft);
+        }
+        else if (_pCompositionProcessorEngine != nullptr)
+        {
+            const WCHAR *punctuation = _pCompositionProcessorEngine->GetPunctuation(wch);
+            if (punctuation != nullptr && punctuation[0] != L'\0')
+            {
+                chinese.assign(punctuation);
+            }
         }
         if (chinese.empty())
         {
