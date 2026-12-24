@@ -41,6 +41,8 @@ int main()
     std::memcpy(&legacy, bytes.data(), bytes.size());
     CHECK(legacy.client_id == 7);
     CHECK(FanyImePipeEventType::InputStateAction == 17);
+    CHECK(FanyImePipeEventType::VoiceInsertReceipt == 19);
+    CHECK(FanyImePipeEventType::FullwidthPreferenceChanged == 20);
     CHECK(FanyImeProtocol::InputStateShortcuts == (1u << 7));
     CHECK(FanyImeProtocol::TemporaryJapaneseLongVowel == (1u << 8));
     const auto receiptCaps = FanyImeProtocol::Capabilities | FanyImeProtocol::VoiceInsertReceipt;
@@ -80,7 +82,8 @@ int main()
     CHECK(FanyImeWorkerReplyType::ChineseAsciiSpacingChanged == 50);
     CHECK(FanyImeWorkerReplyType::CandidateSelectKeysChanged == 51);
     CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::LanguageSwitchTargetChanged);
+    CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 53);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -347,7 +350,8 @@ int main()
     // 二三候选键的同步是 51。
     CHECK(FanyImeWorkerReplyType::CandidateSelectKeysChanged == 51);
     CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::LanguageSwitchTargetChanged);
+    CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 53);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged);
     {
         // 二三候选键：设置值 → 生效的键 → 载荷，两侧对同一颗键算出同一个序号。
         namespace Keys = FanyImeCandidateSelectKeys;

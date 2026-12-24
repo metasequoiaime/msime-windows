@@ -380,6 +380,13 @@ smart_punctuation_direct_letter = false
 smart_punctuation_repeat_to_chinese = false
 # 成对标点补全：输入左侧符号时自动补全右侧符号，并将光标置于中间
 paired_punctuation = true
+# 按语言记忆全半角：开启后切到中文/日文时使用各自记忆值（默认都是半角），英文保持半角；
+# 在输入中按 Ctrl+Shift+Space 会修改当前语言的记忆
+fullwidth_follows_language = false
+# 中文输入使用全角（全半角跟随语言开启时）
+fullwidth_chinese = false
+# 日文输入使用全角（全半角跟随语言开启时）
+fullwidth_japanese = false
 # 顿号自定义：中文标点下 \ 和 / 是否输出顿号「、」，至少保留一个；没开的键按原样输出
 enumeration_comma_backslash = true
 enumeration_comma_slash = true

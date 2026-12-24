@@ -67,6 +67,11 @@ const DWORD WM_InsertVoiceText = WM_USER + 34;
 const DWORD WM_RejectVoiceInsert = WM_USER + 35;
 // The Server's English-candidates mode changed (wParam 1 = on): re-sync the followed punctuation.
 const DWORD WM_SyncEnglishCandidatesPunctuation = WM_USER + 36;
+// 全半角跟随语言开关变化：按当前 IME 开关同步全角/半角 compartment。
+const DWORD WM_SyncCharacterWidthFollowsLanguage = WM_USER + 37;
+// A genuine user width toggle was observed; notify the Server so it can update
+// the remembered per-language preference (wParam: fullwidth, lParam: Japanese).
+const DWORD WM_NotifyFullwidthPreference = WM_USER + 38;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip

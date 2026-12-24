@@ -2362,6 +2362,20 @@ int SendIMEStatusEventToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthIsOp
     return SendIMEStatusSnapshotToUIProcessViaNamedPipe(kbdIsOpen, fullwidthIsOpen, puncIsOpen);
 }
 
+int SendFullwidthPreferenceEventToUIProcessViaNamedPipe(bool fullwidth, bool japanese)
+{
+    if (!Global::g_connected)
+    {
+        return -1;
+    }
+    namedpipeData = {};
+    namedpipeData.event_type = FanyImePipeEventType::FullwidthPreferenceChanged;
+    namedpipeData.keycode = fullwidth ? 1u : 0u;
+    namedpipeData.wch = japanese ? 1 : 0;
+    const bool sent = SendToNamedpipe();
+    return sent ? 0 : -1;
+}
+
 int SendIMEStatusSnapshotToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthIsOpen, bool puncIsOpen,
                                                  bool assertsFocusOwnership)
 {
