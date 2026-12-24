@@ -99,6 +99,16 @@ bool record_delete(const std::string &user_db_path, DictionaryKind kind, const s
                    const std::string &value);
 bool is_user_inserted(const std::string &user_db_path, DictionaryKind kind, const std::string &key,
                       const std::string &value);
+// 与上面同名的 record_* / is_user_inserted 写读同样的行，但用调用方的连接：schema 是用户日志在这条连接上的名字
+// （直接打开日志时是 main，ATTACH 时是所起的别名），写进调用方当前的事务，schema 与日志表须已经存在。
+bool write_user_insert(sqlite3 *db, const std::string &schema, DictionaryKind kind, const std::string &key,
+                       const std::string &value, std::int64_t weight, const std::string &display = {});
+bool write_weight_edit(sqlite3 *db, const std::string &schema, DictionaryKind kind, const std::string &key,
+                       const std::string &value, std::int64_t weight, const std::string &display = {});
+bool write_delete(sqlite3 *db, const std::string &schema, DictionaryKind kind, const std::string &key,
+                  const std::string &value);
+std::optional<bool> read_user_inserted(sqlite3 *db, const std::string &schema, DictionaryKind kind,
+                                       const std::string &key, const std::string &value);
 // 该键下是否有用户留下的权重（调频或造词的 upsert，不看具体词）。删除记录不算：
 // 它表达的是「不要这个词」，不是对这组读音的偏好。
 bool has_user_upsert_for_key(const std::string &user_db_path, DictionaryKind kind, const std::string &key);
