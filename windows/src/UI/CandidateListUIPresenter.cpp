@@ -237,8 +237,8 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalizeForVKReturn(TfEditCookie ec, _I
         // The inline preedit displays kana while the keystroke buffer keeps the
         // romaji spelling. Commit the displayed reading, including the already
         // selected prefix, rather than the raw English-looking buffer.
-        commitSource =
-            japanese::FormatKanaCommit(wstring_to_string(rawBuffer), !fullJapanese, GlobalIme::word_for_creating_word);
+        commitSource = japanese::FormatKanaCommit(FanyUtils::wstring_to_string(rawBuffer), !fullJapanese,
+                                                  GlobalIme::word_for_creating_word);
     }
     const std::wstring commitText = _ApplyCharacterWidthForCommit(commitSource);
     GlobalIme::word_for_creating_word.clear();
