@@ -343,6 +343,11 @@ const std::string &GetConfiguredJapaneseSchema();
 bool SetConfiguredJapaneseSchema(const std::string &schema);
 bool GetConfiguredJapaneseEditByKana();
 bool SetConfiguredJapaneseEditByKana(bool enabled);
+// 日语组字时逗号 / 句点翻页（input.japanese_comma_period_paging，默认关）。Active 还要求通用的
+// general.paging_comma_period 开启；设置页读写的是开关本身。
+bool GetConfiguredJapaneseCommaPeriodPaging();
+bool SetConfiguredJapaneseCommaPeriodPaging(bool enabled);
+bool JapaneseCommaPeriodPagingActive();
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window);
 bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value);
 const std::string &GetConfiguredCharacterSet();
