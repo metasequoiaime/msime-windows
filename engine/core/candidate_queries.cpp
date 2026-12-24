@@ -32,13 +32,6 @@ local_modes::LocalQueryResult CandidateQueries::local(LocalInputMode mode, const
             local_modes::date_time_query_input(preedit.substr(1), scheme, shuangpin_profile_), &now);
         return result;
     }
-    case LocalInputMode::QuickPhrase: {
-        local_modes::QuickPhraseQueryResult query =
-            local_modes::query_quick_phrases(preedit.substr(1), paths_.dictionary(assets::main_dictionary));
-        result.candidates = std::move(query.candidates);
-        result.diagnostic = std::move(query.diagnostic);
-        return result;
-    }
     case LocalInputMode::Emoji: {
         local_modes::LocalQueryResult query = local_modes::query_emoji(
             preedit.substr(1), scheme, paths_.resource(assets::other_dictionary), 10, shuangpin_profile_);
