@@ -112,9 +112,9 @@ bool g_route_japanese_candidate_key = false;
 
 bool JapaneseKeyTurnsPage(UINT keycode)
 {
-    return FanyImeTemporaryJapanese::CandidateKeyTurnsPage(g_route_japanese_candidate_key,
-                                                           GetConfiguredPagingMinusEqualEnabled(), keycode, Global::Wch,
-                                                           Global::candidate_ui.page_index);
+    return FanyImeTemporaryJapanese::CandidateKeyTurnsPage(
+        g_route_japanese_candidate_key, GetConfiguredPagingMinusEqualEnabled(), keycode, Global::Wch,
+        Global::candidate_ui.page_index, GetConfiguredPagingBracketsEnabled());
 }
 
 // 日语模式下第一页的 '-' 不翻页，而是长音符（ー）的输入键。空编码时也要起头组合，
