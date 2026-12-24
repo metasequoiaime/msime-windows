@@ -2760,6 +2760,40 @@ TEST_CASE(discard_spelling_on_blur_defaults_off_and_persists)
     fs::remove_all(unique_root, ec);
 }
 
+TEST_CASE(japanese_comma_period_paging_defaults_off_and_needs_the_common_switch)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-japanese-comma-paging-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        // The shipped template turns on the common comma/period paging keys. Japanese must still
+        // commit with a mark until the user opts in.
+        InitImeConfig();
+        REQUIRE(SetConfiguredPagingCommaPeriodEnabled(true));
+        REQUIRE(!GetConfiguredJapaneseCommaPeriodPaging());
+        REQUIRE(!JapaneseCommaPeriodPagingActive());
+
+        REQUIRE(SetConfiguredJapaneseCommaPeriodPaging(true));
+        REQUIRE(JapaneseCommaPeriodPagingActive());
+        InitImeConfig();
+        REQUIRE(GetConfiguredJapaneseCommaPeriodPaging());
+
+        REQUIRE(SetConfiguredPagingCommaPeriodEnabled(false));
+        REQUIRE(!JapaneseCommaPeriodPagingActive());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 TEST_CASE(fullwidth_follows_language_defaults_off_and_persists)
 {
     namespace fs = std::filesystem;

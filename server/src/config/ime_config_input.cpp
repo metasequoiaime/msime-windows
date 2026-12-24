@@ -1446,6 +1446,24 @@ bool SetConfiguredJapaneseEditByKana(bool enabled)
     return true;
 }
 
+bool GetConfiguredJapaneseCommaPeriodPaging()
+{
+    return g_japanese_comma_period_paging.load();
+}
+
+bool SetConfiguredJapaneseCommaPeriodPaging(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "japanese_comma_period_paging", enabled ? "true" : "false"))
+        return false;
+    g_japanese_comma_period_paging.store(enabled);
+    return true;
+}
+
+bool JapaneseCommaPeriodPagingActive()
+{
+    return GetConfiguredJapaneseCommaPeriodPaging() && GetConfiguredPagingCommaPeriodEnabled();
+}
+
 bool GetConfiguredJapaneseBracketCandidates()
 {
     return g_japanese_bracket_candidates.load();

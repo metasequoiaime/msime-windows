@@ -1719,8 +1719,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         if (punctuation && ascii_punctuation && Global::Wch >= 0x21 && Global::Wch <= 0x7e)
             punctuation = Global::Wch;
         if (g_route_japanese_candidate_key && punctuation && !JapaneseKeyTurnsPage(Global::Keycode) &&
-            !FanyImeIpc::JapaneseCommaPeriodTurnsPage(g_route_japanese_candidate_key,
-                                                      GetConfiguredPagingCommaPeriodEnabled(), Global::Keycode))
+            !FanyImeIpc::JapaneseCommaPeriodTurnsPage(g_route_japanese_candidate_key, JapaneseCommaPeriodPagingActive(),
+                                                      Global::Keycode))
         {
             auto &ui = Global::candidate_ui;
             // Like Chinese punctuation, commit the highlighted candidate, not the first one.
@@ -1750,6 +1750,9 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         }
     }
 
+    // Set when this letter pushed the highlighted bracket out: the rest of the function then handles the letter
+    // as the first key of a new composition, and the candidate window has to be asked for again at the end.
+    bool letter_committed_bracket = false;
     if (IsJapaneseBracketCompositionActive(previous_raw))
     {
         const bool letter_key = Global::Keycode >= 'A' && Global::Keycode <= 'Z';
@@ -1758,66 +1761,36 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                                           IsPagingKey(Global::Keycode) || IsCandidateNavigationKey(Global::Keycode);
         if (!continuesBracketList)
         {
+            std::wstring bracket;
             if (letter_key)
             {
-                // A letter typed instead of selecting a bracket commits the
-                // highlighted bracket first, then keeps the letter as the next
-                // composition. CommitCandidateAndContinue trims the old
-                // one-character bracket from TSF's buffer locally, so the new
-                // preedit and the Server's new composition stay identical.
                 ScopedKeyStage commit_bracket{client_id, activation_epoch, request_id, L"handle-selection"};
                 EnsureCandidatePageForComposition(client_id, activation_epoch);
                 ProcessSelectionKey(VK_SPACE, client_id, activation_epoch, /*forced_index_in_page=*/-1,
                                     /*count_first_word=*/false, /*resolve_live_page=*/true);
                 commit_bracket.Stop();
-                const std::wstring committed_text = Global::candidate_ui.selected_text;
-                if (Global::MsgTypeToTsf == Global::DataFromServerMsgType::Normal && !committed_text.empty())
-                {
-                    const std::string next_raw(1, CompositionLetter(Global::Keycode, Global::Wch));
-                    auto &composition = GlobalIme::composition;
-                    composition.clear_creating_word();
-                    composition.selection_history.clear();
-                    composition.restored_selection_highlight = {};
-                    composition.japanese_romaji = true;
-                    composition.japanese_kana = false;
-                    composition.temporary_japanese = g_r_mode_triggered;
-                    g_inputSession->set_pinyin_sequence(next_raw);
-                    g_inputSession->set_pinyin_sequence_with_cases(next_raw);
-                    g_inputSession->set_caret(std::nullopt);
-                    g_inputSession->recompute_candidates();
-                    composition.raw_input_with_cases = g_inputSession->get_pinyin_sequence_with_cases();
-                    composition.segmented_pinyin = composition.raw_input_with_cases;
-                    composition.caret_position = composition.raw_input_with_cases.size();
-                    SyncShuangpinPreeditForms();
-                    ScopedKeyStage prepare_next_letter{client_id, activation_epoch, request_id, L"handle-candidates"};
-                    PrepareCandidateList(client_id, activation_epoch);
-                    prepare_next_letter.Stop();
-                    RequestShowCandidateWindow();
-                    ScopedKeyStage push_bracket_commit{client_id, activation_epoch, request_id, L"handle-worker-push"};
-                    if (SendToTsfWorkerThreadClientViaNamedpipe(
-                            client_id, activation_epoch,
-                            Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidateAndContinue,
-                            std::to_wstring(1) + L"\t" + committed_text))
-                    {
-                        NoteTopCommitPushed(client_id, activation_epoch);
-                    }
-                    push_bracket_commit.Stop();
-                    if (IsUiLessMode())
-                    {
-                        SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
-                    }
-                    else if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
-                    {
-                        Global::MsgTypeToTsf = Global::DataFromServerMsgType::Preedit;
-                        Global::candidate_ui.selected_text = GetTsfPreedit();
-                        SendCurrentDataToClient(client_id, activation_epoch, request_id);
-                    }
-                    return;
-                }
+                if (Global::MsgTypeToTsf == Global::DataFromServerMsgType::Normal)
+                    bracket = Global::candidate_ui.selected_text;
             }
-            // Other keys still drop the one-key bracket list without committing.
-            // The letter path above has already reset the state when it succeeds.
+            // Every other key drops the one-key list. A letter continues below exactly like one typed with no
+            // composition, so mode prefixes such as the temporary-pinyin R are recognized as usual.
             ClearState();
+            Global::MsgTypeToTsf = Global::DataFromServerMsgType::Normal;
+            Global::candidate_ui.selected_text.clear();
+            if (!bracket.empty())
+            {
+                // The letter's own reply is not read in every preedit style, so the bracket travels on the worker
+                // pipe. TSF trims the one bracket from its buffer and keeps the letters typed after it.
+                ScopedKeyStage push_bracket_commit{client_id, activation_epoch, request_id, L"handle-worker-push"};
+                if (SendToTsfWorkerThreadClientViaNamedpipe(
+                        client_id, activation_epoch,
+                        Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidateAndContinue, L"1\t" + bracket))
+                {
+                    NoteTopCommitPushed(client_id, activation_epoch);
+                    letter_committed_bracket = true;
+                }
+                push_bracket_commit.Stop();
+            }
         }
     }
 
@@ -2689,6 +2662,16 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                 Global::candidate_ui.selected_text = preedit;
                 SendCurrentDataToClient(client_id, activation_epoch, request_id);
             }
+        }
+        if (letter_committed_bracket)
+        {
+            // TSF ends the bracket's composition and hides the window; the new composition needs it back.
+            if (!IsUiLessMode())
+            {
+                ScopedKeyStage prepare_next_letter{client_id, activation_epoch, request_id, L"handle-candidates"};
+                PrepareCandidateList(client_id, activation_epoch);
+            }
+            RequestShowCandidateWindow();
         }
     }
     else if (Global::Keycode == VK_BACK || Global::Keycode == VK_DELETE || composition_restored)
