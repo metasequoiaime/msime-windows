@@ -102,6 +102,7 @@ TEST_CASE(commit_pinyin_shortcut_upgrade_adds_default_and_preserves_choice)
     const auto added = toml::parse(MergeConfigIntoTemplate(installed, legacy, legacy));
     REQUIRE(added["keybindings"]["commit_pinyin_shift_enter"].value_or(false));
     REQUIRE_EQ(added["keybindings"]["language_switch_target"].value_or(std::string()), std::string("follow"));
+    REQUIRE_EQ(added["input"]["japanese_comma_period_paging"].value_or(true), false);
     REQUIRE_EQ(added["input"]["fullwidth_follows_language"].value_or(true), false);
     REQUIRE_EQ(added["input"]["fullwidth_chinese"].value_or(true), false);
     REQUIRE_EQ(added["input"]["fullwidth_japanese"].value_or(true), false);
