@@ -369,7 +369,7 @@ TEST_CASE(DictionaryExportLeavesOutTraditionalVariantChoices)
 class ScopedWubiDataDir
 {
   public:
-    ScopedWubiDataDir() : dir_(L"msime-hans-wubi-import-test")
+    ScopedWubiDataDir() : dir_(L"msime-hans-wubi-import-test-中文目录")
     {
         sqlite3 *db = nullptr;
         REQUIRE_EQ(sqlite3_open(test::Utf8(dir_.path() / L"msime.db").c_str(), &db), SQLITE_OK);
@@ -406,7 +406,7 @@ class ScopedWubiDataDir
 
 TEST_CASE(QuanpinImportAndQueryKeepExplicitSyllableBoundaries)
 {
-    const ScopedTempDir dir(L"msime-quanpin-syllable-boundaries");
+    const ScopedTempDir dir(L"msime-quanpin-syllable-boundaries-中文目录");
     const ScopedDataDir scoped(dir.path());
     sqlite3 *raw = nullptr;
     const int opened = sqlite3_open(test::Utf8(dir.path() / L"msime.db").c_str(), &raw);
@@ -458,6 +458,20 @@ TEST_CASE(QuanpinImportAndQueryKeepExplicitSyllableBoundaries)
             REQUIRE_EQ(row.at("weight").as_int64(), SettingsDictionary::Validation::kMinImportWeight);
         }
     }
+
+    const auto listed =
+        SettingsDictionary::HandleRequest({{"dictionary", "quanpin"}, {"action", "query"}, {"scope", "user"}});
+    REQUIRE(listed.at("ok").as_bool());
+    REQUIRE_EQ(listed.at("rows").as_array().size(), std::size(entries));
+
+    const auto exported = SettingsDictionary::HandleRequest({{"dictionary", "quanpin"}, {"action", "export"}});
+    user_dictionary::close_default_user_database();
+    REQUIRE(exported.at("ok").as_bool());
+    std::string expected;
+    for (const auto &entry : entries)
+        expected += std::string(entry.word) + '\t' + entry.key + '\t' +
+                    std::to_string(SettingsDictionary::Validation::kMinImportWeight) + '\n';
+    REQUIRE_EQ(std::string(exported.at("content").as_string()), expected);
 }
 
 // 词库页的默认视图：只列用户新增或亲手改过权重的条目，最近修改在前，删掉的不再出现。
@@ -793,7 +807,7 @@ TEST_CASE(HansImportIntoWubiWritesDerivedCodesAtTheWubiWeight)
 
     // record_user_insert 必须落到用户词库，「导出五笔用户词库」才收得回这些词条。
     sqlite3 *user_db = nullptr;
-    REQUIRE_EQ(sqlite3_open(test::Utf8(user_dictionary::default_user_db_path()).c_str(), &user_db), SQLITE_OK);
+    REQUIRE_EQ(sqlite3_open(user_dictionary::default_user_db_path().c_str(), &user_db), SQLITE_OK);
     sqlite3_stmt *count = nullptr;
     REQUIRE_EQ(sqlite3_prepare_v2(user_db,
                                   "SELECT COUNT(*) FROM user_dictionary_operations "

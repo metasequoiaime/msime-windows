@@ -484,7 +484,7 @@ json::object ExportUserDictionary(const std::string &dictionary)
                                                             : "水杉IME-快捷短语用户词库.txt";
 
     const std::string path = user_dictionary::default_user_db_path();
-    if (!std::filesystem::exists(path))
+    if (!std::filesystem::exists(string_to_wstring(path)))
         return Result(false, "当前没有可导出的用户新增词条");
     if (!user_dictionary::ensure_user_database(path))
         return Result(false, "升级用户词库格式失败");
@@ -550,7 +550,7 @@ json::object QueryUserEntries(const std::string &dictionary, const json::object 
         return Result(false, "未知词库");
 
     const std::string path = user_dictionary::default_user_db_path();
-    if (!std::filesystem::exists(path))
+    if (!std::filesystem::exists(string_to_wstring(path)))
     {
         json::object empty = Result(true, "没有找到词条");
         empty["hasMore"] = false;
@@ -826,7 +826,7 @@ std::set<std::pair<std::string, std::string>> LoadUserInsertedWubiChars(const Wu
     std::set<std::pair<std::string, std::string>> entries;
     const std::string path = user_dictionary::default_user_db_path();
     std::error_code exists_error;
-    if (!std::filesystem::exists(path, exists_error))
+    if (!std::filesystem::exists(string_to_wstring(path), exists_error))
         return entries;
 
     std::string open_error;
