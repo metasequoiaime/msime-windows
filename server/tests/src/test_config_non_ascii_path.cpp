@@ -7,6 +7,7 @@
 #include "global/globals.h"
 #include "ai/ai_candidate_position.h"
 #include "ipc/candidate_selection_policy.h"
+#include "voice-input/voice_providers.h"
 
 #include <windows.h>
 
@@ -1009,7 +1010,9 @@ TEST_CASE(ai_provider_retired_default_model_follows_new_default)
     WriteText(data_dir / L"config.toml", "[ai_assistant]\nprovider = \"groq\"\n"
                                          "model = \"llama-3.3-70b-versatile\"\n"
                                          "model_groq = \"llama-3.3-70b-versatile\"\n"
-                                         "model_moonshot = \"kimi-k2-0905-preview\"\n");
+                                         "model_moonshot = \"kimi-k2-0905-preview\"\n"
+                                         "[voice_input]\npolish_provider = \"groq\"\n"
+                                         "polish_model = \"llama-3.3-70b-versatile\"\n");
     {
         ScopedConfigLocation location(unique_root);
         const AiAssistantConfig defaults;
@@ -1017,6 +1020,7 @@ TEST_CASE(ai_provider_retired_default_model_follows_new_default)
         REQUIRE_EQ(GetConfiguredAiAssistant().model, defaults.models.at("groq"));
         REQUIRE_EQ(GetConfiguredAiAssistant().models.at("groq"), defaults.models.at("groq"));
         REQUIRE_EQ(GetConfiguredAiAssistant().models.at("moonshot"), std::string("kimi-k3"));
+        REQUIRE_EQ(VoiceInput::ResolvePolishModel(GetConfiguredVoiceInput()), defaults.models.at("groq"));
     }
     fs::remove_all(unique_root, ec);
 }
