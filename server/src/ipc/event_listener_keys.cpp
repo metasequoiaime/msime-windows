@@ -1671,7 +1671,9 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         // ASCII punctuation keeps the typed character, as in Chinese mode.
         if (punctuation && ascii_punctuation && Global::Wch >= 0x21 && Global::Wch <= 0x7e)
             punctuation = Global::Wch;
-        if (g_route_japanese_candidate_key && punctuation && !JapaneseKeyTurnsPage(Global::Keycode))
+        if (g_route_japanese_candidate_key && punctuation && !JapaneseKeyTurnsPage(Global::Keycode) &&
+            !FanyImeIpc::JapaneseCommaPeriodTurnsPage(g_route_japanese_candidate_key,
+                                                      GetConfiguredPagingCommaPeriodEnabled(), Global::Keycode))
         {
             auto &ui = Global::candidate_ui;
             // Like Chinese punctuation, commit the highlighted candidate, not the first one.

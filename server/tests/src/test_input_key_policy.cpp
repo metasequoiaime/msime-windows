@@ -576,6 +576,23 @@ TEST_CASE(wubi_top_word_commit_follows_its_switch_and_guards_its_preconditions)
     REQUIRE(!ShouldCommitCompleteWubiCodeOnNextKey(false, false, true, true, true, true));
 }
 
+TEST_CASE(japanese_comma_period_paging_only_while_composing)
+{
+    using namespace FanyImeIpc;
+    REQUIRE(JapaneseCommaPeriodTurnsPage(true, true, 0xBC));
+    REQUIRE(JapaneseCommaPeriodTurnsPage(true, true, 0xBE));
+    REQUIRE(!JapaneseCommaPeriodTurnsPage(true, false, 0xBC));
+    REQUIRE(!JapaneseCommaPeriodTurnsPage(true, false, 0xBE));
+    // No active composition: the standalone mark branch commits 「、」「。」.
+    REQUIRE(!JapaneseCommaPeriodTurnsPage(false, true, 0xBC));
+    REQUIRE(!JapaneseCommaPeriodTurnsPage(false, true, 0xBE));
+    // Minus/equals keep their long-vowel priority and existing paging logic.
+    REQUIRE(!JapaneseCommaPeriodTurnsPage(true, true, 0xBD));
+    REQUIRE(!JapaneseCommaPeriodTurnsPage(true, true, 0xBB));
+    REQUIRE(!JapaneseCommaPeriodTurnsPage(true, true, 0xDB));
+    REQUIRE(!JapaneseCommaPeriodTurnsPage(true, true, 0xDD));
+}
+
 TEST_CASE(temporary_japanese_key_route_excludes_paging_and_word_conversion)
 {
     using namespace FanyImeIpc;
