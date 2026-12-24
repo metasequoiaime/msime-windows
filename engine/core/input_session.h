@@ -244,7 +244,7 @@ class InputSession
     // Offsets in get_pinyin_sequence_with_cases() where one input unit starts,
     // always including 0 (when non-empty) and raw.size(). A unit is one syllable:
     // the `ma` of ni'hao'ma, one 1-2 key syllable in shuangpin. Schemes and
-    // local modes without the unit model (wubi, japanese, U/K/E/M/J/Y/R and the
+    // local modes without the unit model (wubi, japanese, U/E/M/J/Y/R and the
     // dedicated English scheme) return an empty vector, and hosts then fall back
     // to single-character editing. An active autocorrect/helpcode display is
     // mapped back to the raw spans the engine actually cut, so a deleted unit

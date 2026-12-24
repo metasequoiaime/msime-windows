@@ -55,6 +55,14 @@ template <typename Char> constexpr bool IsMode(bool japanese, Policy policy, con
     const bool prefixed = (policy & Allowed) && !(policy & EnglishCandidates) && length && raw && raw[0] == Char('R');
     return japanese ? !(prefixed && (policy & Reverse)) : prefixed;
 }
+// The TSF inline preedit renders kana when the JIS layout or the kana style is
+// selected. Enter commits that same reading instead of the raw romaji buffer.
+template <typename Char>
+constexpr bool KanaEnterCommit(bool japanese, Policy policy, const Char *raw, std::size_t length)
+{
+    return IsMode(japanese, policy, raw, length) &&
+           ((policy & JisKana) != 0 || InlineStyle(policy) == japanese::PreeditStyle::Kana);
+}
 template <typename Char>
 constexpr bool RouteRomajiUnitEdit(bool japanese, Policy policy, const Char *raw, std::size_t length, std::size_t caret,
                                    std::uint32_t key, std::uint32_t ch, std::uint32_t mods)

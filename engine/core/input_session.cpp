@@ -101,7 +101,7 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
     if (scheme() == SchemeType::Zhuyin)
     {
         // Zhuyin claims Dachen phonetic keys, tone keys, and Taiwan Shift punctuation directly
-        // without activating pinyin local modes (U/T/K/E/M/J/Y/R).
+        // without activating pinyin local modes (U/T/E/M/J/Y/R).
         const bool shift_punct = FanyImeZhuyin::LookupShiftPunctuation(character) != nullptr;
         const bool dachen_key = FanyImeZhuyin::LookupSymbol(character) != nullptr;
         const bool tone_key = FanyImeZhuyin::LookupToneMark(character) != nullptr && has_composition();
@@ -139,14 +139,6 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
     {
         local_input_mode_ = LocalInputMode::DateTime;
         local_preedit_ = "T";
-        local_candidates_.clear();
-        return {true, std::nullopt, std::nullopt};
-    }
-    if (shift_only && character == 'K' && local_mode_options_.quick_phrase && !has_composition() &&
-        (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin))
-    {
-        local_input_mode_ = LocalInputMode::QuickPhrase;
-        local_preedit_ = "K";
         local_candidates_.clear();
         return {true, std::nullopt, std::nullopt};
     }
@@ -648,7 +640,6 @@ void InputSession::set_local_mode_options(LocalModeOptions options)
     }
     if ((local_input_mode_ == LocalInputMode::Radical && !local_mode_options_.radical) ||
         (local_input_mode_ == LocalInputMode::DateTime && !local_mode_options_.date_time) ||
-        (local_input_mode_ == LocalInputMode::QuickPhrase && !local_mode_options_.quick_phrase) ||
         (local_input_mode_ == LocalInputMode::Emoji && !local_mode_options_.emoji) ||
         (local_input_mode_ == LocalInputMode::Kaomoji && !local_mode_options_.kaomoji) ||
         (local_input_mode_ == LocalInputMode::SuperJianpin && !local_mode_options_.super_jianpin) ||
@@ -1026,12 +1017,12 @@ KeyResult InputSession::handle_local_character(char character)
         local_preedit_.push_back(character);
         return {true, std::nullopt, update_local_candidates()};
     }
-    // 快捷短语码与 U 模式的部件拼音连写都只收小写 a-z：其它键吞掉、预编辑不变。双拼下 U 模式打的是
+    // U 模式的部件拼音连写只收小写 a-z：其它键吞掉、预编辑不变。双拼下 U 模式打的是
     // 部件的双拼码，用 ; 当 ing 韵母的方案还收 ;。
-    if (local_input_mode_ == LocalInputMode::QuickPhrase || local_input_mode_ == LocalInputMode::Radical)
+    if (local_input_mode_ == LocalInputMode::Radical)
     {
-        const bool radical_semicolon = local_input_mode_ == LocalInputMode::Radical && character == ';' &&
-                                       accepts_local_mode_semicolon_at(local_preedit_, local_preedit_.size());
+        const bool radical_semicolon =
+            character == ';' && accepts_local_mode_semicolon_at(local_preedit_, local_preedit_.size());
         if ((character < 'a' || character > 'z') && !radical_semicolon)
         {
             return {true, std::nullopt, std::nullopt};
