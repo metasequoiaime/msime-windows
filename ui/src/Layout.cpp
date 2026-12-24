@@ -1553,6 +1553,7 @@ bool ScrollViewer::OnMouseUp(const POINT &point, WPARAM keyState)
     }
 
     scrollbarDragging_ = false;
+    lastUserScrollMs_ = NowMs();
     RefreshViewport();
     return true;
 }
@@ -1569,6 +1570,10 @@ bool ScrollViewer::OnMouseMove(const POINT &point, WPARAM keyState)
     const bool thumbHovered = hovered && PointInRect(GetScrollbarThumbRect(), dipPoint);
     if (scrollbarHovered_ != hovered || thumbHovered_ != thumbHovered)
     {
+        if (scrollbarHovered_ && !hovered)
+        {
+            lastUserScrollMs_ = NowMs();
+        }
         scrollbarHovered_ = hovered;
         thumbHovered_ = thumbHovered;
         RefreshViewport();
@@ -1649,6 +1654,7 @@ void ScrollViewer::OnMouseLeave()
 {
     if (scrollbarHovered_ || thumbHovered_)
     {
+        lastUserScrollMs_ = NowMs();
         scrollbarHovered_ = false;
         thumbHovered_ = false;
         RefreshViewport();
@@ -1720,7 +1726,12 @@ float ScrollViewer::AutoHideOpacity(double now)
     {
         return 1.0f;
     }
-    if (scrollbarDragging_ || scrollbarHovered_ || scrollAnimating_)
+    // 悬停或拖动时滑块不变：不请求下一帧，离开时另记时刻，淡出从那里起算。
+    if ((scrollbarDragging_ || scrollbarHovered_) && !scrollAnimating_)
+    {
+        return 1.0f;
+    }
+    if (scrollAnimating_)
     {
         lastUserScrollMs_ = std::max(lastUserScrollMs_, now);
     }

@@ -489,3 +489,35 @@ TEST_CASE(scroll_viewer_places_content_on_whole_device_pixels_at_150_percent)
     // The content moves by the offset rounded to 579 pixels.
     REQUIRE_NEAR(f.content->GetBounds().y, -579.0f / 1.5f);
 }
+
+TEST_CASE(scroll_viewer_held_scrollbar_requests_no_frames_and_still_hides_after_release)
+{
+    ScrollViewer::Appearance appearance;
+    appearance.autoHide = true;
+    appearance.autoHideDelayMs = 300.0;
+    appearance.autoHideFadeMs = 0.0;
+    RenderSurface surface;
+    ScrollViewerFixture f(1000.0f, 96.0f, appearance);
+    REQUIRE(f.window.Create());
+    const HWND hwnd = f.window.GetHandle();
+    SetWindowPos(hwnd, nullptr, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    const auto requestsFrame = [&]() {
+        ValidateRect(hwnd, nullptr);
+        surface.Draw(*f.viewer);
+        return GetUpdateRect(hwnd, nullptr, FALSE) != FALSE;
+    };
+    f.viewer->OnMouseMove(f.Pixels(kOnTrackX, 100.0f), 0);
+    REQUIRE(!requestsFrame());
+    Sleep(400);
+    f.viewer->OnMouseLeave();
+    REQUIRE(requestsFrame());
+    Sleep(400);
+    REQUIRE(!requestsFrame());
+    f.Down(kOnTrackX, 100.0f);
+    REQUIRE(!requestsFrame());
+    Sleep(400);
+    f.Up(kOnTrackX, 100.0f);
+    REQUIRE(requestsFrame());
+    DestroyWindow(hwnd);
+}

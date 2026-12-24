@@ -739,6 +739,10 @@ const std::wstring &Label::GetText() const
 
 void Label::SetRole(TextRole role)
 {
+    if (role_ == role)
+    {
+        return;
+    }
     role_ = role;
     InvalidateVisual();
 }
