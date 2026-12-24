@@ -73,6 +73,8 @@ inline nlohmann::json BuildPolishProbeRequestBody(const std::string &model, cons
     }
     else if (vendor == VoiceInput::ChatVendor::DeepSeek)
         body["thinking"] = {{"type", "disabled"}};
+    ChatCompletions::SetMoonshotThinkingFields(body,
+                                               ChatCompletions::ClassifyMoonshotRequest(provider, endpoint, model));
     return body;
 }
 

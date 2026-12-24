@@ -583,7 +583,8 @@ const std::vector<std::string_view> &AiAssistantProviders()
 // 服务商已下线的旧默认模型。用户配置里残留这些值时按空槽位处理，跟随当前默认值。
 bool IsRetiredAiAssistantDefaultModel(std::string_view provider, std::string_view model)
 {
-    return provider == "groq" && model == "llama-3.3-70b-versatile";
+    return (provider == "groq" && model == "llama-3.3-70b-versatile") ||
+           (provider == "moonshot" && model == "kimi-k2-0905-preview");
 }
 } // namespace
 

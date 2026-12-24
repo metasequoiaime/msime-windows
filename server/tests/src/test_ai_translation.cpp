@@ -240,3 +240,32 @@ TEST_CASE(AiTranslationTreatsCustomTokenAsOptional)
     AiTranslation::Config deepseek{"deepseek", "http://127.0.0.1:1234/v1/chat/completions", "", "m"};
     REQUIRE(!AiTranslation::IsUsableConfig(deepseek));
 }
+
+TEST_CASE(AiTranslationFollowsMoonshotModelRules)
+{
+    struct Expected
+    {
+        const char *model;
+        const char *reasoning_effort;
+        const char *thinking;
+        long timeout_ms;
+    };
+    for (const char *endpoint :
+         {"https://api.moonshot.cn/v1/chat/completions", "https://api.moonshot.ai/v1/chat/completions"})
+    {
+        for (const Expected &expected :
+             {Expected{"kimi-k3", "low", "", 30000L}, Expected{"kimi-k2.5", "", "disabled", 8000L},
+              Expected{"kimi-k2.6", "", "disabled", 8000L}, Expected{"kimi-k2.7-code", "", "", 30000L},
+              Expected{"kimi-k2-0905-preview", "", "", 8000L}, Expected{"moonshot-v1-8k", "", "", 8000L}})
+        {
+            const AiTranslation::Config config{"deepseek", endpoint, "sk-test", expected.model};
+            const auto body = AiTranslation::detail::BuildRequestBody(config, {"你好"}, "zh", "en");
+            REQUIRE(!body.contains("temperature"));
+            REQUIRE_EQ(body.value("reasoning_effort", std::string()), std::string(expected.reasoning_effort));
+            REQUIRE_EQ(body.contains("thinking") ? body["thinking"].value("type", std::string()) : std::string(),
+                       std::string(expected.thinking));
+            REQUIRE(!body.contains("max_tokens"));
+            REQUIRE_EQ(AiTranslation::detail::RequestTimeoutMs(config), expected.timeout_ms);
+        }
+    }
+}
