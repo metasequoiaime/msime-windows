@@ -4,6 +4,7 @@
 #include "Private.h"
 #include "MetasequoiaIME.h"
 #include "CompositionProcessorEngine.h"
+#include "CharacterWidthFollowsLanguage.h"
 #include "TfInputProcessorProfile.h"
 #include "Globals.h"
 #include "FanyDefines.h"
@@ -355,6 +356,7 @@ void CCompositionProcessorEngine::SetIMEMode(_In_ ITfThreadMgr *pThreadMgr, TfCl
     {
         ReleaseConfiguredImeModeDefense();
         SetKeyboardOpenCompartment(pThreadMgr, tfClientId, bOpen);
+        SyncCharacterWidthWithImeMode(pThreadMgr, tfClientId, bOpen);
         if (_pTextService != nullptr)
         {
             _pTextService->_ClearPairedPunctuationStack();
@@ -418,6 +420,25 @@ void CCompositionProcessorEngine::SyncPunctuationWithImeMode(_In_ ITfThreadMgr *
                                                Global::EnglishCandidatesActive())
                            ? TRUE
                            : FALSE);
+    SyncCharacterWidthWithImeMode(pThreadMgr, tfClientId, isOpen);
+}
+
+void CCompositionProcessorEngine::SyncCharacterWidthWithImeMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
+                                                                BOOL isOpen)
+{
+    const int width = FanyCharacterWidthFollowsLanguage::WidthModeForLanguage(
+        Global::FullwidthFollowsLanguageEnabled.load(std::memory_order_relaxed), isOpen != FALSE,
+        Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+        Global::ChineseFullwidthEnabled.load(std::memory_order_relaxed),
+        Global::JapaneseFullwidthEnabled.load(std::memory_order_relaxed));
+    if (width < 0)
+    {
+        return;
+    }
+    const bool previousSuppression = _suppressWidthPreferenceLearning;
+    _suppressWidthPreferenceLearning = true;
+    SetDoubleSingleByteMode(pThreadMgr, tfClientId, width != 0 ? TRUE : FALSE);
+    _suppressWidthPreferenceLearning = previousSuppression;
 }
 
 void CCompositionProcessorEngine::SyncPunctuationWithCapsLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
@@ -606,7 +627,10 @@ void CCompositionProcessorEngine::InitializeMetasequoiaIMECompartment(_In_ ITfTh
 
     CCompartment CompartmentDoubleSingleByte(pThreadMgr, tfClientId,
                                              Global::MetasequoiaIMEGuidCompartmentDoubleSingleByte);
+    const bool previousSuppression = _suppressWidthPreferenceLearning;
+    _suppressWidthPreferenceLearning = true;
     CompartmentDoubleSingleByte._SetCompartmentBOOL(FALSE);
+    _suppressWidthPreferenceLearning = previousSuppression;
 
     _capsLockPunctuationKnown = true;
     _capsLockPunctuationApplied = Global::CapsLockEnabled.load(std::memory_order_relaxed);
@@ -683,6 +707,16 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
                                                  Global::MetasequoiaIMEGuidCompartmentDoubleSingleByte);
         CompartmentDoubleSingleByte._GetCompartmentBOOL(isDoubleSingleByte);
         // 0: halfwidth, 1: fullwidth
+        if (!fakeThis->_suppressWidthPreferenceLearning &&
+            Global::FullwidthFollowsLanguageEnabled.load(std::memory_order_relaxed) &&
+            fakeThis->GetIMEMode(pThreadMgr, fakeThis->_tfClientId) != FALSE)
+        {
+            const bool fullwidth = isDoubleSingleByte != FALSE;
+            if (Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed))
+                Global::JapaneseFullwidthEnabled.store(fullwidth, std::memory_order_relaxed);
+            else
+                Global::ChineseFullwidthEnabled.store(fullwidth, std::memory_order_relaxed);
+        }
         if (ownerWindow && IsWindow(ownerWindow))
         {
             PostMessage(ownerWindow, WM_UpdateDoubleSingleByte, (WPARAM)(isDoubleSingleByte ? 1 : 0), 0);
@@ -740,6 +774,7 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
         {
             CompartmentPunctuation._SetCompartmentBOOL(desiredPunctuation);
         }
+        fakeThis->SyncCharacterWidthWithImeMode(pThreadMgr, fakeThis->_tfClientId, isOpen);
 
         if (ownerWindow && IsWindow(ownerWindow))
         {

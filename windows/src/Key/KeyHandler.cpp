@@ -369,6 +369,8 @@ HRESULT CMetasequoiaIME::_HandleLanguageSwitchMode(TfEditCookie ec, _In_ ITfCont
         Global::JapaneseInputModeEnabled.store(destination == FanyImeMultilingualInput::Mode::Japanese,
                                                std::memory_order_relaxed);
     }
+    _pCompositionProcessorEngine->SyncCharacterWidthWithImeMode(_GetThreadMgr(), _GetClientId(),
+                                                                destination != FanyImeTrilingualInput::Mode::English);
     _ClearPairedPunctuationStack();
     // CN <-> JP leaves OPENCLOSE alone, so no compartment callback announces
     // it. Badge every switch like the binary toggle does; the Server already

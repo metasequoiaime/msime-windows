@@ -746,6 +746,30 @@ void WorkerThread()
                 g_last_status_snapshot_client_id = task.client_id;
             }
 
+            if (cn_state != 0 && GetConfiguredFullwidthFollowsLanguage())
+            {
+                // A width toggle made while a CJK language is active updates
+                // that language's remembered value. English reports are ignored
+                // so switching out never overwrites the language we left.
+                const bool fullwidth = fullwidth_state != 0;
+                bool changed = false;
+                if (GetActiveInputMode() == "japanese")
+                {
+                    if (GetConfiguredJapaneseFullwidth() != fullwidth)
+                        changed = SetConfiguredJapaneseFullwidth(fullwidth);
+                }
+                else if (GetConfiguredChineseFullwidth() != fullwidth)
+                {
+                    changed = SetConfiguredChineseFullwidth(fullwidth);
+                }
+                if (changed)
+                {
+                    BroadcastToTsfWorkerThreadViaNamedpipe(
+                        Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged,
+                        FormatFullwidthFollowsLanguageWorkerPayload());
+                }
+            }
+
             const int caps_state = GetServerCapsLockState();
             const int packed_state =
                 (caps_state << 3) | (effective_cn << 2) | (fullwidth_state << 1) | punctuation_state;
