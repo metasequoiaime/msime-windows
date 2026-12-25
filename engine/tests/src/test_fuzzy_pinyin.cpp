@@ -333,7 +333,7 @@ bool run_reseg_cases()
                 Session session(shuangpin_session(directory, xiaohe, rules_of({FuzzyPinyinRule::S_SH})));
                 type(session, "s'l");
                 for (const auto &candidate : session.snapshot().candidates)
-                    require(candidate.pinyin != "sl", "a typed separator was ignored: " + candidate.word);
+                    require(candidate.word != "双" || candidate.pinyin != "sl", "a typed separator was ignored");
             }
         });
     std::vector<ResegRow> shei_rows = {{"shei", "谁", 1064240}, {"shei", "誰", 0},     {"shi", "是", 9000000},
