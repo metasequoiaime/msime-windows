@@ -27,6 +27,10 @@ if(BUILD_TESTING)
         ../engine/contracts/tests/windows_ipc_contract.cpp)
     target_compile_features(test_windows_ipc_contract PRIVATE cxx_std_17)
     add_test(NAME windows_ipc_contract COMMAND test_windows_ipc_contract)
+    add_executable(test_creating_word_payload_contract
+        ../engine/contracts/tests/creating_word_payload_contract.cpp)
+    target_compile_features(test_creating_word_payload_contract PRIVATE cxx_std_17)
+    add_test(NAME creating_word_payload_contract COMMAND test_creating_word_payload_contract)
     add_subdirectory(tests)
 endif()
 
@@ -96,6 +100,13 @@ add_library(${PROJECT_NAME} SHARED
     "./src/Candidate/TipCandidateList.h"
     "./src/Candidate/TipCandidateString.cpp"
     "./src/Candidate/TipCandidateString.h"
+    # Config
+    "./src/Config/HostConfigFile.cpp"
+    "./src/Config/HostConfigFile.h"
+    "./src/Config/HostSettings.cpp"
+    "./src/Config/HostSettings.h"
+    "./src/Config/PunctuationLock.cpp"
+    "./src/Config/PunctuationLock.h"
     # Compartment
     "./src/Compartment/Compartment.cpp"
     "./src/Compartment/Compartment.h"
@@ -147,6 +158,8 @@ add_library(${PROJECT_NAME} SHARED
     # IPC
     "./src/IPC/Ipc.cpp"
     "./src/IPC/Ipc.h"
+    "./src/IPC/HostSettingsChannel.h"
+    "./src/IPC/FocusSession.h"
     "./src/IPC/VoiceCompositionPipe.h"
     # Key
     "./src/Key/DeferredKeyFailurePolicy.h"
@@ -158,6 +171,8 @@ add_library(${PROJECT_NAME} SHARED
     "./src/Key/KeyEventSink_Hotkeys.cpp"
     "./src/Key/KeyEventSinkInternal.h"
     "./src/Key/KeyHandler.cpp"
+    "./src/Key/CommitReplyPoller.cpp"
+    "./src/Key/CommitReplyPoller.h"
     "./src/Key/KeyHandlerEditSession.cpp"
     "./src/Key/KeyHandlerEditSession.h"
     "./src/Key/KeyStateCategory.cpp"
@@ -165,6 +180,7 @@ add_library(${PROJECT_NAME} SHARED
     # LanguageBar
     "./src/LanguageBar/LanguageBar.cpp"
     "./src/LanguageBar/LanguageBar.h"
+    "./src/LanguageBar/LangBarSinkSlot.h"
     # Register
     "./src/Register/Register.cpp"
     "./src/Register/RegKey.cpp"

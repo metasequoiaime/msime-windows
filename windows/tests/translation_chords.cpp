@@ -1,5 +1,5 @@
+#include "Config/HostSettings.h"
 #include "IPC/Ipc.h"
-#include "Utils/FanyUtils.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -27,7 +27,7 @@ int main()
     const auto switchedOn = [&](const char *keys) {
         std::ofstream(directory / L"config.toml", std::ios::trunc) << "[general]\n" << keys;
         Sleep(1100);
-        return FanyUtils::ReadConfiguredCandidateTranslationsEnabled();
+        return HostSettings::CandidateTranslationsEnabled();
     };
 
     Require(switchedOn("english_candidate_translations = true\n"), "only English candidates are translated");

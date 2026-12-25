@@ -20,6 +20,7 @@
 #include <vector>
 #include "FanyLog.h"
 #include "Ipc.h"
+#include "Config/PunctuationLock.h"
 #include "../../../engine/contracts/voice_insert_receipt.h"
 #include "CommonUtils.h"
 #include "Global/FanyDefines.h"
@@ -92,10 +93,7 @@ void CMetasequoiaIME::_AssembleVoiceCompositionFrame(const FanyImeNamedpipeDataT
                                    : WM_UpdateVoiceComposition;
     const std::wstring snapshot = std::move(_voiceCompositionAssemble);
     _ResetVoiceCompositionAssemble();
-    if (_workerCommitReady.load(std::memory_order_acquire))
-    {
-        _PostServerTextDelivery(windowMessage, snapshot.c_str());
-    }
+    _PostServerTextDelivery(windowMessage, snapshot.c_str());
 }
 
 void CMetasequoiaIME::_DispatchUnsolicitedVoiceText(WPARAM wParam, KEYSTROKE_FUNCTION function)
@@ -129,9 +127,7 @@ void CMetasequoiaIME::_DispatchUnsolicitedVoiceText(WPARAM wParam, KEYSTROKE_FUN
 bool CMetasequoiaIME::_PostServerTextDelivery(UINT windowMessage, _In_z_ const WCHAR *text, uint64_t requiredFocusToken)
 {
     constexpr size_t maxPendingServerCommits = 64;
-    if (!_workerCommitReady.load(std::memory_order_acquire) ||
-        _localSessionResetPending.load(std::memory_order_acquire) ||
-        _acknowledgedWorkerFocusToken.load(std::memory_order_acquire) == 0)
+    if (!_focus.AcceptsDeliveries())
     {
         return false;
     }
@@ -142,15 +138,11 @@ bool CMetasequoiaIME::_PostServerTextDelivery(UINT windowMessage, _In_z_ const W
     }
 
     UINT token = 0;
-    const uint64_t focusToken = _expectedWorkerFocusToken.load(std::memory_order_acquire);
+    const uint64_t focusToken = _focus.ExpectedToken();
     const uint64_t compositionEpoch = _CaptureCompositionEpoch();
     {
         std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-        if (!_workerCommitReady.load(std::memory_order_relaxed) ||
-            _localSessionResetPending.load(std::memory_order_relaxed) || focusToken == 0 ||
-            (requiredFocusToken != 0 && focusToken != requiredFocusToken) ||
-            _expectedWorkerFocusToken.load(std::memory_order_relaxed) != focusToken ||
-            _acknowledgedWorkerFocusToken.load(std::memory_order_relaxed) != focusToken ||
+        if (!_focus.IsOpenFor(focusToken) || (requiredFocusToken != 0 && focusToken != requiredFocusToken) ||
             _pendingServerCommitMessages.size() >= maxPendingServerCommits)
         {
             return false;
@@ -205,11 +197,7 @@ bool CMetasequoiaIME::_PostWorkerCompartmentSwitch(UINT messageType, uint64_t fo
 {
     constexpr size_t maxPendingSwitches = 64;
     if (messageType < Global::DataToTsfWorkerThreadMsgType::SwitchToEnglish ||
-        messageType > Global::DataToTsfWorkerThreadMsgType::SwitchToHalfwidth || focusToken == 0 ||
-        !_workerCommitReady.load(std::memory_order_acquire) ||
-        _localSessionResetPending.load(std::memory_order_acquire) ||
-        _expectedWorkerFocusToken.load(std::memory_order_acquire) != focusToken ||
-        _acknowledgedWorkerFocusToken.load(std::memory_order_acquire) != focusToken)
+        messageType > Global::DataToTsfWorkerThreadMsgType::SwitchToHalfwidth || !_focus.IsOpenFor(focusToken))
     {
         return false;
     }
@@ -223,11 +211,7 @@ bool CMetasequoiaIME::_PostWorkerCompartmentSwitch(UINT messageType, uint64_t fo
     UINT token = 0;
     {
         std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-        if (!_workerCommitReady.load(std::memory_order_relaxed) ||
-            _localSessionResetPending.load(std::memory_order_relaxed) ||
-            _expectedWorkerFocusToken.load(std::memory_order_relaxed) != focusToken ||
-            _acknowledgedWorkerFocusToken.load(std::memory_order_relaxed) != focusToken ||
-            _pendingWorkerSwitchMessages.size() >= maxPendingSwitches)
+        if (!_focus.IsOpenFor(focusToken) || _pendingWorkerSwitchMessages.size() >= maxPendingSwitches)
         {
             return false;
         }
@@ -278,8 +262,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         // Close the first-key window immediately on the reader thread.  The UI
         // message may be delayed, fail to post, or race a replacement handle.
         pIME->_temporaryJapanesePolicy.store(0, std::memory_order_relaxed);
-        pIME->_workerCommitReady.store(false, std::memory_order_release);
-        pIME->_acknowledgedWorkerFocusToken.store(0, std::memory_order_release);
+        pIME->_focus.ForgetAcknowledgement();
         pIME->_ResetVoiceCompositionAssemble();
         HANDLE expected = disconnectedPipe;
         if (pIME->_hToTsfWorkerThreadPipe.compare_exchange_strong(expected, nullptr))
@@ -608,7 +591,8 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CancelVoiceComposition ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CancelComposition ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UiLessCandidatesChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateInstallerReady)
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateInstallerReady ||
+                buf.msg_type == FanyImeWorkerReplyType::HostSettingsSnapshot)
             {
                 continue;
             }
@@ -629,38 +613,19 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
 
         if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady)
         {
-            const uint64_t expectedToken = pIME->_expectedWorkerFocusToken.load(std::memory_order_acquire);
-            if (expectedToken != 0 && focusToken == expectedToken)
-            {
-                pIME->_acknowledgedWorkerFocusToken.store(focusToken, std::memory_order_release);
-                pIME->_workerCommitReady.store(true, std::memory_order_release);
-                // Wake the UI thread waiting in EnsureNamedpipeFocusSessionActivated.
-                if (pIME->_workerAckEvent)
-                {
-                    SetEvent(pIME->_workerAckEvent);
-                }
-            }
+            pIME->_focus.AcknowledgeFocus(focusToken);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitCurCandidate)
         {
-            if (pIME->_workerCommitReady.load(std::memory_order_acquire))
-            {
-                pIME->_PostServerCandidateCommit(buf.data);
-            }
+            pIME->_PostServerCandidateCommit(buf.data);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitCandidateAndContinue)
         {
-            if (pIME->_workerCommitReady.load(std::memory_order_acquire))
-            {
-                pIME->_PostServerCandidateCommitAndContinue(buf.data);
-            }
+            pIME->_PostServerCandidateCommitAndContinue(buf.data);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InsertText)
         {
-            if (pIME->_workerCommitReady.load(std::memory_order_acquire))
-            {
-                pIME->_PostServerInsertText(buf.data);
-            }
+            pIME->_PostServerInsertText(buf.data);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InsertVoiceText)
         {
@@ -679,19 +644,13 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CancelVoiceComposition)
         {
-            if (pIME->_workerCommitReady.load(std::memory_order_acquire))
-            {
-                pIME->_PostServerTextDelivery(WM_CancelVoiceComposition, L"");
-            }
+            pIME->_PostServerTextDelivery(WM_CancelVoiceComposition, L"");
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CancelComposition)
         {
             // The Server already dropped its composition (it caught a shortcut in its keyboard hook); the
             // UI thread drops ours if the focus session and composition epoch are still the ones it saw.
-            if (pIME->_workerCommitReady.load(std::memory_order_acquire))
-            {
-                pIME->_PostServerTextDelivery(WM_CancelServerComposition, L"");
-            }
+            pIME->_PostServerTextDelivery(WM_CancelServerComposition, L"");
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UiLessCandidatesChanged)
         {
@@ -701,7 +660,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         else if (buf.msg_type >= Global::DataToTsfWorkerThreadMsgType::SwitchToEnglish &&
                  buf.msg_type <= Global::DataToTsfWorkerThreadMsgType::SwitchToHalfwidth)
         {
-            const uint64_t expectedFocusToken = pIME->_expectedWorkerFocusToken.load(std::memory_order_acquire);
+            const uint64_t expectedFocusToken = pIME->_focus.ExpectedToken();
             pIME->_PostWorkerCompartmentSwitch(buf.msg_type, expectedFocusToken);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingCommaPeriodChanged)
@@ -791,6 +750,14 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         {
             Global::VModeTrigger.store(FanyImeVModeInput::TriggerFromPayload(buf.data[0]), std::memory_order_relaxed);
         }
+        else if (buf.msg_type == FanyImeWorkerReplyType::HostSettingsSnapshot)
+        {
+            const HWND ownerWindow = pIME->_msgWndHandle;
+            if (pIME->_hostSettings.Receive(buf.data, workerGeneration) && ownerWindow && IsWindow(ownerWindow))
+            {
+                PostMessage(ownerWindow, WM_ApplyHostSettings, 0, 0);
+            }
+        }
         else if (buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged)
         {
             if (pIME->_workerPipeGeneration.load(std::memory_order_acquire) != workerGeneration)
@@ -866,7 +833,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged)
         {
-            Global::DateTimeModeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+            StoreDateTimeMode(Global::DateTimeModeEnabled, buf.data[0]);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged)
         {
@@ -903,7 +870,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             {
                 lock = Global::PunctuationLock::AlwaysEnglish;
             }
-            Global::PunctuationLockMode.store(lock, std::memory_order_relaxed);
+            HostSettings::PunctuationLock::Pushed(lock);
             const HWND ownerWindow = pIME->_msgWndHandle;
             if (ownerWindow && IsWindow(ownerWindow))
             {

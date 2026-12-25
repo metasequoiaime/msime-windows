@@ -1,11 +1,14 @@
 #pragma once
 
+#include "Config/HostSettings.h"
+
 #include "MetasequoiaIME.h"
 #include "sal.h"
 #include "KeyHandlerEditSession.h"
 #include "MetasequoiaIMEBaseStructure.h"
 #include "Compartment.h"
 #include "define.h"
+#include <memory>
 #include <vector>
 
 class CCompositionProcessorEngine
@@ -147,6 +150,7 @@ class CCompositionProcessorEngine
         return _englishCandidatesPunctuationApplied;
     }
     void ApplyPunctuationLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
+    void ApplyHostSettings(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     BOOL GetPunctuationMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void RememberManualPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL chinese);
     void ApplyAdoptedPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
@@ -266,6 +270,7 @@ class CCompositionProcessorEngine
     bool IsInChinesePunctuationState(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void CommitCompositionOnExternalKeyboardClose();
     void ReleaseConfiguredImeModeDefense();
+    bool ShowConfiguredLanguageBar(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     // Requests the transient caret badge for a user action. Never call it for
     // programmatic compartment writes. trigger is a FanyImeCaretStateTrigger;
     // for anything but UserToggle the caller supplies the Caps Lock snapshot.
@@ -334,6 +339,8 @@ class CCompositionProcessorEngine
     CLangBarItemButton *_pLanguageBar_IMEMode;
     CLangBarItemButton *_pLanguageBar_DoubleSingleByte;
     CLangBarItemButton *_pLanguageBar_Punctuation;
+
+    std::shared_ptr<const char> _lifetime = std::make_shared<const char>();
 
     // Compartment
     CCompartment *_pCompartmentConversion;

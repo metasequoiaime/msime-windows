@@ -1,7 +1,8 @@
 from pathlib import Path
 import sys
 
-from generate_reconnect_fixture import extract_body
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from fixture_source import extract_body
 
 
 HOTKEY_FUNCTIONS = (

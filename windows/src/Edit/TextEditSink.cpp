@@ -117,7 +117,7 @@ STDAPI CMetasequoiaIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCook
     {
         return E_INVALIDARG;
     }
-    if (_IsComposing() && !_localSessionResetPending.load(std::memory_order_acquire))
+    if (_IsComposing() && !_focus.IsLocalResetPending())
     {
         HRESULT compositionStateHr = S_OK;
         const bool ownerMatches = pContext && _pContext && _IsSameComObject(pContext, _pContext);

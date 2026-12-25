@@ -356,9 +356,6 @@ CLangBarItemButton::CLangBarItemButton(REFGUID guidLangBar, LPCWSTR description,
     StringCchCopy(_tfLangBarItemInfo.szDescription, ARRAYSIZE(_tfLangBarItemInfo.szDescription),
                   description); // Set the description of this LangBar Item.
 
-    // Initialize the sink pointer to NULL.
-    _pLangBarItemSink = nullptr;
-
     // Initialize ICON index and file name.
     _onIconIndex = onIconIndex;
     _offIconIndex = offIconIndex;
@@ -559,9 +556,9 @@ void CLangBarItemButton::SetStatus(DWORD dwStatus, BOOL fSet)
             isChange = TRUE;
         }
 
-        if (isChange && _pLangBarItemSink)
+        if (isChange)
         {
-            _pLangBarItemSink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
+            _sink.Update(TF_LBI_STATUS | TF_LBI_ICON);
         }
     }
     else
@@ -572,9 +569,9 @@ void CLangBarItemButton::SetStatus(DWORD dwStatus, BOOL fSet)
             isChange = TRUE;
         }
 
-        if (isChange && _pLangBarItemSink)
+        if (isChange)
         {
-            _pLangBarItemSink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
+            _sink.Update(TF_LBI_STATUS | TF_LBI_ICON);
         }
     }
 
@@ -589,10 +586,7 @@ void CLangBarItemButton::SetStatus(DWORD dwStatus, BOOL fSet)
 
 void CLangBarItemButton::RefreshIcon()
 {
-    if (_pLangBarItemSink)
-    {
-        _pLangBarItemSink->OnUpdate(TF_LBI_ICON | TF_LBI_STATUS | TF_LBI_TOOLTIP);
-    }
+    _sink.Update(TF_LBI_ICON | TF_LBI_STATUS | TF_LBI_TOOLTIP);
 }
 
 //+---------------------------------------------------------------------------
@@ -604,10 +598,7 @@ void CLangBarItemButton::RefreshIcon()
 STDAPI CLangBarItemButton::Show(BOOL fShow)
 {
     fShow;
-    if (_pLangBarItemSink)
-    {
-        _pLangBarItemSink->OnUpdate(TF_LBI_STATUS);
-    }
+    _sink.Update(TF_LBI_STATUS);
     return S_OK;
 }
 
@@ -802,32 +793,7 @@ STDAPI CLangBarItemButton::GetText(_Out_ BSTR *pbstrText)
 
 STDAPI CLangBarItemButton::AdviseSink(__RPC__in REFIID riid, __RPC__in_opt IUnknown *punk, __RPC__out DWORD *pdwCookie)
 {
-    // We allow only ITfLangBarItemSink interface.
-    if (!IsEqualIID(IID_ITfLangBarItemSink, riid))
-    {
-        return CONNECT_E_CANNOTCONNECT;
-    }
-
-    // We support only one sink once.
-    if (_pLangBarItemSink != nullptr)
-    {
-        return CONNECT_E_ADVISELIMIT;
-    }
-
-    // Query the ITfLangBarItemSink interface and store it into _pLangBarItemSink.
-    if (punk == nullptr)
-    {
-        return E_INVALIDARG;
-    }
-    if (punk->QueryInterface(IID_ITfLangBarItemSink, (void **)&_pLangBarItemSink) != S_OK)
-    {
-        _pLangBarItemSink = nullptr;
-        return E_NOINTERFACE;
-    }
-
-    // return our cookie.
-    *pdwCookie = _cookie;
-    return S_OK;
+    return _sink.Advise(riid, punk, pdwCookie);
 }
 
 //+---------------------------------------------------------------------------
@@ -838,22 +804,7 @@ STDAPI CLangBarItemButton::AdviseSink(__RPC__in REFIID riid, __RPC__in_opt IUnkn
 
 STDAPI CLangBarItemButton::UnadviseSink(DWORD dwCookie)
 {
-    // Check the given cookie.
-    if (dwCookie != _cookie)
-    {
-        return CONNECT_E_NOCONNECTION;
-    }
-
-    // If there is nno connected sink, we just fail.
-    if (_pLangBarItemSink == nullptr)
-    {
-        return CONNECT_E_NOCONNECTION;
-    }
-
-    _pLangBarItemSink->Release();
-    _pLangBarItemSink = nullptr;
-
-    return S_OK;
+    return _sink.Unadvise(dwCookie);
 }
 
 //+---------------------------------------------------------------------------
@@ -925,6 +876,10 @@ HRESULT CLangBarItemButton::_RemoveItem(_In_ ITfThreadMgr *pThreadMgr)
 BOOL CLangBarItemButton::_RegisterCompartment(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
                                               REFGUID guidCompartment)
 {
+    if (_pCompartment)
+    {
+        return TRUE;
+    }
     _pCompartment = new (std::nothrow) CCompartment(pThreadMgr, tfClientId, guidCompartment);
     if (_pCompartment)
     {
@@ -983,10 +938,7 @@ HRESULT CLangBarItemButton::_CompartmentCallback(_In_ void *pv, REFGUID guidComp
 
     if (IsEqualGUID(guid, guidCompartment))
     {
-        if (fakeThis->_pLangBarItemSink)
-        {
-            fakeThis->_pLangBarItemSink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
-        }
+        fakeThis->_sink.Update(TF_LBI_STATUS | TF_LBI_ICON);
     }
 
     return S_OK;

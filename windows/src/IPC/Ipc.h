@@ -3,6 +3,10 @@
 #include "KeyEventSendResult.h"
 #include "CapsLockPunctuationPolicy.h"
 #include "VoiceCompositionPipe.h"
+#include "HostSettingsChannel.h"
+#include "FocusSession.h"
+#include "CommitReplyWait.h"
+#include "../Key/DateTimeKeyPolicy.h"
 #include <Windows.h>
 #include <atomic>
 #include <cstddef>
@@ -31,22 +35,16 @@ int CloseIpc();
 int CloseNamedpipe();
 void ResetNamedpipeReplyState();
 HANDLE GetToTsfWorkerThreadNamedpipe();
-void BindNamedpipeFocusState(
-    _In_ CMetasequoiaIME *owner, _In_opt_ bool *focusResetPending, _In_opt_ bool *activationRequired,
-    _In_opt_ std::atomic<uint64_t> *expectedWorkerFocusToken, _In_opt_ std::atomic<bool> *localSessionResetPending,
-    _In_opt_ std::atomic<UINT> *localSessionResetToken, _In_opt_ std::atomic<bool> *workerCommitReady,
-    _In_opt_ std::atomic<uint64_t> *acknowledgedWorkerFocusToken, _In_opt_ std::atomic<HANDLE> *workerPipeHandle,
-    _In_opt_ std::atomic<UINT> *workerPipeGeneration,
-    _In_opt_ std::atomic<FanyImeTemporaryJapanese::Policy> *temporaryJapanesePolicy);
+void BindNamedpipeFocusState(_In_ CMetasequoiaIME *owner, _In_opt_ FocusSession *focusSession,
+                             _In_opt_ std::atomic<HANDLE> *workerPipeHandle,
+                             _In_opt_ std::atomic<UINT> *workerPipeGeneration,
+                             _In_opt_ std::atomic<FanyImeTemporaryJapanese::Policy> *temporaryJapanesePolicy,
+                             _In_opt_ const HostSettingsChannel::Link *hostSettings);
 FanyImeTemporaryJapanese::Policy GetTemporaryJapanesePolicy();
-// Wake-up events owned by the bound service, so the UI thread and the IPC worker
-// thread block instead of polling. workerAckEvent is signalled by the worker when
-// it records the expected focus token; workerPipePublishedEvent is signalled when
-// a worker pipe handle is published. Either may be null, which falls back to the
-// original polling. Only the current owner may bind; UnbindNamedpipeFocusState
-// clears them, and the owner must rebind null before closing the handles.
-void BindNamedpipeWakeEvents(_In_ const void *owner, _In_opt_ HANDLE workerAckEvent,
-                             _In_opt_ HANDLE workerPipePublishedEvent);
+// workerPipePublishedEvent is signalled when a worker pipe handle is published, so the IPC worker blocks instead of
+// polling. Null falls back to polling. Only the current owner may bind; UnbindNamedpipeFocusState clears it, and the
+// owner must rebind null before closing the handle.
+void BindNamedpipeWakeEvents(_In_ const void *owner, _In_opt_ HANDLE workerPipePublishedEvent);
 void UnbindNamedpipeFocusState(_In_ const void *owner);
 bool IsNamedpipeFocusStateOwner(_In_ const void *owner);
 bool IsCurrentThreadForegroundInput();
@@ -176,30 +174,6 @@ struct ServerReplyContent
     std::wstring text;
 };
 ServerReplyContent ResolveServerReply(const struct FanyImeNamedpipeDataToTsf &reply);
-// Replies that commit text (candidate selection, candidate + punctuation) are
-// authoritative: the request has already been written, so a miss is
-// DeliveryAmbiguous and the Server may have committed the selection. Waiting
-// for the same request_id is the only way to learn which candidate it chose; a
-// slow key-handling thread (measured at 984ms) routinely needs far more than
-// the ordinary 50ms. That wait runs on the host UI thread, so this is the *total*
-// window a committing key may spend waiting, not a single blocking read:
-// callers poll it with nonblocking TryReadCommitReplySlice calls and yield the
-// message pump between them. Only a real transfer failure, or the end of this
-// window, tears the transport down; the selection is never sent a second time.
-constexpr DWORD FANY_IME_COMMIT_REPLY_TIMEOUT_MS = 1500;
-// How one slice of a committing key's reply wait ended.
-enum class CommitReplyWaitStatus
-{
-    // *reply holds the authoritative reply (or a cached one).
-    Ready,
-    // No reply yet and the total window is not over. The pipe is left up, the
-    // reply is not consumed and nothing is torn down: the caller must yield
-    // (re-post its message) and poll again.
-    NotReady,
-    // A real transfer failure, or the total window expired. *reply holds a
-    // TransportUnavailable frame; the caller takes the existing reset path.
-    Transport,
-};
 // Polls the commit reply for expectedRequestId once without blocking: it only
 // consumes frames already in the pipe, and reports the window over once
 // deadlineTick (GetTickCount64 domain) has passed. *reply is set for Ready and
@@ -212,7 +186,7 @@ CommitReplyWaitStatus TryReadCommitReplySlice(uint64_t expectedRequestId, ULONGL
 // transfer failure, or a request id that can never be answered). It never
 // blocks and never waits: the session runs on the host UI thread, so on NotReady
 // it returns FANY_S_COMMIT_REPLY_NOT_READY and hands its request back to
-// _PollCommitReply from its own completion hook, which is what owns the total
+// CommitReplyPoller::Poll from its own completion hook, which is what owns the total
 // window above. A timeout is deliberately not a transport failure here: the
 // request was delivered and the Server may still be answering it.
 // blockingWaitMs is 0 for every session the poll owns. A session with no poll
@@ -222,33 +196,11 @@ CommitReplyWaitStatus TryReadCommitReplySlice(uint64_t expectedRequestId, ULONGL
 // failure: never NotReady, because nothing would ever re-run it.
 CommitReplyWaitStatus TryReadCommitReplyFromServerPipe(uint64_t expectedRequestId, DWORD blockingWaitMs,
                                                        _Out_ struct FanyImeNamedpipeDataToTsf **reply);
-// Bound of that single-shot wait. It must stay small enough that a miss cannot
-// visibly freeze the host.
-constexpr DWORD FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS = 300;
-// Edit-session result for a commit whose reply had not arrived yet. Nothing was
-// applied and the session itself put its request back into the cooperative poll,
-// so the deferred key behind it stays alive and is never sent a second time.
-// The message handler does not act on this value: the session performs that
-// hand-off precisely in the cases where no handler can observe a result at all.
-constexpr HRESULT FANY_S_COMMIT_REPLY_NOT_READY = MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_ITF, 0x0302);
 // Puts a reply a message handler already fetched back into the pending-reply
 // cache, keyed by the request the edit session will look up. The session that
 // applies the key then consumes it without waiting again. Transport failures
 // are not cached: the handler settles those itself.
 void CacheCommitReplyForEditSession(uint64_t expectedRequestId, const struct FanyImeNamedpipeDataToTsf &reply);
-// True when requestId names a request that was actually written to the Server,
-// i.e. a lost reply is DeliveryAmbiguous rather than DefinitelyNotSent.
-inline bool IsDeliveredServerRequestId(uint64_t requestId)
-{
-    return requestId != FANY_IME_NO_REQUEST_ID && requestId != FANY_IME_UNSOLICITED_REQUEST_ID;
-}
-// Edit-session result for a commit whose reply never arrived although the
-// request was delivered. The key is dropped with the composition and never
-// sent again (DeferredKeyFailureReason::DeliveryAmbiguous).
-constexpr HRESULT FANY_E_COMMIT_REPLY_AMBIGUOUS = __HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-// A key handler applied its key, but the result differs from what the deferred
-// FIFO projected for the keys queued behind it. Maps to ProjectionInvalidated.
-constexpr HRESULT FANY_S_PROJECTION_INVALIDATED = MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_ITF, 0x0301);
 
 //
 // Modifiers:
@@ -371,9 +323,6 @@ inline std::atomic<unsigned> PagingHelpcodeKeys{0};
 // V 模式（数字转中文、算式计算）由哪个前缀开启：双拼只认大写 V，全拼 V、v 都认，关着或不是全拼/双拼时
 // 不开。V 后面的数字和 . + - * / ( ) 按 engine/contracts/v_mode_input.h 的规则当编码键吃掉。
 inline std::atomic<FanyImeVModeInput::Trigger> VModeTrigger{FanyImeVModeInput::Trigger::Off};
-// Shift+T 日期时间模式是否开着（DateTimeModeChanged）。默认关：TSF 在收到 Server 的值之前按关处理，开头的 / 和 :
-// 与中间留空的段都仍是标点。Server 在这之前按它自己的开关判断，两边的输入串可能在这段时间里分叉。
-inline std::atomic_bool DateTimeModeEnabled{false};
 // 离开时清除未选词的拼音（DiscardSpellingOnBlurChanged）。默认关：拼音留在原处，和收不到这个消息的旧 Server 一样。
 // 只决定键盘输入的拼音是否标成可丢弃的 InlinePreview::Spelling；语音预览始终丢弃，不受它控制。
 inline std::atomic_bool DiscardSpellingOnBlurEnabled{false};

@@ -1,6 +1,6 @@
+#include "Config/HostSettings.h"
 #include "IPC/Ipc.h"
 #include "Key/PunctuationLockPolicy.h"
-#include "Utils/FanyUtils.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -33,7 +33,7 @@ int main()
     };
     const auto refreshedFrom = [&](int known) {
         mode.store(known);
-        FanyUtils::RefreshPunctuationLockFromConfig();
+        HostSettings::RefreshPunctuationLock();
         return mode.load();
     };
 

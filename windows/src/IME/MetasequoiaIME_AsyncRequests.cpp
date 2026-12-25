@@ -25,22 +25,12 @@
 #include "Utils/FanyUtils.h"
 #include "../Utils/PerfTimer.h"
 #include "MetasequoiaIMEInternal.h"
+#include "../Key/DeferredReplayCompletion.h"
 
 using namespace metasequoia_ime_detail;
 
 namespace
 {
-// Messages whose handler waits for a committing reply and re-queues its request
-// when the reply is not in yet (see _PollCommitReply). Only a request whose
-// wait has started (commitReplyDeadlineTick != 0) is re-dispatched by the
-// timer; one still in the posted queue runs from its own message.
-bool IsCommitReplyPollMessage(UINT message)
-{
-    return message == WM_AsyncServerCandidateKey || message == WM_AsyncLanguageSwitchMode ||
-           message == WM_AsyncFinalizeCandidate || message == WM_AsyncNumberCandidateCommit ||
-           message == WM_AsyncPunctuationCommit;
-}
-
 class CPunctuationCommitEditSession : public CEditSessionBase
 {
   public:
@@ -61,32 +51,7 @@ class CPunctuationCommitEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
-        struct Completion
-        {
-            CMetasequoiaIME *textService;
-            uint64_t token;
-            bool applied = false;
-            bool superseded = true;
-            HRESULT result = S_OK;
-            ~Completion()
-            {
-                if (textService && token != 0)
-                {
-                    if (applied)
-                    {
-                        textService->_CompleteDeferredKeyReplay(token);
-                    }
-                    else if (result != FANY_S_COMMIT_REPLY_NOT_READY)
-                    {
-                        // Not ready is not a failure: this session hands the
-                        // request back to the poll below, which re-runs it later.
-                        textService->_FailDeferredKey(
-                            token, ClassifyEditSessionFailure(superseded, result == FANY_E_COMMIT_REPLY_AMBIGUOUS,
-                                                              result == HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE)));
-                    }
-                }
-            }
-        } completion{_pTextService, _deferredReplayToken, false};
+        DeferredReplayCompletion<CMetasequoiaIME> completion{_pTextService, _deferredReplayToken};
 
         if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext) ||
             !_pTextService->_IsCompositionEpochCurrent(_compositionEpoch))
@@ -94,12 +59,12 @@ class CPunctuationCommitEditSession : public CEditSessionBase
             return S_FALSE;
         }
         completion.superseded = false;
-        const UINT outerCommitReplyMessage = _pTextService->_ExchangeSessionCommitReplyMessage(_commitReplyMessage);
+        const UINT outerCommitReplyMessage =
+            _pTextService->_CommitReplyPoller().ExchangeSessionMessage(_commitReplyMessage);
         HRESULT hr =
             _pTextService->_HandleCompositionPunctuation(ec, _pContext, _code, _wch, _requestId, _prefetchedText);
-        _pTextService->_ExchangeSessionCommitReplyMessage(outerCommitReplyMessage);
-        completion.applied = hr == S_OK;
-        completion.result = hr;
+        _pTextService->_CommitReplyPoller().ExchangeSessionMessage(outerCommitReplyMessage);
+        completion.Record(hr);
         if (hr == FANY_S_COMMIT_REPLY_NOT_READY)
         {
             // Same rule as CKeyHandlerEditSession: only the session itself runs
@@ -110,9 +75,9 @@ class CPunctuationCommitEditSession : public CEditSessionBase
             // reports not-ready from the highlighted-candidate branch, which this
             // session reaches only if the candidate state changed between the
             // dispatch and this run.
-            _pTextService->_HandOffUnreadyCommitReply(_requestId, _deferredReplayToken, _commitReplyMessage,
-                                                      _commitReplyDeadlineTick, _code, _wch, FUNCTION_PUNCTUATION,
-                                                      _prefetchedText, _focusToken, _compositionEpoch);
+            _pTextService->_CommitReplyPoller().HandOff(_requestId, _deferredReplayToken, _commitReplyMessage,
+                                                        _commitReplyDeadlineTick, _code, _wch, FUNCTION_PUNCTUATION,
+                                                        _prefetchedText, _focusToken, _compositionEpoch);
         }
         return hr;
     }
@@ -424,382 +389,89 @@ bool CMetasequoiaIME::_PostAsyncKeyRequest(UINT message, UINT code, WCHAR wch, u
         return false;
     }
 
-    const DeferredKeyFailureKind resetKind =
-        message == WM_AsyncLanguageSwitchMode ? DeferredKeyFailureKind::Transport : DeferredKeyFailureKind::Resync;
     const uint64_t focusToken = expectedFocusToken != 0 ? expectedFocusToken : _CaptureFocusSessionToken();
     const uint64_t compositionEpoch =
         expectedCompositionEpoch != 0 ? expectedCompositionEpoch : _CaptureCompositionEpoch();
-    const HWND ownerWindow = _msgWndHandle;
-    if (focusToken == 0 || !ownerWindow || !IsWindow(ownerWindow))
-    {
-        if (deferredReplayToken != 0)
-        {
-            _FailDeferredKey(deferredReplayToken, DeferredKeyFailureReason::AsyncPostFailed);
-        }
-        else
-        {
-            _ResetSessionAfterFailure(resetKind);
-        }
-        return false;
-    }
-
-    UINT token = 0;
-    {
-        std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-        if (_pendingAsyncKeyMessages.size() < kMaxPendingAsyncKeys)
-        {
-            do
-            {
-                token = NextWindowMessageToken();
-            } while (token == 0 || _pendingAsyncKeyMessages.count(token) != 0);
-            _pendingAsyncKeyMessages.emplace(token, AsyncKeyRequest{message, code, wch, requestId, focusToken,
-                                                                    compositionEpoch, deferredReplayToken,
-                                                                    keystrokeFunction, std::move(prefetchedText)});
-        }
-    }
-    if (token == 0)
-    {
-        if (deferredReplayToken != 0)
-        {
-            _FailDeferredKey(deferredReplayToken, DeferredKeyFailureReason::AsyncPostFailed);
-        }
-        else
-        {
-            _ResetSessionAfterFailure(resetKind);
-        }
-        return false;
-    }
-    if (!PostMessage(ownerWindow, message, static_cast<WPARAM>(token), 0))
-    {
-        {
-            std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-            _pendingAsyncKeyMessages.erase(token);
-        }
-        if (deferredReplayToken != 0)
-        {
-            _FailDeferredKey(deferredReplayToken, DeferredKeyFailureReason::AsyncPostFailed);
-        }
-        else
-        {
-            _ResetSessionAfterFailure(resetKind);
-        }
-        return false;
-    }
-    return true;
+    return _commitReplyPoller.Submit(AsyncKeyRequest{message, code, wch, requestId, focusToken, compositionEpoch,
+                                                     deferredReplayToken, keystrokeFunction,
+                                                     std::move(prefetchedText)});
 }
 
-bool CMetasequoiaIME::_TakeAsyncKeyRequest(UINT message, UINT token, _Out_ AsyncKeyRequest &request)
+CommitReplyWaitStatus CMetasequoiaIME::CommitReplyHost::ReadSlice(uint64_t requestId, ULONGLONG deadlineTick,
+                                                                  FanyImeNamedpipeDataToTsf **reply)
 {
-    std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-    const auto entry = _pendingAsyncKeyMessages.find(token);
-    if (entry == _pendingAsyncKeyMessages.end() || entry->second.message != message)
-    {
-        return false;
-    }
-    request = std::move(entry->second);
-    _pendingAsyncKeyMessages.erase(entry);
-    return true;
+    return TryReadCommitReplySlice(requestId, deadlineTick, reply);
 }
 
-bool CMetasequoiaIME::_RequeueAsyncKeyRequest(UINT token, UINT message, AsyncKeyRequest request)
+void CMetasequoiaIME::CommitReplyHost::Cache(uint64_t requestId, const FanyImeNamedpipeDataToTsf &reply)
 {
-    const HWND ownerWindow = _msgWndHandle;
-    if (!ownerWindow || !IsWindow(ownerWindow))
-    {
-        return false;
-    }
-    {
-        std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-        // A handler's own token was taken off the table before it ran, so it is
-        // free to reuse. A session handing its request back never held one and
-        // passes 0: it takes a free slot, bounded like a freshly posted key.
-        if (token == 0 || _pendingAsyncKeyMessages.count(token) != 0)
-        {
-            if (_pendingAsyncKeyMessages.size() >= kMaxPendingAsyncKeys)
-            {
-                return false;
-            }
-            do
-            {
-                token = NextWindowMessageToken();
-            } while (token == 0 || _pendingAsyncKeyMessages.count(token) != 0);
-        }
-        _pendingAsyncKeyMessages[token] = std::move(request);
-    }
-    // Wake on a timer instead of re-posting the message: a posted message keeps
-    // the thread queue non-empty for the whole wait, which defers every WM_PAINT
-    // and WM_TIMER the host is waiting on. A timer yields the same slice and
-    // still lets the host repaint (see TIMER_COMMIT_REPLY_POLL).
-    if (SetTimer(ownerWindow, TIMER_COMMIT_REPLY_POLL, COMMIT_REPLY_POLL_INTERVAL_MS, nullptr) != 0)
-    {
-        return true;
-    }
-    // No timer slot left: the posted message is the pre-timer behaviour and
-    // only costs the host its repaints, so it stays as the fallback.
-    if (PostMessage(ownerWindow, message, static_cast<WPARAM>(token), 0))
-    {
-        return true;
-    }
-    std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-    _pendingAsyncKeyMessages.erase(token);
-    return false;
+    CacheCommitReplyForEditSession(requestId, reply);
 }
 
-void CMetasequoiaIME::_HandOffUnreadyCommitReply(uint64_t requestId, uint64_t deferredReplayToken, UINT message,
-                                                 ULONGLONG commitReplyDeadlineTick, UINT code, WCHAR wch,
-                                                 KEYSTROKE_FUNCTION keystrokeFunction,
-                                                 const std::wstring &prefetchedText, uint64_t focusToken,
-                                                 uint64_t compositionEpoch)
+ULONGLONG CMetasequoiaIME::CommitReplyHost::NowMs()
 {
-    AsyncKeyRequest request;
-    request.message = message;
-    request.code = code;
-    request.wch = wch;
-    request.requestId = requestId;
-    request.focusToken = focusToken;
-    request.compositionEpoch = compositionEpoch;
-    request.deferredReplayToken = deferredReplayToken;
-    request.keystrokeFunction = keystrokeFunction;
-    request.prefetchedText = prefetchedText;
-    // Carry the window the first slice already started; a hand-off must not
-    // extend how long a key can wait for its reply. Only a path that reached its
-    // session without one starts a window here — the punctuation handler skips
-    // its prefetch when the highlighted-candidate condition is false at dispatch
-    // and the session then still finds the candidate state applicable — and such
-    // a key has not waited at all yet, so waitedMs stays 0.
-    const ULONGLONG now = GetTickCount64();
-    request.commitReplyDeadlineTick =
-        commitReplyDeadlineTick != 0 ? commitReplyDeadlineTick : now + FANY_IME_COMMIT_REPLY_TIMEOUT_MS;
-    const ULONGLONG remainingMs = request.commitReplyDeadlineTick > now ? request.commitReplyDeadlineTick - now : 0;
-    const double waitedMs = static_cast<double>(FANY_IME_COMMIT_REPLY_TIMEOUT_MS - remainingMs);
-
-    if (IsCommitReplyPollMessage(message) && _RequeueAsyncKeyRequest(/*token=*/0, message, std::move(request)))
-    {
-        // The single-shot read this replaces logged the timeout it took; there
-        // is no timeout here, so the hand-off itself is the record. Without it a
-        // commit that sits out a stalled engine leaves nothing in the key-latency
-        // log until the re-run that finally settles it.
-        DebugTsfKeyLatency(L"reply-not-ready", requestId, waitedMs, S_OK);
-        return;
-    }
-    // The request cannot be kept alive, so its reply may never be observed. That
-    // is the same "delivered but unanswered" state the poll's own end-of-window
-    // failure reports: drop the key with a transport reset and never send it
-    // again. Reached when the request is not one the cooperative poll owns, which
-    // in practice means a session started off the key path (commitReplyMessage
-    // == 0): the dispatch could not use the message window, so there is nothing
-    // to hand the request back to.
-    _FailUnansweredCommitKey(requestId, deferredReplayToken);
+    return GetTickCount64();
 }
 
-DWORD CMetasequoiaIME::_SessionCommitReplyWaitMs() const
+bool CMetasequoiaIME::CommitReplyHost::IsUsable()
 {
-    const HWND ownerWindow = _msgWndHandle;
-    if (IsCommitReplyPollMessage(_sessionCommitReplyMessage) && ownerWindow && IsWindow(ownerWindow))
-    {
-        return 0;
-    }
-    return FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS;
+    const HWND ownerWindow = service->_msgWndHandle;
+    return ownerWindow && IsWindow(ownerWindow);
 }
 
-void CMetasequoiaIME::_DispatchPendingCommitReplyPolls()
+UINT CMetasequoiaIME::CommitReplyHost::NextToken()
 {
-    const HWND ownerWindow = _msgWndHandle;
-    if (!ownerWindow || !IsWindow(ownerWindow))
-    {
-        return;
-    }
+    return NextWindowMessageToken();
+}
 
-    struct Poll
-    {
-        uint64_t requestId;
-        UINT token;
-        UINT message;
-    };
-    std::vector<Poll> polls;
-    {
-        std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-        for (const auto &entry : _pendingAsyncKeyMessages)
-        {
-            // A request still in the posted queue has not started waiting and
-            // runs from its own message; dispatching it here would run it ahead
-            // of the messages posted before it.
-            if (IsCommitReplyPollMessage(entry.second.message) && entry.second.commitReplyDeadlineTick != 0)
-            {
-                polls.push_back({entry.second.requestId, entry.first, entry.second.message});
-            }
-        }
-    }
-    // Commits settle in the order they were sent, not in token order.
-    std::sort(polls.begin(), polls.end(), [](const Poll &a, const Poll &b) { return a.requestId < b.requestId; });
+bool CMetasequoiaIME::CommitReplyHost::StartPollTimer()
+{
+    return SetTimer(service->_msgWndHandle, TIMER_COMMIT_REPLY_POLL, COMMIT_REPLY_POLL_INTERVAL_MS, nullptr) != 0;
+}
 
-    // Synchronous dispatch: the timer pass already yielded to the host, and
-    // returning with an empty queue is what lets the system generate the next
-    // WM_PAINT. Every handler either settles its request or re-arms the timer.
-    // Nothing is held while dispatching: the handlers take the same mutex.
-    // Waiting requests are matched by request id, not token: an edit session
-    // that finds its reply missing hands the request back under a fresh token.
-    const auto isWaiting = [](const auto &entry) {
-        return IsCommitReplyPollMessage(entry.second.message) && entry.second.commitReplyDeadlineTick != 0;
-    };
-    for (const Poll &poll : polls)
+void CMetasequoiaIME::CommitReplyHost::StopPollTimer()
+{
+    // Teardown during a dispatch leaves no window, and KillTimer(nullptr) would
+    // reach a thread timer of the host.
+    if (service->_msgWndHandle)
     {
-        SendMessage(ownerWindow, poll.message, static_cast<WPARAM>(poll.token), 0);
-        std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-        if (std::any_of(_pendingAsyncKeyMessages.begin(), _pendingAsyncKeyMessages.end(), [&](const auto &entry) {
-                return isWaiting(entry) && entry.second.requestId == poll.requestId;
-            }))
-        {
-            // Still waiting: the newer commits stay behind it.
-            break;
-        }
-    }
-    bool stillPolling = false;
-    {
-        // Checked over the whole table: a dispatch may also have started a wait
-        // this pass did not snapshot.
-        std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-        stillPolling = std::any_of(_pendingAsyncKeyMessages.begin(), _pendingAsyncKeyMessages.end(), isWaiting);
-    }
-    if (!stillPolling)
-    {
-        // Self-limiting: with nothing left to poll the timer would otherwise
-        // wake this thread once a tick for the life of the message window.
-        KillTimer(ownerWindow, TIMER_COMMIT_REPLY_POLL);
+        KillTimer(service->_msgWndHandle, TIMER_COMMIT_REPLY_POLL);
     }
 }
 
-bool CMetasequoiaIME::_PollCommitReply(UINT message, UINT token, _Inout_ AsyncKeyRequest &request,
-                                       _Outptr_result_maybenull_ FanyImeNamedpipeDataToTsf **receivedData)
+bool CMetasequoiaIME::CommitReplyHost::Post(UINT message, UINT token)
 {
-    *receivedData = nullptr;
-    if (request.commitReplyDeadlineTick == 0)
-    {
-        request.commitReplyDeadlineTick = GetTickCount64() + FANY_IME_COMMIT_REPLY_TIMEOUT_MS;
-    }
-
-    // An older commit that is still waiting settles first. The Server answers in
-    // send order, so its reply is ahead of this one and this one cannot be
-    // applied before it; the older key's deadline is also the earlier one.
-    bool behindOlderCommit = false;
-    {
-        std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-        for (const auto &entry : _pendingAsyncKeyMessages)
-        {
-            if (IsCommitReplyPollMessage(entry.second.message) && entry.second.commitReplyDeadlineTick != 0 &&
-                entry.second.requestId < request.requestId)
-            {
-                behindOlderCommit = true;
-                break;
-            }
-        }
-    }
-
-    // Past its own deadline the slice reads anyway, so this key can never wait
-    // longer than its window.
-    if (!behindOlderCommit || GetTickCount64() >= request.commitReplyDeadlineTick)
-    {
-        FanyImeNamedpipeDataToTsf *reply = nullptr;
-        const CommitReplyWaitStatus status =
-            TryReadCommitReplySlice(request.requestId, request.commitReplyDeadlineTick, &reply);
-        if (status != CommitReplyWaitStatus::NotReady)
-        {
-            *receivedData = reply;
-            return true;
-        }
-    }
-
-    // Yield instead of blocking: keep the request pending and wake on the poll
-    // timer, so the host message pump runs until the next slice. The fresh
-    // dispatch revalidates the token, the focus token and the composition
-    // epoch before touching state.
-    const uint64_t requestId = request.requestId;
-    const uint64_t deferredReplayToken = request.deferredReplayToken;
-    if (_RequeueAsyncKeyRequest(token, message, std::move(request)))
-    {
-        return false;
-    }
-
-    // The request was delivered but can no longer be re-posted, so its reply may
-    // never be observed. That is the same "delivered but unanswered" state the
-    // transport branch reports: drop the key and never resend it.
-    _FailUnansweredCommitKey(requestId, deferredReplayToken);
-    return false;
+    return PostMessage(service->_msgWndHandle, message, static_cast<WPARAM>(token), 0) != FALSE;
 }
 
-bool CMetasequoiaIME::_FetchCommitReplyForEditSession(UINT message, UINT token, AsyncKeyRequest &request)
+void CMetasequoiaIME::CommitReplyHost::Send(UINT message, UINT token)
 {
-    FanyImeNamedpipeDataToTsf *receivedData = nullptr;
-    if (!_PollCommitReply(message, token, request, &receivedData))
-    {
-        return false;
-    }
-    if (receivedData->msg_type == Global::DataFromServerMsgType::TransportUnavailable)
-    {
-        // Settled here rather than handed to the session: the transport is
-        // already being reset, which may clear the reply cache before the
-        // session runs, and a session that misses the cache would block the
-        // host again and tear down the freshly reconnected pipe.
-        _FailUnansweredCommitKey(request.requestId, request.deferredReplayToken);
-        return false;
-    }
-    // The session that applies the key must not wait for the same reply again.
-    CacheCommitReplyForEditSession(request.requestId, *receivedData);
-    return true;
+    SendMessage(service->_msgWndHandle, message, static_cast<WPARAM>(token), 0);
 }
 
-void CMetasequoiaIME::_FailUnansweredCommitKey(uint64_t requestId, uint64_t deferredReplayToken)
+bool CMetasequoiaIME::CommitReplyHost::IsFocusSessionCurrent(uint64_t focusToken)
 {
-    const DeferredKeyFailureReason reason = IsDeliveredServerRequestId(requestId)
-                                                ? DeferredKeyFailureReason::DeliveryAmbiguous
-                                                : DeferredKeyFailureReason::TransportBroken;
-    if (deferredReplayToken != 0)
-    {
-        _FailDeferredKey(deferredReplayToken, reason);
-    }
-    else
-    {
-        _ResetSessionAfterFailure(DeferredKeyFailureKind::Transport);
-    }
+    return service->_IsFocusSessionCurrent(focusToken);
 }
 
-void CMetasequoiaIME::_FailSupersededAsyncKeyRequest(const AsyncKeyRequest &request)
+void CMetasequoiaIME::CommitReplyHost::FailDeferredKey(uint64_t replayToken, DeferredKeyFailureReason reason)
 {
-    // A key that yielded waiting for its commit reply was delivered: the Server
-    // may already have committed while the host ended the composition. Dropping
-    // it as stale would leave the Server ahead of TSF. A focus change already
-    // discarded everything the key belonged to, so that one stays stale.
-    if (request.commitReplyDeadlineTick != 0 && _IsFocusSessionCurrent(request.focusToken))
-    {
-        _FailUnansweredCommitKey(request.requestId, request.deferredReplayToken);
-        return;
-    }
-    _FailDeferredKey(request.deferredReplayToken, DeferredKeyFailureReason::Superseded);
+    service->_FailDeferredKey(replayToken, reason);
 }
 
-void CMetasequoiaIME::_ClearAsyncKeyRequests()
+void CMetasequoiaIME::CommitReplyHost::ResetSession(DeferredKeyFailureKind kind)
 {
-    std::vector<uint64_t> deferredReplayTokens;
-    {
-        std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);
-        for (const auto &entry : _pendingAsyncKeyMessages)
-        {
-            if (entry.second.deferredReplayToken != 0)
-            {
-                deferredReplayTokens.push_back(entry.second.deferredReplayToken);
-            }
-        }
-        _pendingAsyncKeyMessages.clear();
-    }
-    for (uint64_t replayToken : deferredReplayTokens)
-    {
-        _FailDeferredKey(replayToken, DeferredKeyFailureReason::Superseded);
-    }
+    service->_ResetSessionAfterFailure(kind);
+}
+
+void CMetasequoiaIME::CommitReplyHost::ReportNotReady(uint64_t requestId, double waitedMs)
+{
+    DebugTsfKeyLatency(L"reply-not-ready", requestId, waitedMs, S_OK);
 }
 
 void CMetasequoiaIME::_ClearPendingIpcRequests()
 {
-    _ClearAsyncKeyRequests();
+    _commitReplyPoller.Clear();
     ResetNamedpipeReplyState();
 
     std::lock_guard<std::mutex> lock(_pendingCommitCandidateMutex);

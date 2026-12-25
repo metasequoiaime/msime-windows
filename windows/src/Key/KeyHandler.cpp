@@ -14,6 +14,7 @@
 #include <fmt/xchar.h>
 #include "FanyUtils.h"
 #include "Ipc.h"
+#include "../IPC/ServerReplyAction.h"
 #include "CommitCandidateAndContinuePayload.h"
 #include "JapanesePairPunctuation.h"
 #include "MultilineCommit.h"
@@ -213,13 +214,11 @@ HRESULT CMetasequoiaIME::_HandleEscapeCancel(TfEditCookie ec, _In_ ITfContext *p
     {
         struct FanyImeNamedpipeDataToTsf *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
-        if (receivedData->msg_type == Global::DataFromServerMsgType::CompositionRestored)
+        const auto decision = FanyImeServerReply::Interpret(FanyImeServerReply::Awaiting::EscapeKeepingWord,
+                                                            receivedData->msg_type, receivedData->candidate_string);
+        if (decision.action == FanyImeServerReply::Action::RestoreComposition)
         {
-            CreatingWordPayload payload;
-            if (ParseCreatingWordPayload(receivedData->candidate_string, payload))
-            {
-                return _ApplyCreatingWordPayload(ec, pContext, payload);
-            }
+            return _ApplyCreatingWordPayload(ec, pContext, decision.payload);
         }
     }
     return _HandleCancel(ec, pContext);
@@ -685,11 +684,14 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
     {
         struct FanyImeNamedpipeDataToTsf *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
-        if (receivedData->msg_type == Global::DataFromServerMsgType::TransportUnavailable)
+        const auto action = FanyImeServerReply::Interpret(FanyImeServerReply::Awaiting::UiLessPage,
+                                                          receivedData->msg_type, receivedData->candidate_string)
+                                .action;
+        if (action == FanyImeServerReply::Action::TransportFailed)
         {
             return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);
         }
-        if (receivedData->msg_type == Global::DataFromServerMsgType::UiLessComposition)
+        if (action == FanyImeServerReply::Action::ApplyUiLessPage)
         {
             uiLessPage = FanyImeUiLessPage::Parse(receivedData->candidate_string);
             if (const auto listOpen = FanyImeZhuyin::DecodePreeditListOpen(uiLessPage.preedit))
@@ -700,7 +702,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
             gotUiLessComposition = true;
             gotUiLessPage = true;
         }
-        else if (receivedData->msg_type == Global::DataFromServerMsgType::Preedit)
+        else if (action == FanyImeServerReply::Action::ApplyPreedit)
         {
             uiLessPreedit.assign(receivedData->candidate_string, wcslen(receivedData->candidate_string));
             if (const auto listOpen = FanyImeZhuyin::DecodePreeditListOpen(uiLessPreedit))
@@ -747,11 +749,15 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
             {
                 struct FanyImeNamedpipeDataToTsf *receivedData =
                     TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
-                if (receivedData->msg_type == Global::DataFromServerMsgType::TransportUnavailable)
+                const auto action =
+                    FanyImeServerReply::Interpret(FanyImeServerReply::Awaiting::Preedit, receivedData->msg_type,
+                                                  receivedData->candidate_string)
+                        .action;
+                if (action == FanyImeServerReply::Action::TransportFailed)
                 {
                     return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);
                 }
-                if (receivedData->msg_type == Global::DataFromServerMsgType::Preedit)
+                if (action == FanyImeServerReply::Action::ApplyPreedit)
                 {
                     readingStr.assign(receivedData->candidate_string, wcslen(receivedData->candidate_string));
                     gotServerPreedit = true;
@@ -1119,7 +1125,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfCont
 //----------------------------------------------------------------------------
 
 HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfContext *pContext,
-                                                   const CreatingWordPayload &payload)
+                                                   const FanyImeCreatingWord::Payload &payload)
 {
     std::wstring displayPreedit = payload.display_preedit;
     const auto zhuyinListOpen = FanyImeZhuyin::DecodePreeditListOpen(displayPreedit);
@@ -1149,9 +1155,9 @@ HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfCont
         pCompositionProcessorEngine->AddVirtualKey(ch);
     }
 
-    if (payload.has_caret)
+    if (payload.caret)
     {
-        const LONGLONG target = static_cast<LONGLONG>(payload.caret);
+        const LONGLONG target = static_cast<LONGLONG>(*payload.caret);
         const LONGLONG caret = static_cast<LONGLONG>(pCompositionProcessorEngine->GetCaretPosition());
         const LONGLONG length = static_cast<LONGLONG>(pCompositionProcessorEngine->GetVirtualKeyLength());
         if (target >= 0 && target <= length && target != caret)
@@ -1221,8 +1227,8 @@ HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfCont
 HRESULT CMetasequoiaIME::_HandleApplyCompositionRestore(TfEditCookie ec, _In_ ITfContext *pContext,
                                                         const std::wstring &payload)
 {
-    CreatingWordPayload parsed;
-    if (!ParseCreatingWordPayload(payload, parsed))
+    FanyImeCreatingWord::Payload parsed;
+    if (!FanyImeCreatingWord::Parse(payload, parsed))
     {
         return S_OK;
     }
@@ -1307,25 +1313,23 @@ HRESULT CMetasequoiaIME::_HandleCompositionBackspace(TfEditCookie ec, _In_ ITfCo
     {
         struct FanyImeNamedpipeDataToTsf *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
-        if (receivedData->msg_type == Global::DataFromServerMsgType::CompositionRestored)
+        const auto decision =
+            FanyImeServerReply::Interpret(FanyImeServerReply::Awaiting::RetreatBackspace, receivedData->msg_type,
+                                          receivedData->candidate_string, {retreatCaret == 0, false});
+        if (decision.action == FanyImeServerReply::Action::RestoreComposition)
         {
-            CreatingWordPayload payload;
-            if (ParseCreatingWordPayload(receivedData->candidate_string, payload))
+            workerResult = _ApplyCreatingWordPayload(ec, pContext, decision.payload);
+            if (!_IsComposing())
             {
-                workerResult = _ApplyCreatingWordPayload(ec, pContext, payload);
-                if (!_IsComposing())
-                {
-                    // The retraction consumed the last state: the composition
-                    // ends inside this hold, so its auto-repeats must stay with
-                    // the guard instead of deleting document text (#347).
-                    _backspaceHoldArmed = true;
-                }
-                tfSelection.range->Release();
-                return workerResult;
+                // The retraction consumed the last state: the composition
+                // ends inside this hold, so its auto-repeats must stay with
+                // the guard instead of deleting document text (#347).
+                _backspaceHoldArmed = true;
             }
+            tfSelection.range->Release();
+            return workerResult;
         }
-        if (receivedData->msg_type != Global::DataFromServerMsgType::TransportUnavailable &&
-            (retreatCaret == 0 || receivedData->msg_type != Global::DataFromServerMsgType::Normal))
+        if (decision.action == FanyImeServerReply::Action::FallBackDroppingRequest)
         {
             // TransportUnavailable consumed no slot (the pipe is down) and a
             // plain Normal answer while a character still stands before the
@@ -1390,22 +1394,20 @@ HRESULT CMetasequoiaIME::_HandleCompositionBackspaceSegment(TfEditCookie ec, _In
     {
         struct FanyImeNamedpipeDataToTsf *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
-        if (receivedData->msg_type == Global::DataFromServerMsgType::CompositionRestored)
+        const auto decision = FanyImeServerReply::Interpret(FanyImeServerReply::Awaiting::SegmentBackspace,
+                                                            receivedData->msg_type, receivedData->candidate_string);
+        if (decision.action == FanyImeServerReply::Action::RestoreComposition)
         {
-            CreatingWordPayload payload;
-            if (ParseCreatingWordPayload(receivedData->candidate_string, payload))
+            const HRESULT workerResult = _ApplyCreatingWordPayload(ec, pContext, decision.payload);
+            if (!_IsComposing())
             {
-                const HRESULT workerResult = _ApplyCreatingWordPayload(ec, pContext, payload);
-                if (!_IsComposing())
-                {
-                    // The deletion consumed the last remaining state: the
-                    // composition ends inside this hold, so its auto-repeats
-                    // must stay with the guard instead of deleting document
-                    // text (#347).
-                    _backspaceHoldArmed = true;
-                }
-                return workerResult;
+                // The deletion consumed the last remaining state: the
+                // composition ends inside this hold, so its auto-repeats
+                // must stay with the guard instead of deleting document
+                // text (#347).
+                _backspaceHoldArmed = true;
             }
+            return workerResult;
         }
         // The Server answered with something other than the restored spelling,
         // or with nothing at all. This request's reply slot is already consumed
@@ -1629,27 +1631,27 @@ HRESULT CMetasequoiaIME::_HandleCompositionArrowKeySegment(TfEditCookie ec, _In_
     {
         struct FanyImeNamedpipeDataToTsf *receivedData =
             TryReadDataFromServerPipeWithTimeout(requestId, /*abortTransportOnTimeout=*/false);
-        if (receivedData->msg_type == Global::DataFromServerMsgType::CompositionRestored)
+        const auto decision =
+            FanyImeServerReply::Interpret(candidateArrow ? FanyImeServerReply::Awaiting::HighlightOrCaret
+                                                         : FanyImeServerReply::Awaiting::SegmentCaret,
+                                          receivedData->msg_type, receivedData->candidate_string);
+        if (decision.action == FanyImeServerReply::Action::MoveCaret)
         {
-            CreatingWordPayload payload;
-            if (ParseCreatingWordPayload(receivedData->candidate_string, payload))
+            CCompositionProcessorEngine *pCompositionProcessorEngine = _pCompositionProcessorEngine;
+            const LONGLONG length = static_cast<LONGLONG>(pCompositionProcessorEngine->GetVirtualKeyLength());
+            // The raw spelling is unchanged, so only the caret part of the
+            // payload is applied: rebuilding the keystroke buffer from the
+            // same text would flash the preedit. A payload without a caret
+            // means "at the end", the default an omitted field carries.
+            const LONGLONG target = decision.payload.caret ? static_cast<LONGLONG>(*decision.payload.caret) : length;
+            const LONGLONG caret = static_cast<LONGLONG>(pCompositionProcessorEngine->GetCaretPosition());
+            if (target >= 0 && target <= length && target != caret)
             {
-                CCompositionProcessorEngine *pCompositionProcessorEngine = _pCompositionProcessorEngine;
-                const LONGLONG length = static_cast<LONGLONG>(pCompositionProcessorEngine->GetVirtualKeyLength());
-                // The raw spelling is unchanged, so only the caret part of the
-                // payload is applied: rebuilding the keystroke buffer from the
-                // same text would flash the preedit. A payload without a caret
-                // means "at the end", the default an omitted field carries.
-                const LONGLONG target = payload.has_caret ? static_cast<LONGLONG>(payload.caret) : length;
-                const LONGLONG caret = static_cast<LONGLONG>(pCompositionProcessorEngine->GetCaretPosition());
-                if (target >= 0 && target <= length && target != caret)
-                {
-                    pCompositionProcessorEngine->MoveCaret(static_cast<int>(target - caret));
-                }
-                return _SetCompositionCaretSelection(ec, pContext);
+                pCompositionProcessorEngine->MoveCaret(static_cast<int>(target - caret));
             }
+            return _SetCompositionCaretSelection(ec, pContext);
         }
-        if (candidateArrow)
+        if (decision.action == FanyImeServerReply::Action::Nothing)
         {
             // A highlight move (MoveSelection*) only needs the acknowledgement:
             // the Server redraws its own candidate window. A missing reply is a
@@ -1740,7 +1742,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
         {
             struct FanyImeNamedpipeDataToTsf *receivedData = nullptr;
             const CommitReplyWaitStatus replyStatus =
-                TryReadCommitReplyFromServerPipe(requestId, _SessionCommitReplyWaitMs(), &receivedData);
+                TryReadCommitReplyFromServerPipe(requestId, _commitReplyPoller.SessionWaitMs(), &receivedData);
             if (replyStatus == CommitReplyWaitStatus::NotReady)
             {
                 // Healthy transport, reply not here yet: apply nothing; the edit
@@ -1750,12 +1752,22 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
                 return FANY_S_COMMIT_REPLY_NOT_READY;
             }
 
-            if (receivedData->msg_type == Global::DataFromServerMsgType::TransportUnavailable)
+            // A long quick phrase arrives reassembled; resolve it to its type and text.
+            ServerReplyContent reply = ResolveServerReply(*receivedData);
+            const bool transportDown = reply.msgType == Global::DataFromServerMsgType::TransportUnavailable;
+            const auto action = FanyImeServerReply::Interpret(
+                                    FanyImeServerReply::Awaiting::PunctuationCommit, reply.msgType, reply.text.c_str(),
+                                    {false, transportDown && IsDeliveredServerRequestId(requestId)})
+                                    .action;
+            // Same rule as _HandleCandidateFinalize: a delivered commit
+            // must not be replayed against a rebuilt candidate page.
+            if (action == FanyImeServerReply::Action::DeliveryAmbiguous)
             {
-                // Same rule as _HandleCandidateFinalize: a delivered commit
-                // must not be replayed against a rebuilt candidate page.
-                return IsDeliveredServerRequestId(requestId) ? FANY_E_COMMIT_REPLY_AMBIGUOUS
-                                                             : HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);
+                return FANY_E_COMMIT_REPLY_AMBIGUOUS;
+            }
+            if (action == FanyImeServerReply::Action::TransportFailed)
+            {
+                return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);
             }
 
             // The Server is authoritative for configurable candidate-navigation
@@ -1763,14 +1775,11 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
             // client connects or a setting changes, so a comma/period may have
             // entered this punctuation path while the Server already treated it
             // as navigation. Never turn such a response into committed text.
-            // A long quick phrase arrives reassembled; resolve it to its type and text.
-            ServerReplyContent reply = ResolveServerReply(*receivedData);
-            if (reply.msgType == Global::DataFromServerMsgType::CommitExactText)
+            if (action == FanyImeServerReply::Action::CommitExactText)
             {
                 punctuationStr = std::move(reply.text);
             }
-            else if (reply.msgType != Global::DataFromServerMsgType::Normal &&
-                     reply.msgType != Global::DataFromServerMsgType::NormalVerbatim)
+            else if (action == FanyImeServerReply::Action::Nothing)
             {
                 // The Server already updated the authoritative candidate state.
                 // Consuming the response is sufficient; advancing the TSF-side
@@ -1805,7 +1814,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
                     const std::wstring resolved = _ResolveSmartPunctuation(wch, preceding);
                     punctuationStr = candidate + (resolved.empty() ? std::wstring(1, wch) : resolved);
                 }
-                if (reply.msgType == Global::DataFromServerMsgType::NormalVerbatim)
+                if (action == FanyImeServerReply::Action::CommitVerbatimCandidate)
                 {
                     verbatimCandidateText = candidate;
                 }

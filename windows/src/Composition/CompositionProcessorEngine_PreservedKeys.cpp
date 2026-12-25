@@ -16,6 +16,7 @@
 #include <fmt/xchar.h>
 #include "Ipc.h"
 #include "FanyUtils.h"
+#include "Config/HostSettings.h"
 #include "FanyLog.h"
 #include "EditSession.h"
 #include "TfTextLayoutSink.h"
@@ -241,7 +242,7 @@ BOOL CCompositionProcessorEngine::CheckShiftKeyOnly(_In_ CMetasequoiaImeArray<TF
 
 BOOL CCompositionProcessorEngine::IsPreservedKeyEligible(REFGUID rguid)
 {
-    const FanyUtils::SwitchLanguageHotkeys hotkeys = FanyUtils::ReadConfiguredSwitchLanguageHotkeys();
+    const HostSettings::Hotkeys hotkeys = HostSettings::SwitchLanguageHotkeys();
     if (IsEqualGUID(rguid, _PreservedKey_IMEMode.Guid))
     {
         return hotkeys.shift && CheckShiftKeyOnly(&_PreservedKey_IMEMode.TSFPreservedKeyTable);
@@ -323,7 +324,7 @@ void CCompositionProcessorEngine::OnPreservedKey( //
         CompartmentKeyboardOpen._GetCompartmentBOOL(isOpen);
         isOpen = isOpen ? FALSE : TRUE;
         ReleaseConfiguredImeModeDefense();
-        FanyUtils::RefreshPunctuationLockFromConfig();
+        HostSettings::RefreshPunctuationLock();
 
         // Closing CN→EN while composing: keep KEYBOARD_OPENCLOSE open until
         // after EndComposition. CUAS/Win32 EDIT double-commits if we close

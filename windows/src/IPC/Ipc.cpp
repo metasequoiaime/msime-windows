@@ -1,4 +1,5 @@
 #include "Ipc.h"
+#include "FocusActivation.h"
 #include "../../../engine/contracts/ipc_negotiation.h"
 #include "../../../engine/contracts/long_commit_text.h"
 #include <algorithm>
@@ -20,6 +21,7 @@
 #include <fmt/xchar.h>
 #include "../Utils/PerfTimer.h"
 #include "../Utils/FanyUtils.h"
+#include "../Config/HostSettings.h"
 
 static thread_local HANDLE hMapFile = nullptr;
 static thread_local void *pBuf = nullptr;
@@ -55,17 +57,10 @@ constexpr size_t MaxLongCommitTextCount = 16;
 static thread_local uint64_t nextRequestId = 0;
 static thread_local uint64_t nextFocusSessionToken = 0;
 static thread_local CMetasequoiaIME *boundFocusStateOwner = nullptr;
-static thread_local bool *boundFocusResetPending = nullptr;
-static thread_local bool *boundActivationRequired = nullptr;
-static thread_local std::atomic<uint64_t> *boundExpectedWorkerFocusToken = nullptr;
-static thread_local std::atomic<bool> *boundLocalSessionResetPending = nullptr;
-static thread_local std::atomic<UINT> *boundLocalSessionResetToken = nullptr;
-static thread_local std::atomic<bool> *boundWorkerCommitReady = nullptr;
-static thread_local std::atomic<uint64_t> *boundAcknowledgedWorkerFocusToken = nullptr;
+static thread_local FocusSession *boundFocusSession = nullptr;
 static thread_local std::atomic<HANDLE> *boundWorkerPipeHandle = nullptr;
 static thread_local std::atomic<FanyImeTemporaryJapanese::Policy> *boundTemporaryJapanesePolicy = nullptr;
 static thread_local std::atomic<UINT> *boundWorkerPipeGeneration = nullptr;
-static thread_local HANDLE boundWorkerAckEvent = nullptr;
 static thread_local HANDLE boundWorkerPipePublishedEvent = nullptr;
 // Focused TSF document as reported with FocusFieldState
 // (FanyImeProtocol::FocusFieldAttestation). focusFieldPublishedToken is the
@@ -248,22 +243,12 @@ UINT NextAtomicNonzeroToken(std::atomic<UINT> &counter)
 
 bool IsLocalSessionResetPending()
 {
-    return boundLocalSessionResetPending && boundLocalSessionResetPending->load(std::memory_order_acquire);
+    return boundFocusSession && boundFocusSession->IsLocalResetPending();
 }
 
 bool IsExpectedWorkerFocusAcknowledged()
 {
-    if (!boundWorkerCommitReady)
-    {
-        return true;
-    }
-    if (!boundExpectedWorkerFocusToken || !boundAcknowledgedWorkerFocusToken)
-    {
-        return boundWorkerCommitReady->load(std::memory_order_acquire);
-    }
-    const uint64_t expected = boundExpectedWorkerFocusToken->load(std::memory_order_acquire);
-    return expected != 0 && boundWorkerCommitReady->load(std::memory_order_acquire) &&
-           boundAcknowledgedWorkerFocusToken->load(std::memory_order_acquire) == expected;
+    return !boundFocusSession || boundFocusSession->IsAcknowledged();
 }
 
 void PublishWorkerPipeHandleIfChanged(HANDLE workerPipe)
@@ -552,7 +537,7 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
                 FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
                 FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
                 FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::JapaneseBracketCandidates |
-                FanyImeProtocol::LanguageSwitchTarget);
+                FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.
@@ -675,24 +660,17 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
 }
 } // namespace
 
-void BindNamedpipeFocusState(CMetasequoiaIME *owner, bool *focusResetPending, bool *activationRequired,
-                             std::atomic<uint64_t> *expectedWorkerFocusToken,
-                             std::atomic<bool> *localSessionResetPending, std::atomic<UINT> *localSessionResetToken,
-                             std::atomic<bool> *workerCommitReady, std::atomic<uint64_t> *acknowledgedWorkerFocusToken,
-                             std::atomic<HANDLE> *workerPipeHandle, std::atomic<UINT> *workerPipeGeneration,
-                             std::atomic<FanyImeTemporaryJapanese::Policy> *temporaryJapanesePolicy)
+void BindNamedpipeFocusState(CMetasequoiaIME *owner, FocusSession *focusSession, std::atomic<HANDLE> *workerPipeHandle,
+                             std::atomic<UINT> *workerPipeGeneration,
+                             std::atomic<FanyImeTemporaryJapanese::Policy> *temporaryJapanesePolicy,
+                             const HostSettingsChannel::Link *hostSettings)
 {
     boundFocusStateOwner = owner;
-    boundFocusResetPending = focusResetPending;
-    boundActivationRequired = activationRequired;
-    boundExpectedWorkerFocusToken = expectedWorkerFocusToken;
-    boundLocalSessionResetPending = localSessionResetPending;
-    boundLocalSessionResetToken = localSessionResetToken;
-    boundWorkerCommitReady = workerCommitReady;
-    boundAcknowledgedWorkerFocusToken = acknowledgedWorkerFocusToken;
+    boundFocusSession = focusSession;
     boundWorkerPipeHandle = workerPipeHandle;
     boundWorkerPipeGeneration = workerPipeGeneration;
     boundTemporaryJapanesePolicy = temporaryJapanesePolicy;
+    HostSettings::Bind(hostSettings);
 }
 
 FanyImeTemporaryJapanese::Policy GetTemporaryJapanesePolicy()
@@ -702,13 +680,12 @@ FanyImeTemporaryJapanese::Policy GetTemporaryJapanesePolicy()
     return policy | (SupportsReverseTemporaryInput() ? FanyImeTemporaryJapanese::Reverse : 0);
 }
 
-void BindNamedpipeWakeEvents(const void *owner, HANDLE workerAckEvent, HANDLE workerPipePublishedEvent)
+void BindNamedpipeWakeEvents(const void *owner, HANDLE workerPipePublishedEvent)
 {
     if (owner == nullptr || boundFocusStateOwner != owner)
     {
         return;
     }
-    boundWorkerAckEvent = workerAckEvent;
     boundWorkerPipePublishedEvent = workerPipePublishedEvent;
 }
 
@@ -719,17 +696,11 @@ void UnbindNamedpipeFocusState(const void *owner)
         return;
     }
     boundFocusStateOwner = nullptr;
-    boundFocusResetPending = nullptr;
-    boundActivationRequired = nullptr;
-    boundExpectedWorkerFocusToken = nullptr;
-    boundLocalSessionResetPending = nullptr;
-    boundLocalSessionResetToken = nullptr;
-    boundWorkerCommitReady = nullptr;
-    boundAcknowledgedWorkerFocusToken = nullptr;
+    boundFocusSession = nullptr;
     boundWorkerPipeHandle = nullptr;
     boundWorkerPipeGeneration = nullptr;
     boundTemporaryJapanesePolicy = nullptr;
-    boundWorkerAckEvent = nullptr;
+    HostSettings::Bind(nullptr);
     boundWorkerPipePublishedEvent = nullptr;
 }
 
@@ -762,30 +733,20 @@ bool IsCurrentThreadForegroundInput()
 bool IsNamedpipeThreadFocused()
 {
     ITfThreadMgr *threadMgr = boundFocusStateOwner ? boundFocusStateOwner->_GetThreadMgr() : nullptr;
-    if (!threadMgr)
-    {
-        return false;
-    }
-    BOOL focused = FALSE;
-    if (SUCCEEDED(threadMgr->IsThreadFocus(&focused)))
-    {
-        return focused != FALSE;
-    }
     // A host that cannot report TSF focus must neither stay offline forever
     // nor let a windowless process (headless Chromium started in the
     // background) take over the Server. Ask Win32 instead.
-    return IsCurrentThreadForegroundInput();
+    return FanyImeFocusActivation::QueryThreadFocus(threadMgr, IsCurrentThreadForegroundInput);
 }
 
 UINT BeginNamedpipeLocalSessionReset()
 {
-    if (!boundLocalSessionResetPending || !boundLocalSessionResetToken)
+    if (!boundFocusSession)
     {
         return 0;
     }
     const UINT token = NextAtomicNonzeroToken(nextLocalSessionResetToken);
-    boundLocalSessionResetToken->store(token, std::memory_order_release);
-    boundLocalSessionResetPending->store(true, std::memory_order_release);
+    boundFocusSession->OpenLocalReset(token);
     return token;
 }
 
@@ -799,46 +760,18 @@ void InvalidateNamedpipeWorkerGeneration()
 
 void RequireNamedpipeFocusActivation()
 {
-    if (boundActivationRequired)
-    {
-        *boundActivationRequired = true;
-    }
     const uint64_t token = NextProtocolId(nextFocusSessionToken);
-    if (boundExpectedWorkerFocusToken)
+    if (boundFocusSession)
     {
-        boundExpectedWorkerFocusToken->store(token, std::memory_order_release);
-    }
-    if (boundWorkerCommitReady)
-    {
-        boundWorkerCommitReady->store(false, std::memory_order_release);
-    }
-    if (boundAcknowledgedWorkerFocusToken)
-    {
-        boundAcknowledgedWorkerFocusToken->store(0, std::memory_order_release);
+        boundFocusSession->RequireActivation(token);
     }
 }
 
 void MarkNamedpipeFocusLost()
 {
-    if (boundFocusResetPending)
+    if (boundFocusSession)
     {
-        *boundFocusResetPending = true;
-    }
-    if (boundActivationRequired)
-    {
-        *boundActivationRequired = false;
-    }
-    if (boundExpectedWorkerFocusToken)
-    {
-        boundExpectedWorkerFocusToken->store(0, std::memory_order_release);
-    }
-    if (boundWorkerCommitReady)
-    {
-        boundWorkerCommitReady->store(false, std::memory_order_release);
-    }
-    if (boundAcknowledgedWorkerFocusToken)
-    {
-        boundAcknowledgedWorkerFocusToken->store(0, std::memory_order_release);
+        boundFocusSession->LoseFocus();
     }
     // Frames from the focus epoch that just ended must not survive into the
     // next explicit activation. This handle has no outstanding worker read.
@@ -857,7 +790,7 @@ void MarkNamedpipeSessionDirty()
 
     bool shouldPostReset = false;
     UINT resetToken = 0;
-    if (boundLocalSessionResetPending && !boundLocalSessionResetPending->exchange(true, std::memory_order_acq_rel))
+    if (boundFocusSession && !boundFocusSession->IsLocalResetPending())
     {
         resetToken = BeginNamedpipeLocalSessionReset();
         shouldPostReset = resetToken != 0;
@@ -873,13 +806,12 @@ void MarkNamedpipeSessionDirty()
             resetDelivered = true;
         }
     }
-    if (shouldPostReset && !resetDelivered && boundLocalSessionResetPending && boundLocalSessionResetToken &&
-        boundLocalSessionResetToken->load(std::memory_order_acquire) == resetToken)
+    if (shouldPostReset && !resetDelivered && boundFocusSession)
     {
         // No message can run the local cancel.  Release only the exact token;
         // the activation/transport dirty flags remain and the next key will
         // retry the lifecycle handshake.
-        boundLocalSessionResetPending->store(false, std::memory_order_release);
+        boundFocusSession->CompleteLocalReset(resetToken);
     }
 }
 
@@ -1207,12 +1139,12 @@ void FlushNamedpipeFocusField()
     // activated and acknowledged. Activation itself calls this once the
     // acknowledgement arrived, so a pending activation loses nothing here.
     if (!SupportsFocusFieldAttestation() || !Global::g_connected || IsLocalSessionResetPending() ||
-        (boundFocusResetPending && *boundFocusResetPending) || (boundActivationRequired && *boundActivationRequired) ||
-        !boundExpectedWorkerFocusToken || !IsExpectedWorkerFocusAcknowledged())
+        !boundFocusSession || boundFocusSession->IsFocusResetPending() || boundFocusSession->IsActivationRequired() ||
+        !IsExpectedWorkerFocusAcknowledged())
     {
         return;
     }
-    const uint64_t token = boundExpectedWorkerFocusToken->load(std::memory_order_acquire);
+    const uint64_t token = boundFocusSession->ExpectedToken();
     if (token == 0 || token == focusFieldPublishedToken)
     {
         return;
@@ -1656,45 +1588,19 @@ static bool HasCommitReplyToRead(uint64_t expectedRequestId)
 CommitReplyWaitStatus TryReadCommitReplyFromServerPipe(uint64_t expectedRequestId, DWORD blockingWaitMs,
                                                        _Out_ struct FanyImeNamedpipeDataToTsf **reply)
 {
-    *reply = nullptr;
-
-    if (blockingWaitMs != 0)
+    struct PipeSource
     {
-        // Nothing can re-run this session, so it waits the bounded single shot.
-        // Without a notReady out-parameter the read path always yields a frame:
-        // the reply, or TransportUnavailable for a timeout or a real failure.
-        struct FanyImeNamedpipeDataToTsf *fetched = TryReadDataFromServerPipeWithDeadline(
-            expectedRequestId, /*abortTransportOnTimeout=*/true, blockingWaitMs, nullptr);
-        *reply = fetched;
-        return fetched->msg_type == Global::DataFromServerMsgType::TransportUnavailable
-                   ? CommitReplyWaitStatus::Transport
-                   : CommitReplyWaitStatus::Ready;
-    }
-
-    // Same nonblocking probe a slice uses: only read when there is something to
-    // consume, or a state only the read path can report (a request id that can
-    // never be paired, a missing or dead pipe). A healthy pipe with nothing in
-    // it is NotReady — a session must not wait on the host UI thread.
-    if (!HasCommitReplyToRead(expectedRequestId))
-    {
-        return CommitReplyWaitStatus::NotReady;
-    }
-
-    bool notReady = true;
-    struct FanyImeNamedpipeDataToTsf *fetched =
-        TryReadDataFromServerPipeWithDeadline(expectedRequestId, /*abortTransportOnTimeout=*/true, 0, &notReady);
-    // With notReady set, the read path returns null only at its cooperative
-    // boundaries (nothing readable, or only other requests' frames consumed
-    // before the zero-length deadline). Every real failure still comes back as a
-    // TransportUnavailable frame, so a broken pipe keeps its full reset.
-    if (fetched == nullptr)
-    {
-        return CommitReplyWaitStatus::NotReady;
-    }
-
-    *reply = fetched;
-    return fetched->msg_type == Global::DataFromServerMsgType::TransportUnavailable ? CommitReplyWaitStatus::Transport
-                                                                                    : CommitReplyWaitStatus::Ready;
+        bool HasReplyToRead(uint64_t requestId) const
+        {
+            return HasCommitReplyToRead(requestId);
+        }
+        struct FanyImeNamedpipeDataToTsf *Read(uint64_t requestId, DWORD timeoutMs, bool *notReady) const
+        {
+            return TryReadDataFromServerPipeWithDeadline(requestId, /*abortTransportOnTimeout=*/true, timeoutMs,
+                                                         notReady);
+        }
+    } source;
+    return ReadSessionCommitReply(source, expectedRequestId, blockingWaitMs, reply);
 }
 
 CommitReplyWaitStatus TryReadCommitReplySlice(uint64_t expectedRequestId, ULONGLONG deadlineTick,
@@ -2188,7 +2094,7 @@ int SendClientSuspendedEventToServerViaNamedPipe()
 
 bool FlushNamedpipeFocusSessionReset()
 {
-    if (!boundFocusResetPending || !*boundFocusResetPending)
+    if (!boundFocusSession || !boundFocusSession->IsFocusResetPending())
     {
         return true;
     }
@@ -2196,15 +2102,15 @@ bool FlushNamedpipeFocusSessionReset()
     {
         return false;
     }
-    *boundFocusResetPending = false;
+    boundFocusSession->SettleFocusReset();
     return true;
 }
 
 bool FlushNamedpipeImeDeactivation(uint64_t focusToken)
 {
-    if (focusToken == 0 && boundExpectedWorkerFocusToken)
+    if (focusToken == 0 && boundFocusSession)
     {
-        focusToken = boundExpectedWorkerFocusToken->load(std::memory_order_acquire);
+        focusToken = boundFocusSession->ExpectedToken();
     }
     if (SendClientDeactivatedEventToServerViaNamedPipe(focusToken) != 0)
     {
@@ -2218,136 +2124,97 @@ bool FlushNamedpipeImeDeactivation(uint64_t focusToken)
             return false;
         }
     }
-    if (boundFocusResetPending)
+    if (boundFocusSession)
     {
-        *boundFocusResetPending = false;
+        boundFocusSession->SettleFocusReset();
     }
     return true;
 }
 
-bool EnsureNamedpipeFocusSessionActivated()
+namespace
 {
-    if (IsLocalSessionResetPending())
+struct BoundFocusSession
+{
+    bool IsLocalSessionResetPending()
     {
-        return false;
+        return ::IsLocalSessionResetPending();
     }
-    // Connect reverse channels before Main, then establish lifecycle ordering.
-    if (!ConnectToAllNamedpipe())
+    bool ConnectAllPipes()
     {
-        return false;
+        return ConnectToAllNamedpipe() != 0;
     }
-    if (IsLocalSessionResetPending())
+    bool FlushFocusReset()
     {
-        return false;
+        return FlushNamedpipeFocusSessionReset();
     }
-
-    // A lifecycle write can itself discover a stale Main handle and mark the
-    // session dirty. Iterate a small bounded number of times so the newly
-    // generated token is the one ultimately acknowledged by the worker pipe.
-    for (int attempt = 0; attempt < 3; ++attempt)
+    bool IsFocusResetPending()
     {
-        if (IsLocalSessionResetPending())
-        {
-            return false;
-        }
-        if (!FlushNamedpipeFocusSessionReset())
-        {
-            return false;
-        }
-        if (IsLocalSessionResetPending())
-        {
-            return false;
-        }
-        if (!boundActivationRequired || !*boundActivationRequired)
-        {
-            if (IsExpectedWorkerFocusAcknowledged())
-            {
-                FlushNamedpipeFocusField();
-                return true;
-            }
-            break;
-        }
-
-        // Every activation path ends here, including a TIP that has just been
-        // activated in a process started in the background (headless Chromium
-        // under Playwright, WebView2 before its window shows) and ordinary
-        // background packets. Only the TSF thread that currently owns input
-        // focus may replace the Server's active client and composition. Keep
-        // pending activation intact until thread focus returns; this is not a
-        // failure of the transport. Already acknowledged sessions may still
-        // clean up.
-        const bool threadFocused = IsNamedpipeThreadFocused();
-        QueueNamedpipeFocusGateDiagnostic(threadFocused);
-        if (!threadFocused)
-        {
-            return false;
-        }
-
-        const uint64_t token =
-            boundExpectedWorkerFocusToken ? boundExpectedWorkerFocusToken->load(std::memory_order_acquire) : 0;
-        if (SendClientActivatedEventToServerViaNamedPipe(token) != 0)
-        {
-            return false;
-        }
-        // Every activation starts a fresh record on the Server; report the
-        // focused field again once the worker acknowledged this token.
+        return boundFocusSession && boundFocusSession->IsFocusResetPending();
+    }
+    bool IsActivationRequired()
+    {
+        return boundFocusSession && boundFocusSession->IsActivationRequired();
+    }
+    void ClearActivationRequired()
+    {
+        if (boundFocusSession)
+            boundFocusSession->SettleActivation();
+    }
+    bool IsThreadFocused()
+    {
+        return IsNamedpipeThreadFocused();
+    }
+    void ReportFocusGate(bool allowed)
+    {
+        QueueNamedpipeFocusGateDiagnostic(allowed);
+    }
+    uint64_t ExpectedFocusToken()
+    {
+        return boundFocusSession ? boundFocusSession->ExpectedToken() : 0;
+    }
+    bool SendActivation(uint64_t token)
+    {
+        return SendClientActivatedEventToServerViaNamedPipe(token) == 0;
+    }
+    void ForgetPublishedFocusField()
+    {
         focusFieldPublishedToken = 0;
-        if (IsLocalSessionResetPending())
-        {
-            return false;
-        }
-
-        const bool tokenStillCurrent =
-            !boundExpectedWorkerFocusToken || boundExpectedWorkerFocusToken->load(std::memory_order_acquire) == token;
-        if (tokenStillCurrent && boundActivationRequired)
-        {
-            *boundActivationRequired = false;
-        }
-        if ((!boundFocusResetPending || !*boundFocusResetPending) &&
-            (!boundActivationRequired || !*boundActivationRequired))
-        {
-            break;
-        }
     }
-
-    // ClientActivated is not complete until the worker channel echoes the
-    // exact focus token. This closes the first-key window and rejects stale
-    // markers that were buffered before OnKill.
-    if (boundWorkerCommitReady)
+    void FlushFocusField()
     {
-        const ULONGLONG deadline = GetTickCount64() + 150;
-        for (;;)
-        {
-            if (IsLocalSessionResetPending())
-            {
-                return false;
-            }
-            if (IsExpectedWorkerFocusAcknowledged())
-            {
-                FlushNamedpipeFocusField();
-                return true;
-            }
-            const ULONGLONG now = GetTickCount64();
-            if (now >= deadline)
-            {
-                break;
-            }
-            // Block until the IPC worker records the acknowledgement. Sleep(1)
-            // rounds up to a timer tick (~15.6 ms by default), so every focus
-            // change paid a tick even though the echo arrives in well under a
-            // millisecond. The check above runs after every wake-up and the
-            // worker signals after its release stores, so a wake-up cannot be
-            // lost; a stale signal only costs one more pass. Like Sleep, this
-            // wait does not pump messages, so no TSF callback can re-enter here.
-            if (!boundWorkerAckEvent ||
-                WaitForSingleObject(boundWorkerAckEvent, static_cast<DWORD>(deadline - now)) == WAIT_FAILED)
-            {
-                Sleep(1);
-            }
-        }
+        FlushNamedpipeFocusField();
+    }
+    bool IsWorkerFocusAcknowledged()
+    {
+        return IsExpectedWorkerFocusAcknowledged();
+    }
+    bool HasAcknowledgementChannel()
+    {
+        return boundFocusSession != nullptr;
+    }
+    uint64_t NowMs()
+    {
+        return GetTickCount64();
+    }
+    bool TryBlockOnAcknowledgementEvent(DWORD timeoutMs)
+    {
+        return boundFocusSession && boundFocusSession->TryBlockOnAcknowledgement(timeoutMs);
+    }
+    void SleepOneTick()
+    {
+        Sleep(1);
+    }
+    void MarkSessionDirty()
+    {
         MarkNamedpipeSessionDirty();
     }
-    return !boundWorkerCommitReady;
+};
+} // namespace
+
+bool EnsureNamedpipeFocusSessionActivated()
+{
+    BoundFocusSession session;
+    return FanyImeFocusActivation::ActivateFocusSession(session);
 }
 
 /**
