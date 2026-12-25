@@ -65,8 +65,7 @@ const std::unordered_set<std::string> &shuangpin_pinyin_set()
  * @param sp_str Shuangpin string
  * @return string Quanpin string
  */
-string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProfile &profile,
-                                              const metasequoia::FuzzyPinyinOptions &fuzzy)
+string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProfile &profile)
 {
     const std::string zero_initial = find_source_by_code(profile.zero_initials, sp_str);
     if (!zero_initial.empty())
@@ -97,27 +96,21 @@ string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProf
     // profile.finals 是 unordered_map，遍历顺序不确定；排序后同一键上有多个合法读法时
     // 结果才与标准库实现无关。
     std::sort(ym_list.begin(), ym_list.end());
-    std::string fuzzy_fallback;
     for (const auto &ym : ym_list)
     {
         std::string normalized_ym = ym;
-        if (ym == "v" && (sm == "j" || sm == "q" || sm == "x" || sm == "y"))
+        const bool jqxy = sm == "j" || sm == "q" || sm == "x" || sm == "y";
+        if (ym == "v" && jqxy)
         {
             normalized_ym = "u";
         }
-        const std::string candidate = sm + normalized_ym;
-        if (shuangpin_pinyin_set().count(candidate) > 0)
+        else if (ym == "ve" && jqxy && profile.jqxy_ve_reads_ue)
         {
-            return candidate;
+            normalized_ym = "ue";
         }
-        // 模糊音开着时，双拼键位可能拼出 suang、zua、sei 这类本身不是合法音节、
-        // 翻成合法读音后才是目标音节的拼写（sl 在小鹤里是 s + uang）。只作为后备：
-        // 同一键上能解出精确合法音节时仍以精确音节为准；历史上从双拼音节表排除的
-        // 合法音节（chua、lo、lue 等）不借此回归。
-        if (fuzzy.rules && fuzzy_fallback.empty() && !quanpin::intact_pinyin_set().count(candidate) &&
-            quanpin::fuzzy_spelling_accepted(candidate, fuzzy))
+        if (shuangpin_pinyin_set().count(sm + normalized_ym) > 0)
         {
-            fuzzy_fallback = candidate;
+            return sm + normalized_ym;
         }
         // üe 的 ue 拼法：jqxy 后写 ue，l/n 后的字典拼法是 ve。方案把 ue 放在哪个键上，
         // l/n 加这个键就读 lve/nve——自定义方案的构建同样把 ue 与 ve 视为同一个韵母。
@@ -128,17 +121,32 @@ string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProf
             res = sm + "ve";
         }
     }
-    return res.empty() ? fuzzy_fallback : res;
+    return res;
 }
 
-bool ShuangpinUtil::is_accepted_syllable_code(const std::string &sp_str, const ShuangpinProfile &profile,
-                                              const metasequoia::FuzzyPinyinOptions &fuzzy)
+bool ShuangpinUtil::is_accepted_syllable_code(const std::string &sp_str, const ShuangpinProfile &profile)
 {
-    const std::string decoded = cvt_single_sp_to_pinyin(sp_str, profile, fuzzy);
-    if (decoded.empty())
-        return false;
-    return shuangpin_pinyin_set().count(decoded) > 0 ||
-           (fuzzy.rules && quanpin::fuzzy_spelling_accepted(decoded, fuzzy));
+    return shuangpin_pinyin_set().count(cvt_single_sp_to_pinyin(sp_str, profile)) > 0;
+}
+
+std::string ShuangpinUtil::fuzzy_only_spelling(const std::string &sp_str, const ShuangpinProfile &profile,
+                                               metasequoia::FuzzyPinyinOptions fuzzy)
+{
+    if (!fuzzy.rules || sp_str.size() != 2 || is_accepted_syllable_code(sp_str, profile))
+        return {};
+    std::string initial = find_source_by_code(profile.initials, sp_str.substr(0, 1));
+    if (initial.empty())
+        initial = sp_str.substr(0, 1);
+    std::vector<std::string> spellings;
+    for (const auto &[final, code] : profile.finals)
+    {
+        // 双拼有意不收的合法音节（chua、lo 等）不借模糊音放回来。
+        if (code == sp_str.substr(1, 1) && quanpin::intact_pinyin_set().count(initial + final) == 0 &&
+            quanpin::fuzzy_spelling_accepted(initial + final, fuzzy))
+            spellings.push_back(initial + final);
+    }
+    // profile.finals 的遍历顺序不确定，取最小的一个，结果才稳定。
+    return spellings.empty() ? std::string{} : *std::min_element(spellings.begin(), spellings.end());
 }
 
 const std::unordered_set<std::string> &ShuangpinUtil::decodable_syllables()
@@ -152,8 +160,7 @@ const std::unordered_set<std::string> &ShuangpinUtil::decodable_syllables()
  * @param sp_str Shuangpin string
  * @return string Segmented string with '
  */
-string ShuangpinUtil::pinyin_segmentation(string sp_str, const ShuangpinProfile &profile,
-                                          const metasequoia::FuzzyPinyinOptions &fuzzy)
+string ShuangpinUtil::pinyin_segmentation(string sp_str, const ShuangpinProfile &profile)
 {
     if (sp_str.size() == 1)
     {
@@ -167,7 +174,7 @@ string ShuangpinUtil::pinyin_segmentation(string sp_str, const ShuangpinProfile 
         {
             // Try to cut two chars to test
             string cur_sp = sp_str.substr(range_start, 2);
-            if (is_accepted_syllable_code(boost::algorithm::to_lower_copy(cur_sp), profile, fuzzy))
+            if (is_accepted_syllable_code(boost::algorithm::to_lower_copy(cur_sp), profile))
             {
                 res = res + "'" + cur_sp;
                 range_start += 2;
@@ -277,8 +284,7 @@ bool ShuangpinUtil::is_all_complete_pinyin(string pure_pinyin, string seg_pinyin
  * @param seg_shangpin Segmented shuangpin
  * @return string Segmented quanpin
  */
-string ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(string seg_shangpin, const ShuangpinProfile &profile,
-                                                                   const metasequoia::FuzzyPinyinOptions &fuzzy)
+string ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(string seg_shangpin, const ShuangpinProfile &profile)
 {
     vector<string> splitted_shuangpin;
     boost::split(splitted_shuangpin, seg_shangpin, boost::is_any_of("'"));
@@ -292,7 +298,7 @@ string ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(string seg_sh
         }
         else if (each.size() == 2)
         {
-            res += cvt_single_sp_to_pinyin(each, profile, fuzzy) + "'";
+            res += cvt_single_sp_to_pinyin(each, profile) + "'";
         }
     }
     return res.substr(0, res.size() - 1);
@@ -305,8 +311,7 @@ string ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(string seg_sh
  * @return true 长度为偶数，且末尾两个辅助码中至少一个是大写字母，且前面都是完整的双拼
  * @return false
  */
-bool ShuangpinUtil::IsFullHelpMode(std::string pinyin, const ShuangpinProfile &profile,
-                                   const metasequoia::FuzzyPinyinOptions &fuzzy)
+bool ShuangpinUtil::IsFullHelpMode(std::string pinyin, const ShuangpinProfile &profile)
 {
     auto len = pinyin.size();
     if (len == 0 || len == 2)
@@ -314,7 +319,7 @@ bool ShuangpinUtil::IsFullHelpMode(std::string pinyin, const ShuangpinProfile &p
     if (len % 2 != 0)
         return false;
     auto pure_pinyin = pinyin.substr(0, len - 2);
-    if (is_all_complete_pinyin(pure_pinyin, pinyin_segmentation(pure_pinyin, profile, fuzzy)))
+    if (is_all_complete_pinyin(pure_pinyin, pinyin_segmentation(pure_pinyin, profile)))
     {
         const bool first_helpcode_is_upper = pinyin[len - 2] >= 'A' && pinyin[len - 2] <= 'Z';
         const bool second_helpcode_is_upper = pinyin[len - 1] >= 'A' && pinyin[len - 1] <= 'Z';

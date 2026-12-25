@@ -135,13 +135,12 @@ std::vector<std::size_t> InputSession::segment_raw_boundaries() const
         {
             return SyllableHelpcodeRawBoundaries(raw_with_cases, request());
         }
-        const std::size_t helpcode_length = shuangpin::detect_active_double_helpcode_length(
-            raw, raw_with_cases, shuangpin_profile_, request().fuzzy_pinyin);
+        const std::size_t helpcode_length =
+            shuangpin::detect_active_double_helpcode_length(raw, raw_with_cases, shuangpin_profile_);
         const std::string base =
             helpcode_length > 0 ? shuangpin::trim_trailing_letters_preserve_delimiters(raw_with_cases, helpcode_length)
                                 : raw_with_cases;
-        std::vector<std::size_t> boundaries =
-            shuangpin::segment_raw_boundaries(base, shuangpin_profile_, request().fuzzy_pinyin);
+        std::vector<std::size_t> boundaries = shuangpin::segment_raw_boundaries(base, shuangpin_profile_);
         if (helpcode_length > 0 && !boundaries.empty())
         {
             // The active double helpcode is one editable unit of its own, the
@@ -230,9 +229,6 @@ KeyResult InputSession::insert_at_caret(char character)
         {
         case LocalInputMode::Radical:
             accepted = lower || (character == ';' && accepts_local_mode_semicolon_at(text, caret));
-            break;
-        case LocalInputMode::QuickPhrase:
-            accepted = lower;
             break;
         case LocalInputMode::DateTime:
             // 唤醒词不在中间插字；指定的日期时间按与 TSF、Server 同一条形状规则收数字、/ 和 :。

@@ -6,6 +6,7 @@
 #include "MetasequoiaIMEBaseStructure.h"
 #include "Ipc.h"
 #include "DeferredKeyFailurePolicy.h"
+#include "ModifierClickWatch.h"
 #include "char_classify.h"
 #include <atomic>
 #include <chrono>
@@ -67,6 +68,11 @@ const DWORD WM_InsertVoiceText = WM_USER + 34;
 const DWORD WM_RejectVoiceInsert = WM_USER + 35;
 // The Server's English-candidates mode changed (wParam 1 = on): re-sync the followed punctuation.
 const DWORD WM_SyncEnglishCandidatesPunctuation = WM_USER + 36;
+// 全半角跟随语言开关变化：按当前 IME 开关同步全角/半角 compartment。
+const DWORD WM_SyncCharacterWidthFollowsLanguage = WM_USER + 37;
+// A genuine user width toggle was observed; notify the Server so it can update
+// the remembered per-language preference (wParam: fullwidth, lParam: Japanese).
+const DWORD WM_NotifyFullwidthPreference = WM_USER + 38;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -363,9 +369,20 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // still waiting to be closed is tracked. Pressing the closing half steps
     // over the existing one instead of typing a second.
     static WCHAR _GetPairedPunctuationClosingFor(WCHAR opening);
-    void _PushPairedPunctuation(WCHAR opening, WCHAR closing);
+    void _PushPairedPunctuation(WCHAR opening, WCHAR closing, bool requiresReadback = false);
     void _ClearPairedPunctuationStack();
     bool _TryStepOverPairedPunctuation(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR closing);
+    // True while the composition is a single Japanese bracket key with its
+    // candidate list open and paired punctuation applies to this host.
+    bool _IsPairedJapaneseBracketComposition();
+    // Replaces that composition with `text` (the chosen bracket plus whatever
+    // was committed with it), completing or stepping over pairs. The caret has
+    // to be right before anything else is written, so it moves inside this edit
+    // session; only a pair that ends the commit uses the deferred arrow key.
+    HRESULT _CommitBracketTextWithPairs(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text,
+                                        bool compositionFollows);
+    bool _TryOpenPairInSession(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR opening, WCHAR closing);
+    bool _TryStepOverPairInSession(TfEditCookie ec, _In_ ITfContext *pContext);
     void _NoteKeyForPairedPunctuation(UINT code);
     void _QueuePairedPunctuationCaretMove(int delta);
     void _RunPairedPunctuationCaretMove();
@@ -384,7 +401,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _CanInterceptSmartPunctuationConvert();
     bool _CanInterceptSmartPunctuationRevert(WCHAR wch);
     void _ClearSmartPunctuationAction();
-    void _NoteCommittedChinesePunctuation(const std::wstring &committedText, bool autoClosedPair, WCHAR beforeChar);
+    void _NoteCommittedChinesePunctuation(const std::wstring &committedText, bool autoClosedPair, WCHAR beforeChar,
+                                          WCHAR key);
     void _WriteDirectSmartPunctuationState(WCHAR triggerKey, WCHAR chinese, WCHAR ascii, WCHAR beforeChar);
     HRESULT _RequestSmartPunctuationEditSession(_In_ ITfContext *pContext, WCHAR wch, KEYSTROKE_FUNCTION function,
                                                 uint64_t expectedFocusGeneration);
@@ -718,13 +736,14 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Weasel/Rime ascii_composer, not via TSF PreserveKey. Global/admin
     // shortcuts stay on the Server LL hook.
     void _TrackModifierHotkeyArming(WPARAM wParam, LPARAM lParam, bool isKeyUp);
+    void _DisarmModifierHotkeyAfterMouseClick(WPARAM wParam);
     bool _MatchChordInputHotkey(WPARAM wParam, _Out_ GUID *hotkeyGuid) const;
     bool _MatchModifierReleaseHotkey(WPARAM wParam, _Out_ GUID *hotkeyGuid);
     bool _QueueInputHotkey(_In_ ITfContext *pContext, REFGUID hotkeyGuid, _Out_ BOOL *pIsEaten);
     // 二三候选键里的左右 Shift / Ctrl（engine/contracts/candidate_select_keys.h）：沿用切换中英文的单按判定（中间
-    // 没按过别的键、500 ms 内松开），有输入时把这次松开排成一颗选词键（VK_LSHIFT / VK_RCONTROL 等，Server 改写成
-    // 数字 2 / 3），并解除判定，这次松开就不再切换中英文。左右按 lParam 的扫描码（右 Shift 0x36）/ 扩展位（右 Ctrl）
-    // 区分。mintty 的键盘钩子自己做过单按判定，传 hookVerified 跳过 sink 的那份。
+    // 没按过别的键和鼠标键、500 ms 内松开），有输入时把这次松开排成一颗选词键（VK_LSHIFT / VK_RCONTROL 等，
+    // Server 改写成数字 2 / 3），并解除判定，这次松开就不再切换中英文。左右按 lParam 的扫描码（右 Shift 0x36）/
+    // 扩展位（右 Ctrl）区分。mintty 的键盘钩子自己做过单按判定，传 hookVerified 跳过 sink 的那份。
     bool _TryQueueCandidateSlotRelease(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
                                        bool hookVerified = false);
 
@@ -900,6 +919,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
         Kind kind = Kind::None;
         WCHAR triggerKey = 0;
         WCHAR chineseLeft = 0;
+        // The ASCII form: what the space will produce, or what it produced.
         WCHAR asciiLeft = 0;
         // Character that preceded the punctuation at commit time. A mouse
         // click can park the caret right after a punctuation identical to the
@@ -953,6 +973,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
         WCHAR opening = 0;
         WCHAR closing = 0;
         uint64_t focusToken = 0;
+        // The closing half was written inside an edit session, so stepping over
+        // it needs the document to confirm it is there.
+        bool requiresReadback = false;
     };
     std::vector<PairedPunctuationEntry> _pairedPunctuationStack;
     // Caret steps owed to the paired-punctuation feature: negative is VK_LEFT
@@ -1093,6 +1116,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _shiftHotkeyArmed;
     bool _ctrlHotkeyArmed;
     std::chrono::steady_clock::time_point _modifierHotkeyExpire;
+    ModifierClickWatch _modifierClickWatch;
 
     HHOOK _bareShiftHook;
     BYTE _bareShiftDownMask;

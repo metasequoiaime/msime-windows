@@ -106,7 +106,7 @@ MidSentenceRest RemapMidSentenceRest(const QueryRequest &request, const std::str
     }
     else
     {
-        parsed = shuangpin::parse_mid_sentence_helpcodes(typed, profile, {}, request.fuzzy_pinyin);
+        parsed = shuangpin::parse_mid_sentence_helpcodes(typed, profile);
     }
     const std::string &clean = parsed.input;
     clean_end = (std::min)(clean_end, clean.size());
@@ -168,11 +168,10 @@ ShuangpinCompositionBase ResolveShuangpinCompositionBase(const QueryRequest &req
         {
             return false;
         }
-        return shuangpin::is_complete_input(base.raw_input.substr(0, raw_prefix_length), profile, request.fuzzy_pinyin);
+        return shuangpin::is_complete_input(base.raw_input.substr(0, raw_prefix_length), profile);
     };
 
-    if (shuangpin::detect_active_double_helpcode_length(base.raw_input, base.raw_input_with_cases, profile,
-                                                        request.fuzzy_pinyin) == 2)
+    if (shuangpin::detect_active_double_helpcode_length(base.raw_input, base.raw_input_with_cases, profile) == 2)
     {
         base.helpcode_length = 2;
         return base;
@@ -672,8 +671,7 @@ std::string InputSession::build_pinyin_segmentation_with_cases(bool shuangpin_ra
     const auto decorate = [&](const std::string &segmentation) {
         return request().has_syllable_helpcode_layout
                    ? shuangpin::decorate_segmentation(segmentation, request().syllable_helpcode_decorations)
-                   : shuangpin::decorate_mid_sentence_segmentation(segmentation, typed, shuangpin_profile_, {},
-                                                                   request().fuzzy_pinyin);
+                   : shuangpin::decorate_mid_sentence_segmentation(segmentation, typed, shuangpin_profile_);
     };
     if (is_shuangpin() && shuangpin_raw)
     {
@@ -780,9 +778,9 @@ bool InputSession::is_all_complete_pure_pinyin() const
             const size_t base_length = base.effective_raw_input.size() - base.helpcode_length;
             return shuangpin::is_complete_input(
                 base.raw_input.substr(0, shuangpin::raw_length_for_effective_prefix(base.raw_input, base_length)),
-                shuangpin_profile_, request().fuzzy_pinyin);
+                shuangpin_profile_);
         }
-        return shuangpin::is_complete_input(base.raw_input, shuangpin_profile_, request().fuzzy_pinyin);
+        return shuangpin::is_complete_input(base.raw_input, shuangpin_profile_);
     }
     const auto &segmentation =
         request().normalized_segmentation.empty() ? request().segmentation : request().normalized_segmentation;
@@ -801,8 +799,8 @@ bool InputSession::reads_as_pinyin() const
     if (is_shuangpin())
     {
         // 双拼两键一个音节，打到一半时末尾会剩一个声母键。
-        return raw.size() == 1 || shuangpin::is_complete_input(raw, shuangpin_profile_, request().fuzzy_pinyin) ||
-               shuangpin::is_complete_input(raw.substr(0, raw.size() - 1), shuangpin_profile_, request().fuzzy_pinyin);
+        return raw.size() == 1 || shuangpin::is_complete_input(raw, shuangpin_profile_) ||
+               shuangpin::is_complete_input(raw.substr(0, raw.size() - 1), shuangpin_profile_);
     }
     if (current_scheme_type() == SchemeType::Quanpin)
         return !quanpin::cut_one_piece_min_segments(raw, false).empty();
@@ -870,7 +868,7 @@ bool InputSession::has_active_helpcode() const
 std::optional<std::string> InputSession::paging_helpcode_prefix(const std::string &typed)
 {
     constexpr char kEndMarker = FanyImeMidSentenceHelpcode::kEndMarker;
-    // 大写字母开头的是 U/V/K 等本地模式，它们的字母不是拼音；串尾的 ' 说明最后一节还没开始。
+    // 大写字母开头的是 U/V 等本地模式，它们的字母不是拼音；串尾的 ' 说明最后一节还没开始。
     if (dedicated_english_mode_ || local_input_mode_ != LocalInputMode::None || typed.empty() || typed.front() < 'a' ||
         typed.front() > 'z' || typed.back() == '\'')
     {
@@ -1002,7 +1000,7 @@ int InputSession::store_user_phrase_from_canonical_pinyin(std::string pinyin, st
 // 走正常调频。
 std::optional<std::string> InputSession::learn_sentence_candidate(const WordItem &selected)
 {
-    // 本地模式（U/K/E/M/J/Y/R、日期时间）和英文模式也用 Generated 装自己的候选，
+    // 本地模式（U/E/M/J/Y/R、日期时间）和英文模式也用 Generated 装自己的候选，
     // 那些不是拼音整句，不能往拼音用户词库里塞。五笔码表候选也不进这里：混输追加的整句
     // 候选自带 Quanpin 方案，按候选自己的方案判断，不看会话方案。
     if (local_input_mode_ != LocalInputMode::None || dedicated_english_mode_ || is_japanese() ||
@@ -1248,6 +1246,11 @@ InputSession::SelectionTransition InputSession::advance_composition_after_select
         quanpin::literal_mixed_pinyin_match(raw_input_without_helpcodes, candidates().front().pinyin,
                                             candidates().front().canonical_pinyin) &&
         raw_input_without_helpcodes.compare(0, consumed_letters, selected_pure_pinyin) == 0;
+    const bool typed_fuzzy_reading =
+        raw_input_without_helpcodes.compare(0, consumed_letters, selected_pure_pinyin) == 0 &&
+        std::any_of(candidates().begin(), candidates().end(), [&](const WordItem &item) {
+            return item.fuzzy && item.pinyin == selected_pinyin && item.canonical_pinyin == selected_canonical_pinyin;
+        });
     if (autocorrect_types != 0 && !literal_mixed_prefix && raw_input_without_helpcodes.find('\'') == std::string::npos)
     {
         if (const auto aligned = quanpin::corrected_reading_raw_length(
@@ -1255,8 +1258,10 @@ InputSession::SelectionTransition InputSession::advance_composition_after_select
         {
             consumed_letters = *aligned;
         }
-        else if (const auto fault_aligned = quanpin::fault_reading_raw_length(raw_input_without_helpcodes,
-                                                                              quanpin::split_segments(selected_pinyin)))
+        else if (const auto fault_aligned =
+                     typed_fuzzy_reading ? std::nullopt
+                                         : quanpin::fault_reading_raw_length(raw_input_without_helpcodes,
+                                                                             quanpin::split_segments(selected_pinyin)))
         {
             // 长句容错仲裁的读音（句中简拼展开、槽内漏字变体）不在 k-best 切分里，
             // corrected_reading_raw_length 对不上；按槽位模型对回原始字母。
@@ -1335,8 +1340,7 @@ InputSession::CloudQueryState InputSession::get_cloud_query_state() const
             base.effective_raw_input_with_cases.empty() ? '\0' : base.effective_raw_input_with_cases.back();
         const bool ends_with_input_key = (last >= 'a' && last <= 'z') || last == ';';
         state.should_query =
-            ends_with_input_key &&
-            shuangpin::is_complete_input(base.effective_raw_input, shuangpin_profile_, request().fuzzy_pinyin);
+            ends_with_input_key && shuangpin::is_complete_input(base.effective_raw_input, shuangpin_profile_);
 
         if (state.should_query)
         {
@@ -1345,7 +1349,7 @@ InputSession::CloudQueryState InputSession::get_cloud_query_state() const
             // 「虐待动物」于是变成「女蛾黛动物」。committed_pinyin / cache_key 不受
             // 影响，仍是双拼原串。
             const std::string quanpin_segmentation =
-                shuangpin::normalize_input_with_delimiters(state.cache_key, shuangpin_profile_, request().fuzzy_pinyin);
+                shuangpin::normalize_input_with_delimiters(state.cache_key, shuangpin_profile_);
             state.query_text = quanpin::to_google_spelling(quanpin_segmentation);
         }
         return state;

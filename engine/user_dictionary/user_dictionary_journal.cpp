@@ -750,19 +750,40 @@ std::vector<JapaneseEntry> japanese_entries(const std::string &path, const std::
     return rows;
 }
 
+bool write_weight_edit(sqlite3 *db, const std::string &schema, DictionaryKind kind, const std::string &key,
+                       const std::string &value, std::int64_t weight, const std::string &display)
+{
+    auto stmt =
+        prepare(db, "INSERT INTO " + schema +
+                        ".user_dictionary_operations("
+                        "dictionary,key,value,operation,weight,display,weight_edited)"
+                        " VALUES(?1,?2,?3,'upsert',?4,?5,1)"
+                        " ON CONFLICT(dictionary,key,value) DO UPDATE SET operation='upsert',weight=excluded.weight,"
+                        " display=excluded.display,weight_edited=1,learning_count=0,last_learned_at=0,"
+                        "updated_at=unixepoch()");
+    return stmt && bind_text(stmt.get(), 1, kind_name(kind)) && bind_text(stmt.get(), 2, key) &&
+           bind_text(stmt.get(), 3, value) && sqlite3_bind_int64(stmt.get(), 4, weight) == SQLITE_OK &&
+           bind_text(stmt.get(), 5, display) && sqlite3_step(stmt.get()) == SQLITE_DONE;
+}
+
 bool record_weight_edit(const std::string &user_db_path, DictionaryKind kind, const std::string &key,
                         const std::string &value, std::int64_t weight, const std::string &display)
 {
     UserDatabase db(user_db_path);
-    if (!db)
-        return false;
+    return db && write_weight_edit(db.get(), "main", kind, key, value, weight, display);
+}
+
+bool write_user_insert(sqlite3 *db, const std::string &schema, DictionaryKind kind, const std::string &key,
+                       const std::string &value, std::int64_t weight, const std::string &display)
+{
     auto stmt =
-        prepare(db.get(),
-                "INSERT INTO user_dictionary_operations("
-                "dictionary,key,value,operation,weight,display,weight_edited)"
-                " VALUES(?1,?2,?3,'upsert',?4,?5,1)"
-                " ON CONFLICT(dictionary,key,value) DO UPDATE SET operation='upsert',weight=excluded.weight,"
-                " display=excluded.display,weight_edited=1,learning_count=0,last_learned_at=0,updated_at=unixepoch()");
+        prepare(db, "INSERT INTO " + schema +
+                        ".user_dictionary_operations("
+                        "dictionary,key,value,operation,weight,display,user_inserted)"
+                        " VALUES(?1,?2,?3,'upsert',?4,?5,1)"
+                        " ON CONFLICT(dictionary,key,value) DO UPDATE SET operation='upsert',weight=excluded.weight,"
+                        " display=excluded.display,user_inserted=1,learning_count=0,last_learned_at=0,"
+                        "updated_at=unixepoch()");
     return stmt && bind_text(stmt.get(), 1, kind_name(kind)) && bind_text(stmt.get(), 2, key) &&
            bind_text(stmt.get(), 3, value) && sqlite3_bind_int64(stmt.get(), 4, weight) == SQLITE_OK &&
            bind_text(stmt.get(), 5, display) && sqlite3_step(stmt.get()) == SQLITE_DONE;
@@ -772,18 +793,7 @@ bool record_user_insert(const std::string &user_db_path, DictionaryKind kind, co
                         const std::string &value, std::int64_t weight, const std::string &display)
 {
     UserDatabase db(user_db_path);
-    if (!db)
-        return false;
-    auto stmt =
-        prepare(db.get(),
-                "INSERT INTO user_dictionary_operations("
-                "dictionary,key,value,operation,weight,display,user_inserted)"
-                " VALUES(?1,?2,?3,'upsert',?4,?5,1)"
-                " ON CONFLICT(dictionary,key,value) DO UPDATE SET operation='upsert',weight=excluded.weight,"
-                " display=excluded.display,user_inserted=1,learning_count=0,last_learned_at=0,updated_at=unixepoch()");
-    return stmt && bind_text(stmt.get(), 1, kind_name(kind)) && bind_text(stmt.get(), 2, key) &&
-           bind_text(stmt.get(), 3, value) && sqlite3_bind_int64(stmt.get(), 4, weight) == SQLITE_OK &&
-           bind_text(stmt.get(), 5, display) && sqlite3_step(stmt.get()) == SQLITE_DONE;
+    return db && write_user_insert(db.get(), "main", kind, key, value, weight, display);
 }
 
 bool record_automatic_pinyin_insert(const std::string &user_db_path, const std::string &key, const std::string &value,
@@ -823,32 +833,48 @@ bool record_automatic_pinyin_insert(const std::string &user_db_path, const std::
     return true;
 }
 
+bool write_delete(sqlite3 *db, const std::string &schema, DictionaryKind kind, const std::string &key,
+                  const std::string &value)
+{
+    auto stmt =
+        prepare(db, "INSERT INTO " + schema +
+                        ".user_dictionary_operations(dictionary,key,value,operation)"
+                        " VALUES(?1,?2,?3,'delete')"
+                        " ON CONFLICT(dictionary,key,value) DO UPDATE SET operation='delete',weight=0,display='',"
+                        " learning_count=0,last_learned_at=0,updated_at=unixepoch()");
+    return stmt && bind_text(stmt.get(), 1, kind_name(kind)) && bind_text(stmt.get(), 2, key) &&
+           bind_text(stmt.get(), 3, value) && sqlite3_step(stmt.get()) == SQLITE_DONE;
+}
+
 bool record_delete(const std::string &user_db_path, DictionaryKind kind, const std::string &key,
                    const std::string &value)
 {
     UserDatabase db(user_db_path);
-    if (!db)
+    return db && write_delete(db.get(), "main", kind, key, value);
+}
+
+std::optional<bool> read_user_inserted(sqlite3 *db, const std::string &schema, DictionaryKind kind,
+                                       const std::string &key, const std::string &value)
+{
+    auto stmt = prepare(db, "SELECT user_inserted FROM " + schema +
+                                ".user_dictionary_operations "
+                                "WHERE dictionary=?1 AND key=?2 AND value=?3 LIMIT 1");
+    if (!stmt || !bind_text(stmt.get(), 1, kind_name(kind)) || !bind_text(stmt.get(), 2, key) ||
+        !bind_text(stmt.get(), 3, value))
+        return std::nullopt;
+    const int step = sqlite3_step(stmt.get());
+    if (step == SQLITE_DONE)
         return false;
-    auto stmt =
-        prepare(db.get(), "INSERT INTO user_dictionary_operations(dictionary,key,value,operation)"
-                          " VALUES(?1,?2,?3,'delete')"
-                          " ON CONFLICT(dictionary,key,value) DO UPDATE SET operation='delete',weight=0,display='',"
-                          " learning_count=0,last_learned_at=0,updated_at=unixepoch()");
-    return stmt && bind_text(stmt.get(), 1, kind_name(kind)) && bind_text(stmt.get(), 2, key) &&
-           bind_text(stmt.get(), 3, value) && sqlite3_step(stmt.get()) == SQLITE_DONE;
+    if (step != SQLITE_ROW)
+        return std::nullopt;
+    return sqlite3_column_int(stmt.get(), 0) != 0;
 }
 
 bool is_user_inserted(const std::string &user_db_path, DictionaryKind kind, const std::string &key,
                       const std::string &value)
 {
     UserDatabase db(user_db_path);
-    if (!db)
-        return false;
-    auto stmt = prepare(db.get(), "SELECT user_inserted FROM user_dictionary_operations "
-                                  "WHERE dictionary=?1 AND key=?2 AND value=?3 LIMIT 1");
-    return stmt && bind_text(stmt.get(), 1, kind_name(kind)) && bind_text(stmt.get(), 2, key) &&
-           bind_text(stmt.get(), 3, value) && sqlite3_step(stmt.get()) == SQLITE_ROW &&
-           sqlite3_column_int(stmt.get(), 0) != 0;
+    return db && read_user_inserted(db.get(), "main", kind, key, value).value_or(false);
 }
 
 bool has_user_upsert_for_key(const std::string &user_db_path, DictionaryKind kind, const std::string &key)
@@ -1245,15 +1271,8 @@ bool delete_dictionary_candidate(const std::string &dictionary_db_path, const st
         sqlite3_step(remove.get()) != SQLITE_DONE || sqlite3_changes(database.get()) == 0)
         return rollback();
     remove.reset();
-    auto journal = prepare(database.get(),
-                           "INSERT INTO candidate_journal.user_dictionary_operations(dictionary,key,value,operation)"
-                           " VALUES(?1,?2,?3,'delete')"
-                           " ON CONFLICT(dictionary,key,value) DO UPDATE SET operation='delete',weight=0,display='',"
-                           " learning_count=0,last_learned_at=0,updated_at=unixepoch()");
-    if (!journal || !bind_text(journal.get(), 1, kind_name(kind)) || !bind_text(journal.get(), 2, entry_key) ||
-        !bind_text(journal.get(), 3, value) || sqlite3_step(journal.get()) != SQLITE_DONE)
+    if (!write_delete(database.get(), "candidate_journal", kind, entry_key, value))
         return rollback();
-    journal.reset();
     if (!execute_sql(database.get(), "COMMIT"))
         return rollback();
     return true;

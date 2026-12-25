@@ -81,6 +81,9 @@ class Window
     void SetScene(std::unique_ptr<Scene> scene);
 
   private:
+    friend class Visual;
+    friend class Scene;
+
     // Repaints when the next frame of an animated image is due.
     static constexpr UINT_PTR kImageAnimationTimerId = 0x4D49;
 
@@ -93,6 +96,10 @@ class Window
     LRESULT OnLeftButtonDown(WPARAM wParam, LPARAM lParam);
     void UpdateHover(const POINT &point);
     void SetFocusedVisual(Visual *visual);
+    Visual *Track(Visual *visual);
+    void ForgetSubtree(const Visual &root);
+    void LeaveSubtree(const Visual &root);
+    void DropCaptureWithin(const Visual &root);
     bool UpdateCursorForClientPoint(const POINT &point);
 
     std::wstring className_;
@@ -107,6 +114,8 @@ class Window
     Visual *focusedVisual_ = nullptr;
     Visual *hoveredVisual_ = nullptr;
     Visual *capturedVisual_ = nullptr;
+    Visual *pendingFocus_ = nullptr;
+    std::shared_ptr<Window *> link_ = std::make_shared<Window *>(this);
     bool mouseLeaveTracking_ = false;
     DWORD windowStyle_ = WS_OVERLAPPEDWINDOW;
     DWORD extendedWindowStyle_ = 0;

@@ -52,7 +52,7 @@ TEST_CASE(api_credential_chat_test_rejects_placeholder_token_for_custom_provider
     const auto result =
         ApiCredentialTest::Run(MakeRequest("ai.assistant", "custom", "<YOUR_AI_TOKEN_CUSTOM>", server.Endpoint()));
     REQUIRE(!result.ok);
-    REQUIRE_EQ(result.message, std::string("Token 格式不对。"));
+    REQUIRE_EQ(result.message, std::string("API Key 格式不对。"));
     REQUIRE(server.Requests().empty());
 }
 

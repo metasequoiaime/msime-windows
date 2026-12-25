@@ -53,6 +53,10 @@ class Scene
     bool OnTimer(UINT_PTR timerId);
 
   private:
+    friend class Window;
+
+    void ForgetSubtree(const Visual &subtree);
+
     std::shared_ptr<Visual> root_;
     std::vector<PopupEntry> popups_;
     Window *window_ = nullptr;

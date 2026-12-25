@@ -1,4 +1,5 @@
 #include "window/caret_state_indicator_policy.h"
+#include "engine/local_modes/date_time_format.h"
 #include "window/candidate_view_model.h"
 #include "ime_config.h"
 #include "config/ime_config_internal.h"
@@ -54,6 +55,8 @@ std::atomic<ActiveInputMode> g_active_input_mode{ActiveInputMode::Configured};
 std::atomic<FanyImeMultilingualInput::Target> g_language_switch_target{FanyImeMultilingualInput::Target::Follow};
 std::atomic_bool g_japanese_kana_layout{false};
 std::atomic<bool> g_japanese_edit_by_kana{true};
+std::atomic<bool> g_japanese_comma_period_paging{false};
+std::atomic<bool> g_japanese_bracket_candidates{false};
 std::atomic<japanese::PreeditStyle> g_japanese_inline_style{japanese::PreeditStyle::Kana};
 std::atomic<japanese::PreeditStyle> g_japanese_candidate_style{japanese::PreeditStyle::Kana};
 std::string g_character_set = "simplified";
@@ -159,6 +162,9 @@ bool g_quanpin_autocorrect_deletion = false;
 bool g_quanpin_autocorrect_insertion = false;
 // Whether correction-sourced candidates show the trailing "*" marker. On by default.
 bool g_quanpin_autocorrect_marker = true;
+// Whether fuzzy pinyin candidates annotate changed readings with their canonical spelling. On by
+// default; display-only, never changes committed text.
+bool g_fuzzy_pinyin_hint = true;
 // Bitmask of FuzzyPinyinRule bits. All off by default so upgrades never change behavior.
 std::uint32_t g_fuzzy_pinyin_rules = 0;
 // Master switch, off by default. It gates GetConfiguredFuzzyPinyinOptions only; the rule
@@ -219,12 +225,14 @@ bool g_emoji_mixed_input_enabled = false;
 bool g_kaomoji_mixed_input_enabled = false;
 bool g_symbol_mixed_input_enabled = false;
 bool g_radical_mode_enabled = true;
-bool g_quick_phrase_enabled = true;
 bool g_quick_phrase_candidates_enabled = false;
 bool g_quick_phrase_frequency_enabled = true;
 bool g_mixed_candidates_enabled = true;
 bool g_date_time_candidates_enabled = false;
 bool g_date_time_menu_enabled = true;
+std::mutex g_date_time_format_mutex;
+std::string g_date_time_date_format; // guarded by g_date_time_format_mutex
+std::string g_date_time_time_format; // guarded by g_date_time_format_mutex
 bool g_date_time_mode_enabled = true;
 bool g_emoji_mode_enabled = false;
 bool g_kaomoji_mode_enabled = false;
@@ -262,6 +270,9 @@ bool g_smart_punctuation_direct_digit_enabled = false;
 bool g_smart_punctuation_direct_letter_enabled = false;
 bool g_smart_punctuation_repeat_to_chinese_enabled = false;
 bool g_paired_punctuation_enabled = true;
+bool g_fullwidth_follows_language = false;
+bool g_chinese_fullwidth = false;
+bool g_japanese_fullwidth = false;
 bool g_discard_spelling_on_blur_enabled = false;
 bool g_enumeration_comma_backslash_enabled = true;
 bool g_enumeration_comma_slash_enabled = true;
@@ -582,9 +593,10 @@ const std::vector<std::string_view> &AiAssistantProviders()
 }
 
 // 服务商已下线的旧默认模型。用户配置里残留这些值时按空槽位处理，跟随当前默认值。
-bool IsRetiredAiAssistantDefaultModel(std::string_view provider, std::string_view model)
+bool IsRetiredDefaultModel(std::string_view provider, std::string_view model)
 {
-    return provider == "groq" && model == "llama-3.3-70b-versatile";
+    return (provider == "groq" && model == "llama-3.3-70b-versatile") ||
+           (provider == "moonshot" && model == "kimi-k2-0905-preview");
 }
 } // namespace
 
@@ -599,6 +611,31 @@ std::string AiAssistantTokenSlotKey(std::string_view provider)
             return "token_" + id;
     }
     return {};
+}
+
+namespace
+{
+bool IsKnownAiProvider(const std::string &id, const std::vector<AiAssistant::AiProvider> &providers)
+{
+    return !AiAssistantTokenSlotKey(id).empty() ||
+           std::any_of(providers.begin(), providers.end(),
+                       [&id](const AiAssistant::AiProvider &entry) { return entry.id == id; });
+}
+} // namespace
+
+std::string ResolveAiProviderId(std::string_view written, const std::vector<AiAssistant::AiProvider> &providers)
+{
+    const std::string id = VoiceInput::NormalizeProviderId(written);
+    return IsKnownAiProvider(id, providers) ? id : std::string("deepseek");
+}
+
+std::string ResolveAiGenerateProviderId(std::string_view written, const std::string &provider,
+                                        const std::vector<AiAssistant::AiProvider> &providers)
+{
+    const std::string id = VoiceInput::NormalizeProviderId(written);
+    if (IsKnownAiProvider(id, providers) && id != "jev")
+        return id;
+    return provider == "jev" ? std::string("deepseek") : provider;
 }
 } // namespace ime_config_detail
 
@@ -789,6 +826,8 @@ bool LoadImeConfig()
             const std::string schema = tbl["input"]["japanese_schema"].value_or(std::string("romaji"));
             g_japanese_kana_layout.store(schema == "jis_kana");
             g_japanese_edit_by_kana.store(tbl["input"]["japanese_edit_by_kana"].value_or(true));
+            g_japanese_comma_period_paging.store(tbl["input"]["japanese_comma_period_paging"].value_or(false));
+            g_japanese_bracket_candidates.store(tbl["input"]["japanese_bracket_candidates"].value_or(false));
             g_japanese_inline_style.store(
                 japanese::ParsePreeditStyle(tbl["input"]["japanese_inline_style"].value_or(std::string("kana"))));
             g_japanese_candidate_style.store(
@@ -885,6 +924,7 @@ bool LoadImeConfig()
         g_quanpin_autocorrect_marker = tbl["quanpin"]["autocorrect_marker"].value_or(true);
         g_fuzzy_pinyin_enabled = tbl["input"]["fuzzy_pinyin"].value_or(false);
         g_fuzzy_seeded = tbl["input"]["fuzzy_seeded"].value_or(false);
+        g_fuzzy_pinyin_hint = tbl["input"]["fuzzy_pinyin_hint"].value_or(true);
         g_fuzzy_pinyin_rules = 0;
         for (const auto &entry : kFuzzyPinyinRuleKeys)
         {
@@ -1029,12 +1069,24 @@ bool LoadImeConfig()
         g_symbol_mixed_input_enabled = tbl["general"]["symbol_mixed_input"].value_or(false);
         // 改名前的 unicode_mode 作迁移兜底；升级合并已把它搬到新键，新写入只用新键。
         g_radical_mode_enabled = tbl["utility"]["radical_mode"].value_or(tbl["utility"]["unicode_mode"].value_or(true));
-        g_quick_phrase_enabled = tbl["utility"]["quick_phrase"].value_or(true);
         g_quick_phrase_candidates_enabled = tbl["utility"]["quick_phrase_candidates"].value_or(false);
         g_quick_phrase_frequency_enabled = tbl["utility"]["quick_phrase_frequency"].value_or(true);
         g_mixed_candidates_enabled = tbl["utility"]["mixed_candidates"].value_or(true);
         g_date_time_candidates_enabled = tbl["utility"]["date_time_candidates"].value_or(false);
         g_date_time_menu_enabled = tbl["utility"]["date_time_menu"].value_or(true);
+        const auto date_time_format = [&tbl](const char *key) {
+            std::string pattern = tbl["utility"][key].value_or(std::string());
+            const bool usable = metasequoia::local_modes::check_date_time_format(pattern) ==
+                                metasequoia::local_modes::DateTimeFormatError::None;
+            return usable ? pattern : std::string();
+        };
+        {
+            std::string date_format = date_time_format("date_time_date_format");
+            std::string time_format = date_time_format("date_time_time_format");
+            std::lock_guard<std::mutex> format_lock(g_date_time_format_mutex);
+            g_date_time_date_format = std::move(date_format);
+            g_date_time_time_format = std::move(time_format);
+        }
         g_date_time_mode_enabled = tbl["utility"]["date_time_mode"].value_or(true);
         g_emoji_mode_enabled = tbl["utility"]["emoji_mode"].value_or(false);
         g_kaomoji_mode_enabled = tbl["utility"]["kaomoji_mode"].value_or(false);
@@ -1091,6 +1143,9 @@ bool LoadImeConfig()
         g_smart_punctuation_repeat_to_chinese_enabled =
             tbl["input"]["smart_punctuation_repeat_to_chinese"].value_or(false);
         g_paired_punctuation_enabled = tbl["input"]["paired_punctuation"].value_or(true);
+        g_fullwidth_follows_language = tbl["input"]["fullwidth_follows_language"].value_or(false);
+        g_chinese_fullwidth = tbl["input"]["fullwidth_chinese"].value_or(false);
+        g_japanese_fullwidth = tbl["input"]["fullwidth_japanese"].value_or(false);
         g_discard_spelling_on_blur_enabled = tbl["input"]["discard_spelling_on_blur"].value_or(false);
         g_enumeration_comma_backslash_enabled = tbl["input"]["enumeration_comma_backslash"].value_or(true);
         g_enumeration_comma_slash_enabled = tbl["input"]["enumeration_comma_slash"].value_or(true);
@@ -1295,6 +1350,9 @@ bool LoadImeConfig()
         voice.polish_endpoint = tbl["voice_input"]["polish_endpoint"].value_or(
             std::string("https://api.siliconflow.cn/v1/chat/completions"));
         voice.polish_model = tbl["voice_input"]["polish_model"].value_or(std::string());
+        // 设置页选 Groq 时会把当时的默认模型写盘，下线后按空值处理。
+        if (IsRetiredDefaultModel(VoiceInput::NormalizeProviderId(voice.polish_provider), voice.polish_model))
+            voice.polish_model.clear();
         voice.polish_thinking = tbl["voice_input"]["polish_thinking"].value_or(std::string("disabled"));
         if (!VoiceInput::IsValidThinkingLevel(voice.polish_thinking))
             voice.polish_thinking = "disabled";
@@ -1320,6 +1378,7 @@ bool LoadImeConfig()
         voice.start_sound = tbl["voice_input"]["start_sound"].value_or(legacy_notification_sound);
         voice.end_sound = tbl["voice_input"]["end_sound"].value_or(legacy_notification_sound);
         voice.mute_system_audio = tbl["voice_input"]["mute_system_audio"].value_or(false);
+        voice.duck_volume_percent = std::clamp(tbl["voice_input"]["duck_volume_percent"].value_or(0), 0, 90);
         voice.polish_text = tbl["voice_input"]["polish_text"].value_or(false);
         voice.stream_inline_preedit = tbl["voice_input"]["stream_inline_preedit"].value_or(false);
         voice.commit_mode = tbl["voice_input"]["commit_mode"].value_or(std::string("tsf"));
@@ -1342,25 +1401,13 @@ bool LoadImeConfig()
             AiAssistant::ProviderStore::Save(g_ai_assistant.providers);
         }
         RememberProviderStoreWriteTime();
+        const auto written_provider = tbl["ai_assistant"]["provider"].value<std::string>();
         g_ai_assistant.provider =
-            VoiceInput::NormalizeProviderId(tbl["ai_assistant"]["provider"].value_or(std::string("deepseek")));
-        const auto registered = [](const std::string &id) {
-            return std::any_of(g_ai_assistant.providers.begin(), g_ai_assistant.providers.end(),
-                               [&id](const AiAssistant::AiProvider &entry) { return entry.id == id; });
-        };
-        if (AiAssistantTokenSlotKey(g_ai_assistant.provider).empty() && !registered(g_ai_assistant.provider))
-            g_ai_assistant.provider = "deepseek";
+            ResolveAiProviderId(written_provider.value_or(std::string("deepseek")), g_ai_assistant.providers);
         // 生成式记的上次服务商只在它是合法 id 时才算数，旧配置里没有这个键时跟随当前 provider。
         g_ai_assistant.generate_provider =
-            VoiceInput::NormalizeProviderId(tbl["ai_assistant"]["generate_provider"].value_or(std::string()));
-        const bool generate_known = AiAssistantTokenSlotKey(g_ai_assistant.generate_provider) != "" ||
-                                    std::any_of(g_ai_assistant.providers.begin(), g_ai_assistant.providers.end(),
-                                                [](const AiAssistant::AiProvider &entry) {
-                                                    return entry.id == g_ai_assistant.generate_provider;
-                                                });
-        if (!generate_known || g_ai_assistant.generate_provider == "jev")
-            g_ai_assistant.generate_provider =
-                g_ai_assistant.provider == "jev" ? std::string("deepseek") : g_ai_assistant.provider;
+            ResolveAiGenerateProviderId(tbl["ai_assistant"]["generate_provider"].value_or(std::string()),
+                                        g_ai_assistant.provider, g_ai_assistant.providers);
         g_ai_assistant.token = tbl["ai_assistant"]["token"].value_or(std::string());
         g_ai_assistant.tokens.clear();
         for (const auto provider : AiAssistantProviders())
@@ -1379,7 +1426,7 @@ bool LoadImeConfig()
         }
         {
             std::string &stored = g_ai_assistant.tokens[g_ai_assistant.provider];
-            if (stored.empty())
+            if (stored.empty() && written_provider != std::string())
                 stored = VoiceInput::UsableToken(g_ai_assistant.token);
             g_ai_assistant.token = stored;
         }
@@ -1395,7 +1442,7 @@ bool LoadImeConfig()
             const auto load_slot = [&](const std::string &key, const std::string &legacy, std::string &target) {
                 // 空值和服务商已下线的旧默认模型都表示「用默认值」：早于 #610 的版本会把默认值原样写盘。
                 const auto usable = [&](const std::string &value) {
-                    return !value.empty() && !(key == "model" && IsRetiredAiAssistantDefaultModel(id, value));
+                    return !value.empty() && !(key == "model" && IsRetiredDefaultModel(id, value));
                 };
                 const std::string stored = tbl["ai_assistant"][key + "_" + id].value_or(std::string());
                 if (usable(stored))

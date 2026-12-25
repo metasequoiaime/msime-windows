@@ -13,13 +13,13 @@
 | `helpcode/` | 辅助码数据和生成脚本 |
 | `local_modes/`、`providers/`、`user_dictionary/` | 本地模式、在线候选来源、用户词库 |
 | `voice/` | 录音、识别、文本处理；可选构建 |
-| `googlepinyinime-rev/`、`ngram/kenlm/`、`utfcpp/`、`voice/third_party/` | 第三方内嵌代码，保留上游格式与许可 |
+| `googlepinyinime-rev/`、`ngram/kenlm/`、`ngram/octagram/darts.h`、`utfcpp/`、`voice/third_party/` | 第三方内嵌代码，保留上游格式与许可 |
 
 接入方式是 `<metasequoia/session.h>`；会话隔离、资源目录和兼容接口见 [运行时架构](docs/runtime-architecture.md)。资源清单与校验的权威是 [assets 契约](contracts/assets/README.md)。
 
 ## 构建
 
-产品构建不单独构建这个目录。`server/CMakeLists.txt` 用 `add_subdirectory` 把它接进来，所以 CI 是通过 server 和 TSF 前端来编译和验证引擎的——改了这里，跑 server 的构建与测试即可。
+产品构建由 `server/CMakeLists.txt` 用 `add_subdirectory` 把这个目录接进来，改了这里要跑 server 的构建与测试。CI 另有 `Engine` job 单独构建它，并跑它自己的测试（`scripts/ci/test-engine.ps1`）。
 
 单独构建仍然可用，改引擎时比整个 server 快得多。依赖：CMake 3.25+、支持 C++17 的编译器、Boost、fmt、spdlog、SQLite3。
 

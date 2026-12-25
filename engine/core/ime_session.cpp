@@ -17,8 +17,7 @@ namespace
 void ApplyShuangpinHelpcodeSegmentation(QueryRequest &request, const ShuangpinProfile &profile)
 {
     if (request.scheme != SchemeType::Shuangpin || !request.enable_shuangpin_helpcode ||
-        shuangpin::detect_active_double_helpcode_length(request.raw_input, request.raw_input_with_cases, profile,
-                                                        request.fuzzy_pinyin) != 2)
+        shuangpin::detect_active_double_helpcode_length(request.raw_input, request.raw_input_with_cases, profile) != 2)
     {
         return;
     }
@@ -30,15 +29,14 @@ void ApplyShuangpinHelpcodeSegmentation(QueryRequest &request, const ShuangpinPr
         shuangpin::trim_trailing_letters_preserve_delimiters(request.raw_input, helpcode_length);
     const std::string base_raw_input_with_cases =
         shuangpin::trim_trailing_letters_preserve_delimiters(request.raw_input_with_cases, helpcode_length);
-    const std::string base_segmentation = shuangpin::segment_input(base_raw_input, profile, request.fuzzy_pinyin);
+    const std::string base_segmentation = shuangpin::segment_input(base_raw_input, profile);
     const std::string effective_input_with_cases = shuangpin::remove_manual_delimiters(request.raw_input_with_cases);
     const std::string help_codes =
         effective_input_with_cases.substr(effective_input_with_cases.size() - helpcode_length);
 
     request.raw_segmentation =
         shuangpin::apply_segmentation_cases(base_segmentation, base_raw_input_with_cases) + "'" + help_codes;
-    request.normalized_segmentation =
-        shuangpin::to_quanpin_segmentation(base_segmentation, profile, request.fuzzy_pinyin) + "'" + help_codes;
+    request.normalized_segmentation = shuangpin::to_quanpin_segmentation(base_segmentation, profile) + "'" + help_codes;
     request.segmentation = request.normalized_segmentation;
 }
 } // namespace
@@ -61,7 +59,6 @@ void ImeSession::configure_shuangpin_scheme(IInputScheme *scheme) const
         shuangpin_scheme->set_direct_helpcode(enable_direct_helpcode_);
         shuangpin_scheme->set_mid_sentence_uppercase_trigger(mid_sentence_uppercase_trigger_active());
         shuangpin_scheme->set_end_helpcode_uppercase_trigger(end_helpcode_uppercase_trigger_active());
-        shuangpin_scheme->set_fuzzy_pinyin_options(fuzzy_pinyin_);
     }
 }
 
@@ -181,7 +178,7 @@ std::optional<std::string> ImeSession::direct_helpcode_plain_prefix(const std::s
     if (!provider_registry_.resolve_direct_helpcode(request))
     {
         // 解析器没改写：整串本来就是不带辅码的普通双拼，或者按辅码切不通。前者每一节都得是完整音节。
-        if (!shuangpin::is_complete_input(lowered, shuangpin_profile_, request.fuzzy_pinyin))
+        if (!shuangpin::is_complete_input(lowered, shuangpin_profile_))
         {
             return std::nullopt;
         }
@@ -190,7 +187,7 @@ std::optional<std::string> ImeSession::direct_helpcode_plain_prefix(const std::s
     // 改写后的 raw_input_with_cases 是去掉辅码与 / 的双拼码，解析器在带辅码的音节、单键声母后面插了 '。
     // 单键声母说明那个音节不完整，这一节就不是一个个完整音节。
     const std::string &clean = request.raw_input_with_cases;
-    if (!shuangpin::is_complete_input(clean, shuangpin_profile_, request.fuzzy_pinyin) ||
+    if (!shuangpin::is_complete_input(clean, shuangpin_profile_) ||
         request.syllable_helpcode_source_index.size() != clean.size() + 1)
     {
         return std::nullopt;
@@ -457,6 +454,13 @@ int ImeSession::cache_dynamic_candidate_for_current_request(const std::string &w
 
 int ImeSession::apply_dynamic_candidate(const std::string &word, CandidateSource source)
 {
+    if (state_.request.scheme == SchemeType::Quanpin || state_.request.scheme == SchemeType::Shuangpin)
+    {
+        // Checks the dictionary version before the insert, so the insert is not cleared with the old rows. A first
+        // refresh that misses the cache can end with it cleared again; the second one fills it.
+        refresh_candidates();
+        refresh_candidates();
+    }
     const int result = cache_dynamic_candidate_for_current_request(word, source);
     if (result == 0)
     {

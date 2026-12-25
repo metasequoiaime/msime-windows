@@ -12,6 +12,7 @@ struct ShuangpinProfile
     std::unordered_map<std::string, std::string> initials;
     std::unordered_map<std::string, std::string> zero_initials;
     std::unordered_map<std::string, std::string> finals;
+    bool jqxy_ve_reads_ue = false;
 };
 
 // Profiles have static storage duration and can safely be shared by sessions.

@@ -63,7 +63,7 @@ pwsh -File .\import-dev-trust.ps1
 
 `workflow_dispatch` 需要仓库写权限；fork PR 的构建用 `pull_request` 触发（只读 token，无 secrets），首个 run 要维护者点一次批准；`component=tip` 或 `server` 只编译单个组件出裸二进制，其中 `component=server` 的产物会额外签名并附带 `dev-server-certificate`，因为带 `uiAccess` 的 Server 没有可信签名会静默失效；这个 workflow 不出 release、不碰更新清单，合并门槛仍然由 PR 上的 CI 把守。
 
-推送 `win7*` 开头的分支不会触发，那些分支属于 Windows 7 移植的工作。
+推送 `win7*` 开头的分支不会触发，那些分支属于 Windows 7 移植的工作，Windows 7 版有[专门的仓库](https://github.com/metasequoiaime/msime-win7)。
 
 #### 短期改动与长期分支
 
@@ -119,12 +119,12 @@ cmake -S server  -B server/build    -A x64        # Server
 cmake -S ui      -B ui/build        -A x64        # 自研 GUI 框架 msimeui
 ```
 
-`server/` 通过 `add_subdirectory(../ui ...)` 把 `msimeui` 拉进自己的构建，这是唯一的跨组件构建引用。
+`server/` 通过 `add_subdirectory` 把 `../ui` 的 `msimeui` 和 `../engine` 拉进自己的构建，这是仅有的跨组件构建引用。
 
 每个组件也各自带了本地脚本，比手敲 cmake 省事：
 
 ```powershell
-.\windows\scripts\prepare_env.py    # 生成 .clangd 并把 preset 指向本机 vcpkg/Boost
+.\windows\scripts\prepare_env.py    # 生成 .clangd 并把 preset 指向本机 vcpkg
 .\windows\scripts\lcompile.ps1 64   # Debug；换 32 编 32 位
 .\server\scripts\lcompile.ps1
 ```
@@ -156,7 +156,13 @@ $version = (Get-Content ..\version.txt -Raw).Trim() + '-local'
 .\Sign-Installer-Local.ps1
 ```
 
-`Sign-PackageBinaries-Local.ps1` 和 `Sign-Installer-Local.ps1` 用的是本机测试证书，只用于内部安装验证；不要把本机证书指纹或私钥提交进仓库。
+- `Prepare-PackageFiles.ps1` 收集 Server Release、x86/x64 TSF DLL、词库和随包资源，所以必须在两个 C++ 组件编译完成、词库产物备好之后运行。
+- `Sign-PackageBinaries-Local.ps1` 和 `Sign-Installer-Local.ps1` 用的是本机测试证书，只用于内部安装验证。前者可能创建证书并尝试写入本机受信任存储。不要把本机证书指纹或私钥提交进仓库。
+- `Compile-Installer.ps1` 调用 Inno Setup 命令行编译器 `ISCC.exe` 编译同目录的 `msime_setup.iss`，安装包输出到该版本目录的 `Output\`。机器上须预先安装 Inno Setup 6.6+；脚本找不到编译器时显式传入：
+
+  ```powershell
+  .\Compile-Installer.ps1 -IsccPath 'C:\Program Files\Inno Setup 7\ISCC.exe'
+  ```
 
 只想要包、不想启动安装程序时，可以直接用 `.\test.ps1 -NoInstall`；版本默认从 `version.txt` 派生 `<版本>-local`，用 `-TargetVersion` 覆盖。
 
@@ -169,9 +175,9 @@ $version = (Get-Content ..\version.txt -Raw).Trim() + '-local'
 ## 改动前要知道的几条边界
 
 - **一个 PR 的体量要能读得完。** 推荐控制在一千行左右，除非确实必要不要超过五千行。输入法的改动大量靠人眼核对协议、状态机和绘制路径，行数一多，评审者只能扫个大概，漏掉的问题最后都会变成用户那边的问题。确实要穿过这个量级的话，以能独立验证的最小步骤拆成几个 PR，每个都能单独跑 CI，也能单独装一次看效果。仓库的 `dependencies` 检查只盯依赖清单的变动，拦不住 PR 体量，这条靠人。
-- **功能性 PR 尽量不要引入新的依赖。** 每加一个依赖，就要有人长期跟进它的安全公告、许可证和 Windows 上的构建陷阱，而这些东西通常比它省下的那点代码贵得多。确实绕不开时，先开 Issue 说明要解决的问题、评估过的替代方案和来源许可证，或者到 [QQ 群或 Telegram 群](#交流) 里讨论，达成一致再动代码。纯 CI、构建脚本层面的依赖调整可以不卡这一条，但同样要在 PR 里写明理由。
+- **功能性 PR 尽量不要引入新的依赖。** 每加一个依赖，就要有人长期跟进它的安全公告、许可证和 Windows 上的构建陷阱，而这些东西通常比它省下的那点代码贵得多。确实绕不开时，先开 Issue 说明要解决的问题、评估过的替代方案和来源许可证，或者到 [QQ 群或 Telegram 群](https://github.com/metasequoiaime/.github/blob/main/CONTRIBUTING.md#交流) 里讨论，达成一致再动代码。纯 CI、构建脚本层面的依赖调整可以不卡这一条，但同样要在 PR 里写明理由。
 - **协议的唯一来源是 `engine/contracts/`。** IPC 线格式、opcode、语音分帧和设置窗口的消息定义都在那里，两侧引用同一份头文件，不要在任何一侧另写一份。
-- **`engine/` 是本仓的一等代码。** 要为 Windows 改引擎就直接改，和改 `server/` 一样评审和测试；引擎和调用它的代码可以、也应该在同一个 PR 里。例外是 `engine/` 下的 `googlepinyinime-rev/`、`ngram/kenlm/`、`utfcpp/`、`voice/third_party/`，那是上游副本。见 [engine/UPSTREAM.md](engine/UPSTREAM.md)。
+- **`engine/` 是本仓的一等代码。** 要为 Windows 改引擎就直接改，和改 `server/` 一样评审和测试；引擎和调用它的代码可以、也应该在同一个 PR 里。例外是 `engine/` 下的 `ngram/kenlm/`、`ngram/octagram/darts.h`、`utfcpp/`、`voice/third_party/`，那是上游副本。`googlepinyinime-rev/` 已与上游解绑，可以直接改，保留它原有的排版与许可。见 [engine/UPSTREAM.md](engine/UPSTREAM.md)。
 - **`ui/` 不许反向依赖产品。** 它不读 Server 配置、IPC、引擎、词库或全局输入状态。`ui/scripts/check-boundary.py` 在 CI 里检查。
 - **界面只有 Direct2D 一套，全部在 `server/`。** 候选窗、工具栏、托盘菜单在 `server/src/window/`，设置窗口在 `server/src/settings/native/`，都用 `ui/` 的 `msimeui` 绘制。改设置窗口的消息 `type` 或 JSON 字段时，`engine/contracts/webview/` 与 `settings_app.cpp` 一起改。
 - **候选与输入状态的权威在 Server 和引擎**，界面只负责展示。
@@ -181,9 +187,21 @@ $version = (Get-Content ..\version.txt -Raw).Trim() + '-local'
 ```powershell
 ctest --test-dir server/build --output-on-failure       # Server 单元测试（引擎随 Server 一起构建）
 python -m unittest discover -s tests                    # 产品级组合验证
-bash scripts/format.sh --check                          # 格式，覆盖 server/windows/ui/log/engine
+.\scripts\format.ps1 <改动的 .cpp/.h 文件...>            # 格式（需要 uvx）；CI 另用 scripts/format.sh --check 查全部
 bash scripts/ci/check-developer-paths.sh                # 构建输入里不许出现个人目录路径
 ```
+
+`scripts/format.sh` 覆盖 `server/`、`windows/`、`ui/`、`log/` 和 `engine/`（排除引擎里的第三方副本和生成的头文件），CI 用 `--check` 卡格式。注意两个坑：
+
+- **版本必须是 clang-format `18.1.8`**。`format.sh` 把版本钉死在这个值并从 PyPI 装，不同版本的默认排版不一致，用系统自带的 clang-format 本地过了、CI 仍可能红。`quality.yml` 的 `Check formatting` 步骤只跑 C++（`server`/`windows`/`ui`/`log`/`engine`）。**PATH 上的 `clang-format` 几乎肯定不是这个版本**，它会报一堆不存在的排版问题。
+- **`format.sh` 在 Windows 上跑不起来**：它假设 venv 是 Unix 布局（`bin/pip`、`bin/clang-format`），而 Windows 的 `python -m venv` 生成的是 `Scripts/`，脚本会以 `No such file or directory` 退出。用同一个钉版工具的 PowerShell 入口：
+
+  ```powershell
+  .\scripts\format.ps1 <改动的 .cpp/.h 文件...>        # 等价于 CI 的 --check
+  .\scripts\format.ps1 -Write <改动的 .cpp/.h 文件...>  # 就地修复
+  ```
+
+  `--style=file` 会就近找每个子树自己的 `.clang-format`（`server/`、`engine/voice/` 等各有一份，列宽等规则不同），别用固定 `--style` 覆盖。
 
 改了 TSF 层就照 [`windows/AGENTS.md`](windows/AGENTS.md#构建与验证) 的手工回归清单跑一遍。输入法很难靠读代码判断对错，**PR 里必须写清你怎么验证的**：系统版本、宿主程序、操作步骤、观察到的结果、跑过的测试命令。
 

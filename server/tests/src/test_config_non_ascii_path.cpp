@@ -2,15 +2,18 @@
 #include "tests/includes/test_utf8_path.h"
 
 #include "config/credential_protection.h"
+#include "utils/common_utils.h"
 #include "config/ime_config.h"
 #include "config/ime_config_internal.h"
 #include "global/globals.h"
 #include "ai/ai_candidate_position.h"
 #include "ipc/candidate_selection_policy.h"
+#include "voice-input/voice_providers.h"
 
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -94,6 +97,23 @@ std::string ReadText(const std::filesystem::path &path)
 {
     std::ifstream input(path, std::ios::binary);
     return std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+}
+
+toml::table Salvage(const std::filesystem::path &data_dir, const std::string &baseline, const std::string &user)
+{
+    WriteText(data_dir / L"config.base.toml", baseline);
+    WriteText(data_dir / L"config.toml", user);
+    ime_config_detail::SyncConfigWithInstalledTemplate();
+    bool backed_up = false;
+    for (const auto &entry : std::filesystem::directory_iterator(data_dir))
+    {
+        if (entry.path().filename().wstring().rfind(L"config.toml.corrupt-", 0) != 0)
+            continue;
+        backed_up = backed_up || ReadText(entry.path()) == user;
+        std::filesystem::remove(entry.path());
+    }
+    REQUIRE(backed_up);
+    return toml::parse(ReadText(data_dir / L"config.toml"));
 }
 } // namespace
 
@@ -1008,13 +1028,18 @@ TEST_CASE(ai_provider_retired_default_model_follows_new_default)
     // 早期版本把 Groq 当时的默认模型原样写进了旧版 model 和 model_groq。
     WriteText(data_dir / L"config.toml", "[ai_assistant]\nprovider = \"groq\"\n"
                                          "model = \"llama-3.3-70b-versatile\"\n"
-                                         "model_groq = \"llama-3.3-70b-versatile\"\n");
+                                         "model_groq = \"llama-3.3-70b-versatile\"\n"
+                                         "model_moonshot = \"kimi-k2-0905-preview\"\n"
+                                         "[voice_input]\npolish_provider = \"groq\"\n"
+                                         "polish_model = \"llama-3.3-70b-versatile\"\n");
     {
         ScopedConfigLocation location(unique_root);
         const AiAssistantConfig defaults;
         InitImeConfig();
         REQUIRE_EQ(GetConfiguredAiAssistant().model, defaults.models.at("groq"));
         REQUIRE_EQ(GetConfiguredAiAssistant().models.at("groq"), defaults.models.at("groq"));
+        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("moonshot"), std::string("kimi-k3"));
+        REQUIRE_EQ(VoiceInput::ResolvePolishModel(GetConfiguredVoiceInput()), defaults.models.at("groq"));
     }
     fs::remove_all(unique_root, ec);
 }
@@ -1144,6 +1169,140 @@ TEST_CASE(config_recovers_unparseable_file_and_saves)
     }
 
     fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_salvage_drops_only_what_does_not_parse)
+{
+    namespace fs = std::filesystem;
+    const fs::path data_dir = MakeProfileRoot() / L"抢救" / L"metasequoiaime";
+    SeedTemplate(data_dir);
+    ScopedConfigLocation location(data_dir.parent_path());
+    const std::string shipped = ReadText(data_dir / L"config.default.toml");
+    const auto with = [](std::string text, const char *section, const char *key, const char *literal) {
+        REQUIRE(ime_config_detail::ReplaceTomlValuePreservingFormatting(text, section, key, literal));
+        return text;
+    };
+    const std::string baseline = with(shipped, "appearance", "page_size", "5");
+    const std::string early = with(with(baseline, "tencent_tmt", "secret_key", "\"real-key\""), "general",
+                                   "candidate_translation_show_pos", "false");
+    const std::string chosen = with(early, "keybindings", "switch_language_ctrl", "true");
+    const auto upgraded = [&](const std::string &user) { return Salvage(data_dir, baseline, user); };
+    InitImeConfig();
+
+    const auto fixed = toml::parse(MergeConfigIntoTemplate(shipped, chosen, baseline));
+    REQUIRE(upgraded("\xEF\xBB\xBF" + with(chosen, "language_bar", "enabled", "False")) == fixed);
+    REQUIRE(upgraded(with(chosen, "input", "default_ime_mode", "english")) == fixed);
+    REQUIRE(upgraded(with(chosen, "input", "vim_mode_apps", "[\"code.exe\",")) == fixed);
+
+    REQUIRE(upgraded(with(chosen, "input", "vim_mode_apps", "[\"code.exe\",") + "\n]\n") == fixed);
+    REQUIRE(upgraded(with(chosen, "voice_input", "asr_token_openai", "\"sk-re\"al\"")) == fixed);
+    const auto kept = toml::parse(
+        MergeConfigIntoTemplate(shipped, with(chosen, "voice_input", "asr_token_openai", "\"sk-real\""), baseline));
+    for (const char *written : {"\"sk-real\",", "\"sk-real\" // 备注", "\"sk-real\"\""})
+        REQUIRE(upgraded(with(chosen, "voice_input", "asr_token_openai", written)) == kept);
+
+    std::string cut =
+        with(with(chosen, "general", "candidate_translations", "true"), "aliyun_mt", "secret_key", "\"half-real-key\"");
+    cut.resize(cut.find("half-real-key") + 4);
+    struct Destination
+    {
+        const char *section, *key, *flag_section, *flag;
+    };
+    const Destination destinations[] = {
+        {"translation", "provider", "general", "candidate_translations"},
+        {"translation", "english_provider", "general", "english_candidate_translations"},
+        {"voice_input", "asr_endpoint", "voice_input", "voice_input"},
+        {"voice_input", "polish_provider", "voice_input", "polish_text"},
+        {"voice_input", "polish_endpoint", "voice_input", "polish_text"},
+        {"ai_assistant", "provider", "ai_assistant", "enabled"},
+        {"ai_assistant", "generate_provider", "ai_assistant", "enabled"},
+        {"ai_assistant", "endpoint", "ai_assistant", "enabled"}};
+    std::string expected = MergeConfigIntoTemplate(shipped, early, baseline);
+    for (const Destination &lost : destinations)
+        expected = with(expected, lost.section, lost.key, "\"\"");
+    REQUIRE(upgraded(cut) == toml::parse(with(expected, "voice_input", "polish_text", "false")));
+
+    const std::string listed = with(chosen, "input", "vim_mode_apps", "[ # 记事本\n \"a.exe\",\n]");
+    const std::wstring wide =
+        string_to_wstring(with(with(listed, "voice_input", "doubao_boosting_table_id", "\"a \\\"# 记\\\" b\""),
+                               "tencent_tmt", "target_language", "\"记事本乗\""));
+    std::string gbk(wide.size() * 2, '\0');
+    gbk.resize(WideCharToMultiByte(936, 0, wide.data(), static_cast<int>(wide.size()), gbk.data(),
+                                   static_cast<int>(gbk.size()), nullptr, nullptr));
+    REQUIRE(upgraded(gbk) == toml::parse(MergeConfigIntoTemplate(shipped, listed, baseline)));
+
+    using Edits = std::vector<std::array<const char *, 3>>;
+    const auto edited = [&](std::string text, const Edits &edits) {
+        for (const auto &[section, key, literal] : edits)
+            text = with(text, section, key, literal);
+        return text;
+    };
+    const std::string on = edited(shipped, {{"general", "candidate_translations", "true"},
+                                            {"general", "english_candidate_translations", "true"},
+                                            {"translation", "provider", "\"niutrans\""},
+                                            {"translation", "english_provider", "\"aliyun\""},
+                                            {"voice_input", "voice_input", "true"},
+                                            {"voice_input", "asr_provider", "\"openai\""},
+                                            {"ai_assistant", "enabled", "true"},
+                                            {"ai_assistant", "provider", "\"custom\""}});
+    const auto check = [&](const std::string &user, const char *section, const char *key, const Edits &outcome) {
+        REQUIRE(Salvage(data_dir, shipped, with(user, section, key, "broken")) ==
+                toml::parse(edited(MergeConfigIntoTemplate(shipped, user, shipped), outcome)));
+    };
+    for (const Destination &lost : destinations)
+        check(on, lost.section, lost.key, {{lost.section, lost.key, "\"\""}, {lost.flag_section, lost.flag, "false"}});
+    check(on, "ai_assistant", "endpoint_custom",
+          {{"ai_assistant", "endpoint_custom", "\"\""},
+           {"ai_assistant", "endpoint", "\"\""},
+           {"ai_assistant", "enabled", "false"}});
+    check(on, "voice_input", "asr_provider", {{"voice_input", "asr_provider", "\"local\""}});
+    check(on, "voice_input", "polish_text", {{"voice_input", "polish_text", "false"}});
+    check(on, "general", "cloud_candidates", {{"general", "cloud_candidates", "false"}});
+    check(shipped, "ai_assistant", "endpoint", {{"ai_assistant", "endpoint", "\"\""}});
+    check(with(on, "voice_input", "asr_provider", "\"local\""), "voice_input", "asr_endpoint",
+          {{"voice_input", "asr_endpoint", "\"\""}});
+
+    const std::string by_ai = edited(on, {{"ai_assistant", "enabled", "false"},
+                                          {"translation", "provider", "\"ai\""},
+                                          {"translation", "english_provider", "\"\""}});
+    check(by_ai, "ai_assistant", "endpoint_custom",
+          {{"ai_assistant", "endpoint_custom", "\"\""},
+           {"ai_assistant", "endpoint", "\"\""},
+           {"general", "candidate_translations", "false"},
+           {"general", "english_candidate_translations", "false"}});
+    check(edited(by_ai, {{"ai_assistant", "provider", "\"jev\""}, {"ai_assistant", "generate_provider", "\"custom\""}}),
+          "ai_assistant", "endpoint_custom",
+          {{"ai_assistant", "endpoint_custom", "\"\""},
+           {"general", "candidate_translations", "false"},
+           {"general", "english_candidate_translations", "false"}});
+    check(with(on, "translation", "english_provider", "\"\""), "translation", "provider",
+          {{"translation", "provider", "\"\""},
+           {"general", "candidate_translations", "false"},
+           {"general", "english_candidate_translations", "false"}});
+    check(with(on, "ai_assistant", "provider", "\"OpenAI\""), "ai_assistant", "endpoint_openai",
+          {{"ai_assistant", "endpoint_openai", "\"\""},
+           {"ai_assistant", "endpoint", "\"\""},
+           {"ai_assistant", "enabled", "false"}});
+}
+
+TEST_CASE(cleared_ai_provider_does_not_inherit_the_legacy_token)
+{
+    namespace fs = std::filesystem;
+    const fs::path data_dir = MakeProfileRoot() / L"cleared-provider" / L"metasequoiaime";
+    SeedTemplate(data_dir);
+    ScopedConfigLocation location(data_dir.parent_path());
+    std::string text = ReadText(data_dir / L"config.default.toml");
+    REQUIRE(ime_config_detail::ReplaceTomlValuePreservingFormatting(text, "ai_assistant", "token", "\"old-key\""));
+    REQUIRE(ime_config_detail::ReplaceTomlValuePreservingFormatting(text, "ai_assistant", "provider", "\"\""));
+    WriteText(data_dir / L"config.toml", text);
+    InitImeConfig();
+    REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string());
+
+    const size_t line = text.find("\nprovider =", text.find("\n[ai_assistant]"));
+    text.erase(line, text.find('\n', line + 1) - line);
+    WriteText(data_dir / L"config.toml", text);
+    InitImeConfig();
+    REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("old-key"));
 }
 
 TEST_CASE(config_overwrites_readonly_file)
@@ -1612,6 +1771,40 @@ TEST_CASE(fuzzy_pinyin_first_enable_seeds_rules_once)
         // 收尾归零，不留脏状态给进程内后续用例。
         REQUIRE(SetConfiguredFuzzyPinyinEnabled(false));
         REQUIRE(!GetConfiguredFuzzyPinyinEnabled());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+// 模糊音正确拼写提示：模板默认开启、关闭后落盘并跨重读保持；旧配置缺键时按默认开启处理。
+TEST_CASE(fuzzy_pinyin_hint_defaults_on_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = test::TempRoot() / (L"msime-模糊音提示测试-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fuzzy_pinyin_hint = true") != std::string::npos);
+        REQUIRE(GetConfiguredFuzzyPinyinHint());
+
+        REQUIRE(SetConfiguredFuzzyPinyinHint(false));
+        REQUIRE(!GetConfiguredFuzzyPinyinHint());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fuzzy_pinyin_hint = false") != std::string::npos);
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFuzzyPinyinHint());
+
+        // 旧配置缺键：回落到默认开启，升级用户保持现有表现。
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredFuzzyPinyinHint());
     }
 
     fs::remove_all(unique_root, ec);
@@ -2755,6 +2948,121 @@ TEST_CASE(discard_spelling_on_blur_defaults_off_and_persists)
         WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
         InitImeConfig();
         REQUIRE(!GetConfiguredDiscardSpellingOnBlurEnabled());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(japanese_comma_period_paging_defaults_off_and_needs_the_common_switch)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-japanese-comma-paging-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        // The shipped template turns on the common comma/period paging keys. Japanese must still
+        // commit with a mark until the user opts in.
+        InitImeConfig();
+        REQUIRE(SetConfiguredPagingCommaPeriodEnabled(true));
+        REQUIRE(!GetConfiguredJapaneseCommaPeriodPaging());
+        REQUIRE(!JapaneseCommaPeriodPagingActive());
+
+        REQUIRE(SetConfiguredJapaneseCommaPeriodPaging(true));
+        REQUIRE(JapaneseCommaPeriodPagingActive());
+        InitImeConfig();
+        REQUIRE(GetConfiguredJapaneseCommaPeriodPaging());
+
+        REQUIRE(SetConfiguredPagingCommaPeriodEnabled(false));
+        REQUIRE(!JapaneseCommaPeriodPagingActive());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(fullwidth_follows_language_defaults_off_and_persists)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-fullwidth-follows-language-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(!GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = false") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = false") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_japanese = false") != std::string::npos);
+        REQUIRE_EQ(FormatFullwidthFollowsLanguageWorkerPayload(), std::wstring(L"000"));
+
+        REQUIRE(SetConfiguredFullwidthFollowsLanguage(true));
+        REQUIRE(GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(SetConfiguredChineseFullwidth(true));
+        REQUIRE(GetConfiguredChineseFullwidth());
+        REQUIRE(SetConfiguredJapaneseFullwidth(false));
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = true") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = true") != std::string::npos);
+        REQUIRE_EQ(FormatFullwidthFollowsLanguageWorkerPayload(), std::wstring(L"110"));
+        InitImeConfig();
+        REQUIRE(GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(!GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(japanese_bracket_candidates_default_off_and_persists)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-japanese-bracket-candidates-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredJapaneseBracketCandidates());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = false") != std::string::npos);
+
+        REQUIRE(SetConfiguredJapaneseBracketCandidates(true));
+        REQUIRE(GetConfiguredJapaneseBracketCandidates());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = true") != std::string::npos);
+        InitImeConfig();
+        REQUIRE(GetConfiguredJapaneseBracketCandidates());
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredJapaneseBracketCandidates());
     }
 
     fs::remove_all(unique_root, ec);

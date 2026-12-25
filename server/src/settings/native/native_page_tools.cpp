@@ -1,3 +1,4 @@
+#include "settings/native/native_page_date_time_format.h"
 #include "settings/native/native_page_dictionary_panel.h"
 
 // partials/tools-settings.html + modules/tools-settings.ts + styles/modules/tools-settings.css
@@ -152,6 +153,27 @@ VisualPtr BuildToolsPage(PageContext &context)
                                     ValueKind::Integer);
         std::vector<std::shared_ptr<ToggleSwitch>> subs = {zhEn,           emoji,    kaomoji, symbol, quickCandidates,
                                                            quickFrequency, dateTime, dateMenu};
+        auto formatRows = std::make_shared<Column>(0.0f);
+        const auto addFormatRow = [&](const std::wstring &title, const std::wstring &description,
+                                      const std::string &path, const std::string &category) {
+            auto row = MakeRow(title, description, MakeDateTimeFormatField(context, path, category), true);
+            row->SetMargin({0.0f, 2.0f, 0.0f, 2.0f});
+            formatRows->Add(row);
+        };
+        addFormatRow(L"日期格式",
+                     L"rq / riqi / date 混进候选时第二位的写法，可以从列表选，也可以自己填，记号如 YYYY M D，"
+                     L"单引号里原样输出",
+                     "utility.date_time_date_format", "date");
+        addFormatRow(L"时间格式", L"sj / shijian / time 混进候选时第二位的写法，记号如 HH mm ss Ap",
+                     "utility.date_time_time_format", "time");
+        auto formatBlock = std::make_shared<Dimmable>(formatRows, 0.5f);
+        std::weak_ptr<Dimmable> weakFormats = formatBlock;
+        SettingsModel *settings = &context.model;
+        context.OnConfig([weakFormats, settings]() {
+            if (auto block = weakFormats.lock())
+                block->SetDisabled(!settings->GetBool("utility.mixed_candidates") ||
+                                   !settings->GetBool("utility.date_time_candidates"));
+        });
         std::shared_ptr<Hideable> hint;
         ToggleSection section = MakeToggleSection(
             context, L"候选混输", "utility.mixed_candidates",
@@ -189,8 +211,7 @@ VisualPtr BuildToolsPage(PageContext &context)
                        symbol));
         details.Add(
             DetailsRow(context, L"快捷短语混入候选",
-                       L"输入的编码与快捷短语的编码完全一致时，快捷短语直接出现在候选首位（固定位置的候选之后），"
-                       L"不用按 Shift+K",
+                       L"输入的编码与快捷短语的编码完全一致时，快捷短语直接出现在候选首位（固定位置的候选之后）",
                        quickCandidates));
         details.Add(
             DetailsRow(context, L"快捷短语参与调频",
@@ -202,6 +223,7 @@ VisualPtr BuildToolsPage(PageContext &context)
                                L"riqishijian / shijianriqi / datetime "
                                L"时，当前日期、时间、星期或日期加时间直接出现在首个候选之后，不用按 Shift+T",
                                dateTime));
+        details.Add(formatBlock);
         details.Add(
             DetailsRow(context, L"日期格式入口",
                        L"日期时间混入候选时，在第三位放一个「📅日期」，选中后候选框换成全部日期格式，和 Shift+T "
@@ -238,17 +260,13 @@ VisualPtr BuildToolsPage(PageContext &context)
         page.AddSection(section.body);
     }
 
-    // 快捷短语(K 模式): .dict-card.quick-phrase-card
+    // 快捷短语: .dict-card.quick-phrase-card
     auto panel = std::make_shared<DictionaryPanel>(context, DictionaryPanel::Kind::Quick);
     {
         // <Card>: the title row, the toolbar, the caption, the bordered table and the pager, 8px apart.
         auto body = std::make_shared<Column>(8.0f);
-        auto heading = std::make_shared<TopAlignedRow>(
-            QuickTitleBlock(L"快捷短语(K 模式)",
-                            L"中文模式下按 Shift+K，再输入编码即可调用快捷短语。要让快捷短语直接混进"
-                            L"候选，见上方「候选混输」"),
-            BindToggle(context, "utility.quick_phrase"), 2.0f);
-        body->Add(heading);
+        body->Add(QuickTitleBlock(L"快捷短语",
+                                  L"输入的编码与快捷短语的编码完全一致时，短语直接出现在候选里，见上方「候选混输」"));
         panel->AddTo(*body);
         page.AddSection(body);
     }

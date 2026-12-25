@@ -1,11 +1,14 @@
 #pragma once
 
+#include "cloud/translation_gloss.h"
 #include "engine/common/helpcode_utils.h"
 #include "engine/core/word_item.h"
 #include "english/english_ime.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace FanyImeIpc
 {
@@ -30,9 +33,10 @@ bool CandidateTranslationQuery(const WordItem &item, EnglishIme::TranslationQuer
     if (item.source == CandidateSource::Emoji || item.source == CandidateSource::Kaomoji ||
         item.source == CandidateSource::Symbol || item.source == CandidateSource::DateTime)
         return false;
+    const bool online_allowed = item.source != CandidateSource::QuickPhrase;
     if (item.source == CandidateSource::EnglishDictionary && !item.pinyin.empty())
     {
-        query = {item.pinyin, EnglishIme::TranslationDirection::EnglishToChinese};
+        query = {item.pinyin, EnglishIme::TranslationDirection::EnglishToChinese, online_allowed};
         return true;
     }
 
@@ -64,13 +68,13 @@ bool CandidateTranslationQuery(const WordItem &item, EnglishIme::TranslationQuer
     }
     if (english && has_ascii_letter)
     {
-        query = {std::move(normalized), EnglishIme::TranslationDirection::EnglishToChinese};
+        query = {std::move(normalized), EnglishIme::TranslationDirection::EnglishToChinese, online_allowed};
         return true;
     }
     if (HelpcodeUtils::count_han_chars(visible) > 0)
     {
         query = {item.scheme == SchemeType::Zhuyin ? std::string(to_simplified(visible)) : visible,
-                 EnglishIme::TranslationDirection::ChineseToEnglish};
+                 EnglishIme::TranslationDirection::ChineseToEnglish, online_allowed};
         return true;
     }
     return false;
@@ -79,5 +83,34 @@ bool CandidateTranslationQuery(const WordItem &item, EnglishIme::TranslationQuer
 inline bool CandidateTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
 {
     return CandidateTranslationQuery(item, query, [](const std::string &text) { return text; });
+}
+
+inline void AddPageTranslationQuery(std::vector<EnglishIme::TranslationQuery> &queries,
+                                    EnglishIme::TranslationQuery query)
+{
+    const auto existing = std::find_if(queries.begin(), queries.end(), [&](const auto &other) {
+        return other.key == query.key && other.direction == query.direction;
+    });
+    if (existing == queries.end())
+        queries.push_back(std::move(query));
+    else
+        existing->online_allowed = existing->online_allowed || query.online_allowed;
+}
+
+inline void AddOnlineMiss(std::vector<EnglishIme::TranslationQuery> &misses,
+                          const EnglishIme::TranslationResult &result)
+{
+    if (!result.online_allowed)
+        return;
+    const bool translatable = result.direction == EnglishIme::TranslationDirection::EnglishToChinese
+                                  ? CloudTranslation::IsCloudTranslatableEnglish(result.key)
+                                  : CloudTranslation::IsCloudTranslatableChinese(result.key);
+    if (translatable)
+        misses.push_back({result.key, result.direction, result.online_allowed});
+}
+
+inline bool MayShowGloss(const EnglishIme::TranslationQuery &query, bool from_dictionary)
+{
+    return query.online_allowed || from_dictionary;
 }
 } // namespace FanyImeIpc

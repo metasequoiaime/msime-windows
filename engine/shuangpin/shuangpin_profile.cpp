@@ -159,6 +159,7 @@ const ShuangpinProfile &GetMicrosoftShuangpinProfile()
             {"ang", "h"}, {"an", "j"},   {"ao", "k"},  {"ai", "l"},   {"ing", ";"},  {"ei", "z"}, {"ie", "x"},
             {"iao", "c"}, {"ui", "v"},   {"ou", "b"},  {"in", "n"},   {"ian", "m"},
         },
+        true,
     };
     return profile;
 }

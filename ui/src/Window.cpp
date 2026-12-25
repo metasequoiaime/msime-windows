@@ -10,6 +10,7 @@
 #include <cmath>
 #include <d2d1.h>
 #include <dwmapi.h>
+#include <utility>
 #include <windowsx.h>
 
 namespace msimeui
@@ -56,7 +57,10 @@ Window::Window(std::wstring className, std::wstring title, int width, int height
 {
 }
 
-Window::~Window() = default;
+Window::~Window()
+{
+    link_.reset();
+}
 
 bool Window::Create()
 {
@@ -217,12 +221,12 @@ void Window::UpdateHover(const POINT &point)
     {
         return;
     }
-    if (hoveredVisual_)
+    Visual *const previous = std::exchange(hoveredVisual_, Track(hoverTarget));
+    if (previous)
     {
-        hoveredVisual_->OnMouseLeave();
+        previous->OnMouseLeave();
     }
-    hoveredVisual_ = hoverTarget;
-    if (hoveredVisual_)
+    if (hoverTarget && hoveredVisual_ == hoverTarget)
     {
         hoveredVisual_->OnMouseEnter();
     }
@@ -241,6 +245,7 @@ LRESULT Window::OnLeftButtonDown(WPARAM wParam, LPARAM lParam)
     target = scene_->FindVisualAt(dipPoint);
     Visual *focusTarget = scene_->FindFocusableAt(dipPoint);
     Visual *dispatchTarget = focusTarget ? focusTarget : target;
+    capturedVisual_ = Track(dispatchTarget);
     MSIMEUI_DEBUG_LOG("WM_LBUTTONDOWN point=(" << point.x << "," << point.y << ") target=" << target << " focusTarget="
                                                << focusTarget << " dispatchTarget=" << dispatchTarget);
     if (focusTarget && focusTarget->IsFocusable())
@@ -257,8 +262,8 @@ LRESULT Window::OnLeftButtonDown(WPARAM wParam, LPARAM lParam)
         // Only a click with no such target ends the previous control's edit session.
         SetFocusedVisual(nullptr);
     }
-    capturedVisual_ = dispatchTarget;
-    if (dispatchTarget && dispatchTarget->OnMouseDown(point, wParam))
+    Visual *const pressed = capturedVisual_;
+    if (pressed && pressed->OnMouseDown(point, wParam) && capturedVisual_)
     {
         SetCapture(hwnd_);
     }
@@ -447,6 +452,7 @@ void Window::SetScene(std::unique_ptr<Scene> scene)
     focusedVisual_ = nullptr;
     hoveredVisual_ = nullptr;
     capturedVisual_ = nullptr;
+    pendingFocus_ = nullptr;
 
     scene_ = std::move(scene);
     if (scene_)
@@ -571,8 +577,7 @@ LRESULT Window::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         mouseLeaveTracking_ = false;
         if (hoveredVisual_)
         {
-            hoveredVisual_->OnMouseLeave();
-            hoveredVisual_ = nullptr;
+            std::exchange(hoveredVisual_, nullptr)->OnMouseLeave();
         }
         SetCursor(LoadCursor(nullptr, IDC_ARROW));
         return 0;
@@ -842,16 +847,70 @@ void Window::SetFocusedVisual(Visual *visual)
 
     MSIMEUI_DEBUG_LOG("SetFocusedVisual old=" << focusedVisual_ << " new=" << visual);
 
-    if (focusedVisual_)
+    Visual *const previous = std::exchange(focusedVisual_, nullptr);
+    Visual *const outerPending = std::exchange(pendingFocus_, Track(visual));
+    if (previous)
     {
-        focusedVisual_->OnFocusChanged(false);
+        previous->OnFocusChanged(false);
     }
 
-    focusedVisual_ = visual;
+    focusedVisual_ = std::exchange(pendingFocus_, outerPending);
 
     if (focusedVisual_ && GetFocus() == hwnd_)
     {
         focusedVisual_->OnFocusChanged(true);
     }
+}
+
+Visual *Window::Track(Visual *visual)
+{
+    if (visual)
+    {
+        visual->holder_ = link_;
+    }
+    return visual;
+}
+
+void Window::DropCaptureWithin(const Visual &root)
+{
+    if (!capturedVisual_ || !capturedVisual_->IsWithin(root))
+    {
+        return;
+    }
+    capturedVisual_ = nullptr;
+    if (hwnd_ && GetCapture() == hwnd_)
+    {
+        ReleaseCapture();
+    }
+}
+
+void Window::ForgetSubtree(const Visual &root)
+{
+    for (Visual **cached : {&focusedVisual_, &pendingFocus_, &hoveredVisual_})
+    {
+        if (*cached && (*cached)->IsWithin(root))
+        {
+            *cached = nullptr;
+        }
+    }
+    DropCaptureWithin(root);
+    if (scene_)
+    {
+        scene_->ForgetSubtree(root);
+    }
+}
+
+void Window::LeaveSubtree(const Visual &root)
+{
+    DropCaptureWithin(root);
+    if (hoveredVisual_ && hoveredVisual_->IsWithin(root))
+    {
+        std::exchange(hoveredVisual_, nullptr)->OnMouseLeave();
+    }
+    if (focusedVisual_ && focusedVisual_->IsWithin(root))
+    {
+        SetFocusedVisual(nullptr);
+    }
+    ForgetSubtree(root);
 }
 } // namespace msimeui

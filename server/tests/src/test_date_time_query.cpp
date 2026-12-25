@@ -1,6 +1,7 @@
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 #include "config/ime_config.h"
+#include "engine/local_modes/date_time_format.h"
 #include "engine/local_modes/date_time_query.h"
 #include "ipc/date_time_input_key.h"
 #include "mixed/date_time_candidates.h"
@@ -9,6 +10,8 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 
@@ -413,4 +416,92 @@ TEST_CASE(date_time_menu_label_names_the_datetime_group)
     REQUIRE(metasequoia::local_modes::is_date_time_menu_item(menu));
     REQUIRE_EQ(metasequoia::local_modes::date_time_menu_keyword(menu), std::string("rqsj"));
     REQUIRE_EQ(metasequoia::local_modes::date_time_menu_item("rq").word, std::string("\xF0\x9F\x93\x85日期"));
+}
+
+TEST_CASE(date_time_mixed_candidates_keep_learned_order_until_a_format_is_chosen)
+{
+    ScopedConfigDirectory config_directory;
+    for (const char *keyword : {"rq", "sj"})
+    {
+        const std::string category = metasequoia::local_modes::date_time_category(keyword);
+        const auto ids = metasequoia::local_modes::date_time_format_ids(keyword);
+        REQUIRE(user_dictionary::pin_date_time_format(user_dictionary::default_user_db_path(), category, ids, ids[3]));
+        const auto ordered = OrderedDateTimeCandidates(keyword);
+        REQUIRE_EQ(ordered.front().pinyin, ids[3]);
+
+        const auto unset = MixedDateTimeCandidates(keyword, ConfiguredDateTimeFormat(keyword), 3);
+        REQUIRE_EQ(unset.size(), static_cast<size_t>(3));
+        for (size_t index = 0; index < unset.size(); ++index)
+        {
+            REQUIRE_EQ(unset[index].pinyin, ordered[index].pinyin);
+            REQUIRE_EQ(unset[index].fixed_position, 0);
+            REQUIRE(unset[index].source == CandidateSource::DateTime);
+        }
+    }
+
+    REQUIRE(SetConfiguredDateTimeDateFormat("'d'YYYY/M/D"));
+    REQUIRE(SetConfiguredDateTimeTimeFormat("H'h'mm"));
+    for (const char *keyword : {"rq", "riqi", "date"})
+        REQUIRE_EQ(ConfiguredDateTimeFormat(keyword), std::string("'d'YYYY/M/D"));
+    for (const char *keyword : {"sj", "shijian", "time"})
+        REQUIRE_EQ(ConfiguredDateTimeFormat(keyword), std::string("H'h'mm"));
+    for (const char *keyword : {"xq", "rqsj"})
+        REQUIRE(ConfiguredDateTimeFormat(keyword).empty());
+
+    const auto ordered = OrderedDateTimeCandidates("rq");
+    const auto chosen = MixedDateTimeCandidates("rq", ConfiguredDateTimeFormat("rq"), 3);
+    const auto now = metasequoia::local_modes::current_local_date_time();
+    REQUIRE_EQ(chosen.size(), static_cast<size_t>(3));
+    REQUIRE_EQ(chosen[0].word, metasequoia::local_modes::render_date_time_format("'d'YYYY/M/D", now));
+    REQUIRE(chosen[0].source == CandidateSource::DateTime);
+    REQUIRE_EQ(chosen[1].pinyin, ordered[0].pinyin);
+    REQUIRE_EQ(chosen[2].pinyin, ordered[1].pinyin);
+    REQUIRE(DateTimeKeywordForFormat(chosen[0].pinyin).empty());
+
+    REQUIRE(SetConfiguredDateTimeDateFormat("YYYY.MM.DD"));
+    const auto same = MixedDateTimeCandidates("rq", ConfiguredDateTimeFormat("rq"), 3);
+    REQUIRE_EQ(same.size(), static_cast<size_t>(3));
+    REQUIRE_EQ(std::count_if(same.begin(), same.end(), [&](const WordItem &item) { return item.word == same[0].word; }),
+               static_cast<ptrdiff_t>(1));
+}
+
+TEST_CASE(date_time_format_setting_round_trips_and_ignores_invalid_values)
+{
+    ScopedConfigDirectory config_directory;
+    REQUIRE(GetConfiguredDateTimeDateFormat().empty());
+    REQUIRE(GetConfiguredDateTimeTimeFormat().empty());
+    REQUIRE(SetConfiguredDateTimeDateFormat("YYYy年'\"'Mm月"));
+    REQUIRE(SetConfiguredDateTimeTimeFormat("Aph:mm"));
+    REQUIRE(!SetConfiguredDateTimeTimeFormat("'HH"));
+    InitImeConfig();
+    REQUIRE_EQ(GetConfiguredDateTimeDateFormat(), std::string("YYYy年'\"'Mm月"));
+    REQUIRE_EQ(GetConfiguredDateTimeTimeFormat(), std::string("Aph:mm"));
+    REQUIRE(SetConfiguredDateTimeTimeFormat(""));
+    InitImeConfig();
+    REQUIRE(GetConfiguredDateTimeTimeFormat().empty());
+
+    const std::filesystem::path path = GetImeConfigPath();
+    std::string text;
+    {
+        std::ifstream input(path, std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(input), {});
+    }
+    const std::string key = "date_time_time_format = \"\"";
+    REQUIRE(text.find(key) != std::string::npos);
+    text.replace(text.find(key), key.size(), "date_time_time_format = \"'HH\"");
+    {
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output << text;
+    }
+    InitImeConfig();
+    REQUIRE(GetConfiguredDateTimeTimeFormat().empty());
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE_EQ(std::string(std::istreambuf_iterator<char>(input), {}), text);
+
+    std::ifstream installed_file(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    const std::string installed(std::istreambuf_iterator<char>(installed_file), {});
+    const std::string old = "[utility]\ndate_time_date_format = \"YY\"\ndate_time_time_format = \"H\"\n";
+    const auto merged = toml::parse(MergeConfigIntoTemplate(installed, old, installed));
+    REQUIRE_EQ(merged["utility"]["date_time_date_format"].value_or(std::string()), std::string("YY"));
+    REQUIRE_EQ(merged["utility"]["date_time_time_format"].value_or(std::string()), std::string("H"));
 }

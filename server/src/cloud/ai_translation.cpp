@@ -208,10 +208,12 @@ nlohmann::json BuildRequestBody(const Config &config, const std::vector<std::str
     // 本地部署与未知服务默认不带，见 ChatCompletions::JsonMode。
     if (ChatCompletions::UsesJsonResponseFormat(config.json_mode, config.endpoint))
         body["response_format"] = {{"type", "json_object"}};
+    const auto moonshot = ChatCompletions::ClassifyMoonshotRequest(config.provider, config.endpoint, config.model);
     if (ChatCompletions::IsOpenAiReasoningRequest(config.provider, config.model))
         body["reasoning_effort"] = ChatCompletions::kOpenAiReasoningEffort;
-    else
+    else if (moonshot == ChatCompletions::MoonshotModelClass::NotMoonshot)
         body["temperature"] = 0.0;
+    ChatCompletions::SetMoonshotThinkingFields(body, moonshot);
     // 标签写着 deepseek、地址却是别家时也会走到这里，所以按接口地址判断，理由同 AI 联想侧：
     // 把 thinking.type 发给不认识它的服务会让整次请求被拒。
     if (VoiceInput::VendorForRequest(config.provider, config.endpoint) == VoiceInput::ChatVendor::DeepSeek)
@@ -224,7 +226,9 @@ nlohmann::json BuildRequestBody(const Config &config, const std::vector<std::str
 
 long RequestTimeoutMs(const Config &config)
 {
-    return ChatCompletions::IsOpenAiReasoningRequest(config.provider, config.model)
+    return ChatCompletions::IsOpenAiReasoningRequest(config.provider, config.model) ||
+                   ChatCompletions::IsMoonshotReasoningModel(
+                       ChatCompletions::ClassifyMoonshotRequest(config.provider, config.endpoint, config.model))
                ? ChatCompletions::kReasoningTimeoutMs
                : ChatCompletions::kDefaultTimeoutMs;
 }
@@ -241,7 +245,7 @@ std::vector<std::string> TextTranslateBatch(const AiTranslation::Config &config,
     {
         // 配置不完整时调用方早就该拦住了；这里留一句原因，免得测试按钮显示「未返回译文」这种空话。
         if (failure_detail != nullptr && !IsUsableConfig(config))
-            *failure_detail = "接口地址、Token 或模型不完整";
+            *failure_detail = "接口地址、API Key 或模型不完整";
         return results;
     }
 

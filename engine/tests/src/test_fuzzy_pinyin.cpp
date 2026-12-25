@@ -48,6 +48,7 @@ struct ResegRow
     std::string key;
     std::string word;
     std::int64_t weight;
+    std::string jp = {};
 };
 
 FuzzyPinyinOptions rules_of(std::initializer_list<FuzzyPinyinRule> rules)
@@ -70,7 +71,7 @@ void insert_reseg_row(sqlite3 *db, const ResegRow &row)
     }
     const auto sql = "CREATE TABLE IF NOT EXISTS " + table +
                      "(key TEXT,jp TEXT,value TEXT,weight INTEGER);INSERT INTO " + table + " VALUES('" + escaped +
-                     "','','" + row.word + "'," + std::to_string(row.weight) + ");";
+                     "','" + row.jp + "','" + row.word + "'," + std::to_string(row.weight) + ");";
     require(sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK,
             "fixture insert " + row.key + ": " + sqlite3_errmsg(db));
 }
@@ -82,8 +83,10 @@ void build_reseg_fixture(const std::filesystem::path &directory, const std::vect
     require(sqlite3_open((directory / "msime.db").u8string().c_str(), &db) == SQLITE_OK, "open fixture");
     try
     {
+        require(sqlite3_exec(db, "BEGIN", nullptr, nullptr, nullptr) == SQLITE_OK, "begin fixture");
         for (const auto &row : rows)
             insert_reseg_row(db, row);
+        require(sqlite3_exec(db, "COMMIT", nullptr, nullptr, nullptr) == SQLITE_OK, "commit fixture");
     }
     catch (...)
     {
@@ -222,21 +225,6 @@ bool run_reseg_cases()
                 require(contains(session.snapshot().candidates, "抓人"), "zuaren did not match zhua'ren");
             }
         });
-    run("sei matches shei with s/sh fuzzy on", {{"shei", "谁", 1000}, {"shei", "誰", 0}},
-        [](const std::filesystem::path &directory) {
-            Session session(reseg_session(directory, rules_of({FuzzyPinyinRule::S_SH})));
-            type(session, "sei");
-            const auto snapshot = session.snapshot();
-            std::string dump;
-            for (const auto &c : snapshot.candidates)
-                dump += c.word + "[" + c.pinyin + "|" + c.canonical_pinyin + (c.fuzzy ? "|fuzzy" : "") + "] ";
-            require(contains(snapshot.candidates, "谁"), "sei did not match shei: " + dump);
-            require(snapshot.candidates.front().word == "谁", "shei candidate did not lead: " + dump);
-            require(session.select(index(session, "谁")).commit == "谁", "sei selection failed: " + dump);
-            require(session.snapshot().preedit.empty(), "sei selection left input behind: [" +
-                                                            session.snapshot().preedit + "] / editing [" +
-                                                            session.snapshot().editing_text + "] / " + dump);
-        });
     run("shuangpin fuzzy-only codes expand and consume both keys",
         {{"shuang", "双", 1000},
          {"zhuang", "装", 1000},
@@ -255,7 +243,6 @@ bool run_reseg_cases()
                 for (const auto &c : snapshot.candidates)
                     dump += c.word + "[" + c.pinyin + "|" + c.canonical_pinyin + (c.fuzzy ? "|fuzzy" : "") + "] ";
                 require(contains(snapshot.candidates, "双"), "xiaohe sl did not match shuang: " + dump);
-                require(snapshot.raw_segmentation == "sl", "xiaohe sl was split: " + snapshot.raw_segmentation);
                 require(session.select(index(session, "双")).commit == "双", "xiaohe sl selection failed: " + dump);
                 require(session.snapshot().editing_text.empty(),
                         "xiaohe sl selection left input behind: " + session.snapshot().editing_text);
@@ -308,6 +295,100 @@ bool run_reseg_cases()
                     whole_match = whole_match || (candidate.word == "双" && candidate.pinyin == "sl");
                 require(!whole_match, "fuzzy-off sl still matched shuang as one syllable");
             }
+        });
+    const auto shuangpin_session = [](const std::filesystem::path &directory, const ShuangpinProfile &profile,
+                                      FuzzyPinyinOptions fuzzy) {
+        auto options = reseg_session(directory, fuzzy);
+        options.scheme = SchemeType::Shuangpin;
+        options.shuangpin_profile = profile;
+        return options;
+    };
+    run("shuangpin fuzzy-only codes keep the two-initial words and rank with them by weight",
+        {{"zi'liao", "资料", 9000000, "zl"},
+         {"zhuang", "装", 1000000},
+         {"zuo'le", "座了", 10, "zl"},
+         {"shuang", "双", 9000000},
+         {"suo'lve", "所略", 1000, "sl"},
+         {"fang", "方", 1000}},
+        [&](const std::filesystem::path &directory) {
+            const auto xiaohe = GetXiaoheShuangpinProfile();
+            {
+                Session session(shuangpin_session(directory, xiaohe, rules_of({FuzzyPinyinRule::Z_ZH})));
+                type(session, "zl");
+                const auto candidates = session.snapshot().candidates;
+                require(position(candidates, "资料") < position(candidates, "装"), "frequent 资料 lost to 装");
+                require(position(candidates, "装") < position(candidates, "座了"), "装 is behind rare 座了");
+                require(session.select(index(session, "资料")).commit == "资料", "资料 did not commit");
+                require(session.snapshot().editing_text.empty(), "资料 left input behind");
+            }
+            {
+                Session session(shuangpin_session(directory, xiaohe, rules_of({FuzzyPinyinRule::S_SH})));
+                type(session, "slfh");
+                require(session.select(index(session, "双")).commit == "双", "双 did not commit");
+                require(session.snapshot().editing_text == "fh",
+                        "双 should consume sl only: " + session.snapshot().editing_text);
+                require(contains(session.snapshot().candidates, "方"), "the rest is not read as fang");
+            }
+            {
+                Session session(shuangpin_session(directory, xiaohe, rules_of({FuzzyPinyinRule::S_SH})));
+                type(session, "s'l");
+                for (const auto &candidate : session.snapshot().candidates)
+                    require(candidate.pinyin != "sl", "a typed separator was ignored: " + candidate.word);
+            }
+        });
+    std::vector<ResegRow> shei_rows = {{"shei", "谁", 1064240}, {"shei", "誰", 0},     {"shi", "是", 9000000},
+                                       {"shi", "时", 5000000},  {"si", "四", 2000000}, {"shang", "上", 8000000},
+                                       {"su", "苏", 100}};
+    for (int i = 0; i < 30; ++i)
+        shei_rows.push_back({"shi", "垫" + std::to_string(i), 1000 + i});
+    const auto session_masked = [](unsigned autocorrect) {
+        return [autocorrect](const std::filesystem::path &directory, FuzzyPinyinOptions fuzzy) {
+            auto options = reseg_session(directory, fuzzy);
+            options.autocorrect_types = autocorrect;
+            return options;
+        };
+    };
+    {
+        const auto session_for = session_masked(0);
+        run("sei under S_SH leads with the whole-input 谁 once, ahead of 誰", shei_rows,
+            [&](const std::filesystem::path &directory) {
+                Session session(session_for(directory, rules_of({FuzzyPinyinRule::S_SH})));
+                type(session, "sei");
+                const auto candidates = session.snapshot().candidates;
+                require(!candidates.empty() && candidates.front().word == "谁",
+                        "first candidate is " + (candidates.empty() ? std::string("none") : candidates.front().word));
+                const auto &first = candidates.front();
+                require(first.fuzzy && first.pinyin == "sei" && first.canonical_pinyin == "shei",
+                        "first candidate reading is " + first.pinyin + "/" + first.canonical_pinyin);
+                require(std::count_if(candidates.begin(), candidates.end(),
+                                      [](const WordItem &item) { return item.word == "谁"; }) == 1,
+                        "谁 is listed more than once");
+                require(position(candidates, "谁") < position(candidates, "誰"), "weightless 誰 is ahead of 谁");
+            });
+    }
+    const auto session_for = session_masked(0xf);
+    for (const std::string word : {"谁", "誰"})
+    {
+        run("selecting " + word + " for sei consumes all three letters", shei_rows,
+            [&](const std::filesystem::path &directory) {
+                Session session(session_for(directory, rules_of({FuzzyPinyinRule::S_SH})));
+                type(session, "sei");
+                require(session.select(index(session, word)).commit == word, "word did not commit");
+                require(session.snapshot().editing_text.empty(),
+                        "input left behind: " + session.snapshot().editing_text);
+            });
+    }
+    run("a fuzzy row read across an extra letter still consumes that letter",
+        {{"shuo", "说", 1000000}, {"suo", "所", 500000}, {"hua", "话", 500000}},
+        [](const std::filesystem::path &directory) {
+            auto options = reseg_session(directory, rules_of({FuzzyPinyinRule::S_SH}));
+            options.autocorrect_types = quanpin::kAutocorrectInsertion;
+            Session session(options);
+            type(session, "suolhua");
+            const auto selected = index(session, "说");
+            require(session.snapshot().candidates.at(selected).fuzzy, "说 is not a fuzzy row");
+            require(session.select(selected).commit == "说", "word did not commit");
+            require(session.snapshot().editing_text == "hua", "remaining input is " + session.snapshot().editing_text);
         });
     return passed;
 }
@@ -567,7 +648,7 @@ int main()
             pinned.fixed_position = 2;
             WordItem whole("suang", "双", 1000000, CandidateSource::Database, "shuang");
             whole.fuzzy = true;
-            WordItem duplicate("su", "双", 5, CandidateSource::UserDatabase, "su");
+            WordItem duplicate("suang", "双", 5, CandidateSource::UserDatabase, "suang");
             const auto placed = quanpin::place_whole_fuzzy_candidates(std::vector<WordItem>{verdict, pinned},
                                                                       std::vector<WordItem>{whole}, 5, letters);
             require(placed.size() == 3 && placed[0].word == "在这里" && placed[1].word == "爽" &&

@@ -53,4 +53,10 @@ class ShuangpinEngine
     std::string expandable_initial_code(const QueryRequest &request) const;
     std::vector<WordItem> append_fuzzy(std::vector<WordItem> exact, const std::string &raw_segmentation,
                                        metasequoia::FuzzyPinyinOptions options, const std::string &helpcodes = "");
+    // 补上 sl → suang → 双 这类主切分拆成两个声母、只有模糊音才读得通的候选。它们与主切分的候选并存，
+    // 盖住整串的按词频插进去。raw_input 不含末尾辅码。
+    std::vector<WordItem> append_fuzzy_only(std::vector<WordItem> candidates, const QueryRequest &request);
+    // 用全拼词典查 spellings 的模糊读音，结果的 pinyin 换成 codes 里对应的双拼键。
+    std::vector<WordItem> fuzzy_rows(const std::vector<std::string> &codes, const std::string &spellings,
+                                     metasequoia::FuzzyPinyinOptions options, const std::string &helpcodes);
 };

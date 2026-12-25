@@ -15,6 +15,7 @@
 #include <string>
 #include <fmt/xchar.h>
 #include "utils/window_utils.h"
+#include "window/floating_toolbar_placement_policy.h"
 #include "window/floating_toolbar_visibility_policy.h"
 #include "log/ftb_diag_log.h"
 #include <windowsx.h>
@@ -129,10 +130,8 @@ void RememberFloatingToolbarPosition(HWND hwnd)
 // SWP_NOSIZE-only, so a live display-scale change left the host stuck at the
 // create-time physical size while the content grew.
 //
-// reset_to_default_corner=true is the startup placement: the position recorded
-// after the last drag if there is one, otherwise the primary-monitor
-// bottom-right slot. false keeps the current top-left so IME activate,
-// fullscreen exit, and config toggles do not undo a user drag.
+// reset_to_default_corner=true 用于启动和显示配置变化之后：有拖动记录就放回记录的位置，
+// 否则放到主屏右下角。false 保持当前左上角，输入法激活、退出全屏和切换选项都不会撤销用户的拖动。
 //
 // scaleOverride>0: use that factor (WM_DPICHANGED's wParam) instead of
 // GetWindowScale, which can briefly lag the message's new DPI.
@@ -251,6 +250,13 @@ void ScheduleFloatingToolbarDpiRemeasure(HWND hwnd)
 void PlaceFloatingToolbarOnScreen(HWND hwnd)
 {
     LayoutFloatingToolbar(hwnd, true);
+}
+
+FanyImeUi::FloatingToolbarPlacementPolicy g_ftb_placement;
+
+void ScheduleFloatingToolbarRestore(HWND hwnd)
+{
+    SetTimer(hwnd, TIMER_ID_FTB_DISPLAY_SETTLE, kFloatingToolbarDisplaySettleMs, nullptr);
 }
 
 // Auto-hide state. All of it lives on the UI thread, like the applies.
@@ -765,6 +771,13 @@ void RemeasureFloatingToolbarAfterDpiChange(HWND /*hwnd*/)
         FloatingToolbarPresenter::Instance().RelayoutHost();
     }
 }
+
+void RestoreFloatingToolbarToUserPosition(HWND hwnd)
+{
+    LayoutFloatingToolbar(hwnd, true);
+    RemeasureFloatingToolbarAfterDpiChange(hwnd);
+    LayoutFloatingToolbar(hwnd, true);
+}
 } // namespace
 
 LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -831,8 +844,23 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
             RemeasureFloatingToolbarAfterDpiChange(hwnd);
         }
         KeepFloatingToolbarInsideVisibleScreens(hwnd);
-        RememberFloatingToolbarPosition(hwnd);
+        if (g_ftb_placement.DragEnded())
+        {
+            RememberFloatingToolbarPosition(hwnd);
+        }
+        if (g_ftb_placement.RestorePending())
+        {
+            ScheduleFloatingToolbarRestore(hwnd);
+        }
         return 0;
+
+    case WM_ENTERSIZEMOVE:
+        g_ftb_placement.DragStarted();
+        return DefWindowProc(hwnd, message, wParam, lParam);
+
+    case WM_MOVING:
+        g_ftb_placement.DragMoved();
+        return DefWindowProc(hwnd, message, wParam, lParam);
 
     case WM_WINDOWPOSCHANGED: {
         // Follow the caption drag live, so the shadow shows again as soon as the
@@ -867,6 +895,8 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
     case WM_DISPLAYCHANGE: {
         // Resolution-only switches may not send WM_DPICHANGED. Reclamp + remasure.
         ScheduleFloatingToolbarDpiRemeasure(hwnd);
+        g_ftb_placement.DisplayChanged();
+        ScheduleFloatingToolbarRestore(hwnd);
         return 0;
     }
 
@@ -904,6 +934,15 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
         {
             KillTimer(hwnd, TIMER_ID_FTB_DPI_REMEASURE);
             RemeasureFloatingToolbarAfterDpiChange(hwnd);
+            break;
+        }
+        if (wParam == TIMER_ID_FTB_DISPLAY_SETTLE)
+        {
+            KillTimer(hwnd, TIMER_ID_FTB_DISPLAY_SETTLE);
+            if (g_ftb_placement.TakeRestore(IsWindowInMoveSizeLoop(hwnd)))
+            {
+                RestoreFloatingToolbarToUserPosition(hwnd);
+            }
             break;
         }
         break;

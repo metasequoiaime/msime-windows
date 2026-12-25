@@ -11,15 +11,13 @@ namespace shuangpin
 
 namespace
 {
-std::string segment_chunk(const std::string &chunk, const ShuangpinProfile &profile,
-                          const metasequoia::FuzzyPinyinOptions &fuzzy)
+std::string segment_chunk(const std::string &chunk, const ShuangpinProfile &profile)
 {
-    return chunk.empty() ? std::string{} : ShuangpinUtil::pinyin_segmentation(chunk, profile, fuzzy);
+    return chunk.empty() ? std::string{} : ShuangpinUtil::pinyin_segmentation(chunk, profile);
 }
 } // namespace
 
-std::string segment_input(const std::string &raw_input, const ShuangpinProfile &profile,
-                          const metasequoia::FuzzyPinyinOptions &fuzzy)
+std::string segment_input(const std::string &raw_input, const ShuangpinProfile &profile)
 {
     if (raw_input.empty())
     {
@@ -41,7 +39,7 @@ std::string segment_input(const std::string &raw_input, const ShuangpinProfile &
             {
                 result.push_back('\'');
             }
-            result += segment_chunk(chunk, profile, fuzzy);
+            result += segment_chunk(chunk, profile);
             first_segment = false;
         }
 
@@ -55,8 +53,41 @@ std::string segment_input(const std::string &raw_input, const ShuangpinProfile &
     return result;
 }
 
-std::vector<std::size_t> segment_raw_boundaries(const std::string &raw_input, const ShuangpinProfile &profile,
-                                                const metasequoia::FuzzyPinyinOptions &fuzzy)
+FuzzyOnlySegmentation segment_fuzzy_only(const std::string &raw_input, const ShuangpinProfile &profile,
+                                         metasequoia::FuzzyPinyinOptions fuzzy)
+{
+    FuzzyOnlySegmentation result;
+    bool found = false;
+    std::size_t position = 0;
+    while (fuzzy.rules && position < raw_input.size())
+    {
+        if (raw_input[position] == '\'')
+        {
+            ++position;
+            continue;
+        }
+        const std::string pair = boost::algorithm::to_lower_copy(raw_input.substr(position, 2));
+        std::string spelling;
+        if (pair.size() == 2 && pair[1] != '\'')
+        {
+            if (ShuangpinUtil::is_accepted_syllable_code(pair, profile))
+                spelling = ShuangpinUtil::cvt_single_sp_to_pinyin(pair, profile);
+            else
+            {
+                spelling = ShuangpinUtil::fuzzy_only_spelling(pair, profile, fuzzy);
+                found = found || !spelling.empty();
+            }
+        }
+        const std::string code = spelling.empty() ? pair.substr(0, 1) : pair;
+        result.codes.push_back(code);
+        result.spellings.push_back(
+            spelling.empty() ? ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(code, profile) : spelling);
+        position += code.size();
+    }
+    return found ? result : FuzzyOnlySegmentation{};
+}
+
+std::vector<std::size_t> segment_raw_boundaries(const std::string &raw_input, const ShuangpinProfile &profile)
 {
     std::vector<std::size_t> boundaries;
     if (raw_input.empty())
@@ -77,7 +108,7 @@ std::vector<std::size_t> segment_raw_boundaries(const std::string &raw_input, co
             // when they form an accepted syllable, otherwise one.
             const bool two_key = (chunk_end - position) >= 2 &&
                                  ShuangpinUtil::is_accepted_syllable_code(
-                                     boost::algorithm::to_lower_copy(raw_input.substr(position, 2)), profile, fuzzy);
+                                     boost::algorithm::to_lower_copy(raw_input.substr(position, 2)), profile);
             position += two_key ? 2u : 1u;
             boundaries.push_back(position);
         }
@@ -104,16 +135,14 @@ std::vector<std::size_t> segment_raw_boundaries(const std::string &raw_input, co
     return boundaries;
 }
 
-std::string to_quanpin_segmentation(const std::string &segmented_input, const ShuangpinProfile &profile,
-                                    const metasequoia::FuzzyPinyinOptions &fuzzy)
+std::string to_quanpin_segmentation(const std::string &segmented_input, const ShuangpinProfile &profile)
 {
-    return ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(segmented_input, profile, fuzzy);
+    return ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(segmented_input, profile);
 }
 
-std::string normalize_input_with_delimiters(const std::string &raw_input, const ShuangpinProfile &profile,
-                                            const metasequoia::FuzzyPinyinOptions &fuzzy)
+std::string normalize_input_with_delimiters(const std::string &raw_input, const ShuangpinProfile &profile)
 {
-    return to_quanpin_segmentation(segment_input(raw_input, profile, fuzzy), profile, fuzzy);
+    return to_quanpin_segmentation(segment_input(raw_input, profile), profile);
 }
 
 std::vector<std::string> decode_syllable_pairs(const std::string &code, const ShuangpinProfile &profile)
@@ -184,10 +213,9 @@ std::string remove_manual_delimiters(const std::string &text)
     return boost::replace_all_copy(text, "'", "");
 }
 
-std::string normalize_input(const std::string &raw_input, const ShuangpinProfile &profile,
-                            const metasequoia::FuzzyPinyinOptions &fuzzy)
+std::string normalize_input(const std::string &raw_input, const ShuangpinProfile &profile)
 {
-    return remove_manual_delimiters(normalize_input_with_delimiters(raw_input, profile, fuzzy));
+    return remove_manual_delimiters(normalize_input_with_delimiters(raw_input, profile));
 }
 
 size_t effective_input_length(const std::string &raw_input)
@@ -238,13 +266,12 @@ std::string trim_trailing_letters_preserve_delimiters(const std::string &raw_inp
 }
 
 size_t detect_active_double_helpcode_length(const std::string &raw_input, const std::string &raw_input_with_cases,
-                                            const ShuangpinProfile &profile,
-                                            const metasequoia::FuzzyPinyinOptions &fuzzy)
+                                            const ShuangpinProfile &profile)
 {
     const std::string effective_input = remove_manual_delimiters(raw_input);
     const std::string effective_input_with_cases =
         remove_manual_delimiters(raw_input_with_cases.empty() ? raw_input : raw_input_with_cases);
-    if (!ShuangpinUtil::IsFullHelpMode(effective_input_with_cases, profile, fuzzy))
+    if (!ShuangpinUtil::IsFullHelpMode(effective_input_with_cases, profile))
     {
         return 0;
     }
@@ -256,11 +283,10 @@ size_t detect_active_double_helpcode_length(const std::string &raw_input, const 
         return 0;
     }
 
-    return is_complete_input(raw_input.substr(0, raw_base_length), profile, fuzzy) ? 2 : 0;
+    return is_complete_input(raw_input.substr(0, raw_base_length), profile) ? 2 : 0;
 }
 
-bool is_complete_input(const std::string &raw_input, const ShuangpinProfile &profile,
-                       const metasequoia::FuzzyPinyinOptions &fuzzy)
+bool is_complete_input(const std::string &raw_input, const ShuangpinProfile &profile)
 {
     if (raw_input.empty() || raw_input.front() == '\'' || raw_input.back() == '\'' ||
         raw_input.find("''") != std::string::npos)
@@ -276,7 +302,7 @@ bool is_complete_input(const std::string &raw_input, const ShuangpinProfile &pro
                                       ? raw_input.substr(segment_start)
                                       : raw_input.substr(segment_start, separator - segment_start);
         if (chunk.empty() ||
-            !ShuangpinUtil::is_all_complete_pinyin(chunk, ShuangpinUtil::pinyin_segmentation(chunk, profile, fuzzy)))
+            !ShuangpinUtil::is_all_complete_pinyin(chunk, ShuangpinUtil::pinyin_segmentation(chunk, profile)))
         {
             return false;
         }
@@ -419,8 +445,7 @@ bool has_mid_sentence_helpcode(const std::string &raw_input, HelpcodeUppercaseTr
 
 MidSentenceHelpcodeInput parse_mid_sentence_helpcodes(const std::string &raw_input_with_cases,
                                                       const ShuangpinProfile &profile,
-                                                      HelpcodeUppercaseTriggers triggers,
-                                                      const metasequoia::FuzzyPinyinOptions &fuzzy)
+                                                      HelpcodeUppercaseTriggers triggers)
 {
     MidSentenceHelpcodeInput parsed;
     parsed.input.reserve(raw_input_with_cases.size());
@@ -443,7 +468,7 @@ MidSentenceHelpcodeInput parse_mid_sentence_helpcodes(const std::string &raw_inp
         const bool end_block = next_block->kind == FanyImeMidSentenceHelpcode::BlockKind::End;
         ++next_block;
         const std::size_t syllables =
-            count_segments(segment_input(boost::algorithm::to_lower_copy(parsed.input), profile, fuzzy));
+            count_segments(segment_input(boost::algorithm::to_lower_copy(parsed.input), profile));
         if (end_block)
         {
             // 末尾段：在输入串末尾时按词筛（码交给请求），否则只留显示、当分隔符。
@@ -494,15 +519,14 @@ MidSentenceHelpcodeInput parse_mid_sentence_helpcodes(const std::string &raw_inp
 }
 
 std::string decorate_mid_sentence_segmentation(const std::string &segmentation, const std::string &raw_input_with_cases,
-                                               const ShuangpinProfile &profile, HelpcodeUppercaseTriggers triggers,
-                                               const metasequoia::FuzzyPinyinOptions &fuzzy)
+                                               const ShuangpinProfile &profile, HelpcodeUppercaseTriggers triggers)
 {
     if (!has_mid_sentence_helpcode(raw_input_with_cases, triggers) || segmentation.empty())
     {
         return segmentation;
     }
-    return decorate_segmentation(
-        segmentation, parse_mid_sentence_helpcodes(raw_input_with_cases, profile, triggers, fuzzy).decorations);
+    return decorate_segmentation(segmentation,
+                                 parse_mid_sentence_helpcodes(raw_input_with_cases, profile, triggers).decorations);
 }
 
 std::string decorate_segmentation(const std::string &segmentation,

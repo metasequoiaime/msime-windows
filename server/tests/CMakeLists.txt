@@ -225,6 +225,8 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/log/diagnostic_log_naming.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_voice_composition_pipe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_voice_providers.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_system_audio_ducking.cpp"
+    "${CMAKE_SOURCE_DIR}/src/voice-input/system_audio_ducking_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_vendor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_provider_store.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_assistant_optional_token.cpp"
@@ -232,6 +234,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_voice_batch_protocol.cpp"
     "${CMAKE_SOURCE_DIR}/src/voice-input/voice_batch_protocol.cpp"
     "${CMAKE_SOURCE_DIR}/src/voice-input/voice_providers.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_floating_toolbar_placement_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_floating_toolbar_visibility_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_caret_state_indicator_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_tray_menu_placement.cpp"
@@ -308,6 +311,7 @@ set(TEST_SOURCE_FILES
     # The catalog/download/delete behaviors under test live in collocation_model.cpp, so the
     # activation-fallback and id-guard cases link the real translation unit.
     "${CMAKE_SOURCE_DIR}/src/settings/collocation_model.cpp"
+    "${CMAKE_SOURCE_DIR}/src/settings/model_file_placement.cpp"
     "${CMAKE_SOURCE_DIR}/src/settings/neural_model.cpp"
     "${CMAKE_SOURCE_DIR}/src/settings/lattice_model.cpp"
     "${CMAKE_SOURCE_DIR}/src/settings/model_download.cpp"
@@ -339,6 +343,10 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_sync.cpp"
 )
 
+add_executable(gram_model_holder src/gram_model_holder.cpp)
+target_include_directories(gram_model_holder PRIVATE "${CMAKE_SOURCE_DIR}")
+target_link_libraries(gram_model_holder PRIVATE MetasequoiaIme::Engine)
+
 add_executable(${TEST_EXECUTABLE_NAME} ${TEST_SOURCE_FILES})
 
 target_include_directories(${TEST_EXECUTABLE_NAME}
@@ -362,9 +370,10 @@ target_compile_definitions(${TEST_EXECUTABLE_NAME}
     "MSIME_DEFAULT_CONFIG_PATH=\"${CMAKE_SOURCE_DIR}/../installer/default_config/config.default.toml\""
     "MSIME_CUSTOM_SHUANGPIN_EXAMPLE_PATH=\"${CMAKE_SOURCE_DIR}/../docs/custom-shuangpin.example.toml\""
     "MSIME_DICTIONARY_REPLAY_EXE=\"$<TARGET_FILE:${DICTIONARY_REPLAY_EXECUTABLE_NAME}>\""
+    "MSIME_GRAM_MODEL_HOLDER_EXE=\"$<TARGET_FILE:gram_model_holder>\""
 )
 
-add_dependencies(${TEST_EXECUTABLE_NAME} ${DICTIONARY_REPLAY_EXECUTABLE_NAME})
+add_dependencies(${TEST_EXECUTABLE_NAME} ${DICTIONARY_REPLAY_EXECUTABLE_NAME} gram_model_holder)
 
 target_link_libraries(${TEST_EXECUTABLE_NAME}
     PRIVATE
@@ -413,6 +422,8 @@ set(SETTINGS_UI_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_dictionary_panel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_search_field.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_color_picker.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_date_time_format.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_fallback_fonts.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_api_credential_optional_token.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_ai_custom_token.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_scene_overflow.cpp"

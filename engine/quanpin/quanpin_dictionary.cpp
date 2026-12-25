@@ -3143,7 +3143,8 @@ std::vector<WordItem> QuanpinDictionary::query(const std::string &raw_input, con
 
 void QuanpinDictionary::set_prefix_completion(const metasequoia::PrefixCompletionOptions &options)
 {
-    if (options.collocation_model != prefix_completion_.collocation_model)
+    if (options.collocation_model != prefix_completion_.collocation_model ||
+        options.collocation_revision != prefix_completion_.collocation_revision)
     {
         prefix_completion_gram_ =
             options.collocation_model.empty()

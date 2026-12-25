@@ -77,6 +77,7 @@ void check_round_trip(const ShuangpinProfile &profile, std::vector<std::string> 
                                     ShuangpinUtil::decodable_syllables().end());
     std::sort(sorted.begin(), sorted.end());
     size_t conflicts = 0;
+    bool zero_initial_conflict = false;
     for (const auto &syllable : sorted)
     {
         std::string code;
@@ -101,12 +102,17 @@ void check_round_trip(const ShuangpinProfile &profile, std::vector<std::string> 
             continue;
         if (++conflicts <= kMaxReportedConflicts)
         {
+            const bool zero_initial = profile.zero_initials.count(decoded) > 0;
+            zero_initial_conflict = zero_initial_conflict || zero_initial;
             errors.push_back(decoded.empty() ? "音节 " + syllable + " 按 " + code + " 输入时无法识别"
-                                             : "音节 " + syllable + " 按 " + code + " 输入时会被读成 " + decoded);
+                                             : "音节 " + syllable + " 按 " + code + " 输入时会被读成 " + decoded +
+                                                   (zero_initial ? "（零声母）" : ""));
         }
     }
     if (conflicts > kMaxReportedConflicts)
         errors.push_back("另有 " + std::to_string(conflicts - kMaxReportedConflicts) + " 个音节存在同样的冲突");
+    if (zero_initial_conflict)
+        errors.push_back("零声母音节的编码可以在 [zero_initials] 里另外指定");
 }
 } // namespace
 

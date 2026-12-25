@@ -404,6 +404,7 @@ void Stop()
 
 void RequestMisses(std::vector<EnglishIme::TranslationQuery> queries, uint64_t generation)
 {
+    DropOfflineQueries(queries);
     {
         std::lock_guard lock(g_mutex);
         g_latest_queries = std::move(queries);

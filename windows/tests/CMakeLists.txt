@@ -25,6 +25,11 @@ target_include_directories(test_key_repeat_guard PRIVATE ../src)
 target_compile_features(test_key_repeat_guard PRIVATE cxx_std_17)
 add_test(NAME key_repeat_guard COMMAND test_key_repeat_guard)
 
+add_executable(test_modifier_click_watch modifier_click_watch.cpp)
+target_include_directories(test_modifier_click_watch PRIVATE ../src)
+target_compile_features(test_modifier_click_watch PRIVATE cxx_std_17)
+add_test(NAME modifier_click_watch COMMAND test_modifier_click_watch)
+
 add_executable(test_caps_lock_punctuation_policy caps_lock_punctuation_policy.cpp)
 target_include_directories(test_caps_lock_punctuation_policy PRIVATE ../src)
 target_compile_features(test_caps_lock_punctuation_policy PRIVATE cxx_std_17)
@@ -59,6 +64,16 @@ add_executable(test_punctuation_commit_text punctuation_commit_text.cpp)
 target_include_directories(test_punctuation_commit_text PRIVATE ../src)
 target_compile_features(test_punctuation_commit_text PRIVATE cxx_std_17)
 add_test(NAME punctuation_commit_text COMMAND test_punctuation_commit_text)
+
+add_executable(test_character_width_follows_language character_width_follows_language.cpp)
+target_include_directories(test_character_width_follows_language PRIVATE ../src)
+target_compile_features(test_character_width_follows_language PRIVATE cxx_std_17)
+add_test(NAME character_width_follows_language COMMAND test_character_width_follows_language)
+
+add_executable(test_japanese_pair_punctuation japanese_pair_punctuation.cpp)
+target_include_directories(test_japanese_pair_punctuation PRIVATE ../src)
+target_compile_features(test_japanese_pair_punctuation PRIVATE cxx_std_17)
+add_test(NAME japanese_pair_punctuation COMMAND test_japanese_pair_punctuation)
 
 add_executable(test_candidate_ui_less_policy candidate_ui_less_policy.cpp)
 target_include_directories(test_candidate_ui_less_policy PRIVATE ../src)
@@ -189,6 +204,18 @@ if(WIN32)
     target_include_directories(test_temporary_japanese_input PRIVATE ../src/Header)
     target_compile_features(test_temporary_japanese_input PRIVATE cxx_std_17)
     add_test(NAME temporary_japanese_input COMMAND test_temporary_japanese_input)
+    set(modifier_click_hotkey_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyEventSink_Hotkeys.cpp")
+    set(modifier_click_sink_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyEventSink.cpp")
+    set(modifier_click_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_modifier_click_fixture.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${modifier_click_hotkey_source}" "${modifier_click_sink_source}" "${modifier_click_generator}")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${modifier_click_generator}"
+        "${modifier_click_hotkey_source}" "${modifier_click_sink_source}"
+        "${CMAKE_CURRENT_BINARY_DIR}/modifier_click_source.h" COMMAND_ERROR_IS_FATAL ANY)
+    add_executable(test_modifier_click_toggle modifier_click_toggle.cpp)
+    target_include_directories(test_modifier_click_toggle PRIVATE ../src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_features(test_modifier_click_toggle PRIVATE cxx_std_17)
+    add_test(NAME modifier_click_toggle COMMAND test_modifier_click_toggle)
 endif()
 
 # Exercise the session-side commit-reply contract without loading a TIP into a host. The paths

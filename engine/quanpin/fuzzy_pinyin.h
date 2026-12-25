@@ -66,11 +66,10 @@ inline std::vector<std::string> fuzzy_syllables(const std::string &syllable, met
                                                 {"ian", "iang", R::IAN_IANG},
                                                 {"uan", "uang", R::UAN_UANG}}};
     const auto &legal = intact_pinyin_set();
+    // 不合法、但又是某个合法音节前缀的拼写也要翻：sua / zua / cua 既是 suan / zuan / cuan 没敲完，
+    // 也是 shua / zhua / chua 的模糊写法，len、nia 同理。前缀补全由查询侧照常给出（#1827）。
     if (!options.rules)
         return {syllable};
-    // 不做「不合法但又是合法音节前缀就不展开」的过滤：sua/zua/cua 既是 suan/cuan/zuan 的前缀，
-    // 也是 shua/chua/zhua 的模糊写法；len、nia 等同理。精确前缀补全由查询侧另行给出，
-    // 模糊层在这里一律按规则翻转，否则这些拼写永远匹配不到目标读音（#1827、#1797）。
     const auto [initial, final] = split_initial_final(syllable);
     std::vector<std::string> starts{initial}, ends{final}, result;
     for (const auto &pair : initials)
@@ -248,17 +247,14 @@ std::vector<WordItem> place_whole_fuzzy_candidates(std::vector<WordItem> merged,
     const auto covers_whole_input = [&](const WordItem &item) {
         return is_exact_dictionary_row(item) && group(item) == letters;
     };
-    // 模糊行、猜出来的整句，以及同词但只覆盖部分输入的词库前缀行（如 sei 在 s'ei 切分下
-    // 先落出的单字母初始候选 谁[s]）可以让位给覆盖整串的模糊行：后者才是完整解释，选中时
-    // 才能把敲入的字母全部消化掉。用户词、纠错裁决、固定位与云候选代表真实选择，保持不删。
-    const auto yields_to_whole_fuzzy = [&](const WordItem &item) {
-        return item.fuzzy || is_guessed_sentence(item) ||
-               (group(item) < letters && is_exact_dictionary_row(item) && item.source == CandidateSource::Database &&
-                item.corrected_from.empty() && item.fixed_position == 0);
-    };
     // 纠错裁决和固定位不让整串模糊行插到前面，和 merge_fuzzy_candidates 一样保持原位。
     const auto keeps_position = [](const WordItem &item) {
         return item.fixed_position > 0 || !item.corrected_from.empty();
+    };
+    // 同词的行里，带固定位、带纠错裁决或盖住整串的（模糊行和猜出来的整句除外）代表用户或词库
+    // 对这串输入的真实选择，有它就不放模糊行；其余的（简拼、前缀行）让位给整串模糊行。
+    const auto blocks_whole_fuzzy = [&](const WordItem &item) {
+        return !item.fuzzy && !is_guessed_sentence(item) && (keeps_position(item) || group(item) >= letters);
     };
     std::stable_sort(whole.begin(), whole.end(),
                      [](const WordItem &a, const WordItem &b) { return a.weight > b.weight; });
@@ -269,15 +265,14 @@ std::vector<WordItem> place_whole_fuzzy_candidates(std::vector<WordItem> merged,
         if (!seen.insert(row.word).second)
             continue;
         const bool kept_row_present = std::any_of(merged.begin(), merged.end(), [&](const WordItem &item) {
-            return item.word == row.word && !yields_to_whole_fuzzy(item);
+            return item.word == row.word && blocks_whole_fuzzy(item);
         });
         if (!kept_row_present)
             placed_rows.push_back(std::move(row));
     }
     for (const auto &row : placed_rows)
         merged.erase(
-            std::remove_if(merged.begin(), merged.end(),
-                           [&](const WordItem &item) { return item.word == row.word && yields_to_whole_fuzzy(item); }),
+            std::remove_if(merged.begin(), merged.end(), [&](const WordItem &item) { return item.word == row.word; }),
             merged.end());
     std::size_t next = 0;
     for (auto &row : placed_rows)

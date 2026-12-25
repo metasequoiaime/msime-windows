@@ -64,6 +64,8 @@ struct VoiceInputConfig
     bool end_sound = true;
     // Temporarily mute other apps' playback while the microphone is recording.
     bool mute_system_audio = false;
+    // 静音时其他应用保留原音量的百分比；0 是完全静音。
+    int duck_volume_percent = 0;
     bool polish_text = false;
     // When true, Doubao streaming partials are shown as TSF inline preedit.
     bool stream_inline_preedit = false;
@@ -112,7 +114,7 @@ struct AiAssistantConfig
                                               {"siliconflow", "Qwen/Qwen3-8B"},
                                               {"groq", "qwen/qwen3.8-27b"},
                                               {"minimax", "MiniMax-M3.1-Flash-Preview"},
-                                              {"moonshot", "kimi-k2-0905-preview"},
+                                              {"moonshot", "kimi-k3"},
                                               {"zhipu", "glm-4-flash"},
                                               {"dashscope", "qwen-plus"},
                                               {"volcengine", "doubao-seed-1.6-flash"},
@@ -343,6 +345,13 @@ const std::string &GetConfiguredJapaneseSchema();
 bool SetConfiguredJapaneseSchema(const std::string &schema);
 bool GetConfiguredJapaneseEditByKana();
 bool SetConfiguredJapaneseEditByKana(bool enabled);
+// 日语组字时逗号 / 句点翻页（input.japanese_comma_period_paging，默认关）。Active 还要求通用的
+// general.paging_comma_period 开启；设置页读写的是开关本身。
+bool GetConfiguredJapaneseCommaPeriodPaging();
+bool SetConfiguredJapaneseCommaPeriodPaging(bool enabled);
+bool JapaneseCommaPeriodPagingActive();
+bool GetConfiguredJapaneseBracketCandidates();
+bool SetConfiguredJapaneseBracketCandidates(bool enabled);
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window);
 bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value);
 const std::string &GetConfiguredCharacterSet();
@@ -578,6 +587,10 @@ metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinOptions();
 metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinRuleStates();
 // key is the config key without section, e.g. "fuzzy_n_l"; unknown keys return false.
 bool SetConfiguredFuzzyPinyinRule(const std::string &key, bool enabled);
+// Whether fuzzy pinyin candidates mark characters whose reading differs from the typed code with
+// their canonical spelling. On by default; display-only and independent of the master switch.
+bool GetConfiguredFuzzyPinyinHint();
+bool SetConfiguredFuzzyPinyinHint(bool enabled);
 const std::string &GetConfiguredQuanpinHelpcodeSchema();
 bool SetConfiguredQuanpinHelpcodeSchema(const std::string &schema);
 // User helpcode tables under <data>/helpcodes/custom, rescanned on every call so a file dropped
@@ -713,10 +726,7 @@ double GetConfiguredAssocSentenceCollocationRearPenalty();
 // Shift+U 部件拆字反查（U 模式）。
 bool GetConfiguredRadicalModeEnabled();
 bool SetConfiguredRadicalModeEnabled(bool enabled);
-// Shift+K 快捷短语模式。
-bool GetConfiguredQuickPhraseEnabled();
-bool SetConfiguredQuickPhraseEnabled(bool enabled);
-// 全拼/双拼里把编码精确匹配的快捷短语混进候选，与 K 模式各自开关。
+// 全拼/双拼里把编码精确匹配的快捷短语混进候选。
 bool GetConfiguredQuickPhraseCandidatesEnabled();
 bool SetConfiguredQuickPhraseCandidatesEnabled(bool enabled);
 // 快捷短语参与调频：关掉后快捷短语组固定在首位，选择也不再学习。
@@ -731,6 +741,11 @@ bool SetConfiguredDateTimeCandidatesEnabled(bool enabled);
 // 日期时间混入候选时，第三位的「📅日期」入口：选中后候选框换成全部日期格式。依附 date_time_candidates。
 bool GetConfiguredDateTimeMenuEnabled();
 bool SetConfiguredDateTimeMenuEnabled(bool enabled);
+// 候选线程读、界面线程重载配置时写，所以按值返回。
+std::string GetConfiguredDateTimeDateFormat();
+bool SetConfiguredDateTimeDateFormat(const std::string &pattern);
+std::string GetConfiguredDateTimeTimeFormat();
+bool SetConfiguredDateTimeTimeFormat(const std::string &pattern);
 bool GetConfiguredDateTimeModeEnabled();
 bool SetConfiguredDateTimeModeEnabled(bool enabled);
 bool GetConfiguredEmojiModeEnabled();
@@ -825,6 +840,17 @@ bool GetConfiguredSmartPunctuationRepeatToChineseEnabled();
 bool SetConfiguredSmartPunctuationRepeatToChineseEnabled(bool enabled);
 bool GetConfiguredPairedPunctuationEnabled();
 bool SetConfiguredPairedPunctuationEnabled(bool enabled);
+// 按语言记忆全半角（input.fullwidth_follows_language）：开启后切换语言时使用
+// 中文/日文各自的记忆值（默认都是半角），英文始终半角。经 TSF Worker 同步。
+bool GetConfiguredFullwidthFollowsLanguage();
+bool SetConfiguredFullwidthFollowsLanguage(bool enabled);
+// 按语言记忆的宽度值；默认半角。输入中手动切换全半角时会更新对应语言的记忆值。
+bool GetConfiguredChineseFullwidth();
+bool SetConfiguredChineseFullwidth(bool enabled);
+bool GetConfiguredJapaneseFullwidth();
+bool SetConfiguredJapaneseFullwidth(bool enabled);
+// FullwidthFollowsLanguageChanged 的载荷，三位 "0"/"1"：总开关、中文记忆、日文记忆。
+std::wstring FormatFullwidthFollowsLanguageWorkerPayload();
 // 离开输入（切换窗口、点到输入区外、宿主结束或切走输入法）时是否删掉还没选词的拼音（input.discard_spelling_on_blur）。
 // 默认关：拼音留在原处。经 DiscardSpellingOnBlurChanged 告诉 TSF。
 bool GetConfiguredDiscardSpellingOnBlurEnabled();
@@ -923,6 +949,7 @@ bool IsSystemAppsLightTheme();
 VoiceInputConfig GetConfiguredVoiceInput();
 bool SetConfiguredVoiceInputString(const std::string &key, const std::string &value);
 bool SetConfiguredVoiceInputBool(const std::string &key, bool value);
+bool SetConfiguredVoiceInputInt(const std::string &key, int value);
 const AiAssistantConfig &GetConfiguredAiAssistant();
 // Replaces the whole provider registry (settings page "save providers"). Persists the store,
 // keeps the active provider valid (falls back to the first entry when it disappeared) and

@@ -255,7 +255,7 @@ TEST_CASE(fuzzy_hint_basis_falls_back_to_the_scheme_segmentation_for_an_undelimi
     std::vector<CandidateViewItem> views(1);
     views[0].text = items[0].word;
     ApplyFuzzyPinyinHintsToPage(items.begin(), items.end(), views, SchemeType::Quanpin, "lin'yi'bian",
-                                SplitAtApostrophes, nullptr);
+                                SplitAtApostrophes, nullptr, true);
     REQUIRE_EQ(views[0].text, std::string("另(ling)一边"));
 }
 
@@ -274,8 +274,19 @@ TEST_CASE(fuzzy_pinyin_hint_page_marks_only_the_first_changed_fuzzy_candidate)
         views[i].text = items[i].word;
     }
     ApplyFuzzyPinyinHintsToPage(items.begin(), items.end(), views, SchemeType::Quanpin, "", SplitAtApostrophes,
-                                LveForLue);
+                                LveForLue, true);
     REQUIRE_EQ(views[0].text, std::string("亲电"));
     REQUIRE_EQ(views[1].text, std::string("战(zhan)略"));
     REQUIRE_EQ(views[2].text, std::string("展览"));
+}
+
+TEST_CASE(fuzzy_pinyin_hint_page_respects_the_display_switch)
+{
+    std::vector<WordItem> items{WordItem("zan'lue", "战略", 90, CandidateSource::Database, "zhan'lve")};
+    items[0].fuzzy = true;
+    std::vector<CandidateViewItem> views(1);
+    views[0].text = items[0].word;
+    ApplyFuzzyPinyinHintsToPage(items.begin(), items.end(), views, SchemeType::Quanpin, "", SplitAtApostrophes,
+                                LveForLue, false);
+    REQUIRE_EQ(views[0].text, std::string("战略"));
 }

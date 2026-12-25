@@ -2,6 +2,7 @@
 
 #include "../ngram/octagram/octagram_gram.h"
 
+#include <cstdint>
 #include <string>
 
 // 整句联想的开关。全部默认关闭，由用户在设置里手动开启。
@@ -35,9 +36,10 @@ struct SentenceAssociationOptions
     // 路径无效时词格静默退回无搭配打分，与其他整句来源的降级范式一致。
     // 加成只在解码期逐边叠加一次（weight 把 query() 换到 log10 域后缩放）；collocation_rerank
     // 只决定是否把解码最优路径作为〔万象〕整句来源行显示出来，不再做二次重排。
-    std::string collocation_model;   // .gram 文件路径（UTF-8）
-    double collocation_weight = 1.0; // 加成的标定系数（log10 域，1.0 ≈ librime 同相对量级）
-    bool collocation_rerank = false; // 显示〔万象〕整句行的开关
+    std::string collocation_model;          // .gram 文件路径（UTF-8）
+    std::uint64_t collocation_revision = 0; // gram::gram_file_revision，同一路径换了文件时变化
+    double collocation_weight = 1.0;        // 加成的标定系数（log10 域，1.0 ≈ librime 同相对量级）
+    bool collocation_rerank = false;        // 显示〔万象〕整句行的开关
     // octagram 六参数，由配置驱动（默认对齐万象现行，见 GrammarConfig）。
     gram::GrammarConfig collocation_grammar;
 
@@ -55,8 +57,9 @@ struct SentenceAssociationOptions
                neural_keyboard == other.neural_keyboard && context_candidate_rerank == other.context_candidate_rerank &&
                show_next_on_duplicate == other.show_next_on_duplicate &&
                neural_desktop_model == other.neural_desktop_model && language_model == other.language_model &&
-               collocation_model == other.collocation_model && collocation_weight == other.collocation_weight &&
-               collocation_rerank == other.collocation_rerank && collocation_grammar == other.collocation_grammar;
+               collocation_model == other.collocation_model && collocation_revision == other.collocation_revision &&
+               collocation_weight == other.collocation_weight && collocation_rerank == other.collocation_rerank &&
+               collocation_grammar == other.collocation_grammar;
     }
     bool operator!=(const SentenceAssociationOptions &other) const
     {
