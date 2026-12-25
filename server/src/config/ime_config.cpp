@@ -612,6 +612,31 @@ std::string AiAssistantTokenSlotKey(std::string_view provider)
     }
     return {};
 }
+
+namespace
+{
+bool IsKnownAiProvider(const std::string &id, const std::vector<AiAssistant::AiProvider> &providers)
+{
+    return !AiAssistantTokenSlotKey(id).empty() ||
+           std::any_of(providers.begin(), providers.end(),
+                       [&id](const AiAssistant::AiProvider &entry) { return entry.id == id; });
+}
+} // namespace
+
+std::string ResolveAiProviderId(std::string_view written, const std::vector<AiAssistant::AiProvider> &providers)
+{
+    const std::string id = VoiceInput::NormalizeProviderId(written);
+    return IsKnownAiProvider(id, providers) ? id : std::string("deepseek");
+}
+
+std::string ResolveAiGenerateProviderId(std::string_view written, const std::string &provider,
+                                        const std::vector<AiAssistant::AiProvider> &providers)
+{
+    const std::string id = VoiceInput::NormalizeProviderId(written);
+    if (IsKnownAiProvider(id, providers) && id != "jev")
+        return id;
+    return provider == "jev" ? std::string("deepseek") : provider;
+}
 } // namespace ime_config_detail
 
 namespace
@@ -1376,25 +1401,13 @@ bool LoadImeConfig()
             AiAssistant::ProviderStore::Save(g_ai_assistant.providers);
         }
         RememberProviderStoreWriteTime();
+        const auto written_provider = tbl["ai_assistant"]["provider"].value<std::string>();
         g_ai_assistant.provider =
-            VoiceInput::NormalizeProviderId(tbl["ai_assistant"]["provider"].value_or(std::string("deepseek")));
-        const auto registered = [](const std::string &id) {
-            return std::any_of(g_ai_assistant.providers.begin(), g_ai_assistant.providers.end(),
-                               [&id](const AiAssistant::AiProvider &entry) { return entry.id == id; });
-        };
-        if (AiAssistantTokenSlotKey(g_ai_assistant.provider).empty() && !registered(g_ai_assistant.provider))
-            g_ai_assistant.provider = "deepseek";
+            ResolveAiProviderId(written_provider.value_or(std::string("deepseek")), g_ai_assistant.providers);
         // 生成式记的上次服务商只在它是合法 id 时才算数，旧配置里没有这个键时跟随当前 provider。
         g_ai_assistant.generate_provider =
-            VoiceInput::NormalizeProviderId(tbl["ai_assistant"]["generate_provider"].value_or(std::string()));
-        const bool generate_known = AiAssistantTokenSlotKey(g_ai_assistant.generate_provider) != "" ||
-                                    std::any_of(g_ai_assistant.providers.begin(), g_ai_assistant.providers.end(),
-                                                [](const AiAssistant::AiProvider &entry) {
-                                                    return entry.id == g_ai_assistant.generate_provider;
-                                                });
-        if (!generate_known || g_ai_assistant.generate_provider == "jev")
-            g_ai_assistant.generate_provider =
-                g_ai_assistant.provider == "jev" ? std::string("deepseek") : g_ai_assistant.provider;
+            ResolveAiGenerateProviderId(tbl["ai_assistant"]["generate_provider"].value_or(std::string()),
+                                        g_ai_assistant.provider, g_ai_assistant.providers);
         g_ai_assistant.token = tbl["ai_assistant"]["token"].value_or(std::string());
         g_ai_assistant.tokens.clear();
         for (const auto provider : AiAssistantProviders())
@@ -1413,7 +1426,7 @@ bool LoadImeConfig()
         }
         {
             std::string &stored = g_ai_assistant.tokens[g_ai_assistant.provider];
-            if (stored.empty())
+            if (stored.empty() && written_provider != std::string())
                 stored = VoiceInput::UsableToken(g_ai_assistant.token);
             g_ai_assistant.token = stored;
         }

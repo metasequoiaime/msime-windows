@@ -651,7 +651,7 @@ TEST_CASE(config_merge_keeps_new_placeholder_for_untouched_credential)
 }
 
 // 抢救路径的核心：一份解析不过的 config.toml（这里结尾留了半行）仍能逐行捞回前面的真 token，
-// 重放到新模板上。SyncConfigWithInstalledTemplate 的 unparseable 分支走的正是这条 Merge。
+// 重放到新模板上。
 TEST_CASE(config_salvage_recovers_credentials_from_unparseable_config)
 {
     const std::string corrupt = "[ai_assistant]\ntoken = \"sk-real-secret\"\nmodel = \"v1\"\nbroken = \n";
