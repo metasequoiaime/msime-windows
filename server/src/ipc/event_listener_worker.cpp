@@ -1586,6 +1586,15 @@ void ShutdownDictionaryWriter()
     DictionaryWriter().Stop();
 }
 
+void RequestShutdown()
+{
+    {
+        std::lock_guard lock(queueMutex);
+        pipe_running = false;
+    }
+    pipe_queueCv.notify_one();
+}
+
 void EnqueuePipeSessionInvalidatedTask(uint64_t client_id, uint64_t invalidation_epoch)
 {
     if (!pipe_running || client_id == 0 || invalidation_epoch == 0)

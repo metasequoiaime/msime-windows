@@ -36,6 +36,7 @@ AiAssistant::detail::SuggestionCache g_candidate_cache;
 #if defined(MSIME_AI_ASSISTANT_TEST)
 // Tests set this hook before Start and clear it after Stop.
 std::function<void(const std::string &)> g_after_fetch_hook;
+std::function<void()> g_before_sleep_hook;
 #endif
 
 std::string Fetch(const AiAssistant::Request &request, uint64_t generation, Jev::Client &jev_client)
@@ -108,7 +109,14 @@ void WorkerLoop(uint64_t observed)
     while (g_running)
     {
         std::unique_lock lock(g_mutex);
-        g_cv.wait(lock, [&] { return !g_running || g_generation.load() != observed; });
+        g_cv.wait(lock, [&] {
+            const bool wake = !g_running || g_generation.load() != observed;
+#if defined(MSIME_AI_ASSISTANT_TEST)
+            if (!wake && g_before_sleep_hook)
+                g_before_sleep_hook();
+#endif
+            return wake;
+        });
         if (!g_running)
             break;
         observed = g_generation.load();
@@ -172,7 +180,10 @@ void Stop()
 {
     if (!g_running)
         return;
-    g_running = false;
+    {
+        std::lock_guard lock(g_mutex);
+        g_running = false;
+    }
     g_cv.notify_all();
     if (g_worker.joinable())
         g_worker.join();
@@ -200,6 +211,10 @@ namespace testing
 void SetAfterFetchHook(std::function<void(const std::string &)> hook)
 {
     g_after_fetch_hook = std::move(hook);
+}
+void SetBeforeSleepHook(std::function<void()> hook)
+{
+    g_before_sleep_hook = std::move(hook);
 }
 } // namespace testing
 #endif

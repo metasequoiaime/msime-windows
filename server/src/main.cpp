@@ -270,8 +270,7 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     ClipboardMonitor::Stop();
     VoiceInput::Shutdown();
 
-    pipe_running = false;
-    pipe_queueCv.notify_one();
+    FanyNamedPipe::RequestShutdown();
     pipe_worker.join();
     FanyNamedPipe::ShutdownDictionaryWriter();
     pipe_listener.join();

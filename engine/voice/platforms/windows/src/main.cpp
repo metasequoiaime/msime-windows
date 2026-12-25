@@ -614,7 +614,10 @@ int main()
         wave_overlay.shutdown();
 
         // 通知 stt 线程停止
-        stt_stop = true;
+        {
+            std::lock_guard<std::mutex> lock(stt_mutex);
+            stt_stop = true;
+        }
         stt_cv.notify_one();
         if (stt_thread.joinable())
         {

@@ -259,7 +259,10 @@ void Stop()
     {
         return;
     }
-    g_running = false;
+    {
+        std::lock_guard lock(g_mutex);
+        g_running = false;
+    }
     g_cv.notify_all();
     if (g_worker.joinable())
     {

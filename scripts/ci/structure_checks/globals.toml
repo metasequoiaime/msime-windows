@@ -89,12 +89,12 @@ names = ["g_pipe_handlers", "g_next_pipe_handler_id", "g_active_pipe_handler_cou
 [[group]]
 file = "server/src/ipc/event_listener.h"
 what = "服务运行标志。服务是否还在运行，所有监听与工作循环靠它退出"
-owner = "main.cpp"
-writers = "只有 main.cpp 在退出时写"
+owner = "event_listener_worker.cpp"
+writers = "只有 RequestShutdown 在退出时持 queueMutex 写"
 keep = "跨线程的关停标志"
 names = ["pipe_running"]
 [group.users]
-pipe_running = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/event_listener_worker.cpp", "server/src/main.cpp", "server/src/statistics/stats_pipe.cpp"]
+pipe_running = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/event_listener_worker.cpp", "server/src/statistics/stats_pipe.cpp"]
 
 [[group]]
 file = "server/src/ipc/event_listener.h"
