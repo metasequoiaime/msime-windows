@@ -47,6 +47,8 @@ struct Recorded
     std::vector<std::string> learned_english;
     std::vector<std::string> log;
     std::vector<Reply> replies;
+    bool push_delivered = true;
+    std::vector<Reply> pushes;
     std::vector<AiAssistant::Request> ai_requests;
     int activation_checks = 0;
     bool english_running = false;
@@ -155,9 +157,11 @@ class RecordingReplyOutlet final : public typing::ReplyOutlet
     {
         return false;
     }
-    bool SendToTsfWorkerThreadClientViaNamedpipe(uint64_t, uint64_t, UINT, const std::wstring &) override
+    bool SendToTsfWorkerThreadClientViaNamedpipe(uint64_t, uint64_t, UINT msg_type,
+                                                 const std::wstring &pipeData) override
     {
-        return false;
+        recorded_.pushes.push_back({msg_type, pipeData});
+        return recorded_.push_delivered;
     }
     void SendToTsfWorkerThreadViaNamedpipe(UINT, const std::wstring &) override
     {
@@ -1220,4 +1224,195 @@ TEST_CASE(typing_zhuyin_holds_a_numpad_digit_and_escape_cancels_with_a_reply)
     REQUIRE_EQ(cancelled.type, static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
     REQUIRE(cancelled.text == L"\t\t");
     REQUIRE(Raw().empty());
+}
+
+TEST_CASE(typing_horizontal_arrows_move_the_highlight_until_it_is_first_then_the_caret)
+{
+    const Typing typing;
+    Type(132, "nihao");
+    FanyNamedPipe::PrepareCandidateList(132, kEpoch);
+    const auto &ui = typing::Session().candidate_list().ui;
+    const auto words = [&] {
+        std::vector<std::string> result;
+        for (const WordItem &item : ui.items)
+            result.push_back(item.word);
+        return result;
+    };
+    const std::vector<std::string> whole = words();
+    struct Step
+    {
+        UINT keycode;
+        UINT reply_type;
+        int highlight;
+        std::size_t caret;
+        bool whole_page;
+    };
+    const Step steps[] = {
+        {VK_RIGHT, Global::DataFromServerMsgType::MoveSelectionNext, 1, 5, true},
+        {VK_LEFT, Global::DataFromServerMsgType::MoveSelectionPrevious, 0, 5, true},
+        {VK_LEFT, Global::DataFromServerMsgType::CompositionRestored, 0, 4, false},
+        {VK_RIGHT, Global::DataFromServerMsgType::CompositionRestored, 0, 5, true},
+    };
+    for (const Step &step : steps)
+    {
+        const Reply reply = PressForReply(132, step.keycode, 0, FanyImePipeFlags::HorizontalArrowSelection);
+        REQUIRE_EQ(reply.type, step.reply_type);
+        REQUIRE_EQ(ui.selected_index_in_page, step.highlight);
+        REQUIRE_EQ(typing::Session().composition().caret_position, step.caret);
+        REQUIRE_EQ(words() == whole, step.whole_page);
+        if (reply.type == Global::DataFromServerMsgType::CompositionRestored)
+            REQUIRE(reply.text == L"nihao\t\tni'hao\t" + std::to_wstring(step.caret));
+    }
+}
+
+TEST_CASE(typing_wubi_fourth_and_fifth_letters_commit_through_the_worker_pipe)
+{
+    struct Case
+    {
+        std::string letters;
+        bool delivered;
+        std::wstring pushed;
+        std::string raw;
+        bool page_dropped;
+    };
+    const Case cases[] = {
+        {"aaad", true, L"4\t\u5de5\u671f", "", true},
+        {"aaad", false, L"4\t\u5de5\u671f", "", false},
+        {"ggggg", true, L"4\t\u738b", "g", false},
+    };
+    for (const Case &item : cases)
+    {
+        const Typing typing;
+        typing::Session().engine_sessions().Rebuild(
+            [] { return std::make_shared<EngineInputSession>(SchemeType::Wubi); });
+        g_recorded.push_delivered = item.delivered;
+        Type(133, item.letters);
+        REQUIRE_EQ(g_recorded.pushes.size(), std::size_t{1});
+        RequireReply(g_recorded.pushes.back(),
+                     Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidateAndContinue, item.pushed);
+        REQUIRE_EQ(Raw(), item.raw);
+        REQUIRE_EQ(typing::Session().candidate_list().ui.items.empty(), item.page_dropped);
+        REQUIRE(g_recorded.replies.empty());
+    }
+}
+
+TEST_CASE(typing_date_page_keeps_paging_and_space_but_leaves_before_backspace_edits)
+{
+    const Typing typing;
+    TypeNi(134);
+    FanyNamedPipe::PrepareCandidateList(134, kEpoch);
+    const auto &list = typing::Session().candidate_list();
+    const std::string first = list.ui.items.front().word;
+    REQUIRE(FanyNamedPipe::EnterDateTimeCandidatePage("rq"));
+    Press(134, VK_BACK, L'\b');
+    REQUIRE(!list.DateTimePageActive());
+    REQUIRE_EQ(list.ui.items.front().word, first);
+    REQUIRE_EQ(Raw(), std::string("n"));
+
+    REQUIRE(FanyNamedPipe::EnterDateTimeCandidatePage("rq"));
+    const std::wstring date = string_to_wstring(list.ui.items.front().word);
+    Press(134, VK_OEM_PLUS, L'=');
+    REQUIRE(list.DateTimePageActive());
+    Press(134, VK_OEM_MINUS, L'-');
+    REQUIRE(list.DateTimePageActive());
+    RequireReply(PressForReply(134, VK_SPACE, L' '), Global::DataFromServerMsgType::Normal, date);
+}
+
+class JapaneseTyping
+{
+  public:
+    JapaneseTyping()
+    {
+        SetConfiguredJapaneseShortcutEnabled(true);
+        REQUIRE(SetActiveInputMode("japanese", true));
+        SetConfiguredJapaneseSchema("romaji");
+        SetConfiguredBool(BoolConfig::JapaneseEditByKana, true);
+        SetConfiguredBool(BoolConfig::JapaneseBracketCandidates, true);
+        typing::Session().engine_sessions().Rebuild(
+            [] { return std::make_shared<EngineInputSession>(SchemeType::JapaneseRomaji); });
+    }
+    ~JapaneseTyping()
+    {
+        SetActiveInputMode("chinese", true);
+    }
+
+  private:
+    Typing typing_;
+};
+
+TEST_CASE(typing_a_letter_pushes_the_listed_japanese_bracket_out_and_starts_a_new_composition)
+{
+    const JapaneseTyping japanese;
+    REQUIRE_EQ(PressForReply(135, VK_OEM_4, L'[', FanyImePipeFlags::JapaneseMarkRequest).type,
+               static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
+    REQUIRE(typing::Session().composition().JapaneseBracketActive());
+    const std::wstring bracket = string_to_wstring(typing::Session().candidate_list().ui.items.front().word);
+    Press(135, 'K', L'k');
+    REQUIRE_EQ(g_recorded.pushes.size(), std::size_t{1});
+    RequireReply(g_recorded.pushes.back(), Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidateAndContinue,
+                 L"1\t" + bracket);
+    REQUIRE(!typing::Session().composition().JapaneseBracketActive());
+    REQUIRE_EQ(Raw(), std::string("k"));
+}
+
+TEST_CASE(typing_japanese_unit_editing_restores_the_composition_or_is_ignored)
+{
+    struct Case
+    {
+        UINT keycode;
+        UINT modifiers;
+        bool edit_by_kana;
+        UINT reply_type;
+        std::string raw;
+        std::size_t caret;
+    };
+    const Case cases[] = {
+        {VK_LEFT, 0, true, Global::DataFromServerMsgType::CompositionRestored, "kakiku", 4},
+        {VK_BACK, 0, true, Global::DataFromServerMsgType::CompositionRestored, "kaki", 4},
+        {VK_LEFT, FanyImeIpc::kModifierShift, true, Global::DataFromServerMsgType::NavigationIgnored, "kakiku", 6},
+        {VK_BACK, 0, false, Global::DataFromServerMsgType::NavigationIgnored, "kakiku", 6},
+    };
+    for (const Case &item : cases)
+    {
+        const JapaneseTyping japanese;
+        SetConfiguredBool(BoolConfig::JapaneseEditByKana, item.edit_by_kana);
+        Type(136, "kakiku");
+        const Reply reply = PressForReply(136, item.keycode, 0, item.modifiers | FanyImePipeFlags::JapaneseUnitEditKey);
+        REQUIRE_EQ(reply.type, item.reply_type);
+        REQUIRE_EQ(Raw(), item.raw);
+        REQUIRE_EQ(typing::Session().composition().caret_position, item.caret);
+        if (reply.type == Global::DataFromServerMsgType::CompositionRestored)
+            REQUIRE(reply.text == string_to_wstring(item.raw) + L"\t\t\t" + std::to_wstring(item.caret));
+    }
+}
+
+struct DirectHelpcodeEndTrigger
+{
+    DirectHelpcodeEndTrigger()
+    {
+        SetConfiguredShuangpinDirectHelpcodeEnabled(true);
+        SetConfiguredShuangpinDirectHelpcodeEndTrigger(true);
+    }
+    ~DirectHelpcodeEndTrigger()
+    {
+        SetConfiguredShuangpinDirectHelpcodeEndTrigger(false);
+        SetConfiguredShuangpinDirectHelpcodeEnabled(false);
+    }
+};
+
+TEST_CASE(typing_the_direct_helpcode_end_trigger_rewrites_the_spelling_until_it_is_deleted)
+{
+    const Typing typing;
+    const DirectHelpcodeEndTrigger enabled;
+    typing::Session().engine_sessions().Rebuild(
+        [] { return std::make_shared<EngineInputSession>(SchemeType::Shuangpin); });
+    Type(137, "nirxhcnz");
+    const Reply rewritten = PressForReply(137, VK_OEM_1, L';', FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite);
+    REQUIRE_EQ(rewritten.type, static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
+    REQUIRE_EQ(Raw(), "nihc" + std::string(1, FanyImeMidSentenceHelpcode::kEndMarker));
+    REQUIRE(rewritten.text.rfind(string_to_wstring(Raw()) + L"\t", 0) == 0);
+    const Reply restored = PressForReply(137, VK_BACK, L'\b', FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite);
+    REQUIRE_EQ(restored.type, static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
+    REQUIRE_EQ(Raw(), std::string("nirxhcnz"));
+    REQUIRE(restored.text.rfind(L"nirxhcnz\t", 0) == 0);
 }
