@@ -396,7 +396,11 @@ float CandidateList::EstimateTextWidth(const std::wstring &text, float fontSize,
     layout->GetMetrics(&metrics);
     DWRITE_OVERHANG_METRICS overhang = {};
     layout->GetOverhangMetrics(&overhang);
-    const float width = std::ceil(metrics.widthIncludingTrailingWhitespace + std::max(overhang.right, 0.0f) + 1.0f);
+    float textRight = metrics.widthIncludingTrailingWhitespace + std::max(overhang.right, 0.0f);
+    // 包围记号、双字记号伸出排版宽度，而 overhang.right 相对 4096 的排版框，要换算回来。
+    if (IsCircledCombiningMarks(text))
+        textRight = std::max(textRight, 4096.0f + overhang.right);
+    const float width = std::ceil(textRight + 1.0f);
     StoreTextMetric(L'w', fontFamily, text, fontSize, 0.0f, width);
     return width;
 }

@@ -456,6 +456,8 @@ InputBox::InputBox(Options options) : options_(std::move(options))
     box_->SetOnFocusChanged([this, commit](bool focused) {
         if (!focused)
             commit();
+        if (onFocusChanged_)
+            onFocusChanged_(focused);
         InvalidateVisual();
     });
     box_->SetOnSubmit(commit);
@@ -500,6 +502,11 @@ void InputBox::SetText(const std::wstring &text)
 {
     if (box_->IsFocused())
         return;
+    ReplaceText(text);
+}
+
+void InputBox::ReplaceText(const std::wstring &text)
+{
     committed_ = text;
     box_->SetText(text);
 }
@@ -522,6 +529,11 @@ void InputBox::SetOnCommit(std::function<void(const std::wstring &)> handler)
 void InputBox::SetOnEdited(std::function<void(const std::wstring &)> handler)
 {
     box_->SetOnTextChanged(std::move(handler));
+}
+
+void InputBox::SetOnFocusChanged(std::function<void(bool focused)> handler)
+{
+    onFocusChanged_ = std::move(handler);
 }
 
 bool InputBox::IsFocused() const

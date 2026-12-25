@@ -88,8 +88,10 @@ inline bool ApplyFuzzyPinyinHint(CandidateViewItem &view, bool show, const std::
 template <typename WordIterator>
 inline void ApplyFuzzyPinyinHintsToPage(WordIterator first, WordIterator last, std::vector<CandidateViewItem> &views,
                                         SchemeType scheme, const std::string &scheme_segmentation,
-                                        PinyinSegmenter split, PinyinSpellingCanonicalizer canonical)
+                                        PinyinSegmenter split, PinyinSpellingCanonicalizer canonical, bool enabled)
 {
+    if (!enabled)
+        return;
     const bool shuangpin = scheme == SchemeType::Shuangpin;
     const std::vector<std::string> scheme_segments = split(scheme_segmentation);
     bool hint_shown = false;

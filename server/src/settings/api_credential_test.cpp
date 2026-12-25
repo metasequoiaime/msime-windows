@@ -204,16 +204,16 @@ ApiCredentialTest::Result TestChatOnce(const std::string &provider, const ApiCre
     if (provider == "jev")
     {
         if (model.empty())
-            return {false, "请先填写有效的模型名；Token 留空或填写有效值。"};
+            return {false, "请先填写有效的模型名；API Key 留空或填写有效值。"};
         if (!request_token.empty() && !CloudTranslation::IsUsableSecret(request_token))
-            return {false, "Token 格式不对。"};
+            return {false, "API Key 格式不对。"};
         InitCurl();
         const std::vector<std::string> candidates{"实施", "事实"};
         const auto body = Jev::BuildRequest(model, "方案已经通过，明天开始", {"shi", "shi"}, candidates);
         const auto response = Jev::Fetch(endpoint, request_token, body.dump());
         if (response && !Jev::ParseChoice(*response, candidates).empty())
             return {true, "连接成功，选择器已返回有效的候选选择。"};
-        return {false, "选择器未返回有效选择，请检查地址、Token、模型名和网络。"};
+        return {false, "选择器未返回有效选择，请检查地址、API Key、模型名和网络。"};
     }
     if (AiAssistant::ProviderRequiresToken(provider))
     {
@@ -221,7 +221,7 @@ ApiCredentialTest::Result TestChatOnce(const std::string &provider, const ApiCre
             return {false, "请先填写有效的 API Key。"};
     }
     else if (!request_token.empty() && !CloudTranslation::IsUsableSecret(request_token))
-        return {false, "Token 格式不对。"};
+        return {false, "API Key 格式不对。"};
     if (!IsHttpEndpoint(endpoint))
         return {false, "请填写以 http:// 或 https:// 开头的完整接口地址。"};
     if (model.empty())
@@ -304,7 +304,7 @@ ApiCredentialTest::Result TestTranslationOnce(const ApiCredentialTest::Request &
         if (config.provider == "jev")
             return {false, "Jev 只能从已有候选中挑选，不能用于翻译；请在「整句与云候选」页换成生成式服务商。"};
         return {false,
-                "请先在「整句与云候选」页面填写有效的接口地址、Token（Ollama 不需要，自定义接口可留空）和模型。"};
+                "请先在「整句与云候选」页面填写有效的接口地址、API Key（Ollama 不需要，自定义接口可留空）和模型。"};
     }
     std::string failure;
     const auto translated = AiTranslation::TextTranslateBatch(config, {"测试"}, "zh", "en", &failure);
@@ -494,7 +494,7 @@ ModelListResult FetchModels(const Request &request)
     if (key_required && !CloudTranslation::IsUsableSecret(token))
         return {false, "请先填写有效的 API Key。", {}};
     if (ai_assistant && !token.empty() && !CloudTranslation::IsUsableSecret(token))
-        return {false, "Token 格式不对。", {}};
+        return {false, "API Key 格式不对。", {}};
     if (!IsHttpEndpoint(endpoint))
         return {false, "请先填写以 http:// 或 https:// 开头的接口地址。", {}};
 

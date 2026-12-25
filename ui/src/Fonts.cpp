@@ -268,6 +268,25 @@ void ApplyFontFallback(IDWriteFactory *factory, IDWriteTextFormat *format, const
         format1->SetFontFallback(fallback.Get());
 }
 
+void ApplyKeycapFont(IDWriteTextLayout *layout, const std::wstring &text)
+{
+    if (!layout)
+        return;
+    for (size_t mark = text.find(L'\u20E3'); mark != std::wstring::npos; mark = text.find(L'\u20E3', mark + 1))
+    {
+        size_t start = mark;
+        if (start > 0 && text[start - 1] == L'\uFE0F')
+            --start;
+        if (start == 0)
+            continue;
+        const wchar_t base = text[--start];
+        if ((base < L'0' || base > L'9') && base != L'#' && base != L'*')
+            continue;
+        layout->SetFontFamilyName(L"Segoe UI Emoji",
+                                  {static_cast<UINT32>(start), static_cast<UINT32>(mark + 1 - start)});
+    }
+}
+
 namespace
 {
 std::atomic<DisplayTextTransform> g_displayTextTransform{nullptr};

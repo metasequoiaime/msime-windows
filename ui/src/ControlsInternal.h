@@ -22,6 +22,8 @@ constexpr float kListItemCornerRadius = 14.0f;
 
 IDWriteFactory *GetSharedDWriteFactory();
 bool PointInRect(const RectF &rect, const PointF &point);
+// 虚线圆圈 ◌ 后面全是组合记号：单独一个记号的展示串。
+bool IsCircledCombiningMarks(const std::wstring &text);
 bool PointInRoundedRect(const RectF &rect, float radius, const PointF &point);
 SizeF MeasureText(IDWriteFactory *factory, const std::wstring &text, float fontSize, bool bold, float maxWidth);
 // Defined once in ControlsInternal.cpp so every control shares the one text-format cache.

@@ -7,6 +7,7 @@
 #include "global/globals.h"
 #include "ai/ai_candidate_position.h"
 #include "ipc/candidate_selection_policy.h"
+#include "voice-input/voice_providers.h"
 
 #include <windows.h>
 
@@ -1008,13 +1009,18 @@ TEST_CASE(ai_provider_retired_default_model_follows_new_default)
     // 早期版本把 Groq 当时的默认模型原样写进了旧版 model 和 model_groq。
     WriteText(data_dir / L"config.toml", "[ai_assistant]\nprovider = \"groq\"\n"
                                          "model = \"llama-3.3-70b-versatile\"\n"
-                                         "model_groq = \"llama-3.3-70b-versatile\"\n");
+                                         "model_groq = \"llama-3.3-70b-versatile\"\n"
+                                         "model_moonshot = \"kimi-k2-0905-preview\"\n"
+                                         "[voice_input]\npolish_provider = \"groq\"\n"
+                                         "polish_model = \"llama-3.3-70b-versatile\"\n");
     {
         ScopedConfigLocation location(unique_root);
         const AiAssistantConfig defaults;
         InitImeConfig();
         REQUIRE_EQ(GetConfiguredAiAssistant().model, defaults.models.at("groq"));
         REQUIRE_EQ(GetConfiguredAiAssistant().models.at("groq"), defaults.models.at("groq"));
+        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("moonshot"), std::string("kimi-k3"));
+        REQUIRE_EQ(VoiceInput::ResolvePolishModel(GetConfiguredVoiceInput()), defaults.models.at("groq"));
     }
     fs::remove_all(unique_root, ec);
 }
@@ -1612,6 +1618,40 @@ TEST_CASE(fuzzy_pinyin_first_enable_seeds_rules_once)
         // 收尾归零，不留脏状态给进程内后续用例。
         REQUIRE(SetConfiguredFuzzyPinyinEnabled(false));
         REQUIRE(!GetConfiguredFuzzyPinyinEnabled());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+// 模糊音正确拼写提示：模板默认开启、关闭后落盘并跨重读保持；旧配置缺键时按默认开启处理。
+TEST_CASE(fuzzy_pinyin_hint_defaults_on_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = test::TempRoot() / (L"msime-模糊音提示测试-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fuzzy_pinyin_hint = true") != std::string::npos);
+        REQUIRE(GetConfiguredFuzzyPinyinHint());
+
+        REQUIRE(SetConfiguredFuzzyPinyinHint(false));
+        REQUIRE(!GetConfiguredFuzzyPinyinHint());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fuzzy_pinyin_hint = false") != std::string::npos);
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFuzzyPinyinHint());
+
+        // 旧配置缺键：回落到默认开启，升级用户保持现有表现。
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredFuzzyPinyinHint());
     }
 
     fs::remove_all(unique_root, ec);
@@ -2755,6 +2795,121 @@ TEST_CASE(discard_spelling_on_blur_defaults_off_and_persists)
         WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
         InitImeConfig();
         REQUIRE(!GetConfiguredDiscardSpellingOnBlurEnabled());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(japanese_comma_period_paging_defaults_off_and_needs_the_common_switch)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-japanese-comma-paging-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        // The shipped template turns on the common comma/period paging keys. Japanese must still
+        // commit with a mark until the user opts in.
+        InitImeConfig();
+        REQUIRE(SetConfiguredPagingCommaPeriodEnabled(true));
+        REQUIRE(!GetConfiguredJapaneseCommaPeriodPaging());
+        REQUIRE(!JapaneseCommaPeriodPagingActive());
+
+        REQUIRE(SetConfiguredJapaneseCommaPeriodPaging(true));
+        REQUIRE(JapaneseCommaPeriodPagingActive());
+        InitImeConfig();
+        REQUIRE(GetConfiguredJapaneseCommaPeriodPaging());
+
+        REQUIRE(SetConfiguredPagingCommaPeriodEnabled(false));
+        REQUIRE(!JapaneseCommaPeriodPagingActive());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(fullwidth_follows_language_defaults_off_and_persists)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-fullwidth-follows-language-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(!GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = false") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = false") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_japanese = false") != std::string::npos);
+        REQUIRE_EQ(FormatFullwidthFollowsLanguageWorkerPayload(), std::wstring(L"000"));
+
+        REQUIRE(SetConfiguredFullwidthFollowsLanguage(true));
+        REQUIRE(GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(SetConfiguredChineseFullwidth(true));
+        REQUIRE(GetConfiguredChineseFullwidth());
+        REQUIRE(SetConfiguredJapaneseFullwidth(false));
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_follows_language = true") != std::string::npos);
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_chinese = true") != std::string::npos);
+        REQUIRE_EQ(FormatFullwidthFollowsLanguageWorkerPayload(), std::wstring(L"110"));
+        InitImeConfig();
+        REQUIRE(GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFullwidthFollowsLanguage());
+        REQUIRE(!GetConfiguredChineseFullwidth());
+        REQUIRE(!GetConfiguredJapaneseFullwidth());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(japanese_bracket_candidates_default_off_and_persists)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root =
+        test::TempRoot() / (L"msime-japanese-bracket-candidates-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(!GetConfiguredJapaneseBracketCandidates());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = false") != std::string::npos);
+
+        REQUIRE(SetConfiguredJapaneseBracketCandidates(true));
+        REQUIRE(GetConfiguredJapaneseBracketCandidates());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = true") != std::string::npos);
+        InitImeConfig();
+        REQUIRE(GetConfiguredJapaneseBracketCandidates());
+
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(!GetConfiguredJapaneseBracketCandidates());
     }
 
     fs::remove_all(unique_root, ec);

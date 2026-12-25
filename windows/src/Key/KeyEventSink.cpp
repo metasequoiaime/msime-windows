@@ -1685,14 +1685,13 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                 // Defer mapping until the edit session can inspect the
                 // preceding document character (digits and/or letters →
                 // ASCII). With both direct sub-switches off, ResolvePunctuation
-                // would return the Chinese punctuation anyway, so the immediate
+                // would return the fixed punctuation anyway, so the immediate
                 // mapping below is equivalent and skips a pointless session.
                 punctuationCommitText.clear();
             }
             else
             {
-                const WCHAR *punctuation = _pCompositionProcessorEngine->GetPunctuation(wch);
-                punctuationCommitText = punctuation ? punctuation : L"";
+                punctuationCommitText = _pCompositionProcessorEngine->ResolvePunctuation(wch, 0);
             }
             _PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, requestId, std::move(punctuationCommitText), 0,
                                  0, deferredReplayToken);
@@ -1769,6 +1768,7 @@ STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM 
     }
 
     Global::UpdateModifiers(wParam, lParam);
+    _DisarmModifierHotkeyAfterMouseClick(wParam);
 
     if (IsShiftVk(LOWORD(wParam)))
     {
@@ -1858,6 +1858,7 @@ STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lPar
         return S_OK;
     }
     Global::UpdateModifiers(wParam, lParam);
+    _DisarmModifierHotkeyAfterMouseClick(wParam);
 
     if (IsShiftVk(LOWORD(wParam)))
     {

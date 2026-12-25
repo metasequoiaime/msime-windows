@@ -1,5 +1,6 @@
 #include "Private.h"
 #include "../../../engine/contracts/jis_kana.h"
+#include "../../../engine/contracts/japanese_bracket_candidates.h"
 #include "Globals.h"
 #include "EditSession.h"
 #include "MetasequoiaIME.h"
@@ -14,6 +15,7 @@
 #include "FanyUtils.h"
 #include "Ipc.h"
 #include "CommitCandidateAndContinuePayload.h"
+#include "JapanesePairPunctuation.h"
 #include "MultilineCommit.h"
 #include "PunctuationCommitText.h"
 #include "FanyDefines.h"
@@ -32,24 +34,13 @@ thread_local std::wstring g_toggleImeFallbackBuffer;
 // says nothing about intent and the key itself has to answer.
 bool IsPairedPunctuationClosing(WCHAR ch)
 {
-    // Only a Chinese closing half can close a tracked pair. ASCII halves
-    // (direct-mode ',' '.' ':' or the numpad dot) and unrelated Chinese marks
+    // Only a real closing half can close a tracked pair. ASCII halves
+    // (direct-mode ',' '.' ':' or the numpad dot) and unrelated marks
     // ('。' ':' ';' ...) must return 0: _TryStepOverPairedPunctuation clears
     // the whole stack on mismatch, so feeding it anything but a real closing
     // half silently degrades the step-over convenience for the pair the user
     // is still inside.
-    switch (ch)
-    {
-    case L'”':
-    case L'’':
-    case L'】':
-    case L'》':
-    case L'〉':
-    case L'）':
-        return true;
-    default:
-        return false;
-    }
+    return FanyPairedPunctuation::IsClosing(ch);
 }
 
 WCHAR GetPairedPunctuationStepOverCandidate(WCHAR wch, const std::wstring &resolved)
@@ -369,6 +360,8 @@ HRESULT CMetasequoiaIME::_HandleLanguageSwitchMode(TfEditCookie ec, _In_ ITfCont
         Global::JapaneseInputModeEnabled.store(destination == FanyImeMultilingualInput::Mode::Japanese,
                                                std::memory_order_relaxed);
     }
+    _pCompositionProcessorEngine->SyncCharacterWidthWithImeMode(_GetThreadMgr(), _GetClientId(),
+                                                                destination != FanyImeMultilingualInput::Mode::English);
     _ClearPairedPunctuationStack();
     // CN <-> JP leaves OPENCLOSE alone, so no compartment callback announces
     // it. Badge every switch like the binary toggle does; the Server already
@@ -396,6 +389,7 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
     {
         return E_INVALIDARG;
     }
+    const std::wstring sourceText = commitText;
     commitText = _ApplyCharacterWidthForCommit(commitText);
 
     CCompositionProcessorEngine *pCompositionProcessorEngine = _pCompositionProcessorEngine;
@@ -423,7 +417,17 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
     const std::size_t consume = (std::min)(consumed, buffer.size());
     const std::wstring remainder = buffer.substr(consume);
 
-    if (!commitText.empty())
+    if (!commitText.empty() && consume == 1 && _IsPairedJapaneseBracketComposition())
+    {
+        // A letter typed over the open bracket list: the bracket completes or
+        // steps over its pair exactly as if it had been selected.
+        const HRESULT hr = _CommitBracketTextWithPairs(ec, pContext, sourceText, !remainder.empty());
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+    }
+    else if (!commitText.empty())
     {
         CStringRange commitRange;
         commitRange.Set(commitText.c_str(), commitText.length());
@@ -1221,8 +1225,12 @@ HRESULT CMetasequoiaIME::_HandleApplyCompositionRestore(TfEditCookie ec, _In_ IT
     {
         return S_OK;
     }
+    const bool startsJapaneseBracketCandidate = !_IsComposing() && parsed.remaining_raw.size() == 1 &&
+                                                parsed.word.empty() &&
+                                                FanyImeJapaneseBrackets::IsCandidateKey(parsed.remaining_raw.front()) &&
+                                                Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     if (!_IsComposing() && !parsed.remaining_raw.empty() &&
-        (GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::JisKana))
+        ((GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::JisKana) || startsJapaneseBracketCandidate))
     {
         _StartComposition(pContext);
         if (!_IsComposing())
@@ -1844,6 +1852,29 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
         }
     }
 
+    if (punctuationStr.size() >= 2 && verbatimCandidateText.empty() && _IsPairedJapaneseBracketComposition())
+    {
+        // Punctuation typed over the open bracket list commits the highlighted
+        // bracket with it. That bracket owns a pair of its own, which the
+        // single-character handling below would miss.
+        const bool lastOpensPair = _GetPairedPunctuationClosingFor(punctuationStr.back()) != 0;
+        const WCHAR beforeLast =
+            !lastOpensPair && CCompositionProcessorEngine::IsSmartPunctuationChinese(punctuationStr.back())
+                ? punctuationStr[punctuationStr.size() - 2]
+                : 0;
+        hr = _CommitBracketTextWithPairs(ec, pContext, punctuationStr, /*compositionFollows=*/false);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        if (lastOpensPair)
+        {
+            pCompositionProcessorEngine->BalanceNestPairAfterAutoClose(wch);
+        }
+        _NoteCommittedChinesePunctuation(punctuationStr, lastOpensPair, beforeLast, wch);
+        return S_OK;
+    }
+
     const WCHAR pairedOpening = punctuationStr.empty() ? 0 : punctuationStr.back();
     const WCHAR pairedClosing = pairedPunctuationEnabled ? _GetPairedPunctuationClosingFor(pairedOpening) : 0;
     if (pairedClosing != 0)
@@ -1948,7 +1979,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
     // Chinese punctuation, and the key that produced a direct ASCII output may
     // revert it. An auto-completed pair does not arm it -- only a symbol that
     // reached the document on its own converts.
-    _NoteCommittedChinesePunctuation(punctuationStr, pairedClosing != 0, beforeChar);
+    _NoteCommittedChinesePunctuation(punctuationStr, pairedClosing != 0, beforeChar, wch);
 
     return S_OK;
 }

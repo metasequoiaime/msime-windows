@@ -380,6 +380,13 @@ smart_punctuation_direct_letter = false
 smart_punctuation_repeat_to_chinese = false
 # 成对标点补全：输入左侧符号时自动补全右侧符号，并将光标置于中间
 paired_punctuation = true
+# 按语言记忆全半角：开启后切到中文/日文时使用各自记忆值（默认都是半角），英文保持半角；
+# 在输入中按 Ctrl+Shift+Space 会修改当前语言的记忆
+fullwidth_follows_language = false
+# 中文输入使用全角（全半角跟随语言开启时）
+fullwidth_chinese = false
+# 日文输入使用全角（全半角跟随语言开启时）
+fullwidth_japanese = false
 # 顿号自定义：中文标点下 \ 和 / 是否输出顿号「、」，至少保留一个；没开的键按原样输出
 enumeration_comma_backslash = true
 enumeration_comma_slash = true
@@ -436,6 +443,10 @@ japanese_schema = "romaji"
 japanese_inline_style = "kana"
 japanese_candidate_style = "kana"
 japanese_edit_by_kana = true
+# 日语组字时逗号 / 句点翻页（还需开启 general.paging_comma_period）；默认关闭，按「、」「。」提交候选并上屏标点
+japanese_comma_period_paging = false
+# 日语标点模式下，[ ] { } 先显示括号候选列表（空格/数字选择）；关闭或半角标点时直接上屏
+japanese_bracket_candidates = false
 # 造词时按 Esc：true 只清掉还没选的拼音、保留已选的词，再按一次才整体取消（小狼毫风格）；false 直接整体取消
 escape_keeps_selected_word = false
 # 回车上屏英文时把该英文单词写入英文词库，下次可作为候选
@@ -475,6 +486,8 @@ fuzzy_en_eng = false
 fuzzy_in_ing = false
 fuzzy_ian_iang = false
 fuzzy_uan_uang = false
+# 每页首个模糊音候选在读音不同的字后显示正确拼写，如“桌(zhuo)子”（默认开启）
+fuzzy_pinyin_hint = true
 
 #
 # Helpcode
@@ -658,7 +671,7 @@ asr_model = ""
 # 文本润色: siliconflow | openai | deepseek | groq
 # 均走 OpenAI 兼容的 /v1/chat/completions。
 polish_provider = "deepseek"
-# 请自行填写各提供商的 API Token，不要把真实密钥写进仓库。
+# 请自行填写各提供商的 API Key，不要把真实密钥写进仓库。
 polish_token = "FAKESECRET_q2r3s4t5u6v7w8x9y0z1"
 polish_token_siliconflow = "<YOUR_POLISH_TOKEN_SILICONFLOW>"
 polish_token_openai = "<YOUR_POLISH_TOKEN_OPENAI>"
@@ -689,6 +702,8 @@ start_sound = true
 end_sound = true
 # 录音时暂时静音其他应用的播放声音，结束后自动恢复
 mute_system_audio = true
+# 上一项打开时，其他应用保留各自原音量的百分之几：0 为完全静音，也可填 10 到 90
+duck_volume_percent = 0
 polish_text = true
 # 边说边出字的识别（豆包，或 Fun-ASR-Nano 以外的本地模型）时，将已识别文本显示在输入框 inline preedit 中，松开录音键后上屏。
 # 仅在上述识别且 commit_mode = "tsf" 时生效。
@@ -718,6 +733,10 @@ quick_phrase_frequency = true # 快捷短语参与调频：常越过它选别的
 mixed_candidates = true
 date_time_candidates = true # 全拼/双拼下输入 rq / riqi / date、sj / shijian / time、xq / xingqi / week / day 时，把当前日期、时间、星期混进候选；输入 rqsj / sjrq / riqishijian / shijianriqi / datetime 时，混进日期加时间
 date_time_menu = false # 日期时间混入候选时，在第三位放一个「📅日期」入口，选中后候选框换成全部日期格式（与 Shift+T 模式相同）
+# 日期时间混入候选时，第 2 位固定用哪种写法；留空是跟随使用习惯（Shift+T 模式里学到的顺序）。记号区分大小写：
+# YYYY YY MM M DD D HH H hh h mm m ss s，中文数字 YYYy Mm Dd Hh hH mM sS，星期 Dw，上午下午 Ap；单引号里原样输出
+date_time_date_format = "" # rq / riqi / date，例如 "YYYY/M/D"
+date_time_time_format = "" # sj / shijian / time，例如 "HH:mm:ss"
 radical_mode = true # Shift+U 进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
 date_time_mode = true # Shift+T 进入日期与时间快捷输入模式（全拼/双拼/五笔）
 emoji_mode = false # Shift+E 进入 Emoji 快捷输入模式（支持全拼/简拼/双拼/英文）；默认关闭，避免截走大写 E 开头的英文
@@ -744,7 +763,7 @@ english_popup = true # 英文候选模式下把 DR Dict 弹窗停靠在候选窗
 [ai_assistant]
 enabled = false
 provider = "deepseek"
-# 请自行填写各提供商的 API Token，不要把真实密钥写进仓库。
+# 请自行填写各提供商的 API Key，不要把真实密钥写进仓库。
 token = "FAKESECRET_e1f2g3h4i5j6k7l8m9n0"
 token_deepseek = "<YOUR_AI_TOKEN_DEEPSEEK>"
 token_openai = "<YOUR_AI_TOKEN_OPENAI>"

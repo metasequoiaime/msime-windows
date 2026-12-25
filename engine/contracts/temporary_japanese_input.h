@@ -55,6 +55,14 @@ template <typename Char> constexpr bool IsMode(bool japanese, Policy policy, con
     const bool prefixed = (policy & Allowed) && !(policy & EnglishCandidates) && length && raw && raw[0] == Char('R');
     return japanese ? !(prefixed && (policy & Reverse)) : prefixed;
 }
+// The TSF inline preedit renders kana when the JIS layout or the kana style is
+// selected. Enter commits that same reading instead of the raw romaji buffer.
+template <typename Char>
+constexpr bool KanaEnterCommit(bool japanese, Policy policy, const Char *raw, std::size_t length)
+{
+    return IsMode(japanese, policy, raw, length) &&
+           ((policy & JisKana) != 0 || InlineStyle(policy) == japanese::PreeditStyle::Kana);
+}
 template <typename Char>
 constexpr bool RouteRomajiUnitEdit(bool japanese, Policy policy, const Char *raw, std::size_t length, std::size_t caret,
                                    std::uint32_t key, std::uint32_t ch, std::uint32_t mods)
@@ -154,14 +162,30 @@ constexpr bool IsSmartPunctuationAsciiKey(std::uint32_t ch)
 // Japanese punctuation normally goes through the Server's fixed-mark path.
 // When a smart-punctuation direct rule or a pending same-key revert applies,
 // TSF handles the key locally instead so it can inspect the document context.
+// Only , . : have a direct rule, but every convertible mark can be reverted.
 template <typename Char>
 constexpr bool ShouldHandleJapaneseSmartPunctuationLocally(bool japanese, bool punctuationOpen, bool composing,
                                                            bool candidatesActive, bool smartEnabled,
                                                            bool directDigitOrLetter, bool revertArmed, Char ch)
 {
     return japanese && punctuationOpen && !composing && !candidatesActive &&
-           IsSmartPunctuationAsciiKey(static_cast<std::uint32_t>(ch)) &&
-           (revertArmed || (smartEnabled && directDigitOrLetter));
+           (revertArmed ||
+            (smartEnabled && directDigitOrLetter && IsSmartPunctuationAsciiKey(static_cast<std::uint32_t>(ch))));
+}
+
+// Whether punctuation TSF resolves itself takes the Japanese marks. Reverse R
+// input (Chinese inside Japanese mode) and English candidates do not.
+template <typename Char>
+constexpr bool ResolvesJapaneseMarks(bool japanese, Policy policy, const Char *raw, std::size_t length)
+{
+    return japanese && !(policy & EnglishCandidates) && IsMode(japanese, policy, raw, length);
+}
+
+// The ASCII form of an enumeration mark committed in Japanese mode is the key
+// that typed it: normally the comma, or a slash key configured to produce it.
+constexpr wchar_t EnumerationMarkAscii(std::uint32_t key)
+{
+    return key == '\\' || key == '/' ? static_cast<wchar_t>(key) : L',';
 }
 
 constexpr wchar_t CandidatePunctuation(std::uint32_t key, std::uint32_t ch)
@@ -206,10 +230,26 @@ constexpr bool RouteScriptKey(bool negotiated, bool japanese, Policy policy, con
            IsMode(japanese, policy, raw, length);
 }
 
-constexpr bool CandidateKeyTurnsPage(bool routed, bool enabled, std::uint32_t key, std::uint32_t character, int page)
+// Configured candidate paging keys take precedence over Japanese punctuation
+// commits. Minus keeps its first-page long-vowel exception; brackets page only
+// when the bracket paging switch is enabled.
+constexpr bool CandidateKeyTurnsPage(bool routed, bool minus_equal_enabled, std::uint32_t key, std::uint32_t character,
+                                     int page, bool brackets_enabled = false)
 {
-    return routed && enabled &&
-           ((key == 0xBB && (character == '=' || character == '+')) || (key == 0xBD && character == '-' && page > 0));
+    if (!routed)
+        return false;
+    switch (key)
+    {
+    case 0xBB:
+        return minus_equal_enabled && (character == '=' || character == '+');
+    case 0xBD:
+        return minus_equal_enabled && character == '-' && page > 0;
+    case 0xDB:
+    case 0xDD:
+        return brackets_enabled;
+    default:
+        return false;
+    }
 }
 
 enum class KeyAction

@@ -73,6 +73,18 @@ double SettingsModel::GetNumber(std::string_view path, double fallback) const
 
 void SettingsModel::Update(std::string_view path, Json value)
 {
+    Json sent = value;
+    Apply(path, std::move(value), std::move(sent));
+}
+
+void SettingsModel::UpdateAsText(std::string_view path, Json value)
+{
+    Json sent = value.dump();
+    Apply(path, std::move(value), std::move(sent));
+}
+
+void SettingsModel::Apply(std::string_view path, Json local, Json sent)
+{
     // Write into the local copy first, creating the section objects on the way.
     Json *node = &config_;
     std::string_view rest = path;
@@ -84,13 +96,13 @@ void SettingsModel::Update(std::string_view path, Json value)
             *node = Json::object();
         if (dot == std::string_view::npos)
         {
-            (*node)[key] = value;
+            (*node)[key] = std::move(local);
             break;
         }
         node = &(*node)[key];
         rest = rest.substr(dot + 1);
     }
-    Post("configUpdate", Json{{"path", std::string(path)}, {"value", std::move(value)}});
+    Post("configUpdate", Json{{"path", std::string(path)}, {"value", std::move(sent)}});
     NotifyConfig();
 }
 

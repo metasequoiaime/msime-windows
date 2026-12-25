@@ -101,15 +101,7 @@ bool CuePlayer::load_sound(const std::wstring &path, ma_sound *sound, bool *load
         return false;
     }
 
-    const std::string utf8_path = wstring_to_utf8(path);
-    if (utf8_path.empty())
-    {
-        printf("[AUDIO] Failed to convert %s cue path.\n", label);
-        fflush(stdout);
-        return false;
-    }
-
-    if (ma_sound_init_from_file(engine_, utf8_path.c_str(), 0, nullptr, nullptr, sound) != MA_SUCCESS)
+    if (ma_sound_init_from_file_w(engine_, path.c_str(), 0, nullptr, nullptr, sound) != MA_SUCCESS)
     {
         printf("[AUDIO] Failed to load %s cue: %ls\n", label, path.c_str());
         fflush(stdout);
@@ -143,31 +135,4 @@ bool CuePlayer::play_sound(ma_sound *sound, bool loaded_flag, const char *label)
     }
 
     return true;
-}
-
-std::string CuePlayer::wstring_to_utf8(const std::wstring &wstr) const
-{
-    if (wstr.empty())
-    {
-        return std::string();
-    }
-
-    const int needed = WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    if (needed <= 0)
-    {
-        return std::string();
-    }
-
-    std::string out(static_cast<size_t>(needed), '\0');
-    const int converted = WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), -1, out.data(), needed, nullptr, nullptr);
-    if (converted <= 0)
-    {
-        return std::string();
-    }
-
-    if (!out.empty() && out.back() == '\0')
-    {
-        out.pop_back();
-    }
-    return out;
 }

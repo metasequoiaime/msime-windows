@@ -433,6 +433,8 @@ set(SRC_FILES
     "./src/voice-input/voice_input_service.h"
     "./src/voice-input/system_audio_muter.cpp"
     "./src/voice-input/system_audio_muter.h"
+    "./src/voice-input/system_audio_ducking_policy.cpp"
+    "./src/voice-input/system_audio_ducking_policy.h"
     "./src/voice-input/doubao_asr_client.cpp"
     "./src/voice-input/doubao_asr_client.h"
     # 本地离线识别：sherpa-onnx 运行库按需下载、运行时 LoadLibrary，不参与链接。
@@ -677,6 +679,8 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/native/native_page_model_combo.cpp"
     "./src/settings/native/native_page_model_combo.h"
     "./src/settings/native/native_page_shortcut.cpp"
+    "./src/settings/native/native_page_date_time_format.cpp"
+    "./src/settings/native/native_page_date_time_format.h"
     "./src/settings/native/native_page_dictionary.cpp"
     "./src/settings/native/native_page_dictionary_panel.cpp"
     "./src/settings/native/native_page_dictionary_panel.h"

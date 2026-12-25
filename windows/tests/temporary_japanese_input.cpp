@@ -102,8 +102,44 @@ void Classification()
     CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, false, false, false, true, true, true, L'.'));
     CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, true, false, true, true, true, L'.'));
     CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, true, true, true, true, L'.'));
-    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, true, true, L';'));
+    // Direct output is limited to , . : but every converted mark can be reverted.
+    for (wchar_t ch : std::wstring(L"!?;()"))
+    {
+        CHECK(ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, false, true, ch));
+        CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, true, false, ch));
+    }
+    CHECK(ResolvesJapaneseMarks(true, Allowed, L"", 0));
+    CHECK(ResolvesJapaneseMarks(true, Allowed, L"Rka", 3));
+    CHECK(!ResolvesJapaneseMarks(true, Allowed | Reverse, L"Rni", 3));
+    CHECK(!ResolvesJapaneseMarks(true, Allowed | EnglishCandidates, L"", 0));
+    CHECK(!ResolvesJapaneseMarks(false, Allowed, L"", 0));
+    CHECK(EnumerationMarkAscii(',') == L',' && EnumerationMarkAscii(L'，') == L',');
+    CHECK(EnumerationMarkAscii('\\') == L'\\' && EnumerationMarkAscii('/') == L'/');
     CHECK(JapaneseMark(',') == L'、' && JapaneseMark('.') == L'。' && JapaneseMark(':') == L'：');
+    for (bool japanese : {false, true})
+    {
+        const auto raw = japanese ? L"ka" : L"Rka";
+        const auto length = japanese ? 2u : 3u;
+        CHECK(KanaEnterCommit(japanese, Policy(Allowed | InlineStyleBits(japanese::PreeditStyle::Kana)), raw, length));
+        CHECK(KanaEnterCommit(japanese, Policy(Allowed | JisKana | InlineStyleBits(japanese::PreeditStyle::Raw)), raw,
+                              length));
+        CHECK(!KanaEnterCommit(japanese, Policy(Allowed | InlineStyleBits(japanese::PreeditStyle::Raw)), raw, length));
+        CHECK(!KanaEnterCommit(japanese, Policy(Allowed | InlineStyleBits(japanese::PreeditStyle::Segmented)), raw,
+                               length));
+    }
+    CHECK(!KanaEnterCommit(true, Policy(Allowed | Reverse | InlineStyleBits(japanese::PreeditStyle::Kana)), L"Rka", 3));
+    CHECK(!KanaEnterCommit(false, Policy(Allowed | InlineStyleBits(japanese::PreeditStyle::Kana)), L"ka", 2));
+    // Enabled bracket paging keys must win over Japanese punctuation commits;
+    // a disabled bracket switch keeps the punctuation path.
+    for (UINT key : {VK_OEM_4, VK_OEM_6})
+    {
+        CHECK(CandidateKeyTurnsPage(true, false, key, 0, 0, true));
+        CHECK(!CandidateKeyTurnsPage(true, false, key, 0, 0, false));
+        CHECK(!CandidateKeyTurnsPage(false, true, key, 0, 0, true));
+    }
+    CHECK(!CandidateKeyTurnsPage(true, true, VK_OEM_MINUS, L'-', 0));
+    CHECK(CandidateKeyTurnsPage(true, true, VK_OEM_MINUS, L'-', 1));
+    CHECK(CandidateKeyTurnsPage(true, true, VK_OEM_PLUS, L'=', 0));
     // Fresh compositions intentionally ignore the previous session's R prefix.
     CHECK(Classify(L"", L'-').Function == FUNCTION_NONE);
     CHECK(Classify(L"", L'-', true).Function == FUNCTION_INPUT);

@@ -202,6 +202,7 @@ bool IsKnownMainPipeEvent(UINT event_type)
     case FanyImePipeEventType::IMESwitch:
     case FanyImePipeEventType::PuncSwitch:
     case FanyImePipeEventType::DoubleSingleByteSwitch:
+    case FanyImePipeEventType::FullwidthPreferenceChanged:
     case FanyImePipeEventType::ClientHello:
     case FanyImePipeEventType::ClientActivated:
     case FanyImePipeEventType::ClientDeactivated:
@@ -252,6 +253,11 @@ bool IsValidMainPipeFrame(const FanyImeNamedpipeData &pipe_data)
     }
     if (pipe_data.event_type == FanyImePipeEventType::VoiceInsertReceipt &&
         (pipe_data.request_id == 0 || pipe_data.keycode > 1 || pipe_data.pinyin_length != 0))
+    {
+        return false;
+    }
+    if (pipe_data.event_type == FanyImePipeEventType::FullwidthPreferenceChanged &&
+        (pipe_data.keycode > 1 || pipe_data.wch > 1 || pipe_data.request_id != 0))
     {
         return false;
     }
@@ -638,6 +644,11 @@ void MainPipeClientThread(HANDLE clientPipe, uint64_t handlerId)
             break;
         }
 
+        case FanyImePipeEventType::FullwidthPreferenceChanged: {
+            EnqueueTask(TaskType::FullwidthPreferenceChanged, pipeData, activation.epoch);
+            break;
+        }
+
         case FanyImePipeEventType::StatusSnapshot:
         case FanyImePipeEventType::FocusRestored: {
             // The ownership claim was already consumed above; the payload is
@@ -874,6 +885,9 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
             SendToTsfWorkerThreadClientViaNamedpipe(
                 hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::PairedPunctuationChanged,
                 GetConfiguredPairedPunctuationEnabled() ? L"1" : L"0");
+            SendToTsfWorkerThreadClientViaNamedpipe(
+                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged,
+                FormatFullwidthFollowsLanguageWorkerPayload());
             SendToTsfWorkerThreadClientViaNamedpipe(
                 hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::DiscardSpellingOnBlurChanged,
                 GetConfiguredDiscardSpellingOnBlurEnabled() ? L"1" : L"0");

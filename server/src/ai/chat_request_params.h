@@ -48,6 +48,48 @@ inline void SetTokenLimit(nlohmann::json &body, std::string_view provider, int l
     body[IsOpenAiProvider(provider) ? "max_completion_tokens" : "max_tokens"] = limit;
 }
 
+enum class MoonshotModelClass
+{
+    NotMoonshot,
+    Plain,
+    LowEffortReasoning,
+    ThinkingDisabled,
+    AlwaysThinking
+};
+
+inline MoonshotModelClass ClassifyMoonshotRequest(std::string_view provider, std::string_view endpoint,
+                                                  std::string_view model)
+{
+    if (VoiceInput::VendorForRequest(provider, endpoint) != VoiceInput::ChatVendor::Moonshot)
+        return MoonshotModelClass::NotMoonshot;
+    std::string normalized(model);
+    for (char &ch : normalized)
+    {
+        if (ch >= 'A' && ch <= 'Z')
+            ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    if (normalized.rfind("kimi-k3", 0) == 0)
+        return MoonshotModelClass::LowEffortReasoning;
+    if (normalized.rfind("kimi-k2.7-code", 0) == 0)
+        return MoonshotModelClass::AlwaysThinking;
+    if (normalized == "kimi-k2.5" || normalized == "kimi-k2.6")
+        return MoonshotModelClass::ThinkingDisabled;
+    return MoonshotModelClass::Plain;
+}
+
+inline bool IsMoonshotReasoningModel(MoonshotModelClass model)
+{
+    return model == MoonshotModelClass::LowEffortReasoning || model == MoonshotModelClass::AlwaysThinking;
+}
+
+inline void SetMoonshotThinkingFields(nlohmann::json &body, MoonshotModelClass model)
+{
+    if (model == MoonshotModelClass::LowEffortReasoning)
+        body["reasoning_effort"] = "low";
+    else if (model == MoonshotModelClass::ThinkingDisabled)
+        body["thinking"] = {{"type", "disabled"}};
+}
+
 // response_format 是 OpenAI 的扩展字段，不在兼容层的公共子集里。原生实现（OpenAI、DeepSeek
 // 等）收到它会约束输出，本地推理服务的表现却分成三种：LM Studio 只认 json_schema，遇到
 // json_object 直接拒绝；vLLM 走 xgrammar 引导解码，schema 特性不支持时返回 400；Ollama 的
