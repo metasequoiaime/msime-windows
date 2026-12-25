@@ -360,7 +360,7 @@ class CCompositionProcessorEngine
     bool _englishCandidatesPunctuationApplied = false;
     bool _japanesePunctuationApplied = false;
     // The compartment may still hold a locked value that "follow" has to replace.
-    bool _punctuationHeldByLock = false;
+    int _appliedPunctuationLock = 0; // Global::PunctuationLock; 0 is Follow.
     BOOL _suppressKeyboardCloseCommit;
     BOOL _writingPunctuation = FALSE;
     // Auto-applied width or startup initialization must not overwrite the

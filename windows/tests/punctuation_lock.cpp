@@ -55,6 +55,12 @@ int main()
     Require(ShouldResyncPunctuationForLock(false, true), "releasing a lock recomputes what it left behind");
     Require(ShouldResyncPunctuationForLock(true, false), "a new lock is applied");
 
+    Require(!PunctuationLockChanged(Lock::AlwaysEnglish, Lock::AlwaysEnglish),
+            "an unrelated setting leaves an unchanged lock alone");
+    Require(PunctuationLockChanged(Lock::AlwaysEnglish, Lock::AlwaysChinese) &&
+                PunctuationLockChanged(Lock::Follow, Lock::AlwaysChinese),
+            "switching or releasing a lock is applied");
+
     Require(ShouldRestoreLockedPunctuation(true, true, false) && ShouldRestoreLockedPunctuation(true, false, true),
             "a locked compartment holding the other value is restored");
     Require(!ShouldRestoreLockedPunctuation(true, true, true), "the locked value is left alone");
