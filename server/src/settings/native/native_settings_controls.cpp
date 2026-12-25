@@ -1949,8 +1949,23 @@ class DropdownMenu : public msimeui::Visual
     {
     }
 
+    const HoverToolTip *ShownToolTip() const
+    {
+        return shownToolTip_.empty() ? nullptr : toolTip_.get();
+    }
+
+    void HideToolTip()
+    {
+        if (shownToolTip_.empty())
+            return;
+        shownToolTip_.clear();
+        if (msimeui::Scene *scene = window_ ? window_->GetScene() : nullptr)
+            scene->RemovePopup(toolTip_.get(), false);
+    }
+
     void Prepare()
     {
+        HideToolTip();
         filtered_.clear();
         for (size_t i = 0; i < owner_->options_.size(); ++i)
         {
@@ -2083,6 +2098,7 @@ class DropdownMenu : public msimeui::Visual
             const size_t row = scrollbar_.IsOnScrollbar(dip) ? kNone : HitTestRow(dip);
             changed = changed || row != hovered_;
             hovered_ = row;
+            ShowToolTip(row);
         }
         if (changed)
             InvalidateVisual();
@@ -2093,6 +2109,7 @@ class DropdownMenu : public msimeui::Visual
     {
         const bool changed = scrollbar_.Leave() || hovered_ != kNone;
         hovered_ = kNone;
+        HideToolTip();
         if (changed)
             InvalidateVisual();
     }
@@ -2135,7 +2152,10 @@ class DropdownMenu : public msimeui::Visual
     bool OnMouseWheel(const POINT &, short delta, WPARAM) override
     {
         if (scrollbar_.Wheel(delta))
+        {
+            HideToolTip();
             InvalidateVisual();
+        }
         return true;
     }
 
@@ -2180,6 +2200,7 @@ class DropdownMenu : public msimeui::Visual
         focused_ = next;
         hovered_ = kNone;
         ScrollIntoView(next);
+        ShowToolTip(next);
         InvalidateVisual();
         return true;
     }
@@ -2190,10 +2211,31 @@ class DropdownMenu : public msimeui::Visual
             return;
         focused_ = first ? 0 : filtered_.size() - 1;
         ScrollIntoView(focused_);
+        if (msimeui::Scene *scene = window_ ? window_->GetScene() : nullptr)
+            scene->RelayoutPopups();
+        ShowToolTip(focused_);
         InvalidateVisual();
     }
 
   private:
+    void ShowToolTip(size_t row)
+    {
+        msimeui::Scene *scene = window_ ? window_->GetScene() : nullptr;
+        const std::wstring text = row < filtered_.size() ? owner_->options_[filtered_[row]].toolTip : std::wstring();
+        if (!scene || !owner_->open_ || text.empty())
+        {
+            HideToolTip();
+            return;
+        }
+        if (text == shownToolTip_)
+            return;
+        HideToolTip();
+        shownToolTip_ = text;
+        toolTip_->Show(text, ItemRect(row));
+        scene->AddPopup(toolTip_);
+        scene->RelayoutPopups();
+    }
+
     TextStyle ItemStyle(size_t index) const
     {
         TextStyle style = ControlStyle();
@@ -2276,6 +2318,8 @@ class DropdownMenu : public msimeui::Visual
     // The row to reveal at the next arrange.
     size_t pendingReveal_ = kNone;
     CompactMenuScrollbar scrollbar_;
+    std::shared_ptr<HoverToolTip> toolTip_ = std::make_shared<HoverToolTip>();
+    std::wstring shownToolTip_;
 };
 
 class DropdownPopup : public msimeui::Popup
@@ -2430,6 +2474,11 @@ void Dropdown::SetLabelOverride(std::wstring label)
     labelOverride_ = std::move(label);
     InvalidateMeasure();
     InvalidateVisual();
+}
+
+const HoverToolTip *Dropdown::ShownToolTip() const
+{
+    return menu_->ShownToolTip();
 }
 
 void Dropdown::SetDisabled(bool disabled)
@@ -2725,6 +2774,7 @@ void Dropdown::Open()
     popup_->SetOffset(settings_.menuAlignLeft || width >= bounds_.width ? 0.0f : bounds_.width - width, 6.0f);
     scene->AddPopup(popup_, [this]() {
         open_ = false;
+        menu_->HideToolTip();
         TurnChevron(false);
         InvalidateVisual();
     });
@@ -2740,6 +2790,7 @@ void Dropdown::Close()
 {
     if (!open_)
         return;
+    menu_->HideToolTip();
     if (msimeui::Scene *scene = window_ ? window_->GetScene() : nullptr)
         scene->RemovePopup(popup_.get(), false);
     open_ = false;

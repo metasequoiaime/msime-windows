@@ -732,6 +732,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"start_sound", voice.start_sound},
             {"end_sound", voice.end_sound},
             {"mute_system_audio", voice.mute_system_audio},
+            {"duck_volume_percent", voice.duck_volume_percent},
             {"notification_sound", voice.start_sound && voice.end_sound},
             {"polish_text", voice.polish_text},
             {"stream_inline_preedit", voice.stream_inline_preedit},
@@ -1236,6 +1237,8 @@ bool ApplyConfigUpdate(const json::object &data)
         }
         if (value.is_string())
             return SetConfiguredVoiceInputString(key, json::value_to<std::string>(value));
+        if (value.is_int64())
+            return SetConfiguredVoiceInputInt(key, static_cast<int>(value.as_int64()));
         return false;
     }
     if (path.rfind("ai_assistant.", 0) == 0)

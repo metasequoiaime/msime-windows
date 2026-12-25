@@ -589,9 +589,10 @@ const std::vector<std::string_view> &AiAssistantProviders()
 }
 
 // 服务商已下线的旧默认模型。用户配置里残留这些值时按空槽位处理，跟随当前默认值。
-bool IsRetiredAiAssistantDefaultModel(std::string_view provider, std::string_view model)
+bool IsRetiredDefaultModel(std::string_view provider, std::string_view model)
 {
-    return provider == "groq" && model == "llama-3.3-70b-versatile";
+    return (provider == "groq" && model == "llama-3.3-70b-versatile") ||
+           (provider == "moonshot" && model == "kimi-k2-0905-preview");
 }
 } // namespace
 
@@ -1307,6 +1308,9 @@ bool LoadImeConfig()
         voice.polish_endpoint = tbl["voice_input"]["polish_endpoint"].value_or(
             std::string("https://api.siliconflow.cn/v1/chat/completions"));
         voice.polish_model = tbl["voice_input"]["polish_model"].value_or(std::string());
+        // 设置页选 Groq 时会把当时的默认模型写盘，下线后按空值处理。
+        if (IsRetiredDefaultModel(VoiceInput::NormalizeProviderId(voice.polish_provider), voice.polish_model))
+            voice.polish_model.clear();
         voice.polish_thinking = tbl["voice_input"]["polish_thinking"].value_or(std::string("disabled"));
         if (!VoiceInput::IsValidThinkingLevel(voice.polish_thinking))
             voice.polish_thinking = "disabled";
@@ -1332,6 +1336,7 @@ bool LoadImeConfig()
         voice.start_sound = tbl["voice_input"]["start_sound"].value_or(legacy_notification_sound);
         voice.end_sound = tbl["voice_input"]["end_sound"].value_or(legacy_notification_sound);
         voice.mute_system_audio = tbl["voice_input"]["mute_system_audio"].value_or(false);
+        voice.duck_volume_percent = std::clamp(tbl["voice_input"]["duck_volume_percent"].value_or(0), 0, 90);
         voice.polish_text = tbl["voice_input"]["polish_text"].value_or(false);
         voice.stream_inline_preedit = tbl["voice_input"]["stream_inline_preedit"].value_or(false);
         voice.commit_mode = tbl["voice_input"]["commit_mode"].value_or(std::string("tsf"));
@@ -1407,7 +1412,7 @@ bool LoadImeConfig()
             const auto load_slot = [&](const std::string &key, const std::string &legacy, std::string &target) {
                 // 空值和服务商已下线的旧默认模型都表示「用默认值」：早于 #610 的版本会把默认值原样写盘。
                 const auto usable = [&](const std::string &value) {
-                    return !value.empty() && !(key == "model" && IsRetiredAiAssistantDefaultModel(id, value));
+                    return !value.empty() && !(key == "model" && IsRetiredDefaultModel(id, value));
                 };
                 const std::string stored = tbl["ai_assistant"][key + "_" + id].value_or(std::string());
                 if (usable(stored))
