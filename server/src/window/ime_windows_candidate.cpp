@@ -330,8 +330,16 @@ void SyncConfiguredState(bool apply_input_scheme)
     FanyNamedPipe::EnqueueApplyCandidatePageSizeTask();
     // ApplyConfiguredInputScheme broadcasts the policy with the rest of the mode state.
     const bool scheme_applied = apply_input_scheme || previous->input_scheme != GetConfiguredActiveInputScheme();
-    if (scheme_applied)
+    if (apply_input_scheme)
         ApplyConfiguredInputScheme();
+    else if (scheme_applied)
+    {
+        // The active scheme also follows the runtime Chinese/Japanese switch, whose session is already in place.
+        // Rebuild only a session that does not match, or a letter typed since the switch would be dropped.
+        FanyNamedPipe::EnqueueEnsureInputSessionMatchesConfigTask();
+        UpdateFtbInputModeState(GetActiveInputMode() == "japanese" ? 1 : 0);
+        BroadcastConfiguredInputModeState();
+    }
     if (previous->shuangpin_schema != GetConfiguredShuangpinSchema())
         ApplyConfiguredShuangpinSchema();
     if (!scheme_applied && previous->temporary_japanese_policy != FanyNamedPipe::TemporaryJapanesePolicy())
