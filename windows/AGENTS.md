@@ -183,14 +183,16 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
 - 修改 `.cpp` / `.h` 后对**本次涉及的文件**运行：
 
 ```powershell
-clang-format -i .\src\Path\Changed.cpp .\src\Path\Changed.h
+..\scripts\format.ps1 -Write .\src\Path\Changed.cpp .\src\Path\Changed.h
 ```
+
+这个脚本用的是 CI 钉住的 clang-format 版本（见[根 `AGENTS.md`](../AGENTS.md#构建)），需要 `uvx`。不要用 PATH 上的 `clang-format`。
 
 - COM 出参失败时置空；检查 `HRESULT` / Win32 返回值；所有权不明确时优先沿用项目现有
   `SafeRelease`、RAII 或 teardown 模式，不要混用不兼容的智能指针约定。
 - 不做与任务无关的大范围格式化或命名重构。TSF 状态机对时序敏感，小而可验证的改动优先。
 
-注意：新增的代码尽量保持这个风格就可以了，不要去尝试格式化原有的代码。不严格要求新增代码保持这个风格。
+注意：CI 用 `scripts/format.sh --check` 检查 `windows/` 下的 C++ 文件，改过的文件要按上面的命令格式化后再提交。
 
 ## 构建与验证
 
