@@ -241,7 +241,7 @@ std::vector<std::string> TextTranslateBatch(const AiTranslation::Config &config,
     {
         // 配置不完整时调用方早就该拦住了；这里留一句原因，免得测试按钮显示「未返回译文」这种空话。
         if (failure_detail != nullptr && !IsUsableConfig(config))
-            *failure_detail = "接口地址、Token 或模型不完整";
+            *failure_detail = "接口地址、API Key 或模型不完整";
         return results;
     }
 

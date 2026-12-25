@@ -669,7 +669,7 @@ asr_model = ""
 # 文本润色: siliconflow | openai | deepseek | groq
 # 均走 OpenAI 兼容的 /v1/chat/completions。
 polish_provider = "deepseek"
-# 请自行填写各提供商的 API Token，不要把真实密钥写进仓库。
+# 请自行填写各提供商的 API Key，不要把真实密钥写进仓库。
 polish_token = "FAKESECRET_q2r3s4t5u6v7w8x9y0z1"
 polish_token_siliconflow = "<YOUR_POLISH_TOKEN_SILICONFLOW>"
 polish_token_openai = "<YOUR_POLISH_TOKEN_OPENAI>"
@@ -755,7 +755,7 @@ english_popup = true # 英文候选模式下把 DR Dict 弹窗停靠在候选窗
 [ai_assistant]
 enabled = false
 provider = "deepseek"
-# 请自行填写各提供商的 API Token，不要把真实密钥写进仓库。
+# 请自行填写各提供商的 API Key，不要把真实密钥写进仓库。
 token = "FAKESECRET_e1f2g3h4i5j6k7l8m9n0"
 token_deepseek = "<YOUR_AI_TOKEN_DEEPSEEK>"
 token_openai = "<YOUR_AI_TOKEN_OPENAI>"

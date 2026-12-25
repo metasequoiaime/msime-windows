@@ -1260,8 +1260,8 @@ struct TranslationServicePanel
         {
             // 选择器模式下这里的 provider 已经解析成「生成式上次用的那家」，所以不再是 jev。
             // AI 联想总开关与这里无关，只要凭据齐就能用。
-            text =
-                L"请先在「整句与云候选」页面填写当前服务商的接口地址、模型和 Token（Ollama 不需要，自定义接口可留空）";
+            text = L"请先在「整句与云候选」页面填写当前服务商的接口地址、模型和 API Key（Ollama "
+                   L"不需要，自定义接口可留空）";
             return AiState().usable;
         }
         if (provider == "custom")
@@ -2126,7 +2126,7 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
             12.0f);
     p->aiSummary = std::make_shared<ApiField>(L"当前服务商与模型", L"未配置", false, true);
     auto ai = Col({heading(L"复用 AI 辅助配置",
-                           L"使用「整句与云候选」页 AI 联想里生成式服务商的接口地址、Token 与模型，无需在此重复填写。"
+                           L"使用「整句与云候选」页 AI 联想里生成式服务商的接口地址、API Key 与模型，无需在此重复填写。"
                            L"那边选了「从候选里挑」也照样能用，翻译会用生成式那一家。"
                            L"不依赖「启用 AI 联想」开关，凭据填好就能用于翻译。"),
                    grid({{p->aiSummary, true}})},
