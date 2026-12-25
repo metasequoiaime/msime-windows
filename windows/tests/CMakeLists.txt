@@ -47,6 +47,10 @@ if(WIN32)
     add_test(NAME sensitive_input_scope COMMAND test_sensitive_input_scope)
 endif()
 
+add_executable(test_diagnostic_key_label diagnostic_key_label.cpp)
+target_compile_features(test_diagnostic_key_label PRIVATE cxx_std_17)
+add_test(NAME diagnostic_key_label COMMAND test_diagnostic_key_label)
+
 add_executable(test_client_fallback client_fallback.cpp)
 target_include_directories(test_client_fallback PRIVATE ../src)
 target_compile_features(test_client_fallback PRIVATE cxx_std_17)

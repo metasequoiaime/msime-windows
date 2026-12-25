@@ -2247,7 +2247,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                 // intact and answer like an out-of-range selection instead. The
                 // reply must still go out: HandleImeKey has no common send step,
                 // and a missing reply is read as a transport failure.
-                CAND_DIAG_LOGF(L"punctuation-page-missing keycode=0x{:X} input_units={} page_units={}", key.keycode,
+                CAND_DIAG_LOGF(L"punctuation-page-missing key={} input_units={} page_units={}",
+                               FanyImeDiagnosticKey::Label(key.keycode, L'\0'),
                                typing::Session().Engine()
                                    ? typing::Session().Engine()->get_pinyin_sequence_with_cases().size()
                                    : 0,

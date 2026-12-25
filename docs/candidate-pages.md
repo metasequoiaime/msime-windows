@@ -102,6 +102,7 @@ public:
 - 音标请求只记最近发出的一批：与它相同时不再给出；翻页换了一批或答复到达之后，同一批会再给出。
 - 上屏历史归 `typing/input_history`：按键带 `SensitiveField` 标记时上屏的文字不记，换焦点会话清空；AI 请求前另过 `StripCredentialLikeText`。输入框端在每段组字开始时查输入框类型（应用属性，`GetAppProperty`），当前连接收到过 Server 的 `AiContextUploadChanged` 就打这个标记，与 AI 开关的值无关。宿主拒绝同步读会话时按普通输入框处理。
 - 密码类输入框只有一道门，在 `typing/outlets.h` 的 `AsyncRequestGate` 与 `LearningGate`：`SessionOutlets()` 只露出这两个门，联网请求的内容在门里清空（仍往下传，让后台丢掉等着的请求），学习写入在门里丢弃，候选选中次数与只读查询照常。给出口接口加方法时门不实现就编不过；门里只能经 `FieldGuarded` 取到下层出口，要在 `OutsideSensitiveFields` 与 `InEveryField` 里选一个。进出这类输入框时（`NoteKeyField`）另把在途的云、AI、翻译请求作废。DR Dict 停靠弹窗的高亮词在这类输入框里为空。
+- 两端的诊断日志不记打了哪个键：按键一律经 `engine/contracts/diagnostic_key_label.h` 换成类别或功能键名再写。
 - 回复类型只经返回值与参数传（`typing::KeyReply`）：没有默认值，`ProcessSelectionKey` 的返回值必须接住。
 - 设置页关掉云候选时，发现变化的界面线程当场签发一个空输入的云请求（`CancelCloudCandidateRequest`，不读引擎会话）：等待中的请求不发，之后到达的旧答复对不上代次。
 - 引擎会话归 `typing/engine_sessions`，换会话只经它的方法；当前会话从 `typing::Session().Engine()` 取。

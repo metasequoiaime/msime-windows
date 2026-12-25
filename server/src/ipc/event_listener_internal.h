@@ -32,6 +32,7 @@
 #include "ipc/event_listener.h"
 #include "ipc/traditional_variant_choice_policy.h"
 #include "engine/contracts/creating_word_payload.h"
+#include "engine/contracts/diagnostic_key_label.h"
 #include "engine/contracts/v_mode_input.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "window/caret_state_indicator_policy.h"

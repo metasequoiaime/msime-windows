@@ -46,6 +46,7 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 | `tip-guid-copy` | TIP 的 CLSID 与 profile GUID 只写在 `windows/src/Global/Globals.cpp` 和约定的共享头 `engine/contracts/tip_identity.h`（要给别处用时新建）；其他文件里的二进制写法和字符串写法都算副本 |
 | `tab-format-outside-contract` | `server/src/ipc`、`windows/src` 不新增含制表符的宽字符串：制表符分隔的消息格式（组字回复串见 `engine/contracts/creating_word_payload.h`）在 `engine/contracts/` 里定义拼解函数 |
 | `candidate-source-list` | `server/src`、`engine` 里手列三种以上 `CandidateSource` 做分类的地方只减不增（一条语句里的比较或花括号列表、一个 `switch` 的 `case`）；分类问 `engine/core/candidate_traits.h`。存量是按来源分发的 `switch` 和只有一处在问的判断。分成几条语句的 `if` 链查不到 |
+| `diagnostic-log-raw-key` | 判红：`server/src`、`windows/src` 不往诊断日志写虚拟键码、字符或扫描码，按键经 `engine/contracts/diagnostic_key_label.h` 的 `FanyImeDiagnosticKey::Label` 换成类别或功能键名再记。不记基线 |
 
 有意的例外写在规则源码里并注明原因：改名前的旧键在 `config_keys.py` 的 `LEGACY_KEYS`，快照与分发的不对称在 `settings_bridge.py` 的 `SNAPSHOT_ONLY`、`DISPATCH_ONLY`。
 
@@ -96,6 +97,12 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 - 可变全局的引用：`命名空间::名字`；文件里开着同名命名空间或 `using namespace` 时也认裸名字。`.名字`、`->名字`、字符串、`extern` 声明行不算。没登记为使用方的文件里声明了同名的局部变量、参数或成员时，只认 `::名字` 与 `命名空间::名字`。
 - 手写格式：只认 `L"…"`、`L'…'` 里的 `\t`、`\x09`、`\u0009`、`\011`。窄字符串拼好再转宽、`static_cast<wchar_t>(9)`、引用契约常量自己拼，都查不到。
 - GUID：两个 GUID 的首段，不分大小写。安装脚本 `installer/` 不查。
+
+诊断日志键值认得：
+
+- 任何字符串字面量里的 `vk=`、`wch=`、`keycode=`、`scancode=`、`scan_code=`（`FANY_IPC_LOG*` 里的除外，这组宏编译后什么都不写）。
+- 日志入口（`*DIAG_LOGF`、`DiagnosticLog::Write`、`WriteTsf`、`QueueTsf…Diagnostic…`、`DebugTsfKeyLatency`、`_DebugCompositionRecovery`）的实参里出现 `keycode`、`wch`、`_wch`、`translatedWch`、`vk`、`code`、`uCode`、`_uCode`、`virtualKey`、`scanCode`、`scan_code`、`keyText`，`FanyImeDiagnosticKey::Label(…)` 里面的不算。`DebugTsfIssue47` 本来就收键码、自己换算，不在入口名单里。
+- 放过：键值换了别的名字（`event.wParam`、`pressed`）；先拼进字符串变量再交给日志入口、格式串里又没写上面那几个字段名；`DebugTsfIssue47` 函数体里新加的字段同样只靠字段名认。
 
 ## 已知限制
 
