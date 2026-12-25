@@ -627,7 +627,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
     {
         auto column = std::make_shared<Column>(12.0f);
         column->Add(MakeFadedCaption(
-            L"在本机离线识别：录音不离开这台电脑，不需要 Token，也不产生费用。模型与 sherpa-onnx 运行库"
+            L"在本机离线识别：录音不离开这台电脑，不需要 API Key，也不产生费用。模型与 sherpa-onnx 运行库"
             L"（约 7 MB）都不随安装包分发，点「下载」时缺什么补什么；整句模型还会下载约 0.6 MB 的断句模型 "
             L"silero_vad。应用内下载较慢时，可以用下面的链接在浏览器里下好，再点「导入」逐个选中；也可以在"
             L"「高级」页设置网络代理。模型首次使用要载入几秒，闲置几分钟后自动释放内存。"));
@@ -858,7 +858,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             column->Add(TitleBlock(L"ASR API",
                                    L"豆包为流式识别；OpenAI、SiliconFlow、Groq 走 OpenAI 兼容的语音转写接口；"
                                    L"本地模型在本机离线识别，需先下载模型。"
-                                   L"每个提供商的 Token 分开保存，切换时只换当前使用的那一份。"));
+                                   L"每个提供商的凭据分开保存，切换时只换当前使用的那一份。"));
             auto grid = std::make_shared<FormGrid>();
             asrProviderDropdown = MakeGridDropdown(Options({{"doubao", L"豆包"},
                                                             {"openai", L"OpenAI"},
