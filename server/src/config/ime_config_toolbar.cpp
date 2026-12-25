@@ -1,4 +1,5 @@
 // 悬浮工具栏与光标状态角标配置：显隐、按钮项、缩放与字号、上次拖到的位置，以及角标的开关、聚焦时显示和位置。
+#include "config/bool_config_items.h"
 #include "window/caret_state_indicator_policy.h"
 #include "config/ime_config_internal.h"
 #include <cmath>
@@ -8,47 +9,22 @@ using namespace ime_config_detail;
 
 bool GetConfiguredFloatingToolbarEnabled()
 {
-    return g_floating_toolbar_enabled;
+    return GetConfiguredBool(BoolConfig::FloatingToolbar);
 }
 
 bool SetConfiguredFloatingToolbarEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("general", "floating_toolbar", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_floating_toolbar_enabled = enabled;
-    return true;
+    return SetConfiguredBool(BoolConfig::FloatingToolbar, enabled);
 }
 
 bool GetConfiguredCaretStateIndicatorEnabled()
 {
-    return g_caret_state_indicator_enabled;
-}
-
-bool SetConfiguredCaretStateIndicatorEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "caret_state_indicator", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_caret_state_indicator_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CaretStateIndicator);
 }
 
 bool GetConfiguredCaretStateIndicatorOnFocus()
 {
-    return g_caret_state_indicator_on_focus;
-}
-
-bool SetConfiguredCaretStateIndicatorOnFocus(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "caret_state_indicator_on_focus", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_caret_state_indicator_on_focus = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CaretStateIndicatorOnFocus);
 }
 
 const std::string &GetConfiguredCaretStateIndicatorPosition()
@@ -161,15 +137,7 @@ bool SetConfiguredFloatingToolbarFontSize(int font_size)
 
 bool GetConfiguredFloatingToolbarAutoHide()
 {
-    return g_floating_toolbar_auto_hide;
-}
-
-bool SetConfiguredFloatingToolbarAutoHide(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "floating_toolbar_auto_hide", enabled ? "true" : "false"))
-        return false;
-    g_floating_toolbar_auto_hide = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::FloatingToolbarAutoHide);
 }
 
 int GetConfiguredFloatingToolbarAutoHideDelay()
@@ -189,15 +157,7 @@ bool SetConfiguredFloatingToolbarAutoHideDelay(int seconds)
 
 bool GetConfiguredFloatingToolbarShadow()
 {
-    return g_floating_toolbar_shadow;
-}
-
-bool SetConfiguredFloatingToolbarShadow(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "floating_toolbar_shadow", enabled ? "true" : "false"))
-        return false;
-    g_floating_toolbar_shadow = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::FloatingToolbarShadow);
 }
 
 bool GetConfiguredFloatingToolbarPosition(int &x, int &y)

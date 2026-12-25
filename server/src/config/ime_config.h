@@ -324,10 +324,8 @@ bool SetConfiguredCandidateTranslationFontSize(int font_size);
 bool GetConfiguredDiagnosticLogEnabled();
 bool SetConfiguredDiagnosticLogEnabled(bool enabled);
 bool GetConfiguredTsfDiagnosticLogEnabled();
-bool SetConfiguredTsfDiagnosticLogEnabled(bool enabled);
 // 本机输入统计总开关，默认关闭：关闭时 Server 不创建也不写 stats.db。
 bool GetConfiguredStatisticsEnabled();
-bool SetConfiguredStatisticsEnabled(bool enabled);
 // 统计保留策略：forever|30d|90d|180d|365d，默认 forever。缺键或非法值一律回落
 // forever——坏配置绝不能导致自动清理误删数据；setter 校验枚举才落盘。
 const std::string &GetConfiguredStatisticsRetention();
@@ -337,7 +335,6 @@ bool SetConfiguredCandidateTextColor(const std::string &color);
 const std::string &GetConfiguredFirstCandidateTextColor();
 bool SetConfiguredFirstCandidateTextColor(const std::string &color);
 bool GetConfiguredFirstCandidateBackground();
-bool SetConfiguredFirstCandidateBackground(bool enabled);
 // Installed font family names for settings dropdowns (cached after first call).
 const std::vector<std::string> &GetSystemFontFamilies();
 // 返回 DirectWrite 系统字体集合能按名找到的族名：集合里已有的名字原样返回，
@@ -360,14 +357,10 @@ bool SetActiveInputMode(const std::string &mode, bool direct_shortcut = false);
 const std::string &GetConfiguredJapaneseSchema();
 bool SetConfiguredJapaneseSchema(const std::string &schema);
 bool GetConfiguredJapaneseEditByKana();
-bool SetConfiguredJapaneseEditByKana(bool enabled);
 // 日语组字时逗号 / 句点翻页（input.japanese_comma_period_paging，默认关）。Active 还要求通用的
 // general.paging_comma_period 开启；设置页读写的是开关本身。
-bool GetConfiguredJapaneseCommaPeriodPaging();
-bool SetConfiguredJapaneseCommaPeriodPaging(bool enabled);
 bool JapaneseCommaPeriodPagingActive();
 bool GetConfiguredJapaneseBracketCandidates();
-bool SetConfiguredJapaneseBracketCandidates(bool enabled);
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window);
 bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value);
 const std::string &GetConfiguredCharacterSet();
@@ -384,8 +377,6 @@ bool SetConfiguredPinyinCommitShortcutEnabled(bool enabled);
 const std::string &GetConfiguredDefaultImeMode();
 bool SetConfiguredDefaultImeMode(const std::string &mode);
 // "app" | "global" — per-app memory vs unified CN/EN across apps.
-const std::string &GetConfiguredImeModeScope();
-bool SetConfiguredImeModeScope(const std::string &scope);
 bool IsConfiguredImeModeScopeGlobal();
 bool GetConfiguredSwitchLanguageShiftEnabled();
 bool SetConfiguredSwitchLanguageShiftEnabled(bool enabled);
@@ -434,24 +425,17 @@ const std::string &GetConfiguredWubiSchema();
 bool SetConfiguredWubiSchema(const std::string &schema);
 // 五笔拼音混输：独立开关，同一串字母同时给五笔码表和全拼。
 bool GetConfiguredWubiMixedPinyin();
-bool SetConfiguredWubiMixedPinyin(bool enabled);
 // 混输时在拼音候选后显示该词的五笔全码（学五笔用），只影响候选窗注解。
 bool GetConfiguredWubiCodeHint();
-bool SetConfiguredWubiCodeHint(bool enabled);
 // 造词时 Esc 只清未选拼音、保留已选词（小狼毫风格）；关闭时 Esc 直接整体取消。
 bool GetConfiguredEscapeKeepsSelectedWord();
-bool SetConfiguredEscapeKeepsSelectedWord(bool enabled);
 bool GetConfiguredEnterLearnsEnglishWord();
-bool SetConfiguredEnterLearnsEnglishWord(bool enabled);
 bool GetConfiguredEnglishCommitWithSpace();
-bool SetConfiguredEnglishCommitWithSpace(bool enabled);
 // 汉字与 ASCII 英文字母/数字相邻上屏时补半角空格（input.chinese_ascii_spacing）。上屏文字与文档
 // 前后文字的交界由 TSF 读文档处理（ChineseAsciiSpacingChanged 告诉它开关），Server 只管同一次上屏内部。
 bool GetConfiguredChineseAsciiSpacing();
-bool SetConfiguredChineseAsciiSpacing(bool enabled);
 // 开着上面的开关时，一条候选内部的汉字与 ASCII 字母/数字也隔开（input.chinese_ascii_spacing_within_word）。
 bool GetConfiguredChineseAsciiSpacingWithinWord();
-bool SetConfiguredChineseAsciiSpacingWithinWord(bool enabled);
 // ChineseAsciiSpacingChanged 的载荷：开关开着是 "1"，否则 "0"。
 std::wstring FormatChineseAsciiSpacingWorkerPayload();
 // 二三候选键，三组可以同时开，默认都关：; 与 '（input.second_third_semicolon_quote）、左右 Shift
@@ -460,25 +444,15 @@ std::wstring FormatChineseAsciiSpacingWorkerPayload();
 // IsConfiguredSemicolonHelpcodeLeaderInUse：勾上时一并撤下生效的分号引导键。
 bool GetConfiguredSecondThirdSemicolonQuote();
 bool SetConfiguredSecondThirdSemicolonQuote(bool enabled);
-bool GetConfiguredSecondThirdShift();
-bool SetConfiguredSecondThirdShift(bool enabled);
-bool GetConfiguredSecondThirdCtrl();
-bool SetConfiguredSecondThirdCtrl(bool enabled);
-// 全拼下单引号也选第三候选（input.quanpin_quote_selects_third）。关着时全拼的单引号仍是隔音符。
-bool GetConfiguredQuanpinQuoteSelectsThird();
-bool SetConfiguredQuanpinQuoteSelectsThird(bool enabled);
 // CandidateSelectKeysChanged 的载荷（FanyImeCandidateSelectKeys::PayloadFor）：此刻生效的键，日语、注音方案下为 "0"。
 std::wstring FormatCandidateSelectKeysWorkerPayload();
 // 五笔 z 键角色："off" | "wildcard"。混输已拆成独立开关，这里只剩通配两态。
 const std::string &GetConfiguredWubiZMode();
-bool SetConfiguredWubiZMode(const std::string &mode);
 // 四码唯一时第四键落下即上屏。关闭后候选窗停留，与顶字开关互不依赖。
 bool GetConfiguredWubiFourCodeAutoCommit();
-bool SetConfiguredWubiFourCodeAutoCommit(bool enabled);
 // 完整四码后再敲字母时上屏首选并把字母留作下一组合开头。关闭只在混输开启时生效
 // （字母并入混输串）；混输关闭时字母无处容纳，仍按顶字上屏，保证多敲的键不丢。
 bool GetConfiguredWubiFifthCodeTopCommit();
-bool SetConfiguredWubiFifthCodeTopCommit(bool enabled);
 const std::string &GetConfiguredShuangpinPreeditMode();
 const std::string &GetConfiguredTsfPreeditStyle();
 bool SetConfiguredTsfPreeditStyle(const std::string &style);
@@ -575,15 +549,10 @@ bool IsConfiguredPagingHelpcodeKey(unsigned virtual_key);
 // PagingHelpcodeKeysChanged 的载荷（FanyImePagingHelpcode::PayloadFor）：上面生效的分组。
 std::wstring FormatPagingHelpcodeWorkerPayload();
 bool GetConfiguredQuanpinAutocorrectTransposition();
-bool SetConfiguredQuanpinAutocorrectTransposition(bool enabled);
 bool GetConfiguredQuanpinAutocorrectNeighbor();
-bool SetConfiguredQuanpinAutocorrectNeighbor(bool enabled);
 bool GetConfiguredQuanpinAutocorrectDeletion();
-bool SetConfiguredQuanpinAutocorrectDeletion(bool enabled);
 bool GetConfiguredQuanpinAutocorrectInsertion();
-bool SetConfiguredQuanpinAutocorrectInsertion(bool enabled);
 bool GetConfiguredQuanpinAutocorrectMarker();
-bool SetConfiguredQuanpinAutocorrectMarker(bool enabled);
 // Fuzzy pinyin rules are flat [input] booleans ("fuzzy_z_zh", ...) so the settings page can
 // bind them per key and the upgrade merge keeps user choices per key. Callers get the
 // synthesized engine options and never touch the bitmask themselves.
@@ -603,10 +572,6 @@ metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinOptions();
 metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinRuleStates();
 // key is the config key without section, e.g. "fuzzy_n_l"; unknown keys return false.
 bool SetConfiguredFuzzyPinyinRule(const std::string &key, bool enabled);
-// Whether fuzzy pinyin candidates mark characters whose reading differs from the typed code with
-// their canonical spelling. On by default; display-only and independent of the master switch.
-bool GetConfiguredFuzzyPinyinHint();
-bool SetConfiguredFuzzyPinyinHint(bool enabled);
 const std::string &GetConfiguredQuanpinHelpcodeSchema();
 bool SetConfiguredQuanpinHelpcodeSchema(const std::string &schema);
 // User helpcode tables under <data>/helpcodes/custom, rescanned on every call so a file dropped
@@ -620,21 +585,16 @@ struct CustomHelpcodeSchemaInfo
 std::vector<CustomHelpcodeSchemaInfo> GetCustomHelpcodeSchemas();
 // UTF-8 path of the folder GetCustomHelpcodeSchemas scans.
 std::string GetCustomHelpcodeDirectory();
-bool GetConfiguredShowShuangpinHelpcodeInCandidateWindow();
-bool SetConfiguredShowShuangpinHelpcodeInCandidateWindow(bool enabled);
 // 双拼候选此刻是否带辅码提示：勾了显示，且末尾、句中（引导键或直接）任意一种辅助码开着。
 bool IsConfiguredShuangpinHelpcodeHintShown();
 bool GetConfiguredShowQuanpinHelpcodeInCandidateWindow();
-bool SetConfiguredShowQuanpinHelpcodeInCandidateWindow(bool enabled);
 bool GetConfiguredFloatingToolbarEnabled();
 bool SetConfiguredFloatingToolbarEnabled(bool enabled);
 bool GetConfiguredCaretStateIndicatorEnabled();
-bool SetConfiguredCaretStateIndicatorEnabled(bool enabled);
 // Also announce the current mode when focus moves into another text field,
 // in the same window or another one. Only meaningful while the indicator
 // itself is enabled.
 bool GetConfiguredCaretStateIndicatorOnFocus();
-bool SetConfiguredCaretStateIndicatorOnFocus(bool enabled);
 const std::string &GetConfiguredCaretStateIndicatorPosition();
 bool SetConfiguredCaretStateIndicatorPosition(const std::string &position);
 struct FloatingToolbarItemsConfig
@@ -658,20 +618,17 @@ bool SetConfiguredFloatingToolbarFontSize(int font_size);
 // Fade the toolbar out after it has been shown this many seconds (1–60,
 // default 5) without hover; a CN/EN-style state change shows it again.
 bool GetConfiguredFloatingToolbarAutoHide();
-bool SetConfiguredFloatingToolbarAutoHide(bool enabled);
 int GetConfiguredFloatingToolbarAutoHideDelay();
 bool SetConfiguredFloatingToolbarAutoHideDelay(int seconds);
 // Draw the toolbar's drop shadow (default on). Either way the bar itself can
 // sit flush with a screen edge; the shadow margin may hang off the screen.
 bool GetConfiguredFloatingToolbarShadow();
-bool SetConfiguredFloatingToolbarShadow(bool enabled);
 // Where the user last dropped the toolbar: top-left of the visible bar (shadow
 // margin excluded) in physical screen pixels. Returns false when nothing is
 // recorded ([] or a malformed value), which keeps the bottom-right default.
 bool GetConfiguredFloatingToolbarPosition(int &x, int &y);
 bool SetConfiguredFloatingToolbarPosition(int x, int y);
 bool GetConfiguredEnglishCandidatesEnabled();
-bool SetConfiguredEnglishCandidatesEnabled(bool enabled);
 // 中文候选的译文（译成 tencent_tmt.target_language）。
 bool GetConfiguredCandidateTranslationsEnabled();
 bool SetConfiguredCandidateTranslationsEnabled(bool enabled);
@@ -679,9 +636,7 @@ bool SetConfiguredCandidateTranslationsEnabled(bool enabled);
 bool GetConfiguredEnglishCandidateTranslationsEnabled();
 bool SetConfiguredEnglishCandidateTranslationsEnabled(bool enabled);
 bool GetConfiguredCandidateTranslationShowPos();
-bool SetConfiguredCandidateTranslationShowPos(bool show);
 bool GetConfiguredCandidateTranslationSingleSense();
-bool SetConfiguredCandidateTranslationSingleSense(bool single);
 // 英文候选（含中文候选里混输的英文）译文的显示方式，与上面中文候选那一套分开设。
 bool GetConfiguredEnglishCandidateTranslationShowPos();
 bool SetConfiguredEnglishCandidateTranslationShowPos(bool show);
@@ -690,7 +645,6 @@ bool SetConfiguredEnglishCandidateTranslationSingleSense(bool single);
 // 音标（english.db 的 en_ipa，由 CMUdict 转写）：中文候选那边只在目标语种是英语时生效，
 // 标的是英文译文的音标；英文候选那边标候选词本身的音标，不依赖英文候选翻译开关。
 bool GetConfiguredCandidateTranslationPhonetics();
-bool SetConfiguredCandidateTranslationPhonetics(bool show);
 bool GetConfiguredEnglishCandidatePhonetics();
 bool SetConfiguredEnglishCandidatePhonetics(bool show);
 int GetConfiguredEnglishMixedInputMinChars();
@@ -698,38 +652,24 @@ bool SetConfiguredEnglishMixedInputMinChars(int min_chars);
 int GetConfiguredEnglishMixedInputFirstPageCount();
 bool SetConfiguredEnglishMixedInputFirstPageCount(int count);
 bool GetConfiguredEmojiMixedInputEnabled();
-bool SetConfiguredEmojiMixedInputEnabled(bool enabled);
 bool GetConfiguredKaomojiMixedInputEnabled();
-bool SetConfiguredKaomojiMixedInputEnabled(bool enabled);
 // 全拼/双拼里输入恰好等于某个符号编码（alpha、szq、xl）时，把符号混进候选。
 bool GetConfiguredSymbolMixedInputEnabled();
-bool SetConfiguredSymbolMixedInputEnabled(bool enabled);
 bool GetConfiguredCloudCandidatesEnabled();
-bool SetConfiguredCloudCandidatesEnabled(bool enabled);
 // 整句候选来源与去重补位开关（[association] 段），默认全关。
 bool GetConfiguredAssocSentenceWordLattice();
-bool SetConfiguredAssocSentenceWordLattice(bool enabled);
 bool GetConfiguredAssocSentenceGoogle();
-bool SetConfiguredAssocSentenceGoogle(bool enabled);
 bool GetConfiguredAssocSentenceNeuralDesktop();
-bool SetConfiguredAssocSentenceNeuralDesktop(bool enabled);
 bool GetConfiguredAssocSentenceNeuralKeyboard();
-bool SetConfiguredAssocSentenceNeuralKeyboard(bool enabled);
 bool GetConfiguredAssocContextCandidateRerank();
-bool SetConfiguredAssocContextCandidateRerank(bool enabled);
 // 长词前缀补全（#1343）：开关（prefix_completion，默认开）与首选的最少字数
 // （prefix_completion_min_chars，3~8，默认 4，只在配置文件里调）合成会话选项。
-bool GetConfiguredAssocPrefixCompletion();
-bool SetConfiguredAssocPrefixCompletion(bool enabled);
 metasequoia::PrefixCompletionOptions GetConfiguredPrefixCompletionOptions();
 bool GetConfiguredAssocSentenceShowNextOnDuplicate();
-bool SetConfiguredAssocSentenceShowNextOnDuplicate(bool enabled);
 bool GetConfiguredAssocSentenceSourceBadge();
-bool SetConfiguredAssocSentenceSourceBadge(bool enabled);
 // octagram 语法模型（八股文，[association] 段）：两个机制开关进设置页，模型 id 默认留空
 // = 未选择任何模型（设置页单选激活后写入），权重与六参数是配置文件里的高级调参项，不进设置页。
 bool GetConfiguredAssocSentenceCollocationEnabled();
-bool SetConfiguredAssocSentenceCollocationEnabled(bool enabled);
 std::string GetConfiguredAssocSentenceCollocationModel();
 bool SetConfiguredAssocSentenceCollocationModel(const std::string &model_id);
 double GetConfiguredAssocSentenceCollocationWeight();
@@ -744,43 +684,29 @@ bool GetConfiguredRadicalModeEnabled();
 bool SetConfiguredRadicalModeEnabled(bool enabled);
 // 全拼/双拼里把编码精确匹配的快捷短语混进候选。
 bool GetConfiguredQuickPhraseCandidatesEnabled();
-bool SetConfiguredQuickPhraseCandidatesEnabled(bool enabled);
 // 快捷短语参与调频：关掉后快捷短语组固定在首位，选择也不再学习。
 bool GetConfiguredQuickPhraseFrequencyEnabled();
-bool SetConfiguredQuickPhraseFrequencyEnabled(bool enabled);
 // 候选混输总开关：关掉后英文、emoji、颜文字、快捷短语、日期时间都不再混进候选，各自的开关值保留。
 bool GetConfiguredMixedCandidatesEnabled();
-bool SetConfiguredMixedCandidatesEnabled(bool enabled);
 // 全拼/双拼里输入 rq / sj / xq 等唤醒词时，把当前日期、时间、星期混进候选。
 bool GetConfiguredDateTimeCandidatesEnabled();
-bool SetConfiguredDateTimeCandidatesEnabled(bool enabled);
 // 日期时间混入候选时，第三位的「📅日期」入口：选中后候选框换成全部日期格式。依附 date_time_candidates。
 bool GetConfiguredDateTimeMenuEnabled();
-bool SetConfiguredDateTimeMenuEnabled(bool enabled);
 // 候选线程读、界面线程重载配置时写，所以按值返回。
 std::string GetConfiguredDateTimeDateFormat();
 bool SetConfiguredDateTimeDateFormat(const std::string &pattern);
 std::string GetConfiguredDateTimeTimeFormat();
 bool SetConfiguredDateTimeTimeFormat(const std::string &pattern);
 bool GetConfiguredDateTimeModeEnabled();
-bool SetConfiguredDateTimeModeEnabled(bool enabled);
 bool GetConfiguredEmojiModeEnabled();
-bool SetConfiguredEmojiModeEnabled(bool enabled);
 bool GetConfiguredKaomojiModeEnabled();
-bool SetConfiguredKaomojiModeEnabled(bool enabled);
 // Shift+S 符号快捷输入模式。
 bool GetConfiguredSymbolModeEnabled();
-bool SetConfiguredSymbolModeEnabled(bool enabled);
 bool GetConfiguredJianpinModeEnabled();
-bool SetConfiguredJianpinModeEnabled(bool enabled);
 bool GetConfiguredYModeEnabled();
-bool SetConfiguredYModeEnabled(bool enabled);
 bool GetConfiguredRModeEnabled();
-bool SetConfiguredRModeEnabled(bool enabled);
 // V 模式：数字转中文、算式计算。双拼按大写 V 触发，全拼大小写 V 都可以，规则见
 // engine/contracts/v_mode_input.h。
-bool GetConfiguredVModeEnabled();
-bool SetConfiguredVModeEnabled(bool enabled);
 // VModeChanged 的载荷："0" 关着或不是全拼/双拼/五笔，"1" 双拼或五笔（只认大写 V），
 // "2" 全拼（V、v 都认）。
 std::wstring FormatVModeWorkerPayload();
@@ -805,14 +731,10 @@ bool GetConfiguredDrDictEnabled();
 bool SetConfiguredDrDictEnabled(bool enabled);
 bool GetConfiguredDrDictLookupCandidateHotkeySwitch();
 bool SetConfiguredDrDictLookupCandidateHotkey(bool enabled);
-bool GetConfiguredDrDictLookupPreeditHotkeySwitch();
-bool SetConfiguredDrDictLookupPreeditHotkey(bool enabled);
 bool GetConfiguredDrDictLookupCandidateHotkey();
 bool GetConfiguredDrDictLookupPreeditHotkey();
 // 英文候选模式里把 DR Dict 弹窗停靠在候选窗旁，显示高亮候选的词典释义；开关本身与总开关合起来的结果
 // 分开取，同上。
-bool GetConfiguredDrDictEnglishPopupSwitch();
-bool SetConfiguredDrDictEnglishPopup(bool enabled);
 bool GetConfiguredDrDictEnglishPopup();
 bool GetConfiguredPagingMinusEqualEnabled();
 bool SetConfiguredPagingMinusEqualEnabled(bool enabled);
@@ -826,18 +748,13 @@ std::wstring FormatPagingCommaPeriodWorkerPayload();
 bool GetConfiguredPagingTabEnabled();
 bool SetConfiguredPagingTabEnabled(bool enabled);
 bool GetConfiguredPagingPageUpDownEnabled();
-bool SetConfiguredPagingPageUpDownEnabled(bool enabled);
 // Mouse wheel over the candidate window. Default off: the wheel only reaches a
 // never-focused NOACTIVATE host when Windows' "scroll inactive windows when I
 // hover over them" is enabled, so this cannot be promised unconditionally.
 bool GetConfiguredPagingMouseWheelEnabled();
-bool SetConfiguredPagingMouseWheelEnabled(bool enabled);
 bool GetConfiguredCandidateArrowNavigationEnabled();
-bool SetConfiguredCandidateArrowNavigationEnabled(bool enabled);
 // 横排候选时左右方向键移动高亮（general.candidate_horizontal_arrow_navigation），默认关；
 // 只在候选窗布局为 horizontal 时生效，生效与否经 HorizontalArrowSelectionChanged 发给 TSF。
-bool GetConfiguredCandidateHorizontalArrowNavigationEnabled();
-bool SetConfiguredCandidateHorizontalArrowNavigationEnabled(bool enabled);
 // Worker payload for HorizontalArrowSelectionChanged: "1" when the setting is on and the layout is horizontal.
 std::wstring FormatHorizontalArrowSelectionWorkerPayload();
 bool GetConfiguredWordToCharacterEnabled();
@@ -845,21 +762,14 @@ bool SetConfiguredWordToCharacterEnabled(bool enabled);
 std::string GetConfiguredWordToCharacterKeys();
 bool SetConfiguredWordToCharacterKeys(const std::string &keys);
 bool GetConfiguredSmartPunctuationEnabled();
-bool SetConfiguredSmartPunctuationEnabled(bool enabled);
 bool GetConfiguredSmartPunctuationSpaceConvertEnabled();
-bool SetConfiguredSmartPunctuationSpaceConvertEnabled(bool enabled);
 bool GetConfiguredSmartPunctuationDirectDigitEnabled();
-bool SetConfiguredSmartPunctuationDirectDigitEnabled(bool enabled);
 bool GetConfiguredSmartPunctuationDirectLetterEnabled();
-bool SetConfiguredSmartPunctuationDirectLetterEnabled(bool enabled);
 bool GetConfiguredSmartPunctuationRepeatToChineseEnabled();
-bool SetConfiguredSmartPunctuationRepeatToChineseEnabled(bool enabled);
 bool GetConfiguredPairedPunctuationEnabled();
-bool SetConfiguredPairedPunctuationEnabled(bool enabled);
 // 按语言记忆全半角（input.fullwidth_follows_language）：开启后切换语言时使用
 // 中文/日文各自的记忆值（默认都是半角），英文始终半角。经 TSF Worker 同步。
 bool GetConfiguredFullwidthFollowsLanguage();
-bool SetConfiguredFullwidthFollowsLanguage(bool enabled);
 // 按语言记忆的宽度值；默认半角。输入中手动切换全半角时会更新对应语言的记忆值。
 bool GetConfiguredChineseFullwidth();
 bool SetConfiguredChineseFullwidth(bool enabled);
@@ -870,7 +780,6 @@ std::wstring FormatFullwidthFollowsLanguageWorkerPayload();
 // 离开输入（切换窗口、点到输入区外、宿主结束或切走输入法）时是否删掉还没选词的拼音（input.discard_spelling_on_blur）。
 // 默认关：拼音留在原处。经 DiscardSpellingOnBlurChanged 告诉 TSF。
 bool GetConfiguredDiscardSpellingOnBlurEnabled();
-bool SetConfiguredDiscardSpellingOnBlurEnabled(bool enabled);
 // 顿号自定义：中文标点下 \（input.enumeration_comma_backslash）和 /（input.enumeration_comma_slash）是否出「、」，
 // 新装默认都开（升级用户的 / 由模板合并补成关），至少留一个，关掉最后一个的写入不收。
 bool GetConfiguredEnumerationCommaBackslashEnabled();
@@ -885,22 +794,17 @@ bool SetConfiguredPunctuationLock(const std::string &lock);
 // Worker payload for PunctuationLockChanged: "0" follow / "1" Chinese / "2" English.
 std::wstring FormatPunctuationLockWorkerPayload();
 const std::string &GetConfiguredCandidateWindowLayout();
-bool SetConfiguredCandidateWindowLayout(const std::string &layout);
 bool GetConfiguredCandidateWindowFollowCursor();
-bool SetConfiguredCandidateWindowFollowCursor(bool enabled);
 // 候选框严格按文字宽度收紧；与皮肤 skin.toml 的 fit_content 取或，任一打开即生效。
 bool GetConfiguredCandidateWindowFitContent();
-bool SetConfiguredCandidateWindowFitContent(bool enabled);
 // 横排强制单行：候选框最宽放开到当前屏幕宽度（默认半屏），超出才换行；竖排不受影响。
 bool GetConfiguredCandidateWindowSingleLine();
-bool SetConfiguredCandidateWindowSingleLine(bool enabled);
 // 横排固定宽度：候选框宽度始终是当前屏幕宽度的 ratio 倍，一行放不下的候选挪到下一页，
 // page_size 只作每页个数的上限。竖排不受影响。
 inline constexpr double kCandidateWindowFixedWidthRatioMin = 0.125;
 inline constexpr double kCandidateWindowFixedWidthRatioMax = 0.75;
 inline constexpr double kCandidateWindowFixedWidthRatioDefault = 0.25;
 bool GetConfiguredCandidateWindowFixedWidth();
-bool SetConfiguredCandidateWindowFixedWidth(bool enabled);
 double GetConfiguredCandidateWindowFixedWidthRatio();
 bool SetConfiguredCandidateWindowFixedWidthRatio(double ratio);
 // 横排且开了固定宽度：分页按界面量出的每页实际个数走。
@@ -911,7 +815,6 @@ inline constexpr double kCandidateWindowFixedHeightRatioMin = 0.125;
 inline constexpr double kCandidateWindowFixedHeightRatioMax = 0.75;
 inline constexpr double kCandidateWindowFixedHeightRatioDefault = 0.375;
 bool GetConfiguredCandidateWindowFixedHeight();
-bool SetConfiguredCandidateWindowFixedHeight(bool enabled);
 double GetConfiguredCandidateWindowFixedHeightRatio();
 bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio);
 // AI 联想候选词的来源徽标样式（"robot" | "whale"），出厂 "robot"（🤖）。
@@ -920,43 +823,26 @@ bool SetConfiguredCandidateAiBadgeStyle(const std::string &style);
 // 设置窗口关闭后隐藏驻留多久再退出进程：
 // "off" | "1m" | "5m" | "10m" | "30m" | "60m" | "forever"，默认 "10m"。
 const std::string &GetConfiguredSettingsWindowLinger();
-bool SetConfiguredSettingsWindowLinger(const std::string &linger);
 // 设置窗口的齿轮启动画面，出厂开启。
 bool GetConfiguredSettingsLaunchAnimation();
-bool SetConfiguredSettingsLaunchAnimation(bool enabled);
 // 设置窗口是否用繁体显示（只影响设置进程，下次打开设置窗口时生效）。
 bool GetConfiguredSettingsTraditional();
-bool SetConfiguredSettingsTraditional(bool enabled);
 // 发现新版本时由后台自动下载安装包并校验 SHA256，出厂关闭。
 bool GetConfiguredAutoDownloadUpdate();
-bool SetConfiguredAutoDownloadUpdate(bool enabled);
 // "fluent" | "wechat" | "wechat_scroll" | "graphite" | "willow_green" | "autumn_osmanthus" | "microsoft"
 // — candidate-window and floating-toolbar skin.
 const std::string &GetConfiguredCandidateSkin();
 bool SetConfiguredCandidateSkin(const std::string &skin);
 const std::string &GetConfiguredCandidateWindowPreeditStyle();
-bool SetConfiguredCandidateWindowPreeditStyle(const std::string &style);
 // 双拼方案下候选窗预编辑显示转换后的全拼分词。
 bool GetConfiguredCandidateWindowPreeditShuangpinQuanpin();
-bool SetConfiguredCandidateWindowPreeditShuangpinQuanpin(bool enabled);
 const std::string &GetConfiguredThemeMode();
 bool SetConfiguredThemeMode(const std::string &mode);
 const std::string &GetConfiguredThemeSettings();
-bool SetConfiguredThemeSettings(const std::string &theme);
 const std::string &GetConfiguredThemeCand();
-bool SetConfiguredThemeCand(const std::string &theme);
 const std::string &GetConfiguredThemeFtb();
-bool SetConfiguredThemeFtb(const std::string &theme);
 const std::string &GetConfiguredThemeMenu();
-bool SetConfiguredThemeMenu(const std::string &theme);
-const std::string &GetConfiguredThemeEmoji();
-bool SetConfiguredThemeEmoji(const std::string &theme);
-const std::string &GetConfiguredThemeScreenKeyboard();
-bool SetConfiguredThemeScreenKeyboard(const std::string &theme);
-const std::string &GetConfiguredThemeHandwriting();
-bool SetConfiguredThemeHandwriting(const std::string &theme);
 const std::string &GetConfiguredThemeVoice();
-bool SetConfiguredThemeVoice(const std::string &theme);
 // Resolve effective "dark" / "light" for a surface override ("follow" | "dark" | "light").
 std::string ResolveConfiguredTheme(const std::string &surface_theme);
 bool IsSystemAppsLightTheme();

@@ -1,4 +1,5 @@
 // 通用功能开关：诊断日志、输入统计、中英与表情混输、候选翻译、云候选、整句联想、各工具模式与剪贴板历史。
+#include "config/bool_config_items.h"
 #include "config/ime_config_internal.h"
 #include "engine/local_modes/date_time_format.h"
 #include <atomic>
@@ -24,28 +25,12 @@ bool SetConfiguredDiagnosticLogEnabled(bool enabled)
 
 bool GetConfiguredTsfDiagnosticLogEnabled()
 {
-    return g_tsf_diagnostic_log_enabled.load(std::memory_order_relaxed);
-}
-
-bool SetConfiguredTsfDiagnosticLogEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "tsf_diagnostic_log", enabled ? "true" : "false"))
-        return false;
-    g_tsf_diagnostic_log_enabled.store(enabled, std::memory_order_relaxed);
-    return true;
+    return GetConfiguredBool(BoolConfig::TsfDiagnosticLog);
 }
 
 bool GetConfiguredStatisticsEnabled()
 {
-    return g_statistics_enabled.load(std::memory_order_relaxed);
-}
-
-bool SetConfiguredStatisticsEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("statistics", "enabled", enabled ? "true" : "false"))
-        return false;
-    g_statistics_enabled.store(enabled, std::memory_order_relaxed);
-    return true;
+    return GetConfiguredBool(BoolConfig::StatisticsEnabled);
 }
 
 const std::string &GetConfiguredStatisticsRetention()
@@ -67,17 +52,7 @@ bool SetConfiguredStatisticsRetention(const std::string &retention)
 
 bool GetConfiguredEnglishCandidatesEnabled()
 {
-    return g_english_candidates_enabled;
-}
-
-bool SetConfiguredEnglishCandidatesEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "cn_en_mixed_input", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_english_candidates_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CnEnMixedInput);
 }
 
 bool GetConfiguredCandidateTranslationsEnabled()
@@ -108,28 +83,12 @@ bool SetConfiguredEnglishCandidateTranslationsEnabled(bool enabled)
 
 bool GetConfiguredCandidateTranslationShowPos()
 {
-    return g_candidate_translation_show_pos.load(std::memory_order_relaxed);
-}
-
-bool SetConfiguredCandidateTranslationShowPos(bool show)
-{
-    if (!WriteConfiguredValue("general", "candidate_translation_show_pos", show ? "true" : "false"))
-        return false;
-    g_candidate_translation_show_pos.store(show, std::memory_order_relaxed);
-    return true;
+    return GetConfiguredBool(BoolConfig::CandidateTranslationShowPos);
 }
 
 bool GetConfiguredCandidateTranslationSingleSense()
 {
-    return g_candidate_translation_single_sense.load(std::memory_order_relaxed);
-}
-
-bool SetConfiguredCandidateTranslationSingleSense(bool single)
-{
-    if (!WriteConfiguredValue("general", "candidate_translation_single_sense", single ? "true" : "false"))
-        return false;
-    g_candidate_translation_single_sense.store(single, std::memory_order_relaxed);
-    return true;
+    return GetConfiguredBool(BoolConfig::CandidateTranslationSingleSense);
 }
 
 namespace
@@ -166,12 +125,7 @@ bool SetConfiguredEnglishCandidateTranslationSingleSense(bool single)
 
 bool GetConfiguredCandidateTranslationPhonetics()
 {
-    return g_candidate_translation_phonetics.load(std::memory_order_relaxed);
-}
-
-bool SetConfiguredCandidateTranslationPhonetics(bool show)
-{
-    return WriteGeneralSwitch("candidate_translation_phonetics", g_candidate_translation_phonetics, show);
+    return GetConfiguredBool(BoolConfig::CandidateTranslationPhonetics);
 }
 
 bool GetConfiguredEnglishCandidatePhonetics()
@@ -216,169 +170,60 @@ bool SetConfiguredEnglishMixedInputFirstPageCount(int count)
 
 bool GetConfiguredEmojiMixedInputEnabled()
 {
-    return g_emoji_mixed_input_enabled;
-}
-
-bool SetConfiguredEmojiMixedInputEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "emoji_mixed_input", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_emoji_mixed_input_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::EmojiMixedInput);
 }
 
 bool GetConfiguredKaomojiMixedInputEnabled()
 {
-    return g_kaomoji_mixed_input_enabled;
-}
-
-bool SetConfiguredKaomojiMixedInputEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "kaomoji_mixed_input", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_kaomoji_mixed_input_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::KaomojiMixedInput);
 }
 
 bool GetConfiguredSymbolMixedInputEnabled()
 {
-    return g_symbol_mixed_input_enabled;
-}
-
-bool SetConfiguredSymbolMixedInputEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "symbol_mixed_input", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_symbol_mixed_input_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::SymbolMixedInput);
 }
 
 bool GetConfiguredCloudCandidatesEnabled()
 {
-    return g_cloud_candidates_enabled;
-}
-
-bool SetConfiguredCloudCandidatesEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "cloud_candidates", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_cloud_candidates_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CloudCandidates);
 }
 
 // 整句候选来源与去重补位开关的 getter / setter。写入 [association] 段，值域为布尔。
 bool GetConfiguredAssocSentenceWordLattice()
 {
-    return g_assoc_sentence_wordlattice;
+    return GetConfiguredBool(BoolConfig::SentenceWordlattice);
 }
-bool SetConfiguredAssocSentenceWordLattice(bool enabled)
-{
-    if (!WriteConfiguredValue("association", "sentence_wordlattice", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_assoc_sentence_wordlattice = enabled;
-    return true;
-}
-
 bool GetConfiguredAssocSentenceGoogle()
 {
-    return g_assoc_sentence_google;
+    return GetConfiguredBool(BoolConfig::SentenceGoogle);
 }
-bool SetConfiguredAssocSentenceGoogle(bool enabled)
-{
-    if (!WriteConfiguredValue("association", "sentence_google", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_assoc_sentence_google = enabled;
-    return true;
-}
-
 bool GetConfiguredAssocSentenceNeuralDesktop()
 {
-    return g_assoc_sentence_neural_desktop;
+    return GetConfiguredBool(BoolConfig::SentenceNeuralDesktop);
 }
-bool SetConfiguredAssocSentenceNeuralDesktop(bool enabled)
-{
-    if (!WriteConfiguredValue("association", "sentence_neural_desktop", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_assoc_sentence_neural_desktop = enabled;
-    return true;
-}
-
 bool GetConfiguredAssocContextCandidateRerank()
 {
-    return g_assoc_context_candidate_rerank;
-}
-bool SetConfiguredAssocContextCandidateRerank(bool enabled)
-{
-    if (!WriteConfiguredValue("association", "context_candidate_rerank", enabled ? "true" : "false"))
-        return false;
-    g_assoc_context_candidate_rerank = enabled;
-    return true;
-}
-
-bool GetConfiguredAssocPrefixCompletion()
-{
-    return g_assoc_prefix_completion;
-}
-bool SetConfiguredAssocPrefixCompletion(bool enabled)
-{
-    if (!WriteConfiguredValue("association", "prefix_completion", enabled ? "true" : "false"))
-        return false;
-    g_assoc_prefix_completion = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::ContextCandidateRerank);
 }
 metasequoia::PrefixCompletionOptions GetConfiguredPrefixCompletionOptions()
 {
     metasequoia::PrefixCompletionOptions options;
-    options.enabled = g_assoc_prefix_completion;
+    options.enabled = GetConfiguredBool(BoolConfig::PrefixCompletion);
     options.minimum_chars = g_assoc_prefix_completion_min_chars;
     return options;
 }
 
 bool GetConfiguredAssocSentenceNeuralKeyboard()
 {
-    return g_assoc_sentence_neural_keyboard;
+    return GetConfiguredBool(BoolConfig::SentenceNeuralKeyboard);
 }
-bool SetConfiguredAssocSentenceNeuralKeyboard(bool enabled)
-{
-    if (!WriteConfiguredValue("association", "sentence_neural_keyboard", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_assoc_sentence_neural_keyboard = enabled;
-    return true;
-}
-
 // octagram 语法模型总开关。开启时解码期叠加字级搭配分，并在 n-best 上重排出整句来源行
 // （标签由模型包自带：万象〔万象〕、八股文〔八股〕、白霜〔墨奇〕）。引擎侧加成没有独立
 // 开关——它由 collocation_model 非空隐含开启，所以单个键就够。
 bool GetConfiguredAssocSentenceCollocationEnabled()
 {
-    return g_assoc_sentence_collocation_enabled;
+    return GetConfiguredBool(BoolConfig::SentenceCollocationEnabled);
 }
-bool SetConfiguredAssocSentenceCollocationEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("association", "sentence_collocation_enabled", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_assoc_sentence_collocation_enabled = enabled;
-    return true;
-}
-
 std::string GetConfiguredAssocSentenceCollocationModel()
 {
     return g_assoc_sentence_collocation_model;
@@ -434,33 +279,13 @@ double GetConfiguredAssocSentenceCollocationRearPenalty()
 
 bool GetConfiguredAssocSentenceShowNextOnDuplicate()
 {
-    return g_assoc_sentence_show_next_on_duplicate;
+    return GetConfiguredBool(BoolConfig::SentenceShowNextOnDuplicate);
 }
-bool SetConfiguredAssocSentenceShowNextOnDuplicate(bool enabled)
-{
-    if (!WriteConfiguredValue("association", "sentence_show_next_on_duplicate", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_assoc_sentence_show_next_on_duplicate = enabled;
-    return true;
-}
-
 // 只影响候选窗展示，组页时读取，不需要重建引擎会话。
 bool GetConfiguredAssocSentenceSourceBadge()
 {
-    return g_assoc_sentence_source_badge;
+    return GetConfiguredBool(BoolConfig::SentenceSourceBadge);
 }
-bool SetConfiguredAssocSentenceSourceBadge(bool enabled)
-{
-    if (!WriteConfiguredValue("association", "sentence_source_badge", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_assoc_sentence_source_badge = enabled;
-    return true;
-}
-
 bool GetConfiguredRadicalModeEnabled()
 {
     return g_radical_mode_enabled;
@@ -478,77 +303,27 @@ bool SetConfiguredRadicalModeEnabled(bool enabled)
 
 bool GetConfiguredQuickPhraseCandidatesEnabled()
 {
-    return g_quick_phrase_candidates_enabled;
-}
-
-bool SetConfiguredQuickPhraseCandidatesEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "quick_phrase_candidates", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quick_phrase_candidates_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::QuickPhraseCandidates);
 }
 
 bool GetConfiguredQuickPhraseFrequencyEnabled()
 {
-    return g_quick_phrase_frequency_enabled;
-}
-
-bool SetConfiguredQuickPhraseFrequencyEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "quick_phrase_frequency", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quick_phrase_frequency_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::QuickPhraseFrequency);
 }
 
 bool GetConfiguredMixedCandidatesEnabled()
 {
-    return g_mixed_candidates_enabled;
-}
-
-bool SetConfiguredMixedCandidatesEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "mixed_candidates", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_mixed_candidates_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::MixedCandidates);
 }
 
 bool GetConfiguredDateTimeCandidatesEnabled()
 {
-    return g_date_time_candidates_enabled;
-}
-
-bool SetConfiguredDateTimeCandidatesEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "date_time_candidates", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_date_time_candidates_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::DateTimeCandidates);
 }
 
 bool GetConfiguredDateTimeMenuEnabled()
 {
-    return g_date_time_menu_enabled;
-}
-
-bool SetConfiguredDateTimeMenuEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "date_time_menu", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_date_time_menu_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::DateTimeMenu);
 }
 
 namespace
@@ -591,122 +366,37 @@ bool SetConfiguredDateTimeTimeFormat(const std::string &pattern)
 
 bool GetConfiguredDateTimeModeEnabled()
 {
-    return g_date_time_mode_enabled;
-}
-
-bool SetConfiguredDateTimeModeEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "date_time_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_date_time_mode_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::DateTimeMode);
 }
 
 bool GetConfiguredEmojiModeEnabled()
 {
-    return g_emoji_mode_enabled;
-}
-
-bool SetConfiguredEmojiModeEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "emoji_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_emoji_mode_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::EmojiMode);
 }
 
 bool GetConfiguredKaomojiModeEnabled()
 {
-    return g_kaomoji_mode_enabled;
-}
-
-bool SetConfiguredKaomojiModeEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "kaomoji_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_kaomoji_mode_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::KaomojiMode);
 }
 
 bool GetConfiguredSymbolModeEnabled()
 {
-    return g_symbol_mode_enabled;
-}
-
-bool SetConfiguredSymbolModeEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "symbol_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_symbol_mode_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::SymbolMode);
 }
 
 bool GetConfiguredJianpinModeEnabled()
 {
-    return g_jianpin_mode_enabled;
-}
-
-bool SetConfiguredJianpinModeEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "jianpin_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_jianpin_mode_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::JianpinMode);
 }
 
 bool GetConfiguredYModeEnabled()
 {
-    return g_y_mode_enabled;
-}
-
-bool SetConfiguredYModeEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "y_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_y_mode_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::YMode);
 }
 
 bool GetConfiguredRModeEnabled()
 {
-    return g_r_mode_enabled;
-}
-
-bool SetConfiguredRModeEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "r_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_r_mode_enabled = enabled;
-    return true;
-}
-
-bool GetConfiguredVModeEnabled()
-{
-    return g_v_mode_enabled;
-}
-
-bool SetConfiguredVModeEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "v_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_v_mode_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::RMode);
 }
 
 std::wstring FormatVModeWorkerPayload()
@@ -716,11 +406,11 @@ std::wstring FormatVModeWorkerPayload()
     // 五笔与双拼同款：只认大写 V。小写 v 是合法码字，v+数字现状是「码 v 选第 N 个候选」，
     // 大小写都认会把它变成 V 模式，破坏选词。
     const SchemeType scheme = GetConfiguredActiveInputScheme();
-    const Trigger trigger = !g_v_mode_enabled                 ? Trigger::Off
-                            : scheme == SchemeType::Quanpin   ? Trigger::AnyCase
-                            : scheme == SchemeType::Shuangpin ? Trigger::UppercaseOnly
-                            : scheme == SchemeType::Wubi      ? Trigger::UppercaseOnly
-                                                              : Trigger::Off;
+    const Trigger trigger = !GetConfiguredBool(BoolConfig::VMode) ? Trigger::Off
+                            : scheme == SchemeType::Quanpin       ? Trigger::AnyCase
+                            : scheme == SchemeType::Shuangpin     ? Trigger::UppercaseOnly
+                            : scheme == SchemeType::Wubi          ? Trigger::UppercaseOnly
+                                                                  : Trigger::Off;
     return std::wstring(1, FanyImeVModeInput::PayloadFromTrigger(trigger));
 }
 
@@ -729,7 +419,7 @@ std::wstring FormatVModeWorkerPayload()
 bool IsDateTimeModeActive()
 {
     const SchemeType scheme = GetConfiguredActiveInputScheme();
-    return g_date_time_mode_enabled &&
+    return GetConfiguredBool(BoolConfig::DateTimeMode) &&
            (scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin || scheme == SchemeType::Wubi);
 }
 
@@ -847,21 +537,6 @@ bool SetConfiguredDrDictLookupCandidateHotkey(bool enabled)
     return true;
 }
 
-bool GetConfiguredDrDictLookupPreeditHotkeySwitch()
-{
-    return g_dr_dict_lookup_preedit_hotkey.load(std::memory_order_relaxed);
-}
-
-bool SetConfiguredDrDictLookupPreeditHotkey(bool enabled)
-{
-    if (!WriteConfiguredValue("dr_dict", "lookup_preedit_ctrl_alt_enter", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_dr_dict_lookup_preedit_hotkey.store(enabled, std::memory_order_relaxed);
-    return true;
-}
-
 bool GetConfiguredDrDictLookupCandidateHotkey()
 {
     return GetConfiguredDrDictEnabled() && GetConfiguredDrDictLookupCandidateHotkeySwitch();
@@ -869,25 +544,10 @@ bool GetConfiguredDrDictLookupCandidateHotkey()
 
 bool GetConfiguredDrDictLookupPreeditHotkey()
 {
-    return GetConfiguredDrDictEnabled() && GetConfiguredDrDictLookupPreeditHotkeySwitch();
-}
-
-bool GetConfiguredDrDictEnglishPopupSwitch()
-{
-    return g_dr_dict_english_popup.load(std::memory_order_relaxed);
-}
-
-bool SetConfiguredDrDictEnglishPopup(bool enabled)
-{
-    if (!WriteConfiguredValue("dr_dict", "english_popup", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_dr_dict_english_popup.store(enabled, std::memory_order_relaxed);
-    return true;
+    return GetConfiguredDrDictEnabled() && GetConfiguredBool(BoolConfig::LookupPreeditCtrlAltEnter);
 }
 
 bool GetConfiguredDrDictEnglishPopup()
 {
-    return GetConfiguredDrDictEnabled() && GetConfiguredDrDictEnglishPopupSwitch();
+    return GetConfiguredDrDictEnabled() && GetConfiguredBool(BoolConfig::EnglishPopup);
 }
