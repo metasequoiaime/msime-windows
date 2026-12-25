@@ -69,8 +69,6 @@ AppContainer hosts get the same target. `follow` keeps the default-language/Engl
 legacy behavior, and `LegacyLanguageCycleChanged` stays a legacy compatibility message with
 the rotation disabled.
 
-`backend/protocol.json` 定义 MSIME-Backend 的可选共通 HTTP 服务 API，详见[后端协议与兼容性](backend/README.md)。
-
 ### Temporary Japanese long vowels
 
 `TemporaryJapaneseLongVowel` (bit 8) is optional. Only clients that negotiate it
