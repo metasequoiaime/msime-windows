@@ -1,0 +1,211 @@
+from structure_checks import boundaries
+from structure_checks.runner import BASELINE
+from structure_checks.sandbox import SandboxTest
+
+HOST = "windows/src/Utils/FanyUtils.cpp"
+CLIPBOARD = "server/src/clipboard/clipboard_history.cpp"
+PRESENTER = "server/src/window/candidate_presenter.cpp"
+WINDOW = "server/src/window/ime_windows_candidate.cpp"
+CLIENT = "server/src/cloud/tencent_tmt.cpp"
+PROXY = "server/src/utils/network_proxy.cpp"
+IPC = "server/src/ipc/ipc.cpp"
+WATCHDOG = "server/src/watchdog/main.cpp"
+GUIDS = "windows/src/Global/Globals.cpp"
+SKIN = "server/src/skin/candidate_skin_catalog.cpp"
+PANEL = "server/src/utils/surface_theme_config.cpp"
+
+
+class Boundaries(SandboxTest):
+    check = boundaries
+    sample = {
+        "installer/default_config/config.default.toml": "[general]\na = 1\n\n[utility]\nb = 1\n",
+        "engine/contracts/windows_ipc.h": "struct Message\n{\n};\n",
+        HOST: """std::filesystem::path SharedConfigPath()
+{
+    return directory / L"config.toml";
+}
+
+void Read()
+{
+    auto stock = SharedConfigPath();
+}
+""",
+        WINDOW: "void Paint()\n{\n}\n",
+        CLIPBOARD: 'void Parse()\n{\n    bool in = line == "[utility]";\n}\n',
+        PRESENTER: "void Show()\n{\n    ::is_global_wnd_cand_shown = true;\n}\n",
+        CLIENT: "void Send()\n{\n    CURL *curl = curl_easy_init();\n    NetworkProxy::ApplyToCurl(curl);\n}\n",
+        PROXY: "void Open()\n{\n    WinHttpOpen(agent);\n}\n",
+        IPC: "namespace\n{\nint g_stock = 0;\n}\n",
+        WATCHDOG: "int main()\n{\n}\n",
+        GUIDS: "const CLSID tip = {0xe3062e9a, 0, 0, {0}};\n",
+        SKIN: "void Scan()\n{\n}\n",
+    }
+
+    def assert_new(self, relative, addition, rule, fix):
+        with self.appended(relative, addition):
+            self.assert_red(rule, relative, addition.strip().split("\n")[-1], fix=(fix,))
+
+    def assert_ignored(self, relative, addition):
+        with self.appended(relative, addition):
+            self.assertNotIn("只提示", self.assert_green())
+
+    def test_host_gains_a_config_read(self):
+        for addition in ("auto probe = SharedConfigPath();\n", 'auto probe = directory / L"config.toml";\n'):
+            with self.subTest(addition):
+                self.assert_new(HOST, addition, "host-reads-config", "engine/contracts/windows_ipc.h")
+
+    def test_config_parsed_outside_the_module(self):
+        for addition in (
+            "auto probe = toml::parse(text);\n",
+            "auto probe = toml::parse_file(path);\n",
+            'bool probe = line == "[general]";\n',
+        ):
+            with self.subTest(addition):
+                self.assert_new(PRESENTER, addition, "config-parsed-outside-module", "server/src/config/")
+
+    def test_skin_parsing_and_help_text_are_not_config_parsing(self):
+        self.assert_ignored(SKIN, "auto probe = toml::parse(text);\n")
+        self.assert_ignored(PRESENTER, 'auto probe = L"[general]"; bool other = line == "[not_a_section]";\n')
+        self.assert_ignored(PRESENTER, "void Check() { (void)toml::parse(text); }\n")
+        self.assert_ignored(PRESENTER, "void Check() { static_cast<void>(toml::parse(text)); }\n")
+        self.write(PANEL, 'bool Read() { return line == "[general]"; }\n')
+        self.assert_green()
+
+    def test_moving_stock_between_files_is_not_new(self):
+        with self.edited(IPC, "int g_stock = 0;\n", ""):
+            with self.edited(HOST, "    auto stock = SharedConfigPath();\n", ""):
+                self.write("windows/src/Utils/Moved.cpp", "auto moved = SharedConfigPath();\n")
+                self.assertIn("分布有变化", self.assert_green())
+                self.run_checks("--update-baseline")
+                self.assertIn("Moved.cpp", self.read(BASELINE))
+                self.assertIn("host-reads-config=1", self.assert_green())
+
+    def test_guid_moved_to_the_shared_header_is_fine(self):
+        self.write("engine/contracts/tip_identity.h", "const CLSID tip = {0xe3062e9a, 0, 0, {0}};\n")
+        self.assert_green()
+
+    def test_request_without_proxy(self):
+        for addition in (
+            "CURL *probe = curl_easy_init();\n",
+            'HINTERNET probe = WinHttpOpen(L"x", 0, nullptr, nullptr, 0);\n',
+            'HINTERNET probe = InternetOpenW(L"x", 0, nullptr, nullptr, 0);\n',
+            "HRESULT probe = URLDownloadToFileW(nullptr, url, file, 0, nullptr);\n",
+        ):
+            with self.subTest(addition):
+                self.assert_new(CLIENT, addition, "outbound-bypasses-proxy", "server/src/utils/network_proxy.h")
+
+    def test_request_with_proxy_is_fine(self):
+        self.assert_ignored(CLIENT, "CURL *probe = curl_easy_init(); NetworkProxy::ApplyToCurl(probe);\n")
+        self.assert_ignored(CLIENT, "auto probe = WinHttpOpenRequest(connection);\n")
+
+    def test_candidate_visibility_gains_a_writer(self):
+        for relative in (WINDOW, IPC):
+            for addition in ("::is_global_wnd_cand_shown = false;\n", "bool *probe = &::is_global_wnd_cand_shown;\n"):
+                with self.subTest(relative + addition), self.appended(relative, addition):
+                    self.assert_red(
+                        "candidate-shown-write", relative, addition.strip(),
+                        fix=(PRESENTER, "server/src/ipc/ 不在窗口线程，不要直接调它们", "WM_HIDE_MAIN_WINDOW"),
+                    )
+
+    def test_the_presenter_owns_candidate_visibility(self):
+        self.assert_ignored(PRESENTER, "void Withdraw() { ::is_global_wnd_cand_shown = false; }\n")
+
+    def test_reading_candidate_visibility_is_fine(self):
+        self.assert_ignored(
+            WINDOW,
+            "bool probe = ready && ::is_global_wnd_cand_shown; bool same = ::is_global_wnd_cand_shown == probe;\n",
+        )
+
+    def test_a_line_identical_to_stock_is_still_listed(self):
+        with self.appended(HOST, "void More()\n{\n    auto stock = SharedConfigPath();\n}\n"):
+            self.assert_red(
+                "host-reads-config", HOST, "auto stock",
+                fix=(
+                    "engine/contracts/windows_ipc.h",
+                    "server/src/ipc/event_listener_pipes.cpp",
+                    "server/src/window/ime_windows_candidate.cpp",
+                    "windows/src/IPC/Ipc.h",
+                    "windows/src/IME/MetasequoiaIME_IpcWorker.cpp",
+                ),
+            )
+            self.assertIn("同样内容有 2 处，其中 1 处是新增", self.run_checks()[1])
+
+    def test_declaring_the_shared_config_path_is_not_a_read(self):
+        declaration = "std::filesystem::path SharedConfigPath();\n"
+        self.assert_ignored(HOST, "namespace probe\n{\n" + declaration + "}\n")
+        self.write("windows/src/Utils/Shared.cpp", 'auto SharedConfigPath()\n{\n    return directory / L"config.toml";\n}\n')
+        self.assert_green()
+        self.write("windows/src/Utils/FanyUtils.h", declaration)
+        self.assert_green()
+        with self.edited(HOST, "std::filesystem::path SharedConfigPath()\n{", declaration + "std::filesystem::path SharedConfigPath()\n{"):
+            self.assert_green()
+
+    def test_a_forward_declaration_does_not_claim_the_next_body(self):
+        declared = "std::filesystem::path SharedConfigPath();\nvoid Other()\n{\n}\n\nstd::filesystem::path SharedConfigPath()"
+        with self.edited(HOST, "std::filesystem::path SharedConfigPath()", declared):
+            self.assert_green()
+
+    def test_a_broken_rule_is_named_and_the_others_still_run(self):
+        self.write(HOST, "std::filesystem::path SharedConfigPath()\n{\n")
+        with self.appended(WINDOW, "::is_global_wnd_cand_shown = true;\n"):
+            code, output = self.run_checks()
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"host-reads-config 在 {HOST} 上出错", output)
+        self.assertIn(f"{WINDOW}:", output)
+        self.assertIn("不是你改的文件，先看 develop 的 CI 是否也红", output)
+
+    def test_host_requests_are_sent_by_the_server(self):
+        self.write("windows/src/Utils/Fetch.cpp", "auto probe = WinHttpOpen(agent);\n")
+        self.assert_red(
+            "outbound-bypasses-proxy", "windows/src/Utils/Fetch.cpp", "WinHttpOpen", fix=("宿主不发网络请求，交给 Server",)
+        )
+
+    def test_ipc_gains_a_mutable_global(self):
+        for addition in (
+            "static int g_probe = 0;\n",
+            "namespace probe\n{\nstd::atomic<bool> g_flag{false};\n}\n",
+            "std::function<void(int)> g_callback;\n",
+            "const char *g_name = nullptr;\n",
+            "int g_table[2] = {1, 2};\n",
+        ):
+            with self.subTest(addition), self.appended(IPC, addition):
+                output = self.assert_green()
+                self.assertIn("ipc-mutable-global 现在 2 处，比基线多 1 处（只提示，不判红）", output)
+                self.assertIn(f"（新增）{IPC}:", output)
+
+    def test_constants_functions_and_locals_are_not_mutable_globals(self):
+        self.assert_ignored(
+            IPC,
+            "constexpr int kProbe = 1;\n"
+            'const std::string kName = "a;b";\n'
+            "void Probe(int value = 0);\n"
+            "std::function<void()> MakeProbe();\n"
+            "struct ProbeState\n{\n    int member = 0;\n};\n"
+            "void Run()\n{\n    static int local = 0;\n    int other{1};\n}\n"
+            "using ProbeAlias = int;\n"
+            "extern int g_declared_elsewhere;\n"
+            "std::mutex g_lock;\n"
+            "std::condition_variable g_signal;\n"
+            "std::once_flag g_once;\n"
+            "thread_local int g_local = 0;\n"
+            "bool operator==(const Probe &, const Probe &);\n"
+            "static constexpr struct\n{\n    int a;\n} kShape{1};\n"
+            "DECLARE_THING;\n",
+        )
+        with self.appended(IPC, "std::mutex g_lock;\n"):
+            self.assertNotIn("只提示", self.assert_green())
+
+    def test_guid_copied(self):
+        for addition in (
+            "constexpr CLSID probe = {0xE3062E9A, 0, 0, {0}};\n",
+            'auto probe = L"{4d59b1b4-d503-44ae-9259-bad9bb2778ab}";\n',
+        ):
+            with self.subTest(addition):
+                self.assert_new(WATCHDOG, addition, "tip-guid-copy", GUIDS)
+
+    def test_comments_are_ignored(self):
+        self.assert_ignored(
+            IPC,
+            "// int g_probe = 0; SharedConfigPath() curl_easy_init() 0xe3062e9a\n"
+            "/* ::is_global_wnd_cand_shown = true; toml::parse(text) */\n",
+        )
