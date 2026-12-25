@@ -13,13 +13,13 @@ This directory used to be a submodule of `metasequoiaime/MSIME-Engine`. It is no
 | `helpcode/` | Helpcode (形码) tables and generators |
 | `local_modes/`, `providers/`, `user_dictionary/` | Local modes, online candidate sources, the user dictionary |
 | `voice/` | Recording, WAV encoding, recognition and text cleanup; builds independently |
-| `googlepinyinime-rev/`, `ngram/kenlm/`, `utfcpp/`, `voice/third_party/` | Vendored third-party code, kept in its upstream formatting and licence |
+| `googlepinyinime-rev/`, `ngram/kenlm/`, `ngram/octagram/darts.h`, `utfcpp/`, `voice/third_party/` | Vendored third-party code, kept in its upstream formatting and licence |
 
 Integration is through `<metasequoia/session.h>`. See [runtime architecture](docs/runtime-architecture.md).
 
 ## Build
 
-The product build does not build this directory on its own: `server/CMakeLists.txt` pulls it in with `add_subdirectory`, so CI compiles and exercises the engine through the server and the TSF frontend. After changing something here, run the server's build and tests.
+The product build pulls this directory in with `add_subdirectory` from `server/CMakeLists.txt`; after changing something here, run the server's build and tests. CI also builds it on its own and runs its own tests in the `Engine` job (`scripts/ci/test-engine.ps1`).
 
 Building it standalone still works and is much faster while working on the engine. Dependencies are CMake 3.25+, a C++17 compiler, Boost, fmt, spdlog and SQLite3.
 

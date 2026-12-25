@@ -96,7 +96,7 @@ cmake -S ui      -B ui/build -A x64                # GUI 框架
 
 合并用的是 `GITHUB_TOKEN`，而用该 token 推的提交不会触发 workflow —— 这是设计依赖的性质，不是要绕开的限制：它保证一次 push 只有一个 Release run，不会再冒出第二个卡在 concurrency 上。手工点 merge 那个 PR 也能得到同样结果，只是提前了一个 run。
 
-**每次可发布的合并都花掉一次签名额度**，这正是之前的手动设计要避免的事。取舍的理由记在 [docs/product-release.md](docs/product-release.md)。
+**签名额度不是约束，发布节奏才是代价**：自动链条起跑后没有人工落点，攒版本或暂不发版要在提升到 `main` 之前决定。理由记在 [docs/product-release.md](docs/product-release.md#发布节奏)。
 
 `workflow_dispatch` 保留下来，它同时是修复通道和发布频道的入口：run 在建出 draft 之后失败时，拿那个 tag 重跑即可。同一个 tag 重复触发会被 `validate-draft-release.sh` 挡下——发布之后它就不是 draft 了，不会重复发布同一个版本。
 

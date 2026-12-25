@@ -124,7 +124,7 @@ cmake -S ui      -B ui/build        -A x64        # 自研 GUI 框架 msimeui
 每个组件也各自带了本地脚本，比手敲 cmake 省事：
 
 ```powershell
-.\windows\scripts\prepare_env.py    # 生成 .clangd 并把 preset 指向本机 vcpkg/Boost
+.\windows\scripts\prepare_env.py    # 生成 .clangd 并把 preset 指向本机 vcpkg
 .\windows\scripts\lcompile.ps1 64   # Debug；换 32 编 32 位
 .\server\scripts\lcompile.ps1
 ```
@@ -171,7 +171,7 @@ $version = (Get-Content ..\version.txt -Raw).Trim() + '-local'
 - **一个 PR 的体量要能读得完。** 推荐控制在一千行左右，除非确实必要不要超过五千行。输入法的改动大量靠人眼核对协议、状态机和绘制路径，行数一多，评审者只能扫个大概，漏掉的问题最后都会变成用户那边的问题。确实要穿过这个量级的话，以能独立验证的最小步骤拆成几个 PR，每个都能单独跑 CI，也能单独装一次看效果。仓库的 `dependencies` 检查只盯依赖清单的变动，拦不住 PR 体量，这条靠人。
 - **功能性 PR 尽量不要引入新的依赖。** 每加一个依赖，就要有人长期跟进它的安全公告、许可证和 Windows 上的构建陷阱，而这些东西通常比它省下的那点代码贵得多。确实绕不开时，先开 Issue 说明要解决的问题、评估过的替代方案和来源许可证，或者到 [QQ 群或 Telegram 群](#交流) 里讨论，达成一致再动代码。纯 CI、构建脚本层面的依赖调整可以不卡这一条，但同样要在 PR 里写明理由。
 - **协议的唯一来源是 `engine/contracts/`。** IPC 线格式、opcode、语音分帧和设置窗口的消息定义都在那里，两侧引用同一份头文件，不要在任何一侧另写一份。
-- **`engine/` 是本仓的一等代码。** 要为 Windows 改引擎就直接改，和改 `server/` 一样评审和测试；引擎和调用它的代码可以、也应该在同一个 PR 里。例外是 `engine/` 下的 `googlepinyinime-rev/`、`ngram/kenlm/`、`utfcpp/`、`voice/third_party/`，那是上游副本。见 [engine/UPSTREAM.md](engine/UPSTREAM.md)。
+- **`engine/` 是本仓的一等代码。** 要为 Windows 改引擎就直接改，和改 `server/` 一样评审和测试；引擎和调用它的代码可以、也应该在同一个 PR 里。例外是 `engine/` 下的 `ngram/kenlm/`、`ngram/octagram/darts.h`、`utfcpp/`、`voice/third_party/`，那是上游副本。`googlepinyinime-rev/` 已与上游解绑，可以直接改，保留它原有的排版与许可。见 [engine/UPSTREAM.md](engine/UPSTREAM.md)。
 - **`ui/` 不许反向依赖产品。** 它不读 Server 配置、IPC、引擎、词库或全局输入状态。`ui/scripts/check-boundary.py` 在 CI 里检查。
 - **界面只有 Direct2D 一套，全部在 `server/`。** 候选窗、工具栏、托盘菜单在 `server/src/window/`，设置窗口在 `server/src/settings/native/`，都用 `ui/` 的 `msimeui` 绘制。改设置窗口的消息 `type` 或 JSON 字段时，`engine/contracts/webview/` 与 `settings_app.cpp` 一起改。
 - **候选与输入状态的权威在 Server 和引擎**，界面只负责展示。
@@ -181,7 +181,7 @@ $version = (Get-Content ..\version.txt -Raw).Trim() + '-local'
 ```powershell
 ctest --test-dir server/build --output-on-failure       # Server 单元测试（引擎随 Server 一起构建）
 python -m unittest discover -s tests                    # 产品级组合验证
-bash scripts/format.sh --check                          # 格式，覆盖 server/windows/ui/log/engine
+.\scripts\format.ps1 <改动的 .cpp/.h 文件...>            # 格式（需要 uvx）；CI 另用 scripts/format.sh --check 查全部
 bash scripts/ci/check-developer-paths.sh                # 构建输入里不许出现个人目录路径
 ```
 
