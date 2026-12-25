@@ -6,6 +6,7 @@
 #include "MetasequoiaIMEBaseStructure.h"
 #include "Ipc.h"
 #include "DeferredKeyFailurePolicy.h"
+#include "ModifierClickWatch.h"
 #include "char_classify.h"
 #include <atomic>
 #include <chrono>
@@ -734,13 +735,14 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Weasel/Rime ascii_composer, not via TSF PreserveKey. Global/admin
     // shortcuts stay on the Server LL hook.
     void _TrackModifierHotkeyArming(WPARAM wParam, LPARAM lParam, bool isKeyUp);
+    void _DisarmModifierHotkeyAfterMouseClick(WPARAM wParam);
     bool _MatchChordInputHotkey(WPARAM wParam, _Out_ GUID *hotkeyGuid) const;
     bool _MatchModifierReleaseHotkey(WPARAM wParam, _Out_ GUID *hotkeyGuid);
     bool _QueueInputHotkey(_In_ ITfContext *pContext, REFGUID hotkeyGuid, _Out_ BOOL *pIsEaten);
     // 二三候选键里的左右 Shift / Ctrl（engine/contracts/candidate_select_keys.h）：沿用切换中英文的单按判定（中间
-    // 没按过别的键、500 ms 内松开），有输入时把这次松开排成一颗选词键（VK_LSHIFT / VK_RCONTROL 等，Server 改写成
-    // 数字 2 / 3），并解除判定，这次松开就不再切换中英文。左右按 lParam 的扫描码（右 Shift 0x36）/ 扩展位（右 Ctrl）
-    // 区分。mintty 的键盘钩子自己做过单按判定，传 hookVerified 跳过 sink 的那份。
+    // 没按过别的键和鼠标键、500 ms 内松开），有输入时把这次松开排成一颗选词键（VK_LSHIFT / VK_RCONTROL 等，
+    // Server 改写成数字 2 / 3），并解除判定，这次松开就不再切换中英文。左右按 lParam 的扫描码（右 Shift 0x36）/
+    // 扩展位（右 Ctrl）区分。mintty 的键盘钩子自己做过单按判定，传 hookVerified 跳过 sink 的那份。
     bool _TryQueueCandidateSlotRelease(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
                                        bool hookVerified = false);
 
@@ -1112,6 +1114,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _shiftHotkeyArmed;
     bool _ctrlHotkeyArmed;
     std::chrono::steady_clock::time_point _modifierHotkeyExpire;
+    ModifierClickWatch _modifierClickWatch;
 
     HHOOK _bareShiftHook;
     BYTE _bareShiftDownMask;

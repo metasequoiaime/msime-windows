@@ -51,8 +51,7 @@ bool IsWinVk(UINT code)
 
 bool IsOtherKeyboardKeyDown()
 {
-    // Mouse buttons occupy the first virtual-key values.  Start at Backspace
-    // so holding a mouse button does not turn a bare Shift into a chord.
+    // 鼠标键占最前面的几个虚拟键码。从 Backspace 起扫，鼠标键不在这里算组合键，归 ModifierClickWatch 判。
     for (UINT code = VK_BACK; code <= 0xfe; ++code)
     {
         if (!IsShiftVk(code) && (GetAsyncKeyState(code) & 0x8000) != 0)
@@ -151,6 +150,7 @@ LRESULT CALLBACK CMetasequoiaIME::_BareShiftKeyboardHookProc(int code, WPARAM wP
                 {
                     if (owner->_bareShiftDownMask == 0)
                     {
+                        owner->_modifierClickWatch.Begin(GetAsyncKeyState, GetKeyState);
                         owner->_bareShiftArmed = !IsOtherKeyboardKeyDown();
                         ++owner->_bareShiftSequence;
                         if (owner->_bareShiftSequence == 0)
@@ -169,7 +169,8 @@ LRESULT CALLBACK CMetasequoiaIME::_BareShiftKeyboardHookProc(int code, WPARAM wP
                 owner->_bareShiftDownMask &= static_cast<BYTE>(~shiftBit);
                 if (owner->_bareShiftDownMask == 0)
                 {
-                    const bool shouldPost = owner->_bareShiftArmed && GetTickCount64() < owner->_bareShiftExpireTick;
+                    const bool shouldPost = owner->_bareShiftArmed && GetTickCount64() < owner->_bareShiftExpireTick &&
+                                            !owner->_modifierClickWatch.Clicked(GetAsyncKeyState, GetKeyState);
                     owner->_bareShiftArmed = false;
                     if (shouldPost && owner->_msgWndHandle != nullptr)
                     {
@@ -284,6 +285,7 @@ void CMetasequoiaIME::_TrackModifierHotkeyArming(WPARAM wParam, LPARAM lParam, b
     const auto now = std::chrono::steady_clock::now();
     if (isShift && IsOnlyModifierPhysicallyDown(VK_SHIFT))
     {
+        _modifierClickWatch.Begin(GetAsyncKeyState, GetKeyState);
         _shiftHotkeyArmed = true;
         _ctrlHotkeyArmed = false;
         _modifierHotkeyExpire = now + kModifierHotkeyToggleLimit;
@@ -291,6 +293,7 @@ void CMetasequoiaIME::_TrackModifierHotkeyArming(WPARAM wParam, LPARAM lParam, b
     }
     if (isCtrl && IsOnlyModifierPhysicallyDown(VK_CONTROL))
     {
+        _modifierClickWatch.Begin(GetAsyncKeyState, GetKeyState);
         _ctrlHotkeyArmed = true;
         _shiftHotkeyArmed = false;
         _modifierHotkeyExpire = now + kModifierHotkeyToggleLimit;
@@ -299,6 +302,17 @@ void CMetasequoiaIME::_TrackModifierHotkeyArming(WPARAM wParam, LPARAM lParam, b
 
     _shiftHotkeyArmed = false;
     _ctrlHotkeyArmed = false;
+}
+
+void CMetasequoiaIME::_DisarmModifierHotkeyAfterMouseClick(WPARAM wParam)
+{
+    const UINT code = LOWORD(wParam);
+    const bool armed = (IsShiftVk(code) && _shiftHotkeyArmed) || (IsControlVk(code) && _ctrlHotkeyArmed);
+    if (armed && _modifierClickWatch.Clicked(GetAsyncKeyState, GetKeyState))
+    {
+        _shiftHotkeyArmed = false;
+        _ctrlHotkeyArmed = false;
+    }
 }
 
 bool CMetasequoiaIME::_MatchChordInputHotkey(WPARAM wParam, _Out_ GUID *hotkeyGuid) const
@@ -429,7 +443,7 @@ bool CMetasequoiaIME::_TryQueueCandidateSlotRelease(_In_ ITfContext *pContext, W
     {
         return false;
     }
-    // 单按判定与切换中英文同一份：按下时只有这一个修饰键、之后没按过别的键、500 ms 内松开。超时就不选词，
+    // 单按判定与切换中英文同一份：按下时只有这一个修饰键、之后没按过别的键和鼠标键、500 ms 内松开。超时就不选词，
     // 判定留给 _MatchModifierReleaseHotkey 照常解除。
     if (!hookVerified &&
         (!(shift ? _shiftHotkeyArmed : _ctrlHotkeyArmed) || std::chrono::steady_clock::now() >= _modifierHotkeyExpire))

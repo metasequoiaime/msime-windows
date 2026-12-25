@@ -24,6 +24,7 @@
 #include <utf8.h>
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -36,6 +37,7 @@
 #include <mutex>
 #include <optional>
 #include <sstream>
+#include <thread>
 #include <vector>
 
 namespace SettingsDictionary
@@ -61,6 +63,8 @@ struct StmtCloser
     }
 };
 using Stmt = std::unique_ptr<sqlite3_stmt, StmtCloser>;
+
+constexpr int kDictionaryBusyTimeoutMs = 3000;
 
 json::object Result(bool ok, std::string message)
 {
@@ -256,7 +260,7 @@ Db OpenDatabase(const std::string &name, std::string &error)
             sqlite3_close(raw);
         return {};
     }
-    sqlite3_busy_timeout(raw, 3000);
+    sqlite3_busy_timeout(raw, kDictionaryBusyTimeoutMs);
     return Db(raw);
 }
 
@@ -275,6 +279,97 @@ bool BindText(sqlite3_stmt *stmt, int index, const std::string &value)
 {
     return sqlite3_bind_text(stmt, index, value.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK;
 }
+
+constexpr const char *kEditJournal = "edit_journal";
+// 最近一次写入没能开始：词库或用户日志被占用、打不开。批量删除据此停下，不让剩余条目逐条等锁。
+bool g_writeBlocked = false;
+
+std::string DictionaryWriteError(sqlite3 *db)
+{
+    const int code = sqlite3_errcode(db) & 0xff;
+    // 语句都成功而写入仍算失败，只有一种情形：要改、要删的行没匹配到。
+    if (code == SQLITE_OK)
+        return "原词条不存在或已被删除";
+    return code == SQLITE_BUSY || code == SQLITE_LOCKED ? "词库正被占用，请稍后重试" : sqlite3_errmsg(db);
+}
+
+// 词库与用户日志在同一个事务里写。两个库都是 WAL 时，这不保证跨文件原子：提交写到一半失败（磁盘满、
+// IO 错误）时，可能只有词库生效。
+class JournaledTransaction
+{
+  public:
+    explicit JournaledTransaction(sqlite3 *db) : db_(db)
+    {
+        const std::string journal_path = user_dictionary::default_user_db_path();
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kDictionaryBusyTimeoutMs);
+        bool journal_ready = user_dictionary::ensure_user_database(journal_path);
+        while (!journal_ready && std::chrono::steady_clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            journal_ready = user_dictionary::ensure_user_database(journal_path);
+        }
+        std::string error;
+        Stmt attach = Prepare(db_, std::string("ATTACH DATABASE ?1 AS ") + kEditJournal, error);
+        if (!attach || !BindText(attach.get(), 1, journal_path) || sqlite3_step(attach.get()) != SQLITE_DONE ||
+            sqlite3_exec(db_, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK)
+            error_ = DictionaryWriteError(db_);
+        g_writeBlocked = !journal_ready || !error_.empty();
+    }
+    ~JournaledTransaction()
+    {
+        if (sqlite3_get_autocommit(db_) == 0)
+            (void)sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    JournaledTransaction(const JournaledTransaction &) = delete;
+    JournaledTransaction &operator=(const JournaledTransaction &) = delete;
+
+    bool Alive() const
+    {
+        return error_.empty();
+    }
+
+    template <typename Write> bool Apply(Write &&write, std::string &error)
+    {
+        if (!Alive())
+        {
+            error = error_;
+            return false;
+        }
+        if (sqlite3_exec(db_, "SAVEPOINT entry", nullptr, nullptr, nullptr) != SQLITE_OK)
+        {
+            error = DictionaryWriteError(db_);
+            return false;
+        }
+        const bool ok = write();
+        if (!ok)
+        {
+            error = DictionaryWriteError(db_);
+            if (sqlite3_get_autocommit(db_) != 0)
+            {
+                error_ = error;
+                return false;
+            }
+            (void)sqlite3_exec(db_, "ROLLBACK TO entry", nullptr, nullptr, nullptr);
+        }
+        (void)sqlite3_exec(db_, "RELEASE entry", nullptr, nullptr, nullptr);
+        return ok;
+    }
+
+    bool Commit(std::string &error)
+    {
+        if (Alive() && sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK)
+        {
+            error_ = DictionaryWriteError(db_);
+            (void)sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+        }
+        error = error_;
+        return Alive();
+    }
+
+  private:
+    sqlite3 *db_;
+    std::string error_;
+};
 
 int64_t CountRows(sqlite3 *db, const std::string &from_where, const std::vector<std::string> &bindings,
                   std::string &error)
@@ -396,7 +491,7 @@ json::object ExportUserDictionary(const std::string &dictionary)
                                                             : "水杉IME-快捷短语用户词库.txt";
 
     const std::string path = user_dictionary::default_user_db_path();
-    if (!std::filesystem::exists(path))
+    if (!std::filesystem::exists(string_to_wstring(path)))
         return Result(false, "当前没有可导出的用户新增词条");
     if (!user_dictionary::ensure_user_database(path))
         return Result(false, "升级用户词库格式失败");
@@ -462,7 +557,7 @@ json::object QueryUserEntries(const std::string &dictionary, const json::object 
         return Result(false, "未知词库");
 
     const std::string path = user_dictionary::default_user_db_path();
-    if (!std::filesystem::exists(path))
+    if (!std::filesystem::exists(string_to_wstring(path)))
     {
         json::object empty = Result(true, "没有找到词条");
         empty["hasMore"] = false;
@@ -591,21 +686,78 @@ bool ChineseExists(sqlite3 *db, const quanpin::Segments &segments, const std::st
     return sqlite3_step(stmt.get()) == SQLITE_ROW;
 }
 
+// 执行一条写语句并立刻结束它：拖到后面才结束，会盖掉同一连接上随后那条语句的失败原因。
+bool StepDone(Stmt &stmt)
+{
+    const bool done = sqlite3_step(stmt.get()) == SQLITE_DONE;
+    stmt.reset();
+    return done;
+}
+
+bool RowExists(sqlite3 *db, const std::string &from_where, const std::string &first, const std::string &second)
+{
+    std::string error;
+    Stmt stmt = Prepare(db, "SELECT 1 " + from_where + " LIMIT 1", error);
+    return stmt && BindText(stmt.get(), 1, first) && BindText(stmt.get(), 2, second) &&
+           sqlite3_step(stmt.get()) == SQLITE_ROW;
+}
+
 bool InsertChineseWord(sqlite3 *db, const quanpin::Segments &segments, const std::string &key, const std::string &word,
-                       int weight, std::string &error)
+                       int weight)
 {
     const std::string table = quanpin::build_table_name(segments);
+    std::string error;
     Stmt stmt = Prepare(db, "INSERT INTO \"" + table + "\"(key,jp,value,weight) VALUES(?1,?2,?3,?4)", error);
-    if (!stmt || !BindText(stmt.get(), 1, key) || !BindText(stmt.get(), 2, quanpin::segments_to_jianpin(segments)) ||
-        !BindText(stmt.get(), 3, word) || sqlite3_bind_int(stmt.get(), 4, weight) != SQLITE_OK ||
-        sqlite3_step(stmt.get()) != SQLITE_DONE)
-    {
-        error = sqlite3_errmsg(db);
+    return stmt && BindText(stmt.get(), 1, key) && BindText(stmt.get(), 2, quanpin::segments_to_jianpin(segments)) &&
+           BindText(stmt.get(), 3, word) && sqlite3_bind_int(stmt.get(), 4, weight) == SQLITE_OK && StepDone(stmt) &&
+           user_dictionary::write_user_insert(db, kEditJournal, user_dictionary::DictionaryKind::Pinyin, key, word,
+                                              weight);
+}
+
+template <typename Write> bool WriteEntry(sqlite3 *db, Write &&write, std::string &error)
+{
+    JournaledTransaction transaction(db);
+    return transaction.Apply(write, error) && transaction.Commit(error);
+}
+
+bool JournalEdit(sqlite3 *db, user_dictionary::DictionaryKind kind, bool created, const std::string &old_key,
+                 const std::string &old_value, const std::string &key, const std::string &value, int weight,
+                 const std::string &display = {})
+{
+    std::optional<bool> user_inserted = true;
+    if (!created)
+        user_inserted = user_dictionary::read_user_inserted(db, kEditJournal, kind, old_key, old_value);
+    if (!user_inserted)
         return false;
+    if (!created && (old_key != key || old_value != value) &&
+        !user_dictionary::write_delete(db, kEditJournal, kind, old_key, old_value))
+        return false;
+    return *user_inserted ? user_dictionary::write_user_insert(db, kEditJournal, kind, key, value, weight, display)
+                          : user_dictionary::write_weight_edit(db, kEditJournal, kind, key, value, weight, display);
+}
+
+template <typename Write>
+void ImportEntry(JournaledTransaction &transaction, Write &&write, int line_no, int &inserted, int &failed,
+                 const std::function<void(int, const std::string &)> &append_error)
+{
+    std::string error;
+    if (transaction.Apply(write, error))
+        ++inserted;
+    else if (transaction.Alive())
+        append_error(line_no, "写入失败：" + error);
+    else
+        ++failed;
+}
+
+std::string CommitImport(JournaledTransaction &transaction, int &inserted, int &failed)
+{
+    std::string error;
+    if (!transaction.Commit(error))
+    {
+        failed += inserted;
+        inserted = 0;
     }
-    (void)user_dictionary::record_user_insert(user_dictionary::default_user_db_path(),
-                                              user_dictionary::DictionaryKind::Pinyin, key, word, weight);
-    return true;
+    return error;
 }
 
 // 面板拿这三个数汇总整批（一次导入一个文件）：inserted/skipped 是条数，failed 必须是条目失败数，
@@ -619,11 +771,8 @@ json::object WithImportCounts(json::object result, int inserted, int skipped, in
     return result;
 }
 
-// 拼音带码、纯汉字、英文、五笔四条导入路径此前各存一份逐字相同的 40 行汇总块。
-// 收口到这里，避免加「纯汉字导入五笔」时变成第四份副本。
-// ImportQuickPhrase 刻意留在外面：它那份副本不调 NotifyImeServerClearDictCache，
-// 收编进来会凭空给快捷短语导入加上清缓存通知。改它要先确认这个差异是有意还是漏的。
-json::object SummarizeImport(int inserted, int skipped, int failed, const std::vector<std::string> &error_details)
+json::object ImportResult(int inserted, int skipped, int failed, const std::vector<std::string> &error_details,
+                          const std::string &batch_error)
 {
     if (inserted == 0 && skipped == 0 && failed == 0)
         return WithImportCounts(Result(false, "文件中没有可导入的词条"), 0, 0, 0);
@@ -642,7 +791,11 @@ json::object SummarizeImport(int inserted, int skipped, int failed, const std::v
         if (!message.empty())
             message += "，";
         message += "失败 " + std::to_string(failed) + " 条";
-        if (!error_details.empty())
+        if (!batch_error.empty())
+        {
+            message += "。" + batch_error;
+        }
+        else if (!error_details.empty())
         {
             message += "。";
             for (size_t i = 0; i < error_details.size(); ++i)
@@ -655,9 +808,16 @@ json::object SummarizeImport(int inserted, int skipped, int failed, const std::v
                 message += "等";
         }
     }
+    return WithImportCounts(Result(inserted > 0 || (failed == 0 && skipped > 0), message), inserted, skipped, failed);
+}
+
+// ImportQuickPhrase 不走这里：它导入后不通知输入法清词库缓存。
+json::object SummarizeImport(int inserted, int skipped, int failed, const std::vector<std::string> &error_details,
+                             const std::string &batch_error = {})
+{
     if (inserted > 0)
         NotifyImeServerClearDictCache();
-    return WithImportCounts(Result(inserted > 0 || (failed == 0 && skipped > 0), message), inserted, skipped, failed);
+    return ImportResult(inserted, skipped, failed, error_details, batch_error);
 }
 
 // 一次性把 wubi86 的单字行读进内存。wubi86 只有 UNIQUE(key,value) 与
@@ -673,7 +833,7 @@ std::set<std::pair<std::string, std::string>> LoadUserInsertedWubiChars(const Wu
     std::set<std::pair<std::string, std::string>> entries;
     const std::string path = user_dictionary::default_user_db_path();
     std::error_code exists_error;
-    if (!std::filesystem::exists(path, exists_error))
+    if (!std::filesystem::exists(string_to_wstring(path), exists_error))
         return entries;
 
     std::string open_error;
@@ -1165,7 +1325,7 @@ json::object ImportChinese(const json::object &request)
     }
     AssignImportWeights(BoolValue(request, "keepWeights"), pinyin_lines, latin_lines);
 
-    sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+    JournaledTransaction transaction(db.get());
     for (const auto &entry : pinyin_lines)
     {
         quanpin::Segments segments;
@@ -1181,17 +1341,14 @@ json::object ImportChinese(const json::object &request)
             ++skipped;
             continue;
         }
-        if (!InsertChineseWord(db.get(), segments, key, entry.word, entry.weight, message))
-        {
-            append_error(entry.line_no, "写入失败：" + message);
-            continue;
-        }
-        ++inserted;
+        ImportEntry(
+            transaction, [&] { return InsertChineseWord(db.get(), segments, key, entry.word, entry.weight); },
+            entry.line_no, inserted, failed, append_error);
     }
-    sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr);
+    const std::string batch_error = CommitImport(transaction, inserted, failed);
     ImportLatinLines(latin_lines, inserted, skipped, append_error);
 
-    return SummarizeImport(inserted, skipped, failed, error_details);
+    return SummarizeImport(inserted, skipped, failed, error_details, batch_error);
 }
 
 json::object ImportHans(const json::object &request)
@@ -1227,7 +1384,7 @@ json::object ImportHans(const json::object &request)
             error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
-    sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+    JournaledTransaction transaction(db.get());
     std::istringstream stream(content);
     std::string line;
     int line_no = 0;
@@ -1262,16 +1419,13 @@ json::object ImportHans(const json::object &request)
             ++skipped;
             continue;
         }
-        if (!InsertChineseWord(db.get(), segments, key, word, kDefaultWeight, message))
-        {
-            append_error(line_no, "写入失败：" + message);
-            continue;
-        }
-        ++inserted;
+        ImportEntry(
+            transaction, [&] { return InsertChineseWord(db.get(), segments, key, word, kDefaultWeight); }, line_no,
+            inserted, failed, append_error);
     }
-    sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr);
+    const std::string batch_error = CommitImport(transaction, inserted, failed);
 
-    return SummarizeImport(inserted, skipped, failed, error_details);
+    return SummarizeImport(inserted, skipped, failed, error_details, batch_error);
 }
 
 // ---- 种子词库 ----
@@ -1763,11 +1917,7 @@ json::object ImportHansWubi(const json::object &request, const WubiTable &wubi)
         return Result(false, "五笔码表未就绪，请确认词库完整");
 
     const std::string table = std::string("\"") + wubi.table + "\"";
-    Stmt insert =
-        Prepare(db.get(),
-                "INSERT INTO " + table + "(key,value,weight) SELECT ?1,?2,?3 WHERE NOT EXISTS (SELECT 1 FROM " + table +
-                    " WHERE key=?1 AND value=?2)",
-                error);
+    Stmt insert = Prepare(db.get(), "INSERT INTO " + table + "(key,value,weight) VALUES(?1,?2,?3)", error);
     if (!insert)
         return Result(false, "准备导入失败：" + error);
 
@@ -1782,7 +1932,7 @@ json::object ImportHansWubi(const json::object &request, const WubiTable &wubi)
             error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
-    sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+    JournaledTransaction transaction(db.get());
     std::istringstream stream(content);
     std::string line;
     int line_no = 0;
@@ -1809,28 +1959,25 @@ json::object ImportHansWubi(const json::object &request, const WubiTable &wubi)
             continue;
         }
 
-        sqlite3_reset(insert.get());
-        sqlite3_clear_bindings(insert.get());
-        const bool ok = BindText(insert.get(), 1, code) && BindText(insert.get(), 2, word) &&
-                        sqlite3_bind_int(insert.get(), 3, kWeight) == SQLITE_OK &&
-                        sqlite3_step(insert.get()) == SQLITE_DONE;
-        if (!ok)
-        {
-            append_error(line_no, "写入失败：" + std::string(sqlite3_errmsg(db.get())));
-            continue;
-        }
-        if (sqlite3_changes(db.get()) == 0)
+        if (RowExists(db.get(), "FROM " + table + " WHERE key=?1 AND value=?2", code, word))
         {
             ++skipped;
             continue;
         }
-        (void)user_dictionary::record_user_insert(user_dictionary::default_user_db_path(), wubi.kind, code, word,
-                                                  kWeight);
-        ++inserted;
+        ImportEntry(
+            transaction,
+            [&] {
+                sqlite3_reset(insert.get());
+                return BindText(insert.get(), 1, code) && BindText(insert.get(), 2, word) &&
+                       sqlite3_bind_int(insert.get(), 3, kWeight) == SQLITE_OK &&
+                       sqlite3_step(insert.get()) == SQLITE_DONE &&
+                       user_dictionary::write_user_insert(db.get(), kEditJournal, wubi.kind, code, word, kWeight);
+            },
+            line_no, inserted, failed, append_error);
     }
-    sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr);
+    const std::string batch_error = CommitImport(transaction, inserted, failed);
 
-    return SummarizeImport(inserted, skipped, failed, error_details);
+    return SummarizeImport(inserted, skipped, failed, error_details, batch_error);
 }
 
 json::object MutateChinese(const json::object &request)
@@ -1839,7 +1986,7 @@ json::object MutateChinese(const json::object &request)
     const std::string action = StringValue(request, "action");
     const std::string code = StringValue(request, "code");
     const std::string word = StringValue(request, "word");
-    const int weight = (std::max)(0, IntValue(request, "weight", 10));
+    const int weight = (std::max)(1, IntValue(request, "weight", 10));
     // 在拼音页新增含英文字母的词，按字母词加（见 ImportChinese）。改、删仍走拼音表：以前这样硬塞进
     // 拼音表的旧词条还得能删掉。
     if (action == "create" && quanpin::contains_latin_letter(word))
@@ -1856,7 +2003,7 @@ json::object MutateChinese(const json::object &request)
     {
         if (ChineseExists(db.get(), segments, key, word))
             return Result(false, "词条已经存在");
-        if (!InsertChineseWord(db.get(), segments, key, word, weight, error))
+        if (!WriteEntry(db.get(), [&] { return InsertChineseWord(db.get(), segments, key, word, weight); }, error))
             return Result(false, "新增失败：" + error);
         NotifyImeServerClearDictCache();
         return Result(true, "词条新增成功");
@@ -1874,12 +2021,18 @@ json::object MutateChinese(const json::object &request)
 
     if (action == "delete")
     {
-        Stmt stmt = Prepare(db.get(), "DELETE FROM \"" + old_table + "\" WHERE key=?1 AND value=?2", error);
-        if (!stmt || !BindText(stmt.get(), 1, old_key) || !BindText(stmt.get(), 2, old_word) ||
-            sqlite3_step(stmt.get()) != SQLITE_DONE)
-            return Result(false, "删除失败：" + std::string(sqlite3_errmsg(db.get())));
-        (void)user_dictionary::record_delete(user_dictionary::default_user_db_path(),
-                                             user_dictionary::DictionaryKind::Pinyin, old_key, old_word);
+        const bool deleted = WriteEntry(
+            db.get(),
+            [&] {
+                Stmt stmt = Prepare(db.get(), "DELETE FROM \"" + old_table + "\" WHERE key=?1 AND value=?2", error);
+                return stmt && BindText(stmt.get(), 1, old_key) && BindText(stmt.get(), 2, old_word) &&
+                       StepDone(stmt) &&
+                       user_dictionary::write_delete(db.get(), kEditJournal, user_dictionary::DictionaryKind::Pinyin,
+                                                     old_key, old_word);
+            },
+            error);
+        if (!deleted)
+            return Result(false, "删除失败：" + error);
         NotifyImeServerClearDictCache();
         return Result(true, "词条删除成功");
     }
@@ -1889,31 +2042,25 @@ json::object MutateChinese(const json::object &request)
     if ((old_key != key || old_word != word) && ChineseExists(db.get(), segments, key, word))
         return Result(false, "修改后的词条已经存在");
     const std::string table = quanpin::build_table_name(segments);
-    sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
-    Stmt remove = Prepare(db.get(), "DELETE FROM \"" + old_table + "\" WHERE key=?1 AND value=?2", error);
-    Stmt insert = Prepare(db.get(), "INSERT INTO \"" + table + "\"(key,jp,value,weight) VALUES(?1,?2,?3,?4)", error);
-    const bool ok = remove && insert && BindText(remove.get(), 1, old_key) && BindText(remove.get(), 2, old_word) &&
-                    sqlite3_step(remove.get()) == SQLITE_DONE && BindText(insert.get(), 1, key) &&
-                    BindText(insert.get(), 2, quanpin::segments_to_jianpin(segments)) &&
-                    BindText(insert.get(), 3, word) && sqlite3_bind_int(insert.get(), 4, weight) == SQLITE_OK &&
-                    sqlite3_step(insert.get()) == SQLITE_DONE;
-    sqlite3_exec(db.get(), ok ? "COMMIT" : "ROLLBACK", nullptr, nullptr, nullptr);
-    if (ok)
-    {
-        const bool user_inserted = user_dictionary::is_user_inserted(
-            user_dictionary::default_user_db_path(), user_dictionary::DictionaryKind::Pinyin, old_key, old_word);
-        if (old_key != key || old_word != word)
-            (void)user_dictionary::record_delete(user_dictionary::default_user_db_path(),
-                                                 user_dictionary::DictionaryKind::Pinyin, old_key, old_word);
-        if (user_inserted)
-            (void)user_dictionary::record_user_insert(user_dictionary::default_user_db_path(),
-                                                      user_dictionary::DictionaryKind::Pinyin, key, word, weight);
-        else
-            (void)user_dictionary::record_weight_edit(user_dictionary::default_user_db_path(),
-                                                      user_dictionary::DictionaryKind::Pinyin, key, word, weight);
-        NotifyImeServerClearDictCache();
-    }
-    return Result(ok, ok ? "词条修改成功" : "修改失败：" + std::string(sqlite3_errmsg(db.get())));
+    const bool updated = WriteEntry(
+        db.get(),
+        [&] {
+            Stmt remove = Prepare(db.get(), "DELETE FROM \"" + old_table + "\" WHERE key=?1 AND value=?2", error);
+            Stmt insert =
+                Prepare(db.get(), "INSERT INTO \"" + table + "\"(key,jp,value,weight) VALUES(?1,?2,?3,?4)", error);
+            return remove && insert && BindText(remove.get(), 1, old_key) && BindText(remove.get(), 2, old_word) &&
+                   StepDone(remove) && BindText(insert.get(), 1, key) &&
+                   BindText(insert.get(), 2, quanpin::segments_to_jianpin(segments)) &&
+                   BindText(insert.get(), 3, word) && sqlite3_bind_int(insert.get(), 4, weight) == SQLITE_OK &&
+                   StepDone(insert) &&
+                   JournalEdit(db.get(), user_dictionary::DictionaryKind::Pinyin, false, old_key, old_word, key, word,
+                               weight);
+        },
+        error);
+    if (!updated)
+        return Result(false, "修改失败：" + error);
+    NotifyImeServerClearDictCache();
+    return Result(true, "词条修改成功");
 }
 
 // ---- 种子词条的修改与删除 ----
@@ -2156,7 +2303,7 @@ json::object ImportEnglish(const json::object &request)
     Db db = OpenDatabase("english.db", error);
     if (!db)
         return Result(false, "打开英文词库失败：" + error);
-    Stmt insert = Prepare(db.get(), "INSERT OR IGNORE INTO english_words(word,display,weight) VALUES(?1,?2,?3)", error);
+    Stmt insert = Prepare(db.get(), "INSERT INTO english_words(word,display,weight) VALUES(?1,?2,?3)", error);
     if (!insert)
         return Result(false, "准备导入失败：" + error);
 
@@ -2177,7 +2324,7 @@ json::object ImportEnglish(const json::object &request)
             error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
-    sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+    JournaledTransaction transaction(db.get());
     std::istringstream stream(content);
     std::string line;
     int line_no = 0;
@@ -2235,29 +2382,27 @@ json::object ImportEnglish(const json::object &request)
             }
         }
 
-        sqlite3_reset(insert.get());
-        sqlite3_clear_bindings(insert.get());
-        const bool ok = BindText(insert.get(), 1, word) && BindText(insert.get(), 2, display) &&
-                        sqlite3_bind_int(insert.get(), 3, weight) == SQLITE_OK &&
-                        sqlite3_step(insert.get()) == SQLITE_DONE;
-        if (!ok)
-        {
-            append_error(line_no, "写入失败：" + std::string(sqlite3_errmsg(db.get())));
-            continue;
-        }
-        if (sqlite3_changes(db.get()) == 0)
+        if (RowExists(db.get(), "FROM english_words WHERE word=?1 AND display=?2", word, display))
         {
             ++skipped;
             continue;
         }
-        (void)user_dictionary::record_user_insert(user_dictionary::default_user_db_path(),
-                                                  user_dictionary::DictionaryKind::English, word, display, weight,
-                                                  display);
-        ++inserted;
+        ImportEntry(
+            transaction,
+            [&] {
+                sqlite3_reset(insert.get());
+                return BindText(insert.get(), 1, word) && BindText(insert.get(), 2, display) &&
+                       sqlite3_bind_int(insert.get(), 3, weight) == SQLITE_OK &&
+                       sqlite3_step(insert.get()) == SQLITE_DONE &&
+                       user_dictionary::write_user_insert(db.get(), kEditJournal,
+                                                          user_dictionary::DictionaryKind::English, word, display,
+                                                          weight, display);
+            },
+            line_no, inserted, failed, append_error);
     }
-    sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr);
+    const std::string batch_error = CommitImport(transaction, inserted, failed);
 
-    return SummarizeImport(inserted, skipped, failed, error_details);
+    return SummarizeImport(inserted, skipped, failed, error_details, batch_error);
 }
 
 json::object HandleEnglish(const json::object &request)
@@ -2314,45 +2459,31 @@ json::object HandleEnglish(const json::object &request)
         sql = "DELETE FROM english_words WHERE word=?1 AND display=?2";
     else
         return Result(false, "未知操作");
-    Stmt stmt = Prepare(db.get(), sql, error);
-    bool ok = stmt != nullptr;
-    if (ok && action == "delete")
-        ok = BindText(stmt.get(), 1, old_word) && BindText(stmt.get(), 2, old_display);
-    else if (ok)
-    {
-        ok = BindText(stmt.get(), 1, word) && BindText(stmt.get(), 2, display) &&
-             sqlite3_bind_int(stmt.get(), 3, weight) == SQLITE_OK;
-        if (ok && action == "update")
-            ok = BindText(stmt.get(), 4, old_word) && BindText(stmt.get(), 5, old_display);
-    }
-    ok = ok && sqlite3_step(stmt.get()) == SQLITE_DONE && sqlite3_changes(db.get()) > 0;
-    if (ok)
-    {
-        const bool user_inserted =
-            action == "create" ||
-            user_dictionary::is_user_inserted(user_dictionary::default_user_db_path(),
-                                              user_dictionary::DictionaryKind::English, old_word, old_display);
-        if (action == "delete")
-            (void)user_dictionary::record_delete(user_dictionary::default_user_db_path(),
-                                                 user_dictionary::DictionaryKind::English, old_word, old_display);
-        else
-        {
-            if (action == "update" && (old_word != word || old_display != display))
-                (void)user_dictionary::record_delete(user_dictionary::default_user_db_path(),
-                                                     user_dictionary::DictionaryKind::English, old_word, old_display);
-            if (user_inserted)
-                (void)user_dictionary::record_user_insert(user_dictionary::default_user_db_path(),
-                                                          user_dictionary::DictionaryKind::English, word, display,
-                                                          weight, display);
-            else
-                (void)user_dictionary::record_weight_edit(user_dictionary::default_user_db_path(),
-                                                          user_dictionary::DictionaryKind::English, word, display,
-                                                          weight, display);
-        }
-    }
+    const bool ok = WriteEntry(
+        db.get(),
+        [&] {
+            Stmt stmt = Prepare(db.get(), sql, error);
+            bool bound = stmt != nullptr;
+            if (bound && action == "delete")
+                bound = BindText(stmt.get(), 1, old_word) && BindText(stmt.get(), 2, old_display);
+            else if (bound)
+            {
+                bound = BindText(stmt.get(), 1, word) && BindText(stmt.get(), 2, display) &&
+                        sqlite3_bind_int(stmt.get(), 3, weight) == SQLITE_OK;
+                if (bound && action == "update")
+                    bound = BindText(stmt.get(), 4, old_word) && BindText(stmt.get(), 5, old_display);
+            }
+            if (!bound || !StepDone(stmt) || sqlite3_changes(db.get()) == 0)
+                return false;
+            if (action == "delete")
+                return user_dictionary::write_delete(db.get(), kEditJournal, user_dictionary::DictionaryKind::English,
+                                                     old_word, old_display);
+            return JournalEdit(db.get(), user_dictionary::DictionaryKind::English, action == "create", old_word,
+                               old_display, word, display, weight, display);
+        },
+        error);
     const char *label = action == "create" ? "新增" : action == "update" ? "修改" : "删除";
-    return Result(ok, ok ? std::string("英文词条") + label + "成功"
-                         : std::string(label) + "失败：" + sqlite3_errmsg(db.get()));
+    return Result(ok, ok ? std::string("英文词条") + label + "成功" : std::string(label) + "失败：" + error);
 }
 
 json::object ImportWubi(const json::object &request, const WubiTable &wubi)
@@ -2371,11 +2502,7 @@ json::object ImportWubi(const json::object &request, const WubiTable &wubi)
     if (!WubiTableExists(db.get(), wubi))
         return Result(false, MissingWubiTableMessage(wubi));
     const std::string table = std::string("\"") + wubi.table + "\"";
-    Stmt insert =
-        Prepare(db.get(),
-                "INSERT INTO " + table + "(key,value,weight) SELECT ?1,?2,?3 WHERE NOT EXISTS (SELECT 1 FROM " + table +
-                    " WHERE key=?1 AND value=?2)",
-                error);
+    Stmt insert = Prepare(db.get(), "INSERT INTO " + table + "(key,value,weight) VALUES(?1,?2,?3)", error);
     if (!insert)
         return Result(false, "准备导入失败：" + error);
 
@@ -2393,7 +2520,7 @@ json::object ImportWubi(const json::object &request, const WubiTable &wubi)
             error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
-    sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+    JournaledTransaction transaction(db.get());
     std::istringstream stream(content);
     std::string line;
     int line_no = 0;
@@ -2423,28 +2550,25 @@ json::object ImportWubi(const json::object &request, const WubiTable &wubi)
             continue;
         }
 
-        sqlite3_reset(insert.get());
-        sqlite3_clear_bindings(insert.get());
-        const bool ok = BindText(insert.get(), 1, code) && BindText(insert.get(), 2, word) &&
-                        sqlite3_bind_int(insert.get(), 3, weight) == SQLITE_OK &&
-                        sqlite3_step(insert.get()) == SQLITE_DONE;
-        if (!ok)
-        {
-            append_error(line_no, "写入失败：" + std::string(sqlite3_errmsg(db.get())));
-            continue;
-        }
-        if (sqlite3_changes(db.get()) == 0)
+        if (RowExists(db.get(), "FROM " + table + " WHERE key=?1 AND value=?2", code, word))
         {
             ++skipped;
             continue;
         }
-        (void)user_dictionary::record_user_insert(user_dictionary::default_user_db_path(), wubi.kind, code, word,
-                                                  weight);
-        ++inserted;
+        ImportEntry(
+            transaction,
+            [&] {
+                sqlite3_reset(insert.get());
+                return BindText(insert.get(), 1, code) && BindText(insert.get(), 2, word) &&
+                       sqlite3_bind_int(insert.get(), 3, weight) == SQLITE_OK &&
+                       sqlite3_step(insert.get()) == SQLITE_DONE &&
+                       user_dictionary::write_user_insert(db.get(), kEditJournal, wubi.kind, code, word, weight);
+            },
+            line_no, inserted, failed, append_error);
     }
-    sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr);
+    const std::string batch_error = CommitImport(transaction, inserted, failed);
 
-    return SummarizeImport(inserted, skipped, failed, error_details);
+    return SummarizeImport(inserted, skipped, failed, error_details, batch_error);
 }
 
 json::object HandleWubi(const json::object &request, const WubiTable &wubi)
@@ -2495,38 +2619,29 @@ json::object HandleWubi(const json::object &request, const WubiTable &wubi)
         sql = "DELETE FROM " + table + " WHERE key=?1 AND value=?2";
     else
         return Result(false, "未知操作");
-    Stmt stmt = Prepare(db.get(), sql, error);
-    bool ok = stmt != nullptr;
-    if (ok && action == "delete")
-        ok = BindText(stmt.get(), 1, old_code) && BindText(stmt.get(), 2, old_word);
-    else if (ok)
-    {
-        ok = BindText(stmt.get(), 1, code) && BindText(stmt.get(), 2, word) &&
-             sqlite3_bind_int(stmt.get(), 3, weight) == SQLITE_OK;
-        if (ok && action == "update")
-            ok = BindText(stmt.get(), 4, old_code) && BindText(stmt.get(), 5, old_word);
-    }
-    ok = ok && sqlite3_step(stmt.get()) == SQLITE_DONE && sqlite3_changes(db.get()) > 0;
-    if (ok)
-    {
-        const auto journal = user_dictionary::default_user_db_path();
-        const bool user_inserted =
-            action == "create" || user_dictionary::is_user_inserted(journal, wubi.kind, old_code, old_word);
-        if (action == "delete")
-            (void)user_dictionary::record_delete(journal, wubi.kind, old_code, old_word);
-        else
-        {
-            if (action == "update" && (old_code != code || old_word != word))
-                (void)user_dictionary::record_delete(journal, wubi.kind, old_code, old_word);
-            if (user_inserted)
-                (void)user_dictionary::record_user_insert(journal, wubi.kind, code, word, weight);
-            else
-                (void)user_dictionary::record_weight_edit(journal, wubi.kind, code, word, weight);
-        }
-    }
+    const bool ok = WriteEntry(
+        db.get(),
+        [&] {
+            Stmt stmt = Prepare(db.get(), sql, error);
+            bool bound = stmt != nullptr;
+            if (bound && action == "delete")
+                bound = BindText(stmt.get(), 1, old_code) && BindText(stmt.get(), 2, old_word);
+            else if (bound)
+            {
+                bound = BindText(stmt.get(), 1, code) && BindText(stmt.get(), 2, word) &&
+                        sqlite3_bind_int(stmt.get(), 3, weight) == SQLITE_OK;
+                if (bound && action == "update")
+                    bound = BindText(stmt.get(), 4, old_code) && BindText(stmt.get(), 5, old_word);
+            }
+            if (!bound || !StepDone(stmt) || sqlite3_changes(db.get()) == 0)
+                return false;
+            if (action == "delete")
+                return user_dictionary::write_delete(db.get(), kEditJournal, wubi.kind, old_code, old_word);
+            return JournalEdit(db.get(), wubi.kind, action == "create", old_code, old_word, code, word, weight);
+        },
+        error);
     const char *label = action == "create" ? "新增" : action == "update" ? "修改" : "删除";
-    return Result(ok, ok ? std::string("五笔词条") + label + "成功"
-                         : std::string(label) + "失败：" + sqlite3_errmsg(db.get()));
+    return Result(ok, ok ? std::string("五笔词条") + label + "成功" : std::string(label) + "失败：" + error);
 }
 
 json::object ImportQuickPhrase(const json::object &request)
@@ -2542,7 +2657,7 @@ json::object ImportQuickPhrase(const json::object &request)
     Db db = OpenDatabase("msime.db", error);
     if (!db)
         return Result(false, "打开快捷短语表失败：" + error);
-    Stmt insert = Prepare(db.get(), "INSERT OR IGNORE INTO quick_parases(key,value,weight) VALUES(?1,?2,?3)", error);
+    Stmt insert = Prepare(db.get(), "INSERT INTO quick_parases(key,value,weight) VALUES(?1,?2,?3)", error);
     if (!insert)
         return Result(false, "准备导入失败：" + error);
 
@@ -2567,7 +2682,7 @@ json::object ImportQuickPhrase(const json::object &request)
             error_details.push_back("第 " + std::to_string(line_no) + " 行：" + detail);
     };
 
-    sqlite3_exec(db.get(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+    JournaledTransaction transaction(db.get());
     std::istringstream stream(content);
     std::string line;
     int line_no = 0;
@@ -2631,57 +2746,26 @@ json::object ImportQuickPhrase(const json::object &request)
             }
         }
 
-        sqlite3_reset(insert.get());
-        sqlite3_clear_bindings(insert.get());
-        const bool ok = BindText(insert.get(), 1, code) && BindText(insert.get(), 2, phrase) &&
-                        sqlite3_bind_int(insert.get(), 3, weight) == SQLITE_OK &&
-                        sqlite3_step(insert.get()) == SQLITE_DONE;
-        if (!ok)
-        {
-            append_error(line_no, "写入失败：" + std::string(sqlite3_errmsg(db.get())));
-            continue;
-        }
-        if (sqlite3_changes(db.get()) == 0)
+        if (RowExists(db.get(), "FROM quick_parases WHERE key=?1 AND value=?2", code, phrase))
         {
             ++skipped;
             continue;
         }
-        (void)user_dictionary::record_user_insert(user_dictionary::default_user_db_path(),
-                                                  user_dictionary::DictionaryKind::QuickPhrase, code, phrase, weight);
-        ++inserted;
+        ImportEntry(
+            transaction,
+            [&] {
+                sqlite3_reset(insert.get());
+                return BindText(insert.get(), 1, code) && BindText(insert.get(), 2, phrase) &&
+                       sqlite3_bind_int(insert.get(), 3, weight) == SQLITE_OK &&
+                       sqlite3_step(insert.get()) == SQLITE_DONE &&
+                       user_dictionary::write_user_insert(
+                           db.get(), kEditJournal, user_dictionary::DictionaryKind::QuickPhrase, code, phrase, weight);
+            },
+            line_no, inserted, failed, append_error);
     }
-    sqlite3_exec(db.get(), "COMMIT", nullptr, nullptr, nullptr);
+    const std::string batch_error = CommitImport(transaction, inserted, failed);
 
-    if (inserted == 0 && skipped == 0 && failed == 0)
-        return WithImportCounts(Result(false, "文件中没有可导入的词条"), 0, 0, 0);
-    std::string message;
-    if (inserted > 0)
-        message += "成功导入 " + std::to_string(inserted) + " 条";
-    if (skipped > 0)
-    {
-        if (!message.empty())
-            message += "，";
-        message += "跳过 " + std::to_string(skipped) + " 条（已存在）";
-    }
-    if (failed > 0)
-    {
-        if (!message.empty())
-            message += "，";
-        message += "失败 " + std::to_string(failed) + " 条";
-        if (!error_details.empty())
-        {
-            message += "。";
-            for (size_t i = 0; i < error_details.size(); ++i)
-            {
-                if (i)
-                    message += "；";
-                message += error_details[i];
-            }
-            if (static_cast<int>(error_details.size()) < failed)
-                message += "等";
-        }
-    }
-    return WithImportCounts(Result(inserted > 0 || (failed == 0 && skipped > 0), message), inserted, skipped, failed);
+    return ImportResult(inserted, skipped, failed, error_details, batch_error);
 }
 
 json::object HandleQuickPhrase(const json::object &request)
@@ -2741,48 +2825,35 @@ json::object HandleQuickPhrase(const json::object &request)
     else
         return Result(false, "未知操作");
 
-    Stmt stmt = Prepare(db.get(), sql, error);
-    bool ok = stmt != nullptr;
-    if (ok && action == "delete")
-        ok = BindText(stmt.get(), 1, old_code) && BindText(stmt.get(), 2, old_phrase);
-    else if (ok)
-    {
-        ok = BindText(stmt.get(), 1, code) && BindText(stmt.get(), 2, phrase) &&
-             sqlite3_bind_int(stmt.get(), 3, weight) == SQLITE_OK;
-        if (ok && action == "update")
-            ok = BindText(stmt.get(), 4, old_code) && BindText(stmt.get(), 5, old_phrase);
-    }
-    ok = ok && sqlite3_step(stmt.get()) == SQLITE_DONE && sqlite3_changes(db.get()) > 0;
-    if (!ok && sqlite3_extended_errcode(db.get()) == SQLITE_CONSTRAINT_UNIQUE)
-        return Result(false, "相同编码和内容的快捷短语已存在");
-    if (ok)
-    {
-        const bool user_inserted =
-            action == "create" ||
-            user_dictionary::is_user_inserted(user_dictionary::default_user_db_path(),
-                                              user_dictionary::DictionaryKind::QuickPhrase, old_code, old_phrase);
-        if (action == "delete")
-            (void)user_dictionary::record_delete(user_dictionary::default_user_db_path(),
-                                                 user_dictionary::DictionaryKind::QuickPhrase, old_code, old_phrase);
-        else
-        {
-            if (action == "update" && (old_code != code || old_phrase != phrase))
-                (void)user_dictionary::record_delete(user_dictionary::default_user_db_path(),
-                                                     user_dictionary::DictionaryKind::QuickPhrase, old_code,
-                                                     old_phrase);
-            if (user_inserted)
-                (void)user_dictionary::record_user_insert(user_dictionary::default_user_db_path(),
-                                                          user_dictionary::DictionaryKind::QuickPhrase, code, phrase,
-                                                          weight);
-            else
-                (void)user_dictionary::record_weight_edit(user_dictionary::default_user_db_path(),
-                                                          user_dictionary::DictionaryKind::QuickPhrase, code, phrase,
-                                                          weight);
-        }
-    }
+    const std::string duplicate = "相同编码和内容的快捷短语已存在";
+    if ((action == "create" || (action == "update" && (old_code != code || old_phrase != phrase))) &&
+        RowExists(db.get(), "FROM quick_parases WHERE key=?1 AND value=?2", code, phrase))
+        return Result(false, duplicate);
+    const bool ok = WriteEntry(
+        db.get(),
+        [&] {
+            Stmt stmt = Prepare(db.get(), sql, error);
+            bool bound = stmt != nullptr;
+            if (bound && action == "delete")
+                bound = BindText(stmt.get(), 1, old_code) && BindText(stmt.get(), 2, old_phrase);
+            else if (bound)
+            {
+                bound = BindText(stmt.get(), 1, code) && BindText(stmt.get(), 2, phrase) &&
+                        sqlite3_bind_int(stmt.get(), 3, weight) == SQLITE_OK;
+                if (bound && action == "update")
+                    bound = BindText(stmt.get(), 4, old_code) && BindText(stmt.get(), 5, old_phrase);
+            }
+            if (!bound || !StepDone(stmt) || sqlite3_changes(db.get()) == 0)
+                return false;
+            if (action == "delete")
+                return user_dictionary::write_delete(
+                    db.get(), kEditJournal, user_dictionary::DictionaryKind::QuickPhrase, old_code, old_phrase);
+            return JournalEdit(db.get(), user_dictionary::DictionaryKind::QuickPhrase, action == "create", old_code,
+                               old_phrase, code, phrase, weight);
+        },
+        error);
     const char *label = action == "create" ? "新增" : action == "update" ? "修改" : "删除";
-    return Result(ok, ok ? std::string("快捷短语") + label + "成功"
-                         : std::string(label) + "失败：" + sqlite3_errmsg(db.get()));
+    return Result(ok, ok ? std::string("快捷短语") + label + "成功" : std::string(label) + "失败：" + error);
 }
 } // namespace
 
@@ -2947,6 +3018,7 @@ json::object DeleteMany(const json::object &request)
                 single["oldDisplay"] = display;
             }
             // 单条抛异常不能把整批拖下水：已经删掉的要算数，这条记进 failed 和首个原因里。
+            g_writeBlocked = false;
             try
             {
                 const json::object response = HandleRequest(single);
@@ -2964,6 +3036,11 @@ json::object DeleteMany(const json::object &request)
                     first_error = std::string("删除失败：") + error.what();
             }
             ++failed;
+            if (g_writeBlocked)
+            {
+                failed = entries->as_array().size() - deleted;
+                break;
+            }
         }
     }
 
