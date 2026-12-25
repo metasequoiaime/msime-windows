@@ -1,6 +1,7 @@
 // octagram 模型目录（catalog）与激活链路的测试：快照集合形状、modelId 下载/删除守卫、
 // 激活写入与「空激活 = 未选择任何模型」的解析语义。消息 schema 的形状（collocationModel
 // Download/Delete 带 modelId）由 webview_contract 的 fixtures 覆盖，这里钉 Server 侧行为。
+#include "config/bool_config_items.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 #include "engine/ngram/octagram/octagram_gram.h"
@@ -1033,7 +1034,7 @@ TEST_CASE(input_session_lets_go_of_the_replaced_model_on_its_next_configuration_
     std::filesystem::create_directories(directory);
     WriteMinimalGramFile(target);
     REQUIRE(SetConfiguredAssocSentenceCollocationModel(collocation::kRecommendedModelId));
-    REQUIRE(SetConfiguredAssocSentenceCollocationEnabled(true));
+    REQUIRE(SetConfiguredBool(BoolConfig::SentenceCollocationEnabled, true));
 
     for (const SchemeType scheme : {SchemeType::Quanpin, SchemeType::Shuangpin})
     {

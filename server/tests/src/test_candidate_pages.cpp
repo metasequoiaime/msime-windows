@@ -1,6 +1,7 @@
 #include "ipc/candidate_pages.h"
 #include "tests/includes/test_framework.h"
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -11,7 +12,11 @@ namespace
 {
 using FanyImeIpc::CandidatePage;
 using FanyImeIpc::CandidatePages;
+using FanyImeIpc::WindowPhase;
 using milliseconds = std::chrono::milliseconds;
+
+constexpr milliseconds kHangGuard{30000};
+constexpr milliseconds kWoken = kHangGuard / 2;
 
 std::wstring Wide(const std::string &text)
 {
@@ -57,18 +62,16 @@ class FakeSurface : public CandidatePages::SurfacePort
     void request_show() override
     {
         ++show_count;
-        is_visible = true;
     }
 
     void hide() override
     {
         ++hide_count;
-        is_visible = false;
     }
 
-    bool visible() const override
+    void dismiss_window(bool late) override
     {
-        return is_visible;
+        dismissals.push_back(late);
     }
 
     bool uiless() const override
@@ -77,16 +80,29 @@ class FakeSurface : public CandidatePages::SurfacePort
     }
 
     int publish_count = 0;
-    int show_count = 0;
+    std::atomic<int> show_count{0};
     int hide_count = 0;
+    std::vector<bool> dismissals;
     CandidatePage last;
-    bool is_visible = true;
     bool is_uiless = false;
 };
 
 std::unique_ptr<CandidatePages> MakePages(FakeSurface &surface, milliseconds wait = milliseconds{80})
 {
-    return std::make_unique<CandidatePages>(surface, wait);
+    auto pages = std::make_unique<CandidatePages>(surface, wait);
+    pages->SetPhase(WindowPhase::Shown);
+    return pages;
+}
+
+template <typename Action> std::thread OnceAskedToPaint(const FakeSurface &surface, Action action)
+{
+    const int asked = surface.show_count;
+    return std::thread([&surface, asked, action] {
+        const auto deadline = std::chrono::steady_clock::now() + kHangGuard;
+        while (surface.show_count == asked && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(milliseconds{1});
+        action();
+    });
 }
 } // namespace
 
@@ -144,24 +160,6 @@ TEST_CASE(candidate_pages_rejects_async_update_for_another_input)
     REQUIRE(surface.publish_count == 1);
 }
 
-TEST_CASE(candidate_pages_block_holds_until_allowed_or_new_input)
-{
-    FakeSurface surface;
-    auto pages = MakePages(surface);
-
-    pages->Show(MakePage("photon", {"跑通"}));
-    pages->BlockAsyncUpdates();
-    REQUIRE(!pages->Update(MakePage("photon", {"炮同"})));
-    REQUIRE(!pages->UpdateCurrent());
-    REQUIRE(surface.show_count == 1);
-
-    pages->AllowAsyncUpdates();
-    REQUIRE(pages->Update(MakePage("photon", {"炮同"})));
-
-    pages->BlockAsyncUpdates();
-    pages->Show(MakePage("photonx", {"跑通x"}));
-    REQUIRE(pages->Update(MakePage("photonx", {"炮同x"})));
-}
 TEST_CASE(candidate_pages_publish_defers_show_until_requested)
 {
     FakeSurface surface;
@@ -180,14 +178,11 @@ TEST_CASE(candidate_pages_publish_defers_show_until_requested)
 TEST_CASE(candidate_pages_keyboard_commit_waits_for_the_first_paint)
 {
     FakeSurface surface;
-    auto pages = MakePages(surface, milliseconds{500});
+    auto pages = MakePages(surface, kHangGuard);
 
     pages->Show(MakePage("photon", {"跑通"}));
 
-    std::thread painter([&pages] {
-        std::this_thread::sleep_for(milliseconds{10});
-        pages->Painted(1, true);
-    });
+    std::thread painter = OnceAskedToPaint(surface, [&pages] { pages->Painted(1); });
     const auto choice = pages->CommitSlot(0);
     painter.join();
 
@@ -233,10 +228,10 @@ TEST_CASE(candidate_pages_ignores_an_echo_older_than_the_rendered_page)
     auto pages = MakePages(surface, milliseconds{0});
 
     pages->Show(MakePage("photon", {"旧页"}));
-    REQUIRE(pages->Painted(1, true));
+    REQUIRE(pages->Painted(1));
     pages->Show(MakePage("photon", {"新页"}));
-    REQUIRE(pages->Painted(2, true));
-    REQUIRE(!pages->Painted(1, true));
+    REQUIRE(pages->Painted(2));
+    REQUIRE(!pages->Painted(1));
 
     const auto choice = pages->CommitSlot(0);
     REQUIRE(choice);
@@ -263,7 +258,7 @@ TEST_CASE(candidate_pages_does_not_commit_a_page_from_a_previous_input)
     auto pages = MakePages(surface, milliseconds{0});
 
     pages->Show(MakePage("old", {"旧页"}));
-    REQUIRE(pages->Painted(1, true));
+    REQUIRE(pages->Painted(1));
     pages->Show(MakePage("new", {"新页"}));
 
     const auto choice = pages->CommitSlot(0);
@@ -278,12 +273,12 @@ TEST_CASE(candidate_pages_refuses_slots_the_presenter_did_not_draw)
     auto pages = MakePages(surface, milliseconds{0});
 
     pages->Show(MakePage("shi", {"是", "事", "时"}));
-    REQUIRE(pages->Painted(1, true, 2));
+    REQUIRE(pages->Painted(1, 2));
     REQUIRE(pages->CommitSlot(1));
     REQUIRE(!pages->CommitSlot(2));
 
     // 重画时整页都放下了，回显不带个数，限制随之解除。
-    REQUIRE(pages->Painted(1, true));
+    REQUIRE(pages->Painted(1));
     const auto choice = pages->CommitSlot(2);
     REQUIRE(choice);
     REQUIRE(choice->item.word == "时");
@@ -301,7 +296,7 @@ TEST_CASE(candidate_pages_commit_starts_at_the_snapshot_page_start)
     snapshot->page_words = {L"时", L"市"};
     page.snapshot = snapshot;
     pages->Show(page);
-    REQUIRE(pages->Painted(1, true));
+    REQUIRE(pages->Painted(1));
     const auto choice = pages->CommitSlot(1);
     REQUIRE(choice);
     REQUIRE(choice->item.word == "市");
@@ -314,7 +309,7 @@ TEST_CASE(candidate_pages_commit_uses_the_rendered_page)
     auto pages = MakePages(surface, milliseconds{0});
 
     pages->Show(MakePage("photon", {"跑通"}));
-    pages->Painted(1, true);
+    pages->Painted(1);
     pages->Update(MakePage("photon", {"坏页"}));
     REQUIRE(surface.last.generation == 2);
 
@@ -322,7 +317,7 @@ TEST_CASE(candidate_pages_commit_uses_the_rendered_page)
     REQUIRE(unseen);
     REQUIRE(unseen->item.word == "跑通");
 
-    pages->Painted(2, true);
+    pages->Painted(2);
     const auto seen = pages->CommitSlot(0);
     REQUIRE(seen);
     REQUIRE(seen->item.word == "坏页");
@@ -336,7 +331,7 @@ TEST_CASE(candidate_pages_gesture_freezes_the_rendered_page)
     auto pages = MakePages(surface);
 
     pages->Show(MakePage("photon", {"跑通"}));
-    pages->Painted(1, true);
+    pages->Painted(1);
     pages->Gesture(1);
     REQUIRE(!pages->Update(MakePage("photon", {"新页"})));
     REQUIRE(surface.publish_count == 1);
@@ -352,7 +347,7 @@ TEST_CASE(candidate_pages_hide_drops_late_results)
     auto pages = MakePages(surface);
 
     pages->Show(MakePage("photon", {"跑通"}));
-    pages->Painted(1, true);
+    pages->Painted(1);
     pages->Hide();
     REQUIRE(!pages->Update(MakePage("photon", {"迟到"})));
 
@@ -363,19 +358,19 @@ TEST_CASE(candidate_pages_hide_drops_late_results)
 TEST_CASE(candidate_pages_keyboard_commit_waits_for_the_pending_paint)
 {
     FakeSurface surface;
-    auto pages = MakePages(surface, milliseconds{500});
+    auto pages = MakePages(surface, kHangGuard);
 
     pages->Show(MakePage("photon", {"跑通"}));
-    pages->Painted(1, true);
+    pages->Painted(1);
     pages->Update(MakePage("photon", {"炮同"}));
     REQUIRE(surface.last.generation == 2);
 
-    std::thread painter([&pages] {
-        std::this_thread::sleep_for(milliseconds{10});
-        pages->Painted(2, true);
-    });
+    std::thread painter = OnceAskedToPaint(surface, [&pages] { pages->Painted(2); });
+    const auto started = std::chrono::steady_clock::now();
     const auto choice = pages->CommitSlot(0);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
     painter.join();
+    REQUIRE(elapsed < kWoken);
 
     REQUIRE(choice);
     REQUIRE(choice->item.word == "炮同");
@@ -390,7 +385,7 @@ TEST_CASE(candidate_pages_keyboard_commit_times_out_on_the_rendered_page)
     auto pages = MakePages(surface, milliseconds{5});
 
     pages->Show(MakePage("photon", {"跑通"}));
-    pages->Painted(1, true);
+    pages->Painted(1);
     pages->Update(MakePage("photon", {"炮同"}));
 
     const auto choice = pages->CommitSlot(0);
@@ -406,11 +401,148 @@ TEST_CASE(candidate_pages_pointer_commit_never_waits)
     auto pages = MakePages(surface);
 
     pages->Show(MakePage("photon", {"跑通"}));
-    pages->Painted(1, true);
+    pages->Painted(1);
     pages->Update(MakePage("photon", {"炮同"}));
 
     const auto choice = pages->CommitAt(0);
     REQUIRE(choice);
     REQUIRE(choice->item.word == "跑通");
     REQUIRE(!choice->waited);
+}
+
+TEST_CASE(candidate_pages_leaving_the_screen_forgets_the_painted_page)
+{
+    for (const WindowPhase off : {WindowPhase::Hidden, WindowPhase::PaintFailed})
+    {
+        FakeSurface surface;
+        auto pages = MakePages(surface, milliseconds{0});
+        pages->Show(MakePage("photon", {"跑通"}));
+        pages->Painted(1);
+        pages->SetPhase(WindowPhase::AwaitingAnchor);
+        REQUIRE(pages->Seen());
+        pages->SetPhase(off);
+        REQUIRE(!pages->Seen());
+        pages->SetPhase(WindowPhase::Shown);
+        REQUIRE(!pages->Seen());
+    }
+}
+
+TEST_CASE(candidate_pages_commit_waits_only_while_on_screen)
+{
+    for (const WindowPhase phase :
+         {WindowPhase::Hidden, WindowPhase::PaintFailed, WindowPhase::AwaitingAnchor, WindowPhase::Shown})
+    {
+        FakeSurface surface;
+        auto pages = MakePages(surface, milliseconds{5});
+        pages->Show(MakePage("photon", {"跑通"}));
+        pages->SetPhase(phase);
+        const auto choice = pages->CommitSlot(0);
+        REQUIRE(choice);
+        REQUIRE(choice->waited == FanyImeIpc::IsOnScreen(phase));
+    }
+}
+
+TEST_CASE(candidate_pages_ignores_a_gesture_on_a_window_that_left_the_screen)
+{
+    FakeSurface surface;
+    auto pages = MakePages(surface);
+
+    pages->Show(MakePage("photon", {"跑通"}));
+    pages->Painted(1);
+    pages->Withdraw();
+    pages->Gesture(1);
+    REQUIRE(pages->Update(MakePage("photon", {"新页"})));
+}
+
+TEST_CASE(candidate_pages_published_wait_is_skipped_without_a_lagging_painted_page)
+{
+    FakeSurface surface;
+    auto pages = MakePages(surface, milliseconds{5});
+
+    REQUIRE(!pages->WaitForPublishedPaint().needed);
+    pages->Publish(MakePage("photon", {"跑通"}));
+    REQUIRE(!pages->WaitForPublishedPaint().needed);
+    pages->Painted(1);
+    REQUIRE(!pages->WaitForPublishedPaint().needed);
+    pages->Publish(MakePage("photon", {"炮同"}));
+    surface.is_uiless = true;
+    REQUIRE(!pages->WaitForPublishedPaint().needed);
+    surface.is_uiless = false;
+    pages->SetPhase(WindowPhase::Hidden);
+    REQUIRE(!pages->WaitForPublishedPaint().needed);
+    REQUIRE(surface.show_count == 0);
+}
+
+TEST_CASE(candidate_pages_published_wait_requests_a_frame_and_ends_with_the_echo)
+{
+    FakeSurface surface;
+    auto pages = MakePages(surface, kHangGuard);
+
+    pages->Publish(MakePage("photon", {"跑通"}));
+    pages->Painted(1);
+    pages->Publish(MakePage("photon", {"炮同"}));
+    std::thread painter = OnceAskedToPaint(surface, [&pages] { pages->Painted(2); });
+    const auto wait = pages->WaitForPublishedPaint();
+    painter.join();
+
+    REQUIRE(wait.needed);
+    REQUIRE(wait.synced);
+    REQUIRE(wait.waited_ms < kWoken.count());
+    REQUIRE(surface.show_count == 1);
+}
+
+TEST_CASE(candidate_pages_published_wait_ends_when_the_window_leaves_the_screen)
+{
+    for (const WindowPhase off : {WindowPhase::Hidden, WindowPhase::PaintFailed})
+    {
+        FakeSurface surface;
+        auto pages = MakePages(surface, kHangGuard);
+        pages->Publish(MakePage("photon", {"跑通"}));
+        pages->Painted(1);
+        pages->Publish(MakePage("photon", {"炮同"}));
+        std::thread ui = OnceAskedToPaint(surface, [&pages, off] { pages->SetPhase(off); });
+        const auto wait = pages->WaitForPublishedPaint();
+        ui.join();
+        REQUIRE(wait.needed);
+        REQUIRE(wait.synced);
+        REQUIRE(wait.waited_ms < kWoken.count());
+    }
+}
+
+TEST_CASE(candidate_pages_published_wait_is_bounded_and_outlives_a_dropped_page)
+{
+    FakeSurface surface;
+    auto pages = MakePages(surface, milliseconds{5});
+
+    pages->Show(MakePage("photon", {"跑通"}));
+    pages->Painted(1);
+    pages->Hide();
+    REQUIRE(pages->LastPublishedGeneration() == 1);
+    REQUIRE(pages->LastPaintedGeneration() == 1);
+    REQUIRE(pages->PublishedGeneration() == 0);
+
+    pages->Publish(MakePage("photon", {"炮同"}));
+    pages->SetPhase(WindowPhase::AwaitingAnchor);
+    const auto wait = pages->WaitForPublishedPaint();
+    REQUIRE(wait.needed);
+    REQUIRE(!wait.synced);
+}
+
+TEST_CASE(candidate_pages_takes_an_interaction_once_and_only_against_the_painted_page)
+{
+    FakeSurface surface;
+    auto pages = MakePages(surface);
+
+    pages->Show(MakePage("photon", {"跑通"}));
+    pages->NoteInteraction(1);
+    REQUIRE(!pages->TakeInteraction());
+    pages->Painted(1);
+    pages->Show(MakePage("photon", {"跑同"}));
+    pages->NoteInteraction(2);
+    REQUIRE(!pages->TakeInteraction());
+    pages->NoteInteraction(1);
+    pages->NoteInteraction(0);
+    REQUIRE(pages->TakeInteraction());
+    REQUIRE(!pages->TakeInteraction());
+    REQUIRE(!pages->Update(MakePage("photon", {"新页"})));
 }

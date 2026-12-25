@@ -165,19 +165,14 @@ void Stop()
     g_apply_callback = {};
 }
 
-void OnInputChanged(Request request)
+void OnInputChanged(Request request, std::uint64_t generation)
 {
     {
         std::lock_guard lock(g_mutex);
         g_latest_request = std::move(request);
-        g_generation.fetch_add(1);
+        g_generation.store(generation);
     }
     g_cv.notify_one();
-}
-
-void Clear()
-{
-    OnInputChanged({});
 }
 
 bool IsCurrent(const std::string &input, uint64_t generation)

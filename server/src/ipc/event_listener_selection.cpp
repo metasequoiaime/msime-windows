@@ -17,6 +17,7 @@
 #include "global/globals.h"
 #include "config/ime_config.h"
 #include "english/english_candidate_text_policy.h"
+#include "engine/core/candidate_traits.h"
 #include "engine/local_modes/date_time_query.h"
 #include "engine/local_modes/quick_phrase_query.h"
 #include "log/candidate_diag_log.h"
@@ -35,13 +36,14 @@ std::wstring BuildCreateWordPipePayloadWithCaret(bool client_supports_restore,
                                                  const std::string &remaining_raw_input_with_cases,
                                                  const std::string &current_output_text)
 {
-    std::wstring payload = BuildCreateWordPipePayload(remaining_raw_input_with_cases, current_output_text);
-    if (FanyImeIpc::ShouldCreateWordFrameCarryCaret(client_supports_restore, GlobalIme::composition.caret_position,
+    std::optional<std::size_t> caret;
+    if (FanyImeIpc::ShouldCreateWordFrameCarryCaret(client_supports_restore,
+                                                    typing::Session().composition().caret_position,
                                                     remaining_raw_input_with_cases.size()))
     {
-        payload += L'\t' + std::to_wstring(GlobalIme::composition.caret_position);
+        caret = typing::Session().composition().caret_position;
     }
-    return payload;
+    return BuildCreateWordPipePayload(remaining_raw_input_with_cases, current_output_text, caret);
 }
 
 // 快捷短语组的调频：选中组里的一条让组前移，越过整组选了排在后面的普通候选让组后退。
@@ -60,13 +62,13 @@ void LearnQuickPhraseOrder(const WordItem &selected, size_t absolute_index, cons
     const size_t group_index = static_cast<size_t>(group - items.begin());
     // 混排只在纯小写输入下出现（PlaceQuickPhrases 同一条规则），编码带大写时列表里没有快捷短语组，
     // 这里再按同一条规则拦一次，防止学到的槽位对不上摆放时的坐标。
-    const std::string code = g_inputSession->get_pinyin_sequence_with_cases();
+    const std::string code = typing::Session().Engine()->get_pinyin_sequence_with_cases();
     if (code.empty() || !std::all_of(code.begin(), code.end(), [](unsigned char ch) { return ch >= 'a' && ch <= 'z'; }))
         return;
     if (selected.source == CandidateSource::QuickPhrase)
     {
-        FanyNamedPipe::EnqueueLearnQuickPhraseOrderTask(code, selected.word, absolute_index == group_index, 0,
-                                                        client_id, activation_epoch);
+        SessionOutlets().learning.EnqueueLearnQuickPhraseOrderTask(code, selected.word, absolute_index == group_index,
+                                                                   0, client_id, activation_epoch);
         return;
     }
     const auto ordinary_rank =
@@ -75,8 +77,8 @@ void LearnQuickPhraseOrder(const WordItem &selected, size_t absolute_index, cons
         });
     if (!ordinary_rank)
         return;
-    FanyNamedPipe::EnqueueLearnQuickPhraseOrderTask(code, "", false, static_cast<int>(*ordinary_rank), client_id,
-                                                    activation_epoch);
+    SessionOutlets().learning.EnqueueLearnQuickPhraseOrderTask(code, "", false, static_cast<int>(*ordinary_rank),
+                                                               client_id, activation_epoch);
 }
 
 // 混输英文槽位的调频，和快捷短语组同一套：选中占槽位的英文让它前移，越过它选了后面的候选让它后退。
@@ -87,9 +89,11 @@ void LearnQuickPhraseOrder(const WordItem &selected, size_t absolute_index, cons
 void LearnEnglishSlot(const WordItem &selected, size_t absolute_index, const std::vector<WordItem> &items,
                       uint64_t client_id, uint64_t activation_epoch)
 {
-    if (!g_inputSession || g_english_input_mode || IsYModeInput(g_inputSession->get_pinyin_sequence_with_cases()) ||
-        (g_inputSession->current_scheme_type() != SchemeType::Quanpin &&
-         g_inputSession->current_scheme_type() != SchemeType::Shuangpin))
+    if (!typing::Session().Engine() || typing::Session().english_input_mode() ||
+        typing::Session().composition().EnglishModeHasInput(
+            typing::Session().Engine()->get_pinyin_sequence_with_cases()) ||
+        (typing::Session().Engine()->current_scheme_type() != SchemeType::Quanpin &&
+         typing::Session().Engine()->current_scheme_type() != SchemeType::Shuangpin))
         return;
     const auto learning = FanyImeIpc::EnglishSlotLearningFor(selected, absolute_index, items,
                                                              static_cast<size_t>(FanyNamedPipe::EnglishSlotMaximum()));
@@ -100,12 +104,12 @@ void LearnEnglishSlot(const WordItem &selected, size_t absolute_index, const std
     const int max_slot = static_cast<int>(learning->max_slot);
     if (learning->selected_index)
     {
-        FanyNamedPipe::EnqueueLearnEnglishSlotTask(code, english_index, static_cast<int>(*learning->selected_index),
-                                                   max_slot, client_id, activation_epoch);
+        SessionOutlets().learning.EnqueueLearnEnglishSlotTask(
+            code, english_index, static_cast<int>(*learning->selected_index), max_slot, client_id, activation_epoch);
         return;
     }
-    FanyNamedPipe::EnqueueLearnEnglishSlotTask(code, english_index, std::nullopt, max_slot, client_id,
-                                               activation_epoch);
+    SessionOutlets().learning.EnqueueLearnEnglishSlotTask(code, english_index, std::nullopt, max_slot, client_id,
+                                                          activation_epoch);
 }
 } // namespace
 
@@ -113,12 +117,12 @@ namespace FanyNamedPipe
 {
 bool ResolveCandidateItem(int one_based_index, WordItem &item)
 {
-    if (!g_inputSession || one_based_index <= 0)
+    if (!typing::Session().Engine() || one_based_index <= 0)
     {
         return false;
     }
 
-    const auto &ui = Global::candidate_ui;
+    const auto &ui = typing::Session().candidate_list().ui;
     const size_t indexInPage = static_cast<size_t>(one_based_index - 1);
     if (indexInPage >= ui.page_words.size() || ui.page_index < 0 || ui.page_size <= 0)
     {
@@ -138,58 +142,34 @@ bool ResolveCandidateItem(int one_based_index, WordItem &item)
 // A digit/space selection settles against the live page_words, while the user is looking at the
 // asynchronously painted snapshot. Pin-frequency reorders the page after every commit, so a
 // keystroke that lands between publish and paint would commit a candidate the user never saw.
-// Block until the UI echoes back the generation it painted (Global::PublishRenderedCandidatePageGeneration
-// wakes us immediately), with a hard bound so a wedged UI thread cannot hang input: on timeout the
-// selection continues with the current page and the miss is recorded in the diagnostic log. Runs on
-// the IPC worker thread only.
+// Block until the UI echoes back the generation it painted (CandidatePages::WaitForPublishedPaint, woken by the echo),
+// with a hard bound so a wedged UI thread cannot hang input: on timeout the selection continues with the current page
+// and the miss is recorded in the diagnostic log. Runs on the IPC worker thread only.
 void WaitForCandidateRenderSync(UINT keycode)
 {
-    const bool uiless = IsUiLessMode();
-    const auto renderLagsPublished = [uiless]() {
-        return FanyImeIpc::ShouldWaitForCandidateRender(
-            Global::rendered_candidate_page_generation.load(std::memory_order_acquire),
-            Global::candidate_page_generation.load(std::memory_order_acquire), uiless,
-            Global::candidate_window_rendered_visible.load(std::memory_order_acquire));
-    };
-    if (!renderLagsPublished())
+    const FanyImeIpc::PublishedPaintWait wait = WaitForPublishedCandidatePaint();
+    if (!wait.needed)
     {
         return;
     }
-
-    // 静默发布（或异步刷新刚发布、界面还没画）的快照可能已经比屏幕新。必须先保证有一帧正在
-    // 路上，否则下面的等待只能超时，然后对用户没看到的页选词。
-    RequestShowCandidateWindow();
-
-    const auto started = std::chrono::steady_clock::now();
-    bool synced = false;
-    {
-        std::unique_lock lock(Global::candidate_render_mutex);
-        synced = Global::candidate_render_cv.wait_for(
-            lock, std::chrono::milliseconds(FanyImeIpc::kCandidateSelectionRenderWaitMaxMs),
-            [&renderLagsPublished]() { return !renderLagsPublished(); });
-    }
-    const auto waitedMs =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
-    if (!synced)
+    if (!wait.synced)
     {
         CAND_DIAG_LOGF(L"candidate-select-render-timeout keycode={} waited_ms={} current={} rendered={}", keycode,
-                       waitedMs, Global::candidate_page_generation.load(std::memory_order_acquire),
-                       Global::rendered_candidate_page_generation.load(std::memory_order_acquire));
+                       wait.waited_ms, wait.published, wait.painted);
         return;
     }
-    CAND_DIAG_LOGF(L"candidate-select-render-synced keycode={} waited_ms={}", keycode, waitedMs);
+    CAND_DIAG_LOGF(L"candidate-select-render-synced keycode={} waited_ms={}", keycode, wait.waited_ms);
 }
 
-void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_epoch, int forced_index_in_page,
-                         bool count_first_word, bool resolve_live_page)
+typing::KeyReply ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_epoch,
+                                     int forced_index_in_page, bool count_first_word, bool resolve_live_page)
 {
-    /* 先清理一下状态 */
-    Global::MsgTypeToTsf = Global::DataFromServerMsgType::Normal;
+    typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
 
     static bool isNeedUpdateWeight = false;
     isNeedUpdateWeight = false;
 
-    if (g_translation_candidates_active)
+    if (typing::Session().candidate_list().TranslationPageActive())
     {
         // 译文页：选中的就是要上屏的完整文本，既不调频也不造词，更不能把译文当候选词学进库。
         const bool translation_page = HasCandidatePage();
@@ -209,7 +189,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         }
 
         EnsureCandidatePageReady();
-        auto &ui = Global::candidate_ui;
+        auto &ui = typing::Session().candidate_list().ui;
         int index = forced_index_in_page >= 0
                         ? forced_index_in_page
                         : (keycode == VK_SPACE ? ui.selected_index_in_page : static_cast<int>(keycode - '1'));
@@ -230,14 +210,14 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         {
             // 这一页没有这个序号：什么都不上屏，译文页原样留着。走 SELECT_BY_NUMBER 的
             // TSF 路径只认 Normal / OutofRange 两种回复，这里必须是后者。
-            Global::MsgTypeToTsf = Global::DataFromServerMsgType::OutofRange;
-            return;
+            reply.type = Global::DataFromServerMsgType::OutofRange;
+            return reply;
         }
         // 同理，上屏必须回 Normal：_HandleCandidateFinalize 只在 Normal 时写入文本，
         // 而且它写的就是 candidate_string 本身，不会再补标点。
-        Global::MsgTypeToTsf = Global::DataFromServerMsgType::Normal;
+        reply.type = Global::DataFromServerMsgType::Normal;
         ui.selected_text = std::move(selected);
-        return;
+        return reply;
     }
 
     const bool is_space = keycode == VK_SPACE;
@@ -250,11 +230,11 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
     if (!is_direct_selection)
     {
         const bool commit_page_ready = EnsureCandidatePageForComposition(client_id, activation_epoch);
-        if (!commit_page_ready && !g_inputSession->get_pinyin_sequence_with_cases().empty())
+        if (!commit_page_ready && !typing::Session().Engine()->get_pinyin_sequence_with_cases().empty())
         {
             CAND_DIAG_LOGF(L"commit-page-missing keycode=0x{:X} input_units={} page_units={}", keycode,
-                           g_inputSession->get_pinyin_sequence_with_cases().size(),
-                           Global::candidate_ui.page_words.size());
+                           typing::Session().Engine()->get_pinyin_sequence_with_cases().size(),
+                           typing::Session().candidate_list().ui.page_words.size());
         }
     }
 
@@ -286,14 +266,15 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
 
     EnsureCandidatePageReady();
 
-    int index = is_direct_selection
-                    ? forced_index_in_page
-                    : (is_space ? Global::candidate_ui.selected_index_in_page : static_cast<int>(keycode - '1'));
-    int page_size =
-        Global::candidate_ui.page_size > 0 ? Global::candidate_ui.page_size : GetConfiguredCandidatePageSize();
-    int page_index = Global::candidate_ui.page_index;
-    std::size_t absolute_index =
-        static_cast<std::size_t>(Global::candidate_ui.current_page_start()) + static_cast<std::size_t>(index);
+    int index = is_direct_selection ? forced_index_in_page
+                                    : (is_space ? typing::Session().candidate_list().ui.selected_index_in_page
+                                                : static_cast<int>(keycode - '1'));
+    int page_size = typing::Session().candidate_list().ui.page_size > 0
+                        ? typing::Session().candidate_list().ui.page_size
+                        : GetConfiguredCandidatePageSize();
+    int page_index = typing::Session().candidate_list().ui.page_index;
+    std::size_t absolute_index = static_cast<std::size_t>(typing::Session().candidate_list().ui.current_page_start()) +
+                                 static_cast<std::size_t>(index);
     std::wstring selected_page_word;
     WordItem curWordItem;
     bool is_valid_selection = false;
@@ -311,10 +292,11 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
     {
         const bool within_page_size = !is_digit_selection || index < page_size;
         is_valid_selection = within_page_size && (is_direct_selection || is_space || is_digit_selection) &&
-                             index >= 0 && static_cast<size_t>(index) < Global::candidate_ui.page_words.size() &&
+                             index >= 0 &&
+                             static_cast<size_t>(index) < typing::Session().candidate_list().ui.page_words.size() &&
                              ResolveCandidateItem(index + 1, curWordItem);
         if (is_valid_selection)
-            selected_page_word = Global::candidate_ui.page_words[static_cast<std::size_t>(index)];
+            selected_page_word = typing::Session().candidate_list().ui.page_words[static_cast<std::size_t>(index)];
     }
     // A candidate with nothing to output must not end the composition with an empty commit.
     if (is_valid_selection && CandidateOutputText(curWordItem).empty())
@@ -325,9 +307,9 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // 「📅日期」入口不上屏：候选框换成整组日期格式，组合原样留着。回 OutofRange，TSF 收到它
         // 什么都不做（数字键、空格、鼠标点选三条路径都是），候选框由这边刷新。
         EnterDateTimeCandidatePage(metasequoia::local_modes::date_time_menu_keyword(curWordItem));
-        Global::candidate_ui.selected_text = L"OutofRange";
-        Global::MsgTypeToTsf = Global::DataFromServerMsgType::OutofRange;
-        return;
+        typing::Session().candidate_list().ui.selected_text = L"OutofRange";
+        reply.type = Global::DataFromServerMsgType::OutofRange;
+        return reply;
     }
 
     if (is_valid_selection)
@@ -342,14 +324,15 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // Server 直接编排选词与异步调频，不经过 InputSession::learn_candidate。只对已经存在于
         // 词典中的候选确认：云/AI/整句首次落库不在同一事件里被误算成第二次使用。
         const bool can_confirm_temporary_word =
-            (curWordItem.source == CandidateSource::Database || curWordItem.source == CandidateSource::UserDatabase) &&
+            is_dictionary_row_source(curWordItem.source) &&
             (curWordItem.scheme == SchemeType::Quanpin || curWordItem.scheme == SchemeType::Shuangpin) &&
             !curWordItem.canonical_pinyin.empty();
         // 繁体写法记录的判定条件，同样要在组合推进之前取。
         const FanyImeIpc::VariantChoiceScope variant_choice_scope = CurrentVariantChoiceScope(curWordItem);
         // First-page first slot is already the default commit; space/mouse/digit
         // should only learn when the user picked something else.
-        const auto &selection_items = page_choice ? *page_choice->page->items : Global::candidate_ui.items;
+        const auto &selection_items =
+            page_choice ? *page_choice->page->items : typing::Session().candidate_list().ui.items;
         const bool original_row_first =
             !selection_items.empty() && FanyImeIpc::IsOriginalInputCandidate(selection_items.front());
         const bool is_first_page_first =
@@ -358,10 +341,9 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // 不敲辅助码时看到的是没筛过的那份排序。改用去掉约束后的候选给它挪位置，所以选的是第一个
         // 也照样调（空格、数字键、鼠标点选都走这里）。要在推进组合之前取，推进后输入串就短了。
         std::vector<WordItem> mid_sentence_ranking_candidates;
-        if ((curWordItem.source == CandidateSource::Database || curWordItem.source == CandidateSource::UserDatabase) &&
-            g_inputSession->has_mid_sentence_helpcode())
+        if (is_dictionary_row_source(curWordItem.source) && typing::Session().Engine()->has_mid_sentence_helpcode())
         {
-            mid_sentence_ranking_candidates = g_inputSession->candidates_without_mid_sentence_helpcode();
+            mid_sentence_ranking_candidates = typing::Session().Engine()->candidates_without_mid_sentence_helpcode();
         }
         const bool mid_sentence_ranking = !mid_sentence_ranking_candidates.empty();
         // 日文与注音候选均不写入拼音词库（msime.db）：日文键是罗马音，注音读只读的 msime-zhuyin.db
@@ -376,7 +358,8 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         isNeedUpdateWeight = can_confirm_temporary_word || needs_ranking_update;
         if (!readonly_scheme_candidate && curWordItem.prefix_completion && !curWordItem.canonical_pinyin.empty())
         {
-            EnqueueBumpPinyinWeightTask(curWordItem.canonical_pinyin, curWordItem.word, client_id, activation_epoch);
+            SessionOutlets().learning.EnqueueBumpPinyinWeightTask(curWordItem.canonical_pinyin, curWordItem.word,
+                                                                  client_id, activation_epoch);
         }
         // 首词命中率（任务 10-14-stats-first-word-hit-rate）：所有真正上屏的中文候选提交在这里
         // 计一次分母，首选（第 1 页第 1 位，即 is_first_page_first）同时 +1 分子。英文模式、
@@ -385,21 +368,23 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // 才记账，避免多算未上屏的段。
         // 五笔四码唯一自动上屏由调用方关掉 count_first_word：那一刻码表只有一个候选，用户没有做选择，
         // 计进去只会把命中率抬向 100%。
-        const bool counts_toward_first_word = count_first_word && !g_english_input_mode && !japanese_candidate &&
+        const bool counts_toward_first_word = count_first_word && !typing::Session().english_input_mode() &&
+                                              !japanese_candidate &&
                                               MsimeStats::CountsTowardFirstWordSelection(curWordItem);
         // 造词是分段选的：只要前面有一段没选首位，整次上屏就不算命中，否则最后一段（剩余部分
         // 通常排第一）会把排序失败的提交记成命中。
-        const bool was_creating_word_before_selection = GlobalIme::composition.creating_word.active;
+        const bool was_creating_word_before_selection = typing::Session().composition().creating_word.active;
         const bool prior_segments_first =
-            !was_creating_word_before_selection || GlobalIme::composition.creating_word.all_segments_first;
+            !was_creating_word_before_selection || typing::Session().composition().creating_word.all_segments_first;
         const bool first_word_hit = is_first_page_first && prior_segments_first;
         if (japanese_candidate && !is_first_page_first &&
             GetConfiguredFrequencyAdjustment().japanese_mode != "disabled")
-            EnqueueAdjustCandidateRankingTask(false, false, ranking_context_key, ranking_entry_key, curWordItem.word,
-                                              client_id, activation_epoch, {}, false, true, &selection_items, true);
+            SessionOutlets().learning.EnqueueAdjustCandidateRankingTask(
+                false, false, ranking_context_key, ranking_entry_key, curWordItem.word, client_id, activation_epoch, {},
+                false, true, &selection_items, true);
         LearnQuickPhraseOrder(curWordItem, absolute_index, selection_items, client_id, activation_epoch);
         LearnEnglishSlot(curWordItem, absolute_index, selection_items, client_id, activation_epoch);
-        Global::candidate_ui.selected_text = selected_page_word;
+        typing::Session().candidate_list().ui.selected_text = selected_page_word;
         std::string curWord = curWordItem.word;
         // 这一段上屏或接进造词的文字，与候选窗上显示的一致；要在推进组合、重建候选之前取。
         const std::string curOutputText = CandidateOutputText(curWordItem);
@@ -407,11 +392,8 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         const std::string curCharacterSet = ShownCandidateCharacterSet();
         std::string curWordPinyin = curWordItem.pinyin;
         // 日语假名可能只覆盖已完成的音节，和词典候选一起推进，保留尚未转换的后缀。
-        if (curWordItem.source == CandidateSource::EnglishDictionary ||
-            curWordItem.source == CandidateSource::QuickPhrase || curWordItem.source == CandidateSource::Emoji ||
-            curWordItem.source == CandidateSource::Kaomoji || curWordItem.source == CandidateSource::Symbol ||
-            curWordItem.source == CandidateSource::DateTime ||
-            (curWordItem.source == CandidateSource::Generated && !japanese_candidate))
+        if (is_synthesized_source(curWordItem.source) &&
+            !(curWordItem.source == CandidateSource::Generated && japanese_candidate))
         {
             const FanyImeIpc::ChosenText prefix_chosen = CreatingWordChosenText();
             // 中英文间加空格：造词前缀接英文词（「我用」+「Python」）是同一次上屏，交界只有这里看得见；
@@ -420,21 +402,22 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                 prefix_chosen, curChosen, IsRadicalCandidateListActive(),
                 GetConfiguredChineseAsciiSpacing() && FanyImeIpc::SchemeAllowsChineseAsciiSpacing(curWordItem.scheme),
                 FirstSpellingOfText);
-            Global::candidate_ui.selected_text = string_to_wstring(committed_text);
-            if (curWordItem.source == CandidateSource::QuickPhrase && ClientNegotiatedVerbatimCandidate(client_id))
+            typing::Session().candidate_list().ui.selected_text = string_to_wstring(committed_text);
+            if (curWordItem.source == CandidateSource::QuickPhrase &&
+                SessionOutlets().reply.ClientNegotiatedVerbatimCandidate(client_id))
             {
                 // 快捷短语是用户写好的原样文本，通知 TSF 不要做全半角转换。
-                Global::MsgTypeToTsf = Global::DataFromServerMsgType::NormalVerbatim;
+                reply.type = Global::DataFromServerMsgType::NormalVerbatim;
             }
             // 英文候选模式：空格、数字键、鼠标上屏的英文词后面补一个空格，接着就能打下一个词。
             // 回车（原文上屏）和标点（带标点上屏）不经过这里，不受影响。
-            if (g_english_input_mode && GetConfiguredEnglishCommitWithSpace() &&
+            if (typing::Session().english_input_mode() && GetConfiguredEnglishCommitWithSpace() &&
                 (is_space || is_digit_selection || is_direct_selection) &&
                 (curWordItem.source == CandidateSource::EnglishDictionary ||
                  curWordItem.source == CandidateSource::Generated) &&
                 prefix_chosen.word.empty() && EnglishIme::ShouldAppendCommitSpace(committed_text))
             {
-                Global::candidate_ui.selected_text += L' ';
+                typing::Session().candidate_list().ui.selected_text += L' ';
             }
             // 整句候选走的是这条提前返回的捷径，到不了下面 creating_word 的收尾逻辑，
             // 因此造好的词必须在这里落库，否则前缀 + 整句只上屏、学不到。没有前缀时
@@ -445,25 +428,26 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             // create_word_from_canonical_pinyin 自行校验，不匹配时安全地拒绝入库。
             if (!readonly_scheme_candidate &&
                 FanyImeIpc::ShouldStoreEarlyReturnPhrase(
-                    curWordItem.source, GlobalIme::composition.creating_word.active,
-                    GlobalIme::composition.creating_word.pinyin, curWordItem.canonical_pinyin))
+                    curWordItem.source, typing::Session().composition().creating_word.active,
+                    typing::Session().composition().creating_word.pinyin, curWordItem.canonical_pinyin))
             {
                 const FanyImeIpc::EarlyReturnPhrase phrase =
-                    FanyImeIpc::EarlyReturnPhraseToStore(GlobalIme::composition.creating_word.pinyin, prefix_chosen,
-                                                         curWordItem.canonical_pinyin, curChosen);
+                    FanyImeIpc::EarlyReturnPhraseToStore(typing::Session().composition().creating_word.pinyin,
+                                                         prefix_chosen, curWordItem.canonical_pinyin, curChosen);
                 // 这里异步处理，不然有可能会阻塞住 TSF 端读取 pipe 导致超时
-                EnqueueStoreUserPhraseTask(phrase.pinyin, phrase.word, /*pinyin_is_canonical=*/true);
+                SessionOutlets().learning.EnqueueStoreUserPhraseTask(phrase.pinyin, phrase.word,
+                                                                     /*pinyin_is_canonical=*/true);
                 // 前缀接上这条候选上屏时，按上屏的整串写法改写法记录。
-                if (GlobalIme::composition.creating_word.active)
+                if (typing::Session().composition().creating_word.active)
                 {
-                    const auto &creating_word = GlobalIme::composition.creating_word;
+                    const auto &creating_word = typing::Session().composition().creating_word;
                     const FanyImeIpc::ComposedWordSegments segments{
                         FanyImeIpc::SameCharacterSetAfterSegment(creating_word.all_segments_same_character_set,
                                                                  creating_word.first_segment_character_set,
                                                                  curCharacterSet),
                         prefix_chosen.first_spellings && curChosen.first_spellings};
-                    EnqueueRememberOrForgetComposedTraditionalVariant(variant_choice_scope, segments, phrase.pinyin,
-                                                                      phrase.word, committed_text);
+                    SessionOutlets().learning.EnqueueRememberOrForgetComposedTraditionalVariant(
+                        variant_choice_scope, segments, phrase.pinyin, phrase.word, committed_text);
                 }
             }
             // 同理，这条捷径也到不了下面的 AI 上下文累积。造词前缀在它自己被选中的那次
@@ -471,32 +455,28 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             AppendAiContext(curWord);
             if (curWordItem.source == CandidateSource::EnglishDictionary && isNeedUpdateWeight)
             {
-                EnqueueAdjustCandidateRankingTask(/*english=*/true, /*wubi=*/false, EnglishRankingContextKey(),
-                                                  curWordItem.pinyin, curWordItem.word, client_id, activation_epoch, "",
-                                                  false, true);
+                SessionOutlets().learning.EnqueueAdjustCandidateRankingTask(
+                    /*english=*/true, /*wubi=*/false, EnglishRankingContextKey(), curWordItem.pinyin, curWordItem.word,
+                    client_id, activation_epoch, "", false, true);
             }
             // 日期时间按格式调频：Shift+T 模式、日期页和混输选中哪种格式，都往同一份顺序里记。
             // 已经排在首位的格式由引擎侧直接跳过，所以这里不看 isNeedUpdateWeight。
             if (curWordItem.source == CandidateSource::DateTime)
             {
-                EnqueueLearnDateTimeOrderTask(curWordItem.pinyin, client_id, activation_epoch);
+                SessionOutlets().learning.EnqueueLearnDateTimeOrderTask(curWordItem.pinyin, client_id,
+                                                                        activation_epoch);
             }
             UpdateCloudInput("");
             UpdateEnglishInput("");
             UpdateMixedInput({});
-            g_inputSession->reset_state();
-            if (g_r_mode_original_session)
-            {
-                g_inputSession = g_r_mode_original_session;
-                g_r_mode_original_session.reset();
-            }
-            GlobalIme::composition.clear();
-            ClearSpecialModeTriggers();
+            typing::Session().Engine()->reset_state();
+            typing::Session().engine_sessions().LeaveTemporary();
+            typing::Session().composition().Reset();
             if (counts_toward_first_word)
             {
-                MsimeStats::RecordCandidateSelection(first_word_hit);
+                SessionOutlets().learning.RecordCandidateSelection(first_word_hit);
             }
-            return;
+            return reply;
         }
         std::string cloudCommittedPinyin;
         bool cloudCommittedPinyinIsCanonical = false;
@@ -509,7 +489,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                 cloudCommittedPinyin = curWordItem.canonical_pinyin;
                 cloudCommittedPinyinIsCanonical = true;
             }
-            else if (g_inputSession->is_all_complete_pure_pinyin())
+            else if (typing::Session().Engine()->is_all_complete_pure_pinyin())
             {
                 // 与 AI 联想同一个坑：committed_pinyin 走的是 normalized_input，丢掉了音节
                 // 边界，create_word 会用贪心的 "correction" 切分重新断句，qi'e'huan 落成
@@ -517,17 +497,17 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                 // 拼音时改用带撇号的 normalized_segmentation 作 canonical 键，按用户实际断句
                 // 落库。简拼 / 带 helpcode 等非完整拼音的云候选仍走原来的 committed_pinyin
                 // 路径（见下面的 else），避免回归。
-                cloudCommittedPinyin = g_inputSession->get_pinyin_segmentation();
+                cloudCommittedPinyin = typing::Session().Engine()->get_pinyin_segmentation();
                 cloudCommittedPinyinIsCanonical = true;
             }
             else
             {
-                cloudCommittedPinyin = g_inputSession->get_cloud_query_state().committed_pinyin;
+                cloudCommittedPinyin = typing::Session().Engine()->get_cloud_query_state().committed_pinyin;
             }
         }
         if (curWordItem.source == CandidateSource::AiSuggestion)
         {
-            if (g_inputSession->is_all_complete_pure_pinyin())
+            if (typing::Session().Engine()->is_all_complete_pure_pinyin())
             {
                 if (!curWordItem.canonical_pinyin.empty())
                 {
@@ -545,14 +525,14 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                     // （即屏幕上的分段，is_all_complete_pure_pinyin 已保证它整串是完整音节）
                     // 作 canonical 键，create_word_from_canonical_pinyin 按撇号 split、不再
                     // 重新贪心断句，用户实际选的那条读音就能正确落库。
-                    aiCommittedPinyin = g_inputSession->get_pinyin_segmentation();
+                    aiCommittedPinyin = typing::Session().Engine()->get_pinyin_segmentation();
                     aiCommittedPinyinIsCanonical = true;
                 }
             }
             isNeedUpdateWeight = false;
         }
         // 这次选择之前是否已经在造词。下面的造词收尾会清掉这个标志，之后就问不出来了。
-        const bool was_creating_word = GlobalIme::composition.creating_word.active;
+        const bool was_creating_word = typing::Session().composition().creating_word.active;
         // R5 前缀选词：候选来自光标前缀时，advance 消耗的正是前缀本身，剩余 raw 就是
         // 后缀。必须在 advance 之前判定（advance 会缩短 raw）；结算把会话光标复位为
         // 「后缀整串转换」（nullopt），组合态光标归后缀首，之后由编辑键按新光标重新
@@ -562,20 +542,21 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // 用户眼前这一页的身份也取在 advance 之前：撤销重建的页面只有前缀一致时才
         // 装着同一批候选，记录的位置才有意义。
         const std::string selection_page_prefix = FanyImeIpc::NormalizeCandidatePagePrefix(
-            g_inputSession->get_pinyin_sequence_with_cases(), g_inputSession->prefix_end());
-        const bool caret_prefix_selection =
-            g_inputSession->prefix_end() < g_inputSession->get_pinyin_sequence_with_cases().size();
-        auto selection_transition = g_inputSession->advance_composition_after_selection(
+            typing::Session().Engine()->get_pinyin_sequence_with_cases(), typing::Session().Engine()->prefix_end());
+        const bool caret_prefix_selection = typing::Session().Engine()->prefix_end() <
+                                            typing::Session().Engine()->get_pinyin_sequence_with_cases().size();
+        auto selection_transition = typing::Session().Engine()->advance_composition_after_selection(
             curWordPinyin, curWord, curWordItem.canonical_pinyin, curWordItem.scheme);
         if (caret_prefix_selection)
         {
-            g_inputSession->set_caret(std::nullopt);
-            g_inputSession->recompute_candidates();
-            GlobalIme::composition.caret_position = 0;
+            typing::Session().Engine()->set_caret(std::nullopt);
+            typing::Session().Engine()->recompute_candidates();
+            typing::Session().composition().caret_position = 0;
         }
         else if (!selection_transition.consumed_terminal_helpcode_with_cases.empty())
         {
-            GlobalIme::composition.caret_position = g_inputSession->get_pinyin_sequence_with_cases().size();
+            typing::Session().composition().caret_position =
+                typing::Session().Engine()->get_pinyin_sequence_with_cases().size();
         }
         // A cloud suggestion is an already-composed result returned for the
         // current query.  It must commit as one candidate even when the
@@ -594,22 +575,22 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             // candidate position travels with it, together with the page prefix
             // it was recorded on, so a retraction can put that item back under
             // the highlight.
-            GlobalIme::composition.push_selection_snapshot(selection_transition.consumed_raw_input_with_cases,
-                                                           static_cast<int>(absolute_index), selection_page_prefix,
-                                                           selection_transition.consumed_terminal_helpcode_with_cases);
+            typing::Session().composition().push_selection_snapshot(
+                selection_transition.consumed_raw_input_with_cases, static_cast<int>(absolute_index),
+                selection_page_prefix, selection_transition.consumed_terminal_helpcode_with_cases);
             /* 打开造词开关 */
-            GlobalIme::composition.creating_word.active = true;
-            GlobalIme::composition.creating_word.all_segments_first = first_word_hit;
-            Global::MsgTypeToTsf = Global::DataFromServerMsgType::NeedToCreateWord;
-            GlobalIme::composition.segmented_pinyin = selection_transition.current_segmentation_with_cases;
-            if (japanese_candidate || g_r_mode_triggered)
+            typing::Session().composition().creating_word.active = true;
+            typing::Session().composition().creating_word.all_segments_first = first_word_hit;
+            reply.type = Global::DataFromServerMsgType::NeedToCreateWord;
+            typing::Session().composition().segmented_pinyin = selection_transition.current_segmentation_with_cases;
+            if (japanese_candidate || typing::Session().composition().InMode(typing::SpecialMode::TemporaryJapanese))
             {
-                const auto suffix_size = g_inputSession->get_pinyin_sequence_with_cases().size();
-                GlobalIme::composition.caret_position = caret_prefix_selection ? 0 : suffix_size;
-                if (g_r_mode_triggered)
+                const auto suffix_size = typing::Session().Engine()->get_pinyin_sequence_with_cases().size();
+                typing::Session().composition().caret_position = caret_prefix_selection ? 0 : suffix_size;
+                if (typing::Session().composition().InMode(typing::SpecialMode::TemporaryJapanese))
                 {
-                    GlobalIme::composition.segmented_pinyin.insert(0, "R");
-                    ++GlobalIme::composition.caret_position;
+                    typing::Session().composition().segmented_pinyin.insert(0, "R");
+                    ++typing::Session().composition().caret_position;
                 }
             }
             SyncShuangpinPreeditForms();
@@ -618,37 +599,40 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         }
 
         // 详细处理一下造词的逻辑
-        if (GlobalIme::composition.creating_word.active)
+        if (typing::Session().composition().creating_word.active)
         {
             /* 造词的时候，不可以更新词频；现存临时词的第二次确认仍然独立生效 */
             needs_ranking_update = false;
             isNeedUpdateWeight = can_confirm_temporary_word;
 
-            const auto creating_word_progress = g_inputSession->update_creating_word_progress(
-                GlobalIme::composition.creating_word.pinyin, GlobalIme::composition.creating_word.word, curWord,
-                selection_transition);
-            GlobalIme::composition.creating_word.pinyin = creating_word_progress.pinyin;
-            GlobalIme::composition.creating_word.word = creating_word_progress.word;
-            GlobalIme::composition.creating_word.output_text += curOutputText;
+            const auto creating_word_progress = typing::Session().Engine()->update_creating_word_progress(
+                typing::Session().composition().creating_word.pinyin,
+                typing::Session().composition().creating_word.word, curWord, selection_transition);
+            typing::Session().composition().creating_word.pinyin = creating_word_progress.pinyin;
+            typing::Session().composition().creating_word.word = creating_word_progress.word;
+            typing::Session().composition().creating_word.output_text += curOutputText;
             // 造词途中切过字形时各段按不同字形显示，整词第一写法只能按一种字形取，会与显示的前缀不同；
             // 这时前缀与上屏都取显示的拼接。
             if (!was_creating_word)
-                GlobalIme::composition.creating_word.first_segment_character_set = curCharacterSet;
-            GlobalIme::composition.creating_word.all_segments_same_character_set =
+                typing::Session().composition().creating_word.first_segment_character_set = curCharacterSet;
+            typing::Session().composition().creating_word.all_segments_same_character_set =
                 FanyImeIpc::SameCharacterSetAfterSegment(
-                    GlobalIme::composition.creating_word.all_segments_same_character_set,
-                    GlobalIme::composition.creating_word.first_segment_character_set, curCharacterSet);
-            GlobalIme::composition.creating_word.all_first_spellings =
-                GlobalIme::composition.creating_word.all_first_spellings && curChosen.first_spellings &&
-                curCharacterSet == GlobalIme::composition.creating_word.first_segment_character_set;
-            GlobalIme::composition.creating_word.prefix_text =
+                    typing::Session().composition().creating_word.all_segments_same_character_set,
+                    typing::Session().composition().creating_word.first_segment_character_set, curCharacterSet);
+            typing::Session().composition().creating_word.all_first_spellings =
+                typing::Session().composition().creating_word.all_first_spellings && curChosen.first_spellings &&
+                curCharacterSet == typing::Session().composition().creating_word.first_segment_character_set;
+            typing::Session().composition().creating_word.prefix_text =
                 FanyImeIpc::ChosenTextForOutput(CreatingWordChosenText(), FirstSpellingOfText);
-            GlobalIme::composition.creating_word.preedit = creating_word_progress.preedit;
+            typing::Session().composition().creating_word.preedit = creating_word_progress.preedit;
             /* 更新一下中间态的造词时 tsf 端所需的数据 */
-            Global::candidate_ui.selected_text = BuildCreateWordPipePayloadWithCaret(
-                ClientNegotiatedCompositionRestore(client_id),
-                (g_r_mode_triggered && isNeedCreateWord ? "R" : "") + g_inputSession->get_pinyin_sequence_with_cases(),
-                GlobalIme::composition.creating_word.prefix_text);
+            typing::Session().candidate_list().ui.selected_text = BuildCreateWordPipePayloadWithCaret(
+                SessionOutlets().reply.ClientNegotiatedCompositionRestore(client_id),
+                (typing::Session().composition().InMode(typing::SpecialMode::TemporaryJapanese) && isNeedCreateWord
+                     ? "R"
+                     : "") +
+                    typing::Session().Engine()->get_pinyin_sequence_with_cases(),
+                typing::Session().composition().creating_word.prefix_text);
             if (creating_word_progress.completed)
             { /* 最终的造词 */
 #ifdef FANY_DEBUG
@@ -656,20 +640,21 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
 #endif
 
                 /* 更新一下被选中的候选项 */
-                Global::candidate_ui.selected_text =
-                    string_to_wstring(GlobalIme::composition.creating_word.prefix_text);
+                typing::Session().candidate_list().ui.selected_text =
+                    string_to_wstring(typing::Session().composition().creating_word.prefix_text);
 
                 if (creating_word_progress.can_store && !readonly_scheme_candidate)
                 {
                     // 这里异步处理，不然有可能会阻塞住 TSF 端读取 pipe 导致超时
-                    EnqueueStoreUserPhraseTask(GlobalIme::composition.creating_word.pinyin,
-                                               GlobalIme::composition.creating_word.word,
-                                               /*pinyin_is_canonical=*/true, /*permanent=*/true);
+                    SessionOutlets().learning.EnqueueStoreUserPhraseTask(
+                        typing::Session().composition().creating_word.pinyin,
+                        typing::Session().composition().creating_word.word,
+                        /*pinyin_is_canonical=*/true, /*permanent=*/true);
                 }
                 if (!readonly_scheme_candidate)
                 {
-                    const auto &creating_word = GlobalIme::composition.creating_word;
-                    EnqueueRememberOrForgetComposedTraditionalVariant(
+                    const auto &creating_word = typing::Session().composition().creating_word;
+                    SessionOutlets().learning.EnqueueRememberOrForgetComposedTraditionalVariant(
                         variant_choice_scope,
                         {creating_word.all_segments_same_character_set, creating_word.all_first_spellings},
                         creating_word_progress.can_store ? creating_word.pinyin : std::string(), creating_word.word,
@@ -677,7 +662,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                 }
 
                 /* 清理 */
-                GlobalIme::composition.clear_creating_word();
+                typing::Session().composition().clear_creating_word();
             }
         }
 
@@ -688,18 +673,16 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         if (!readonly_scheme_candidate && !isNeedCreateWord && !was_creating_word &&
             FanyImeIpc::ShouldStoreStandaloneSentence(curWordItem.source, curWordItem.canonical_pinyin))
         {
-            EnqueueStoreUserPhraseTask(curWordItem.canonical_pinyin, curWord, /*pinyin_is_canonical=*/true);
+            SessionOutlets().learning.EnqueueStoreUserPhraseTask(curWordItem.canonical_pinyin, curWord,
+                                                                 /*pinyin_is_canonical=*/true);
         }
 
         // 看看云联想出来的词是否需要被插入到数据库
         if (curWordItem.source == CandidateSource::CloudSuggestion && !cloudCommittedPinyin.empty())
         {
             if (!readonly_scheme_candidate)
-                EnqueueStoreUserPhraseTask(cloudCommittedPinyin, curWord, cloudCommittedPinyinIsCanonical);
-            // 清理云联想变量状态
-            Global::cloud_candidate.added = false;
-            Global::cloud_candidate.word.clear();
-            Global::cloud_candidate.pinyin.clear();
+                SessionOutlets().learning.EnqueueStoreUserPhraseTask(cloudCommittedPinyin, curWord,
+                                                                     cloudCommittedPinyinIsCanonical);
         }
         // AI 候选可能是繁体原文；落库和 AI 上下文共用 SimplifiedAiCandidateText 的结果，
         // 其余候选的 curWord 本来就是简体底词。
@@ -710,31 +693,22 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
                 : curWord;
         if (curWordItem.source == CandidateSource::AiSuggestion && !aiCommittedPinyin.empty())
         {
-            EnqueueStoreUserPhraseTask(aiCommittedPinyin, learnedWord, aiCommittedPinyinIsCanonical);
-            Global::ai_candidate = {};
+            SessionOutlets().learning.EnqueueStoreUserPhraseTask(aiCommittedPinyin, learnedWord,
+                                                                 aiCommittedPinyinIsCanonical);
         }
 
         AppendAiContext(learnedWord);
 
         if (!isNeedCreateWord)
         {
-            g_inputSession->reset_state();
-            if (g_r_mode_original_session)
-            {
-                g_inputSession = g_r_mode_original_session;
-                g_r_mode_original_session.reset();
-            }
-            GlobalIme::composition.caret_position = 0;
-            GlobalIme::composition.raw_input_with_cases.clear();
-            // The composition is over; stale snapshots must not survive into the
-            // next one where they could restore an unrelated spelling.
-            GlobalIme::composition.selection_history.clear();
-            ClearSpecialModeTriggers();
+            typing::Session().Engine()->reset_state();
+            typing::Session().engine_sessions().LeaveTemporary();
+            typing::Session().composition().EndAfterCommit();
             // 这次键的结算真正上屏（普通段、造词完成段、四码自动上屏与顶字的推送提交都汇到这里），
             // 按用户决策记首词命中的分子/分母；造词中间段走 else 分支，不计。
             if (counts_toward_first_word)
             {
-                MsimeStats::RecordCandidateSelection(first_word_hit);
+                SessionOutlets().learning.RecordCandidateSelection(first_word_hit);
             }
         }
         else
@@ -743,8 +717,9 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             // 编辑键里「raw 变了且 caret==0 → 光标移到串尾」的判定会误触发：前缀选词后
             // caret 已按造词帧的 caret 字段归 0，DLL 光标停在后缀首，Server 却跳到串尾，
             // 之后的插入与移动两侧分叉。
-            GlobalIme::composition.raw_input_with_cases =
-                (g_r_mode_triggered ? "R" : "") + g_inputSession->get_pinyin_sequence_with_cases();
+            typing::Session().composition().raw_input_with_cases =
+                (typing::Session().composition().InMode(typing::SpecialMode::TemporaryJapanese) ? "R" : "") +
+                typing::Session().Engine()->get_pinyin_sequence_with_cases();
             /* TODO: 这里到 main 线程的时候，可能下面的那个清理状态的操作已经执行了，因此，这里可能会导致 string
              * 越界的问题 */
             RequestShowCandidateWindow();
@@ -754,19 +729,20 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // 普通选词（不在造词里）选了这组不排第一的写法时记下它；造词的写法在上面按整词记。
         if (!isNeedCreateWord && !was_creating_word)
         {
-            EnqueueRememberOrForgetSelectedTraditionalVariant(variant_choice_scope, curWordItem);
+            SessionOutlets().learning.EnqueueRememberOrForgetSelectedTraditionalVariant(variant_choice_scope,
+                                                                                        curWordItem);
         }
 
         // 中英文间加空格的「词条内部也加空格」：只动真正上屏的这段（造词中间帧的 selected_text 是管道载荷）。
         // 学习、落库与 AI 上下文在上面都已经用原词做完，这里改的只是上屏文字。
         if (!isNeedCreateWord)
         {
-            const std::string committed = wstring_to_string(Global::candidate_ui.selected_text);
+            const std::string committed = wstring_to_string(typing::Session().candidate_list().ui.selected_text);
             const std::string spaced = FanyImeIpc::ApplySpacingWithinCommittedWord(
                 committed, GetConfiguredChineseAsciiSpacing(), GetConfiguredChineseAsciiSpacingWithinWord(),
                 curWordItem.scheme, curWordItem.source);
             if (spaced != committed)
-                Global::candidate_ui.selected_text = string_to_wstring(spaced);
+                typing::Session().candidate_list().ui.selected_text = string_to_wstring(spaced);
         }
 
         if (isNeedUpdateWeight)
@@ -775,7 +751,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             // changes the order, the worker drops its candidate cache and the next lookup sees
             // the new order; a lookup that lands before the write finishes still shows the old
             // one.
-            EnqueueAdjustCandidateRankingTask(
+            SessionOutlets().learning.EnqueueAdjustCandidateRankingTask(
                 /*english=*/false, /*wubi=*/curWordItem.scheme == SchemeType::Wubi, ranking_context_key,
                 ranking_entry_key, curWord, client_id, activation_epoch, curWordItem.canonical_pinyin,
                 can_confirm_temporary_word, needs_ranking_update,
@@ -784,17 +760,19 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
     }
     else
     {
-        Global::candidate_ui.selected_text = L"OutofRange";
-        Global::MsgTypeToTsf = Global::DataFromServerMsgType::OutofRange;
+        typing::Session().candidate_list().ui.selected_text = L"OutofRange";
+        reply.type = Global::DataFromServerMsgType::OutofRange;
         // With the raw spelling gone, the only composition text left is the
         // accumulated word, and TSF's empty-buffer finalize commits exactly that
         // text. So an out-of-range selection here really ends the composition:
         // drop the creating-word state instead of leaving one that the next key
         // would resurrect as a duplicate preedit prefix.
-        if (GlobalIme::composition.creating_word.active && g_inputSession->get_pinyin_sequence_with_cases().empty())
+        if (typing::Session().composition().creating_word.active &&
+            typing::Session().Engine()->get_pinyin_sequence_with_cases().empty())
         {
             ClearState();
         }
     }
+    return reply;
 }
 } // namespace FanyNamedPipe

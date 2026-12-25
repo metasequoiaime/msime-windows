@@ -27,7 +27,6 @@ inline int cand_window_width_array[MAX_HAN_CHARS] = {206};
 inline int cand_window_height_array[MAX_LINES] = {417};
 
 inline HWND global_hwnd = NULL;
-inline bool is_global_wnd_cand_shown = false;
 
 //
 // 托盘区语言栏菜单窗口

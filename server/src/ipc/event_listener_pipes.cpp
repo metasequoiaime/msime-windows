@@ -187,6 +187,7 @@ void SendInputModeState(const PipeClientActivation &activation)
                                             GetActiveInputMode() == "japanese" ? L"1" : L"0");
     SendTemporaryJapanesePolicy(activation);
     SendLanguageSwitchState(activation.client_id, activation.epoch);
+    SendHostSettings(activation.client_id, activation.epoch);
 }
 
 bool IsKnownMainPipeEvent(UINT event_type)
@@ -466,6 +467,7 @@ void MainPipeClientThread(HANDLE clientPipe, uint64_t handlerId)
             {
                 break;
             }
+            SendHostSettings(clientId);
             if (!pipe_running || !SetPipeWaitMode(clientPipe, true))
             {
                 break;

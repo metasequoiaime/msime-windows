@@ -23,6 +23,7 @@
 #include "utils/thread_priority.h"
 #include <utf8.h>
 #include "global/globals.h"
+#include "engine/core/candidate_traits.h"
 #include "engine/contracts/long_commit_text.h"
 #include "engine/contracts/manual_punctuation.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
@@ -46,7 +47,7 @@ namespace
 {
 std::shared_ptr<IInputSession> PersistentInputSession()
 {
-    return g_r_mode_original_session ? g_r_mode_original_session : g_inputSession;
+    return typing::Session().engine_sessions().Persistent();
 }
 
 // A task that waited at least this long was delivered behind a stalled worker,
@@ -57,11 +58,14 @@ constexpr double kCandidateHideBacklogMs = 24.0;
 // 排队日志与按键分段使用同一个 8 ms 门槛。高精度时钟让这个门槛真正可用。
 constexpr double kSlowQueueThresholdMs = 8.0;
 
-uint64_t g_last_status_snapshot_client_id = 0;
+struct StatusSnapshotHistory
+{
+    uint64_t last_client_id = 0;
 
-// After switching away from this IME, the next StatusSnapshot must restore the
-// configured default mode even when the same process/thread client_id reconnects.
-bool g_force_global_ime_sync = false;
+    // After switching away from this IME, the next StatusSnapshot must restore the
+    // configured default mode even when the same process/thread client_id reconnects.
+    bool force_global_sync = false;
+};
 
 int EnsureAuthoritativeCnMode()
 {
@@ -252,53 +256,25 @@ Task TakeNextTaskLocked()
     return task;
 }
 
-// 顶字推送后的 HideCandidate 抑制标记：CommitCandidateAndContinue 会让 DLL 提交文本并
-// 结束旧组合，TSF 随之发来 HideCandidateWnd；若 HideCandidate 处理器照常 ClearState，
-// 会把服务端刚重建好的余码组合（如「数据」顶字后剩下的 x）抹掉，用户后续按键从空组合
-// 开始组词——这正是「顶字后 x 没进组词」的根因。所有值都只在 worker 线程读写。
-// 顶字与四码唯一自动上屏都会推送，每次推送成功记一笔、每个 HideCandidate 消费一笔；
-// 不能在下一个按键时撤销：快打时下一个字母常常先于 DLL 应用推送到达服务端，那时撤销
-// 标记，随后到来的 HideCandidateWnd 就会把余码清掉。推送被 DLL 丢弃（焦点/组合纪元已变）
-// 时不会有对应的 HideCandidateWnd，所以另设一个时限，过期的记账不再压制真正的清理。
-constexpr ULONGLONG kTopCommitHideSuppressMs = 1000;
-uint64_t g_topCommitRemainderClient = 0;
-uint64_t g_topCommitRemainderEpoch = 0;
-uint32_t g_topCommitPendingHides = 0;
-ULONGLONG g_topCommitLastPushMs = 0;
-
-void NoteTopCommitPushed(uint64_t client_id, uint64_t activation_epoch)
-{
-    if (client_id != g_topCommitRemainderClient || activation_epoch != g_topCommitRemainderEpoch)
-    {
-        g_topCommitPendingHides = 0;
-    }
-    g_topCommitRemainderClient = client_id;
-    g_topCommitRemainderEpoch = activation_epoch;
-    ++g_topCommitPendingHides;
-    g_topCommitLastPushMs = GetTickCount64();
-}
-
-// 消费一笔推送记账；返回这个 HideCandidate 是否对应一次仍在时限内的顶字/自动上屏推送。
-bool ConsumeTopCommitPendingHide(uint64_t client_id, uint64_t activation_epoch)
-{
-    if (g_topCommitPendingHides == 0 || client_id != g_topCommitRemainderClient ||
-        activation_epoch != g_topCommitRemainderEpoch)
-    {
-        return false;
-    }
-    --g_topCommitPendingHides;
-    return GetTickCount64() - g_topCommitLastPushMs <= kTopCommitHideSuppressMs;
-}
-
 void WorkerThread()
 {
     FanyImeManualPunctuation::Authority manual_punctuation;
+    StatusSnapshotHistory status_history;
+    FanyImeIpc::TopCommitHideLedger top_commit_hides;
     // 输入节奏闸门只归这个线程：按键出队时刷新 deadline，停手到点后在同一条
     // 条件变量上醒来，把效果档放回来并排一次重查。别的线程只通过 TypingInProgress
     // 的原子量看见「正在打字」。放成循环外的局部量，闸门状态就不需要任何同步。
     InputCadence cadence;
+    struct TaskPublication
+    {
+        ~TaskPublication()
+        {
+            PublishComposition();
+        }
+    };
     while (pipe_running)
     {
+        const TaskPublication publication;
         Task task;
         // 闸门只服务效果档：效果档没开时连节奏状态都不维护，按键路径退回原来的
         // 无限等待，一次超时唤醒都不多，单开速度档与两档全关的行为逐字节不变。
@@ -423,12 +399,13 @@ void WorkerThread()
             // PrepareCandidateList: that function is also used for server-side
             // refreshes (creating-word progress and candidate context-menu
             // actions), whose current packet does not carry a valid point.
-            ::ReadDataFromNamedPipe(0b111111);
+            ::ReadDataFromNamedPipe(0b101000);
             CAND_DIAG_LOGF(L"task ShowCandidate client={} epoch={} request={} caret=({},{}) input_units={}",
-                           task.client_id, task.activation_epoch, task.pipe_data.request_id, Global::Point[0],
-                           Global::Point[1], GlobalIme::composition.raw_input_with_cases.size());
-            if (FanyImeIpc::IsCaretPrefixEmpty(g_inputSession->prefix_end(),
-                                               g_inputSession->get_pinyin_sequence_with_cases().size()))
+                           task.client_id, task.activation_epoch, task.pipe_data.request_id,
+                           Global::caret_anchor.Load().x, Global::caret_anchor.Load().y,
+                           typing::Session().composition().raw_input_with_cases.size());
+            if (FanyImeIpc::IsCaretPrefixEmpty(typing::Session().Engine()->prefix_end(),
+                                               typing::Session().Engine()->get_pinyin_sequence_with_cases().size()))
             {
                 // R4：光标前缀为空时 DLL 的 Show 事件不得唤醒一个空候选窗。
                 HideCandidateWindowAndDropItems();
@@ -436,8 +413,8 @@ void WorkerThread()
             }
             // A delayed show for the same Japanese spelling must preserve a page
             // already selected by the keyboard. Rebuild for a changed spelling.
-            if (g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji &&
-                Global::candidate_ui.selection_started)
+            if (typing::Session().Engine()->current_scheme_type() == SchemeType::JapaneseRomaji &&
+                typing::Session().candidate_list().ui.selection_started)
                 EnsureCandidatePageForComposition(task.client_id, task.activation_epoch);
             else
                 PrepareCandidateList(task.client_id, task.activation_epoch);
@@ -461,8 +438,9 @@ void WorkerThread()
             // 顶字/自动上屏推送引发的 TSF HideCandidateWnd：余码组合还活着，绝不能 ClearState，
             // 否则用户刚敲下的那个字母就从服务端组合里消失了。无论组合是否为空都消费一笔记账，
             // 组合为空（用户没有抢敲）时照常走下面的清理。
-            const bool pushed_hide = ConsumeTopCommitPendingHide(task.client_id, task.activation_epoch);
-            const bool top_commit_remainder_alive = pushed_hide && !g_inputSession->get_pinyin_sequence().empty();
+            const bool pushed_hide = top_commit_hides.Consume(task.client_id, task.activation_epoch, GetTickCount64());
+            const bool top_commit_remainder_alive =
+                pushed_hide && !typing::Session().Engine()->get_pinyin_sequence().empty();
             if (top_commit_remainder_alive)
             {
                 CAND_DIAG_LOGF(L"task HideCandidate suppressed (top-commit remainder alive) client={} epoch={}",
@@ -476,7 +454,7 @@ void WorkerThread()
             // delivered on time is a real commit or focus loss and must take effect
             // now; delaying it leaves the candidate window hanging after the word is
             // already on screen, which is exactly the snap that typing loses.
-            PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, queue_elapsed_ms >= kCandidateHideBacklogMs ? 1 : 0, 0);
+            DismissCandidateWindow(queue_elapsed_ms >= kCandidateHideBacklogMs);
             /* 清理状态 */
             ClearState();
             break;
@@ -489,13 +467,14 @@ void WorkerThread()
         case TaskType::MoveCandidate: {
             static int cnt = 0;
             ::ReadDataFromNamedPipe(0b001000);
+            const POINT anchor = Global::caret_anchor.Load();
             CAND_DIAG_LOGF(L"task MoveCandidate client={} epoch={} caret=({},{})", task.client_id,
-                           task.activation_epoch, Global::Point[0], Global::Point[1]);
-            PostCaretStatePosition(Global::Point[0], Global::Point[1]);
+                           task.activation_epoch, anchor.x, anchor.y);
+            PostCaretStatePosition(anchor.x, anchor.y);
             bool expected = false;
             if (!g_candidate_move_msg_pending.compare_exchange_strong(expected, true))
             {
-                CAND_DIAG_LOGF(L"move request coalesced caret=({},{})", Global::Point[0], Global::Point[1]);
+                CAND_DIAG_LOGF(L"move request coalesced caret=({},{})", anchor.x, anchor.y);
                 break;
             }
             if (!PostMessage(::global_hwnd, WM_MOVE_CANDIDATE_WINDOW, 0, 0))
@@ -520,16 +499,18 @@ void WorkerThread()
             CAND_DIAG_LOGF(L"task ImeKeyEvent dispatch request={} keycode=0x{:X} wch=U+{:04X} epoch={}",
                            task.pipe_data.request_id, task.pipe_data.keycode, static_cast<unsigned>(task.pipe_data.wch),
                            task.activation_epoch);
-            HandleImeKey(task.client_id, task.activation_epoch, task.pipe_data.request_id);
+            HandleImeKey(task.client_id, task.activation_epoch, task.pipe_data.request_id, top_commit_hides);
             break;
         }
 
         case TaskType::LangbarRightClick: {
-            ::ReadDataFromNamedPipe(0b001101);
+            ::ReadDataFromNamedPipe(0b001000);
             // Snapshot the icon rect here: later key and candidate tasks reuse
             // these globals before a deferred menu show gets replayed.
-            auto *icon = new (std::nothrow) RECT{Global::Point[0], Global::Point[1], static_cast<LONG>(Global::Keycode),
-                                                 static_cast<LONG>(Global::ModifiersDown)};
+            const POINT anchor = Global::caret_anchor.Load();
+            auto *icon =
+                new (std::nothrow) RECT{anchor.x, anchor.y, static_cast<LONG>(namedpipeData.keycode),
+                                        static_cast<LONG>(namedpipeData.modifiers_down & ~FanyImePipeFlags::UiLess)};
             if (icon && !PostMessage(::global_hwnd_menu, WM_LANGBAR_RIGHTCLICK, 0, reinterpret_cast<LPARAM>(icon)))
                 delete icon;
             break;
@@ -654,7 +635,7 @@ void WorkerThread()
             if (::global_hwnd)
             {
                 PostMessage(::global_hwnd, WM_IMEACTIVATE, 0, 0);
-                PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
+                DismissCandidateWindow();
             }
             else
             {
@@ -687,7 +668,7 @@ void WorkerThread()
             // global authority so switching back starts from default_ime_mode
             // instead of restoring the mode used before deactivation.
             g_authoritative_cn_mode = -1;
-            g_force_global_ime_sync = true;
+            status_history.force_global_sync = true;
             // Supersede any activation still waiting for the window, otherwise
             // the replay would resurrect a toolbar the user just switched away
             // from. Without a window the flag is already false, so only the
@@ -696,7 +677,7 @@ void WorkerThread()
             if (::global_hwnd)
             {
                 PostMessage(::global_hwnd, WM_IMEDEACTIVATE, 0, 0);
-                PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
+                DismissCandidateWindow();
             }
             ClearState();
             break;
@@ -708,7 +689,7 @@ void WorkerThread()
             // A suspension rotates the IPC focus session while the TIP may
             // still own thread focus. It clears candidates just like terminal
             // deactivation, but never changes floating-toolbar visibility.
-            PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
+            DismissCandidateWindow();
             ClearState();
             break;
         }
@@ -726,10 +707,10 @@ void WorkerThread()
             const int fullwidth_state = task.pipe_data.modifiers_down != 0 ? 1 : 0;
             const int punctuation_state = task.pipe_data.pinyin_length != 0 ? 1 : 0;
             int effective_cn = cn_state;
-            const bool force_global_sync = g_force_global_ime_sync;
-            g_force_global_ime_sync = false;
+            const bool force_global_sync = status_history.force_global_sync;
+            status_history.force_global_sync = false;
             const bool client_changed =
-                g_last_status_snapshot_client_id != 0 && task.client_id != g_last_status_snapshot_client_id;
+                status_history.last_client_id != 0 && task.client_id != status_history.last_client_id;
             const int punctuation_choice = manual_punctuation.Observe(
                 task.pipe_data.point[0], IsConfiguredImeModeScopeGlobal(), client_changed || force_global_sync);
             if (punctuation_choice != FanyImeManualPunctuation::None && task.client_id != 0)
@@ -779,7 +760,7 @@ void WorkerThread()
 
             if (task.client_id != 0)
             {
-                g_last_status_snapshot_client_id = task.client_id;
+                status_history.last_client_id = task.client_id;
             }
 
             if (const auto caps = FanyImeIpc::CapsLockFromStatusSnapshot(ClientSpeaksVersionedProtocol(task.client_id),
@@ -792,7 +773,7 @@ void WorkerThread()
             {
                 if (effective_cn == 0)
                     SetEnglishInputMode(false);
-                PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
+                DismissCandidateWindow();
                 ClearState();
             }
             RememberClientStatusSnapshot(task.client_id, packed_state);
@@ -801,10 +782,10 @@ void WorkerThread()
         }
 
         case TaskType::ExitEnglishInputMode: {
-            if (g_english_input_mode)
+            if (typing::Session().english_input_mode())
             {
                 SetEnglishInputMode(false);
-                PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
+                DismissCandidateWindow();
                 ClearState();
             }
             break;
@@ -826,11 +807,12 @@ void WorkerThread()
                     break;
                 }
             }
-            ProcessSelectionKey(0, task.client_id, task.activation_epoch, index_in_page,
-                                /*count_first_word=*/true,
-                                /*resolve_live_page=*/task.type == TaskType::UiCommitCandidateAt);
-            if (Global::MsgTypeToTsf == Global::DataFromServerMsgType::Normal &&
-                !FanyImeLongCommitText::NeedsLongCommit(Global::candidate_ui.selected_text))
+            const typing::KeyReply reply =
+                ProcessSelectionKey(0, task.client_id, task.activation_epoch, index_in_page,
+                                    /*count_first_word=*/true,
+                                    /*resolve_live_page=*/task.type == TaskType::UiCommitCandidateAt);
+            if (reply.type == Global::DataFromServerMsgType::Normal &&
+                !FanyImeLongCommitText::NeedsLongCommit(typing::Session().candidate_list().ui.selected_text))
             {
                 // The worker packet is the complete edit-session-owned commit
                 // for a normal UI click. Do not also leave an unsolicited
@@ -840,12 +822,12 @@ void WorkerThread()
                 if (SendToTsfWorkerThreadClientViaNamedpipe(
                         task.client_id, task.activation_epoch,
                         Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidate,
-                        Global::candidate_ui.selected_text))
+                        typing::Session().candidate_list().ui.selected_text))
                 {
                     ClearState();
                 }
             }
-            else if (SendCurrentDataToClient(task.client_id, task.activation_epoch, 0))
+            else if (SendCurrentDataToClient(task.client_id, task.activation_epoch, 0, reply))
             {
                 // NeedToCreateWord/OutOfRange require the normal reply's
                 // subtype. An empty worker packet is only the ordered trigger;
@@ -867,9 +849,9 @@ void WorkerThread()
         case TaskType::UiFixCandidatePosition:
         case TaskType::UiClearCandidatePosition: {
             WordItem item;
-            const auto target =
-                g_inputSession ? UiActionCandidate(task.candidate_painted_generation, task.candidate_one_based_index)
-                               : std::nullopt;
+            const auto target = typing::Session().Engine() ? UiActionCandidate(task.candidate_painted_generation,
+                                                                               task.candidate_one_based_index)
+                                                           : std::nullopt;
             if (!target)
             {
                 CAND_DIAG_LOGF(L"candidate ui action dropped slot={} painted_generation={}",
@@ -884,16 +866,15 @@ void WorkerThread()
             if (item.source == CandidateSource::DateTime)
             {
                 ApplyDateTimeCandidateUiAction(task.type, item, task.fixed_position);
-                if (g_date_time_page_active)
+                if (typing::Session().candidate_list().DateTimePageActive())
                     RebuildDateTimeCandidatePage();
                 else
                     PrepareCandidateList(task.client_id, task.activation_epoch);
                 RequestShowCandidateWindow();
                 break;
             }
-            if (item.source == CandidateSource::QuickPhrase || item.source == CandidateSource::Emoji ||
-                item.source == CandidateSource::Kaomoji || item.source == CandidateSource::Symbol ||
-                (item.source == CandidateSource::Generated && item.scheme != SchemeType::JapaneseRomaji) ||
+            if ((is_synthesized_source(item.source) && item.source != CandidateSource::EnglishDictionary &&
+                 !(item.source == CandidateSource::Generated && item.scheme == SchemeType::JapaneseRomaji)) ||
                 item.latin_word)
             {
                 break;
@@ -924,17 +905,20 @@ void WorkerThread()
                 {
                     (void)user_dictionary::adjust_english_candidate_ranking(
                         CommonUtils::get_ime_data_path() + "\\english.db", user_dictionary::default_user_db_path(),
-                        context_key, Global::candidate_ui.items, entry_key, item.word, "pin", 1, 1, true);
+                        context_key, typing::Session().candidate_list().ui.items, entry_key, item.word, "pin", 1, 1,
+                        true);
                     // 上面只把它排到英文里的第一；混输里还要把这个输入的英文槽位挪到首位。
-                    if (!g_english_input_mode && !IsYModeInput(g_inputSession->get_pinyin_sequence_with_cases()))
+                    if (!typing::Session().english_input_mode() &&
+                        !typing::Session().composition().EnglishModeHasInput(
+                            typing::Session().Engine()->get_pinyin_sequence_with_cases()))
                         (void)user_dictionary::set_english_slot(user_dictionary::default_user_db_path(),
                                                                 EnglishInputKey(), 0);
                 }
                 else
                     (void)user_dictionary::adjust_candidate_ranking(
                         CommonUtils::get_ime_data_path() + "\\msime.db", user_dictionary::default_user_db_path(),
-                        context_key, FanyImeIpc::FirstVariantsOnly(Global::candidate_ui.items), entry_key, item.word,
-                        "pin", 1, 1, true, nullptr,
+                        context_key, FanyImeIpc::FirstVariantsOnly(typing::Session().candidate_list().ui.items),
+                        entry_key, item.word, "pin", 1, 1, true, nullptr,
                         item.scheme == SchemeType::JapaneseRomaji ? user_dictionary::DictionaryKind::Japanese
                         : item.scheme == SchemeType::Wubi         ? ConfiguredWubiDictionaryKind()
                                                                   : user_dictionary::DictionaryKind::Pinyin);
@@ -961,7 +945,7 @@ void WorkerThread()
                     // not mistaken for an equally valid quanpin spelling.
                     const std::string delete_pinyin =
                         item.canonical_pinyin.empty() ? item.pinyin : item.canonical_pinyin;
-                    if (g_inputSession->remove_candidate(delete_pinyin, item.word, item.scheme) ==
+                    if (typing::Session().Engine()->remove_candidate(delete_pinyin, item.word, item.scheme) ==
                         IInputSession::kRemoveCandidateSucceeded)
                         ForgetTraditionalVariantsOfDeletedCandidate(variant_choice_scope, item);
                 }
@@ -981,8 +965,8 @@ void WorkerThread()
             // 要读到新记录，所以这里同步写。
             if (task.type == TaskType::UiPinCandidate || task.type == TaskType::UiFixCandidatePosition)
                 RememberOrForgetSelectedTraditionalVariant(variant_choice_scope, item);
-            g_inputSession->reset_cache();
-            g_inputSession->recompute_candidates();
+            typing::Session().Engine()->reset_cache();
+            typing::Session().Engine()->recompute_candidates();
             PrepareCandidateList(task.client_id, task.activation_epoch);
             RequestShowCandidateWindow();
             break;
@@ -1008,7 +992,7 @@ void WorkerThread()
                     // Mouse paging restarts the highlight at the top of the new
                     // page; the pointer, unlike the arrow keys, carries no
                     // notion of which row the user was on.
-                    Global::candidate_ui.selected_index_in_page = 0;
+                    typing::Session().candidate_list().ui.selected_index_in_page = 0;
                 }
             }
             if (refresh)
@@ -1019,12 +1003,12 @@ void WorkerThread()
         }
 
         case TaskType::UiExpandCandidates: {
-            if (Global::candidate_ui.items.empty())
+            if (typing::Session().candidate_list().ui.items.empty())
             {
                 break;
             }
             // 用户在浏览展开面板，保持已显示的顺序，新展开的候选只追加在后面。
-            Global::candidate_ui.begin_selection();
+            typing::Session().candidate_list().ui.begin_selection();
             ExpandCandidatesKeepingPagePosition();
             // 刚打开面板时即使没有新候选，也要重新发布一次，候选页才带上后续候选。
             RefreshCandidatePageUi(true);
@@ -1033,10 +1017,9 @@ void WorkerThread()
 
         case TaskType::ReloadInputSession: {
             ClearState();
-            Global::candidate_ui.page_size = GetConfiguredCandidatePageSize();
-            g_language_switch_parked_session.reset();
-            g_inputSession = CreateInputSessionFromConfig();
-            Global::candidate_ui.set_items({});
+            typing::Session().candidate_list().ui.page_size = GetConfiguredCandidatePageSize();
+            typing::Session().engine_sessions().Rebuild(CreateInputSessionFromConfig);
+            typing::Session().candidate_list().ui.set_items({});
             HideCandidatePages();
             break;
         }
@@ -1049,10 +1032,9 @@ void WorkerThread()
                 break;
             }
             ClearState();
-            Global::candidate_ui.page_size = GetConfiguredCandidatePageSize();
-            g_language_switch_parked_session.reset();
-            g_inputSession = CreateInputSessionFromConfig();
-            Global::candidate_ui.set_items({});
+            typing::Session().candidate_list().ui.page_size = GetConfiguredCandidatePageSize();
+            typing::Session().engine_sessions().Rebuild(CreateInputSessionFromConfig);
+            typing::Session().candidate_list().ui.set_items({});
             HideCandidatePages();
             break;
         }
@@ -1075,15 +1057,16 @@ void WorkerThread()
                 std::to_string(GetConfiguredCandidateTranslationFontSize());
             const bool fit_layout_changed = fit_layout_signature != layout_signature;
             fit_layout_signature = layout_signature;
-            const bool page_size_changed = Global::candidate_ui.page_size != pageSize ||
-                                           (fit_layout_changed && !Global::candidate_ui.fitted_counts.empty());
+            const bool page_size_changed =
+                typing::Session().candidate_list().ui.page_size != pageSize ||
+                (fit_layout_changed && !typing::Session().candidate_list().ui.fitted_counts.empty());
             if (page_size_changed)
             {
-                Global::candidate_ui.page_size = pageSize;
-                Global::candidate_ui.page_index = 0;
-                Global::candidate_ui.selected_index_in_page = 0;
-                Global::candidate_ui.reset_page_fit();
-                Global::candidate_ui.clear_page();
+                typing::Session().candidate_list().ui.page_size = pageSize;
+                typing::Session().candidate_list().ui.page_index = 0;
+                typing::Session().candidate_list().ui.selected_index_in_page = 0;
+                typing::Session().candidate_list().ui.reset_page_fit();
+                typing::Session().candidate_list().ui.clear_page();
             }
             if (RespellCandidatesForCharacterSetChange() || !page_size_changed)
                 break;
@@ -1099,9 +1082,9 @@ void WorkerThread()
             // 悬浮工具栏切换字形后发来这个任务：组字途中换了字形就按新字形换写法。
             if (RespellCandidatesForCharacterSetChange())
                 break;
-            if (!Global::candidate_ui.items.empty())
+            if (!typing::Session().candidate_list().ui.items.empty())
             {
-                Global::candidate_ui.clear_page();
+                typing::Session().candidate_list().ui.clear_page();
                 const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();
                 if (owner && IsPipeActivationCurrent(owner.client_id, owner.activation_epoch))
                 {
@@ -1126,7 +1109,7 @@ void WorkerThread()
             // 回报有两种来源：横排固定宽度一行放不下，或字号太大一页高过窗口上限（任何版式都可能）。
             if (IsUiLessMode() || task.fitted_generation != PublishedCandidatePageGeneration())
                 break;
-            auto &ui = Global::candidate_ui;
+            auto &ui = typing::Session().candidate_list().ui;
             if (!ui.note_page_fit(task.fitted_page_start, task.fitted_count))
                 break;
             CAND_DIAG_LOGF(L"candidate page fitted page={} start={} count={}", ui.page_index, task.fitted_page_start,
@@ -1147,40 +1130,7 @@ void WorkerThread()
             // 此时 TypingInProgress 已清零，效果档按配置值放行，打字期间缺的整句候选才补得回来。
             // 排队期间用户又开始了下一段打字：这次重查已经过期，跳过它，别让一次全量重查
             // 落在一颗正在等的键上；下一键的 ApplyConfiguration 会重新压住效果档，不用收尾。
-            if (TypingInProgress())
-                break;
-            // 重查被跳过时效果档必须放回来，否则这条组合剩下的展开/翻页查询都按打字中的
-            // 配置走，停手后整句候选依然不出现。
-            const auto restore_effect_tier = [] {
-                if (g_inputSession)
-                    g_inputSession->refresh_configuration();
-            };
-            if (!g_inputSession)
-                break;
-            // 守卫和 ApplyRescoredOrder 一致：造词/译文页占着、用户已开始选词、候选页已经
-            // 不在了，都不该拿引擎结果去覆盖界面。英文输入与日语等非拼音方案没有可重排的
-            // 拼音整句，而且 PrepareCandidateList 在英文模式下会故意发出空页，直接跳过。
-            // 五笔本身没有拼音整句，但开了拼音混输时同一个混合查询会把全拼词典的整句一并
-            // 算出来（见 ImeSession::refresh_candidates 的混输分支），停手后同样要补这一次。
-            const SchemeType scheme = g_inputSession->current_scheme_type();
-            const bool pinyin_sentence_scheme = scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin ||
-                                                (scheme == SchemeType::Wubi && GetConfiguredWubiMixedPinyin());
-            if (g_english_input_mode || !pinyin_sentence_scheme || !CanMergeAsyncCandidates() ||
-                GlobalIme::composition.creating_word.active || Global::candidate_ui.items.empty())
-            {
-                restore_effect_tier();
-                break;
-            }
-            const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();
-            if (!owner || !IsPipeActivationCurrent(owner.client_id, owner.activation_epoch))
-            {
-                restore_effect_tier();
-                break;
-            }
-            // Global::candidate_ui.items 是按键时那份副本，重查后必须重新组页才看得到新的
-            // 整句候选；只刷新页面会把旧列表再发一遍。与 ApplyRescoredOrder 共用同一段。
-            // 首屏变了才请求重画，没变则不动界面。
-            (void)RequeryCandidatesPreservingOnline(owner);
+            RunIdleRequeryTask();
             break;
         }
         }
@@ -1210,7 +1160,8 @@ void EnqueueTask(TaskType type, const FanyImeNamedpipeData &pipeData, uint64_t a
 
 void EnqueueCloudCandidate(const std::string &candidate, const std::string &pinyin, uint64_t generation)
 {
-    const AsyncRequestOrigin origin = FindCloudRequestOrigin(pinyin, generation);
+    const AsyncRequestOrigin origin =
+        typing::Session().late_results().Find(typing::Requester::Cloud, pinyin, generation);
     if (origin.client_id == 0 || origin.activation_epoch == 0)
     {
         return;
@@ -1231,7 +1182,7 @@ void EnqueueCloudCandidate(const std::string &candidate, const std::string &piny
 }
 
 // 后台线程算完了一批整句重排。它不知道自己算的是不是当前这次输入——那要在任务线程上、拿着
-// g_inputSession 才判断得了——所以这里只负责把「去看一眼」排进队列，判断留给 ApplyRescoredOrder。
+// typing::Session().Engine() 才判断得了——所以这里只负责把「去看一眼」排进队列，判断留给 ApplyRescoredOrder。
 void EnqueueRescoredCandidates()
 {
     {
@@ -1248,7 +1199,8 @@ void EnqueueRescoredCandidates()
 
 void EnqueueAiCandidate(const std::string &candidate, const std::string &identity, uint64_t generation)
 {
-    const AsyncRequestOrigin origin = FindAiRequestOrigin(identity, generation);
+    const AsyncRequestOrigin origin =
+        typing::Session().late_results().Find(typing::Requester::Ai, identity, generation);
     if (origin.client_id == 0 || origin.activation_epoch == 0)
         return;
     {
@@ -1268,7 +1220,8 @@ void EnqueueAiCandidate(const std::string &candidate, const std::string &identit
 
 void EnqueueEnglishCandidates(std::vector<WordItem> candidates, const std::string &input, uint64_t generation)
 {
-    const AsyncRequestOrigin origin = FindEnglishRequestOrigin(input, generation);
+    const AsyncRequestOrigin origin =
+        typing::Session().late_results().Find(typing::Requester::English, input, generation);
     if (origin.client_id == 0 || origin.activation_epoch == 0)
     {
         return;
@@ -1315,7 +1268,8 @@ void EnqueueCandidateTranslations(std::vector<EnglishIme::TranslationResult> res
 
 void EnqueueMixedCandidates(MixedCandidates::Result result, const std::string &input, uint64_t generation)
 {
-    const AsyncRequestOrigin origin = FindMixedRequestOrigin(input, generation);
+    const AsyncRequestOrigin origin =
+        typing::Session().late_results().Find(typing::Requester::Mixed, input, generation);
     if (origin.client_id == 0 || origin.activation_epoch == 0)
     {
         return;
@@ -1419,38 +1373,39 @@ void EnqueueAdjustCandidateRankingTask(bool english, bool wubi, const std::strin
     const user_dictionary::DictionaryKind kind = japanese ? user_dictionary::DictionaryKind::Japanese
                                                  : wubi   ? ConfiguredWubiDictionaryKind()
                                                           : user_dictionary::DictionaryKind::Pinyin;
-    DictionaryWriter().Post([english, kind, context_key,
-                             candidates = FanyImeIpc::FirstVariantsOnly(
-                                 ranking_candidates ? *ranking_candidates : Global::candidate_ui.items),
-                             entry_key, word, mode, canonical_pinyin, confirm_temporary_pinyin, allow_ranking_fallback,
-                             linear_step = frequency.linear_step, trigger_count = frequency.trigger_count] {
-        // 确认与调频在同一写线程里依序结算；临时词转正或过期刷新后，本次选择到此结束，
-        // 不再叠加排名计数。ReplayGuard 已在入队前同时管住这两种学习写入。
-        if (confirm_temporary_pinyin && user_dictionary::confirm_temporary_pinyin_word(
-                                            CommonUtils::get_ime_data_path() + "\\msime.db",
-                                            user_dictionary::default_user_db_path(), canonical_pinyin, word))
-        {
-            EnqueueResetInputSessionCacheTask();
-            return;
-        }
-        if (english)
-        {
-            (void)user_dictionary::adjust_english_candidate_ranking(
-                CommonUtils::get_ime_data_path() + "\\english.db", user_dictionary::default_user_db_path(), context_key,
-                candidates, entry_key, word, mode, linear_step, trigger_count, false);
-            return;
-        }
-        if (!allow_ranking_fallback)
-            return;
-        bool ranking_changed = false;
-        (void)user_dictionary::adjust_candidate_ranking(
-            CommonUtils::get_ime_data_path() + "\\msime.db", user_dictionary::default_user_db_path(), context_key,
-            candidates, entry_key, word, mode, linear_step, trigger_count, false, &ranking_changed, kind);
-        if (ranking_changed)
-        {
-            EnqueueResetInputSessionCacheTask();
-        }
-    });
+    DictionaryWriter().Post(
+        [english, kind, context_key,
+         candidates = FanyImeIpc::FirstVariantsOnly(ranking_candidates ? *ranking_candidates
+                                                                       : typing::Session().candidate_list().ui.items),
+         entry_key, word, mode, canonical_pinyin, confirm_temporary_pinyin, allow_ranking_fallback,
+         linear_step = frequency.linear_step, trigger_count = frequency.trigger_count] {
+            // 确认与调频在同一写线程里依序结算；临时词转正或过期刷新后，本次选择到此结束，
+            // 不再叠加排名计数。ReplayGuard 已在入队前同时管住这两种学习写入。
+            if (confirm_temporary_pinyin && user_dictionary::confirm_temporary_pinyin_word(
+                                                CommonUtils::get_ime_data_path() + "\\msime.db",
+                                                user_dictionary::default_user_db_path(), canonical_pinyin, word))
+            {
+                EnqueueResetInputSessionCacheTask();
+                return;
+            }
+            if (english)
+            {
+                (void)user_dictionary::adjust_english_candidate_ranking(
+                    CommonUtils::get_ime_data_path() + "\\english.db", user_dictionary::default_user_db_path(),
+                    context_key, candidates, entry_key, word, mode, linear_step, trigger_count, false);
+                return;
+            }
+            if (!allow_ranking_fallback)
+                return;
+            bool ranking_changed = false;
+            (void)user_dictionary::adjust_candidate_ranking(
+                CommonUtils::get_ime_data_path() + "\\msime.db", user_dictionary::default_user_db_path(), context_key,
+                candidates, entry_key, word, mode, linear_step, trigger_count, false, &ranking_changed, kind);
+            if (ranking_changed)
+            {
+                EnqueueResetInputSessionCacheTask();
+            }
+        });
 }
 
 void EnqueueBumpPinyinWeightTask(const std::string &key, const std::string &word, uint64_t client_id,

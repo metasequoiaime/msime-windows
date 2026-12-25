@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/candidate_traits.h"
 #include "engine/core/word_item.h"
 
 #include <algorithm>
@@ -50,21 +51,11 @@ std::vector<WordItem> PreservedMixedRows(const std::vector<WordItem> &current, c
         return preserved;
     for (const WordItem &item : current)
     {
-        switch (item.source)
+        if (is_mixed_insert_source(item.source) && keep_source(item.source))
         {
-        case CandidateSource::Emoji:
-        case CandidateSource::Kaomoji:
-        case CandidateSource::Symbol:
-        case CandidateSource::DateTime:
-            if (keep_source(item.source))
-            {
-                WordItem kept = item;
-                kept.attached_items.clear();
-                preserved.push_back(std::move(kept));
-            }
-            break;
-        default:
-            break;
+            WordItem kept = item;
+            kept.attached_items.clear();
+            preserved.push_back(std::move(kept));
         }
     }
     return preserved;

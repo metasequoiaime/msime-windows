@@ -33,6 +33,7 @@
 #include "settings/update_check.h"
 #include "statistics/stats_pipe.h"
 #include "voice-input/voice_input_service.h"
+#include "typing/typing_session.h"
 
 namespace
 {
@@ -143,17 +144,17 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     // 上一次退出时未能落位的模型更新在这里生效：必须早于任何会话创建（此时还没有 .gram 映射）。
     collocation::ApplyPendingUpdates();
     VoiceInput::Initialize();
-    Global::candidate_ui.page_size = GetConfiguredCandidatePageSize();
+    typing::Session().candidate_list().ui.page_size = GetConfiguredCandidatePageSize();
 
     ::InitIpc();
     ::InitNamedPipe();
-    g_inputSession = CreateInputSessionFromConfig();
+    typing::Session().engine_sessions().Rebuild(CreateInputSessionFromConfig);
     const std::string configured_backend = DescribeConfiguredInputSessionBackendFromConfig();
     const std::string effective_backend = DescribeEffectiveInputSessionBackendFromConfig();
     const std::string session_summary =
         fmt::format("Input session backend configured={}, effective={}, scheme={}",
                     configured_backend.empty() ? "legacy" : configured_backend, effective_backend,
-                    SchemeTypeToString(g_inputSession->current_scheme_type()));
+                    SchemeTypeToString(typing::Session().Engine()->current_scheme_type()));
     (void)0;
 #ifdef FANY_DEBUG
     (void)0;
@@ -175,11 +176,8 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     std::thread pipe_listener(FanyNamedPipe::EventListenerLoopThread);
     /* Named Pipe for IPC, used to pass data to TSF */
     std::thread to_tsf_pipe_listener(FanyNamedPipe::ToTsfPipeEventListenerLoopThread);
-    ::mainPipeThread = pipe_listener.native_handle();
-    ::toTsfPipeThread = to_tsf_pipe_listener.native_handle();
     /* To Tsf Worker Thread Named Pipe for IPC, used to pass data to TSF */
     std::thread to_tsf_worker_thread_pipe_listener(FanyNamedPipe::ToTsfWorkerThreadPipeEventListenerLoopThread);
-    ::toTsfWorkerThreadPipeThread = to_tsf_worker_thread_pipe_listener.native_handle();
     /* Aux Named Pipe: session-less UI notices (e.g. langbar right-click menu) */
     std::thread aux_pipe_listener(FanyNamedPipe::AuxPipeEventListenerLoopThread);
     /* Short-lived TSF diagnostic batches; isolated from all control pipes. */

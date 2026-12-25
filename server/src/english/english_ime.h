@@ -47,8 +47,7 @@ void Stop();
 // While running, every non-empty dedicated-mode input is answered through the
 // apply callback, even when the dictionary has no match.
 bool IsRunning();
-void OnInputChanged(const std::string &input, bool dedicated_mode = false, size_t mixed_min_prefix = 2);
-void Clear();
+void OnInputChanged(const std::string &input, bool dedicated_mode, size_t mixed_min_prefix, std::uint64_t generation);
 bool IsCurrent(const std::string &input, uint64_t generation, bool dedicated_mode = false);
 // english.db 只有英→中、中→英两张释义表：英文候选的目标语种不是中文、中文候选的目标语种不是英语时，
 // 对应那一边不查本地词库，回空释义让云端补。

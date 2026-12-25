@@ -2,6 +2,7 @@
 
 #include "ipc_protocol_limits.h"
 #include "voice_composition_pipe.h"
+#include "global/caret_anchor.h"
 
 #include <Windows.h>
 #include <cstddef>
@@ -39,45 +40,15 @@ inline std::wstring BuildPipeSecurityDescriptorSddl(const std::wstring &owner_si
 } // namespace FanyImeIpc
 
 inline constexpr DWORD FANY_IME_TO_TSF_PIPE_FRAME_CAPACITY = 64;
-inline constexpr DWORD FANY_IME_TO_TSF_WORKER_PIPE_FRAME_CAPACITY = 32;
+inline constexpr DWORD FANY_IME_TO_TSF_WORKER_PIPE_FRAME_CAPACITY = 96;
 inline HANDLE hPipe = INVALID_HANDLE_VALUE;
 inline HANDLE hToTsfPipe = INVALID_HANDLE_VALUE;
 inline HANDLE hToTsfWorkerThreadPipe = INVALID_HANDLE_VALUE;
 inline HANDLE hAuxPipe = INVALID_HANDLE_VALUE;
 inline HANDLE hTsfDiagnosticPipe = INVALID_HANDLE_VALUE;
 inline HANDLE hVoiceControlPipe = INVALID_HANDLE_VALUE;
-inline bool mainConnected = false;
-inline HANDLE mainPipeThread = NULL;
-inline bool toTsfConnected = false;
-inline bool toTsfWorkerThreadConnected = false;
-inline HANDLE toTsfPipeThread = NULL;
-inline HANDLE toTsfWorkerThreadPipeThread = NULL;
-
-//
-// Events from server to tsf
-//
-inline const std::vector<std::wstring> FANY_IME_EVENT_PIPE_ARRAY = {
-    L"FanyImeTimeToWritePipeEvent",   // Event sent to thread that used to send pipe data to tsf
-    L"FanyImeCancelToWritePipeEvent", // Event sent to thread that used to cancel sending pipe data to tsf
-};
-
-//
-// Event for toTsfWorkerThreadNamedPipe
-//
-inline const std::vector<std::wstring> FANY_IME_EVENT_PIPE_TO_TSF_WORKER_THREAD_ARRAY = {
-    L"SwitchToEn",                   // 0: Switch to EN
-    L"SwitchToCn",                   // 1: Switch to CN
-    L"ToTsfWorkerThreadCancelEvent", // 2: To Tsf Worker Thread Cancel event
-    L"SwitchToPuncEn",               // 3: Switch to Punc EN
-    L"SwitchToPuncCn",               // 4: Switch to Punc CN
-    L"SwitchToFullwidth",            // 5: Switch to Fullwidth
-    L"SwitchToHalfwidth",            // 6: Switch to Halfwidth
-    L"CommitCandidate",              // 7: Commit Candidate
-};
 
 inline std::vector<HANDLE> hEvents(FANY_IME_EVENT_ARRAY.size());
-inline std::vector<HANDLE> hPipeEvents(FANY_IME_EVENT_PIPE_ARRAY.size());
-inline std::vector<HANDLE> hWorkerPipeEvents(FANY_IME_EVENT_PIPE_TO_TSF_WORKER_THREAD_ARRAY.size());
 
 inline FanyImeNamedpipeData namedpipeData;
 
@@ -115,10 +86,8 @@ int WriteDataToSharedMemory(              //
         firth bit: read keycode
         second bit: read modifiers_down
         third bit: read point
-        fourth bit: read pinyin_length
         fifth bit: read pinyin_string
 */
-int ReadDataFromSharedMemory(UINT read_flag);
 int ReadDataFromNamedPipe(UINT read_flag);
 uint64_t RegisterMainPipeClient(uint64_t client_id, HANDLE pipe);
 uint64_t RegisterToTsfPipeClient(uint64_t client_id, HANDLE pipe);
@@ -140,6 +109,7 @@ bool ClientSpeaksVersionedProtocol(uint64_t client_id);
 // Only clients that advertised the language-switch destination reply can receive it.
 bool ClientNegotiatedLanguageSwitchRequest(uint64_t client_id);
 bool ClientNegotiatedLanguageSwitchTarget(uint64_t client_id);
+bool ClientNegotiatedHostSettings(uint64_t client_id);
 bool ClientNegotiatedInputStateShortcuts(uint64_t client_id);
 bool ClientNegotiatedTemporaryJapanese(uint64_t client_id);
 // Whether the client handles the CancelComposition worker opcode (FanyImeProtocol::ServerCompositionCancel).
@@ -228,20 +198,15 @@ void BroadcastConfiguredInputModeState(uint64_t excluded_input_mode_client_id = 
 // A non-zero activation_epoch also requires that activation to be current.
 bool SendLanguageSwitchState(uint64_t client_id, uint64_t activation_epoch = 0);
 void BroadcastLanguageSwitchState();
+bool SendHostSettings(uint64_t client_id, uint64_t activation_epoch = 0);
+void BroadcastHostSettingsIfChanged();
 
 namespace Global
 {
-inline UINT Keycode = 0;
-inline WCHAR Wch = 0;
-inline UINT ModifiersDown = 0;
-inline int Point[2] = {100, 100};
-inline int PinyinLength = 0;
+inline CaretAnchor caret_anchor;
 inline std::wstring PinyinString = L"";
-inline std::wstring CandidateString = L"";
 
 namespace DataFromServerMsgType = FanyImeReplyType;
-
-inline UINT MsgTypeToTsf = DataFromServerMsgType::Normal; // 默认为 Normal
 
 namespace DataFromServerMsgTypeToTsfWorkerThread = FanyImeWorkerReplyType;
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "conversion/traditional_spelling_index.h"
+#include "engine/core/candidate_traits.h"
 #include "engine/core/word_item.h"
 #include "ipc/candidate_text_policy.h"
 #include "ipc/traditional_region_policy.h"
@@ -34,22 +35,11 @@ inline VariantExpansion VariantExpansionFor(const WordItem &item)
 {
     if (item.scheme == SchemeType::JapaneseRomaji || item.scheme == SchemeType::Zhuyin || item.original_input)
         return VariantExpansion::Unchanged;
-    switch (item.source)
-    {
-    case CandidateSource::Database:
-    case CandidateSource::UserDatabase:
+    if (is_dictionary_row_source(item.source))
         return VariantExpansion::AllSpellings;
-    case CandidateSource::Generated:
-    case CandidateSource::Fallback:
-    case CandidateSource::NeuralDesktop:
-    case CandidateSource::NeuralKeyboard:
-    case CandidateSource::Collocation:
-    case CandidateSource::CloudSuggestion:
-    case CandidateSource::AiSuggestion:
+    if (is_guessed_sentence_source(item.source) || is_online_suggestion_source(item.source))
         return VariantExpansion::FirstSpelling;
-    default:
-        return VariantExpansion::Unchanged;
-    }
+    return VariantExpansion::Unchanged;
 }
 
 namespace traditional_variant_detail
@@ -96,7 +86,7 @@ inline std::unordered_map<std::string, std::string> SpellingOwners(
 inline std::optional<std::string> RememberedSpellingFor(const WordItem &item,
                                                         const RememberedSpellingLookup &remembered)
 {
-    if (item.source == CandidateSource::CloudSuggestion || item.source == CandidateSource::AiSuggestion)
+    if (is_online_suggestion_source(item.source))
         return std::nullopt;
     const std::string key = VariantChoiceKeyOf(item);
     if (key.empty() || !remembered)

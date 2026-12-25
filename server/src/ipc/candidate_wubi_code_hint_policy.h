@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/scheme_type.h"
+#include "engine/core/candidate_traits.h"
 #include "engine/core/word_item.h"
 
 namespace FanyImeIpc
@@ -29,20 +30,10 @@ inline bool WubiCodeHintEnabled(const WubiCodeHintContext &context)
            context.session_scheme == SchemeType::Wubi && context.mixed_pinyin && context.hint_enabled;
 }
 
-// 合成候选的 word 不是词库里的词：反查要么查不到，要么撞上一个同形的无关词。辅助码注解也靠
-// 这条名单排除，两处共用一份，别各写一排。
-inline bool IsSynthesizedCandidateSource(CandidateSource source)
-{
-    return source == CandidateSource::EnglishDictionary || source == CandidateSource::QuickPhrase ||
-           source == CandidateSource::Emoji || source == CandidateSource::Kaomoji ||
-           source == CandidateSource::Symbol || source == CandidateSource::DateTime ||
-           source == CandidateSource::Generated;
-}
-
 // 五笔码表命中的那行，码就是用户刚敲进去的串，再标一遍是噪声；只标拼音侧的行。只有五笔码表
 // 会把行标成 SchemeType::Wubi，反过来就用它区分两侧。
 inline bool WubiCodeHintAnnotatesRow(const WubiCodeHintContext &context, CandidateSource source, SchemeType row_scheme)
 {
-    return WubiCodeHintEnabled(context) && !IsSynthesizedCandidateSource(source) && row_scheme != SchemeType::Wubi;
+    return WubiCodeHintEnabled(context) && !is_synthesized_source(source) && row_scheme != SchemeType::Wubi;
 }
 } // namespace FanyImeIpc

@@ -1,5 +1,8 @@
 #pragma once
 
+#include "typing/typing_session.h"
+
+#include "ipc/window_phase.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -15,9 +18,8 @@
 
 inline std::condition_variable pipe_queueCv;
 inline std::atomic_bool pipe_running = true;
-inline std::shared_ptr<IInputSession> g_inputSession;
 // Collapse bursty TSF show/move packets so the UI thread lays out once against
-// the latest Global::Point / CandidateString instead of on every cloud refresh
+// the latest Global::caret_anchor instead of on every cloud refresh
 // or layout notification.
 inline std::atomic<bool> g_candidate_show_msg_pending{false};
 // 最近一次投出显示请求的 GetTickCount64，只给诊断日志算耗时用。
@@ -71,12 +73,14 @@ void EnqueueCandidateUiAction(CandidateUiAction action, int one_based_index, int
 void NoteCandidateUiInteraction(uint64_t page_generation);
 // 候选窗实际画出了哪一代页面：界面线程在绘制完成（含去重命中）后回显，选词以它为准。
 // shown_count >= 0 表示只画出了前 shown_count 个（横排固定宽度一行放不下），后面的不能选。
-void NoteCandidatePagePainted(uint64_t page_generation, bool visible, int shown_count = -1);
+void NoteCandidatePagePainted(uint64_t page_generation, int shown_count = -1);
 // 横排固定宽度：候选窗量出 page_generation 那一版、从 page_start 起的当前页一行只放得下 count 个。
 // 界面线程调用，工作线程据此重新划页并重发一版。
 void EnqueueCandidatePageFitted(uint64_t page_generation, int page_start, int count);
-// 候选窗显示/隐藏：隐藏后迟到页不得复活，选词也不再等一次不会到来的绘制。
-void NoteCandidatePageVisibility(bool visible);
+// 候选窗的阶段变化：不在屏上后画出的页作废，选词也不再等一次不会到来的绘制。
+void SetCandidateWindowPhase(FanyImeIpc::WindowPhase phase);
+bool IsCandidateWindowOnScreen();
+std::uint64_t LastPaintedCandidatePageGeneration();
 // Paging carries a step count rather than a candidate index. Steps coalesce
 // into a page task already queued for the same client, so spinning the wheel
 // cannot outrun the worker with a long run of engine-backed page moves.

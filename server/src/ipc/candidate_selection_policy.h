@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/candidate_traits.h"
 #include "engine/core/word_item.h"
 #include "engine/local_modes/date_time_query.h"
 #include "ai/ai_candidate_position.h"
@@ -37,23 +38,13 @@ inline size_t CountCanonicalSyllables(const std::string &canonical_pinyin) noexc
     return 1 + static_cast<size_t>(std::count(canonical_pinyin.begin(), canonical_pinyin.end(), '\''));
 }
 
-// 猜出来的整句来源：词格 Generated、Google 解码器 Fallback，神经整句
-// NeuralDesktop / NeuralKeyboard，以及 octagram 语法模型重排的 Collocation。
-// 它们都不是词库里已有的行，落库/学习判定同类处理。
-constexpr bool IsGuessedSentenceSource(CandidateSource source) noexcept
-{
-    return source == CandidateSource::Generated || source == CandidateSource::Fallback ||
-           source == CandidateSource::NeuralDesktop || source == CandidateSource::NeuralKeyboard ||
-           source == CandidateSource::Collocation;
-}
-
 // 整句候选独立上屏——不接在造词前缀后面、自己就是整条输入——时是否该落库。该落：整句是
 // 猜出来的，词库里没有它那一行，调频改的是已有的行，改不到它。不落库的话用户选多少次，
 // 下次它仍然要靠猜，也仍然排在词库里那条同音短语后面。
 inline bool ShouldStoreStandaloneSentence(CandidateSource source,
                                           const std::string &candidate_canonical_pinyin) noexcept
 {
-    if (!IsGuessedSentenceSource(source))
+    if (!is_guessed_sentence_source(source))
     {
         return false;
     }
@@ -74,9 +65,7 @@ inline bool ShouldStoreEarlyReturnPhrase(CandidateSource source, bool creating_w
 {
     // 与词格 Generated 同一支：神经整句与语法模型重排句同样带 canonical quanpin，可以结束
     // 一段造词或独立上屏。Google Fallback 沿用旧语义仍不走这条造词落库路径。
-    const bool early_return_source = source == CandidateSource::Generated || source == CandidateSource::NeuralDesktop ||
-                                     source == CandidateSource::NeuralKeyboard ||
-                                     source == CandidateSource::Collocation;
+    const bool early_return_source = is_guessed_sentence_source(source) && source != CandidateSource::Fallback;
     if (!early_return_source || candidate_canonical_pinyin.empty())
     {
         return false;
@@ -329,7 +318,7 @@ inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t lo
                 date_time_menu = std::move(item);
             break;
         default:
-            // 快捷短语也在这里算本地候选；字母词与符号能占谁的位置另按 IsOrdinaryCandidateSource 判，那里
+            // 快捷短语也在这里算本地候选；字母词与符号能占谁的位置另按 takes_ordinary_slot_source 判，那里
             // 快捷短语不算普通候选。
             local_candidates.push_back(std::move(item));
             break;

@@ -25,7 +25,7 @@ std::vector<Segment> SplitSegments(const std::string &text)
     return segments;
 }
 
-// 和 GetPreeditWithCaretMarker 同一套字母映射：原串与原串切分只差分词符号，按光标前的字母数对齐。
+// 和 typing/preedit.cpp 里按分词定位光标同一套字母映射：原串与原串切分只差分词符号，按光标前的字母数对齐。
 std::size_t MapRawCaretByLetters(const std::string &raw, std::size_t caret, const std::string &segmentation)
 {
     caret = (std::min)(caret, raw.size());

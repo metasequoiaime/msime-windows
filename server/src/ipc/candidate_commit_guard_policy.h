@@ -2,7 +2,7 @@
 
 // Guards the candidate page a commit or selection is about to use.
 //
-// The Server's commit paths read Global::candidate_ui directly. That page is
+// The Server's commit paths read typing::Session().candidate_list().ui directly. That page is
 // built by PrepareCandidateList for a particular input string. When the page
 // was never built for the composition that is on screen, a space silently
 // degrades to OutofRange and a punctuation key replaces the preedit with the

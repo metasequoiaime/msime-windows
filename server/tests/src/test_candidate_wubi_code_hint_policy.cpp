@@ -66,7 +66,7 @@ TEST_CASE(wubi_code_hint_skips_rows_that_were_not_typed_as_pinyin)
          {CandidateSource::EnglishDictionary, CandidateSource::QuickPhrase, CandidateSource::Emoji,
           CandidateSource::Kaomoji, CandidateSource::Symbol, CandidateSource::DateTime, CandidateSource::Generated})
     {
-        REQUIRE(FanyImeIpc::IsSynthesizedCandidateSource(source));
+        REQUIRE(is_synthesized_source(source));
         // 合成候选的 word 不是词库里的词，反查只会撞上同形的无关词。
         REQUIRE(!FanyImeIpc::WubiCodeHintAnnotatesRow(context, source, SchemeType::Quanpin));
     }
@@ -76,7 +76,7 @@ TEST_CASE(wubi_code_hint_skips_rows_that_were_not_typed_as_pinyin)
          {CandidateSource::Database, CandidateSource::UserDatabase, CandidateSource::CloudSuggestion,
           CandidateSource::AiSuggestion, CandidateSource::Fallback, CandidateSource::NeuralDesktop,
           CandidateSource::NeuralKeyboard, CandidateSource::Collocation})
-        REQUIRE(!FanyImeIpc::IsSynthesizedCandidateSource(source));
+        REQUIRE(!is_synthesized_source(source));
 }
 
 TEST_CASE(wubi_code_hint_row_rule_inherits_the_page_gate)

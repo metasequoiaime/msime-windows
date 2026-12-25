@@ -183,20 +183,16 @@ void Stop()
     }
     curl_global_cleanup();
 }
-void OnInputChanged(Request request)
+void OnInputChanged(Request request, std::uint64_t generation)
 {
     {
         std::lock_guard lock(g_mutex);
         g_latest = std::move(request);
         g_last_input = std::chrono::steady_clock::now();
-        ++g_generation;
+        g_generation.store(generation);
         (void)0;
     }
     g_cv.notify_one();
-}
-void Clear()
-{
-    OnInputChanged({});
 }
 #if defined(MSIME_AI_ASSISTANT_TEST)
 namespace testing

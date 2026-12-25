@@ -251,20 +251,15 @@ void Stop()
         g_worker.join();
 }
 
-void OnInputChanged(const std::string &pure_pinyin, bool japanese)
+void OnInputChanged(const std::string &pure_pinyin, bool japanese, std::uint64_t generation)
 {
     {
         std::lock_guard lock(g_mutex);
         g_latest_pinyin = pure_pinyin;
         g_latest_japanese = japanese;
         g_last_input_time = std::chrono::steady_clock::now();
-        g_generation.fetch_add(1);
+        g_generation.store(generation);
     }
     g_cv.notify_one();
-}
-
-void Clear()
-{
-    OnInputChanged("", false);
 }
 } // namespace CloudIme
