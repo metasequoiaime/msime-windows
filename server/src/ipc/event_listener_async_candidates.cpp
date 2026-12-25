@@ -314,7 +314,7 @@ std::string DrDictDockWord(const WordItem &highlighted)
 {
     // 只在英文候选模式、开了词典联动和停靠弹窗时；UILess 宿主自己画候选，没有可贴的候选窗。
     if (!typing::Session().english_input_mode() || !GetConfiguredDrDictEnglishPopup() || IsUiLessMode() ||
-        IsCandidateSubPageActive())
+        IsCandidateSubPageActive() || typing::Session().input_history().SensitiveField())
         return {};
     return EnglishCandidateDetailKey(highlighted);
 }

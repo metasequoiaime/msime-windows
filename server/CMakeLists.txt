@@ -322,6 +322,7 @@ set(SRC_FILES
     "./src/typing/engine_sessions.cpp"
     "./src/typing/engine_sessions.h"
     "./src/typing/input_history.cpp"
+    "./src/typing/outlets.cpp"
     "./src/typing/input_history.h"
     "./src/typing/key_event.h"
     "./src/typing/late_results.cpp"

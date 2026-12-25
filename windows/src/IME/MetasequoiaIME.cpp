@@ -782,7 +782,7 @@ STDAPI CMetasequoiaIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClient
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;
     BindNamedpipeFocusState(this, &_focus, &_hToTsfWorkerThreadPipe, &_workerPipeGeneration, &_temporaryJapanesePolicy,
-                            &_hostSettings);
+                            &_serverStripsSensitiveFlag, &_hostSettings);
 
     /*
     std::wstring processName = FanyUtils::GetCurrentProcessName();

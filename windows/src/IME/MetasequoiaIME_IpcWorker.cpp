@@ -262,6 +262,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         // Close the first-key window immediately on the reader thread.  The UI
         // message may be delayed, fail to post, or race a replacement handle.
         pIME->_temporaryJapanesePolicy.store(0, std::memory_order_relaxed);
+        pIME->_serverStripsSensitiveFlag.store(false, std::memory_order_relaxed);
         pIME->_focus.ForgetAcknowledgement();
         pIME->_ResetVoiceCompositionAssemble();
         HANDLE expected = disconnectedPipe;
@@ -829,7 +830,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::AiContextUploadChanged)
         {
-            Global::AiContextUploadEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
+            pIME->_serverStripsSensitiveFlag.store(true, std::memory_order_relaxed);
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged)
         {

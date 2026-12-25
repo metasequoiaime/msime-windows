@@ -39,6 +39,7 @@ void BindNamedpipeFocusState(_In_ CMetasequoiaIME *owner, _In_opt_ FocusSession 
                              _In_opt_ std::atomic<HANDLE> *workerPipeHandle,
                              _In_opt_ std::atomic<UINT> *workerPipeGeneration,
                              _In_opt_ std::atomic<FanyImeTemporaryJapanese::Policy> *temporaryJapanesePolicy,
+                             _In_opt_ std::atomic_bool *serverStripsSensitiveFlag,
                              _In_opt_ const HostSettingsChannel::Link *hostSettings);
 FanyImeTemporaryJapanese::Policy GetTemporaryJapanesePolicy();
 // workerPipePublishedEvent is signalled when a worker pipe handle is published, so the IPC worker blocks instead of
@@ -394,10 +395,6 @@ inline std::atomic_bool TsfDiagnosticLogEnabled{false};
 // Default off, like the persisted setting: until the Server sends the switch on
 // connect, the capture paths classify nothing and never touch the stats pipe.
 inline std::atomic_bool StatisticsEnabled{false};
-// The Server uploads committed-text context to the AI assistant. Only while this
-// is on does the key path read the focused field's input scope; off, it costs
-// one relaxed atomic load.
-inline std::atomic_bool AiContextUploadEnabled{false};
 // The field this thread last checked declares a password or PIN input scope.
 // Rechecked on the key that starts a composition; KeyEvent packets carry it as
 // FanyImePipeFlags::SensitiveField.

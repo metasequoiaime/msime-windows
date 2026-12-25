@@ -22,6 +22,7 @@
 #include "../Utils/PerfTimer.h"
 #include "../Utils/FanyUtils.h"
 #include "../Config/HostSettings.h"
+#include "../Key/SensitiveInputScope.h"
 
 static thread_local HANDLE hMapFile = nullptr;
 static thread_local void *pBuf = nullptr;
@@ -60,6 +61,7 @@ static thread_local CMetasequoiaIME *boundFocusStateOwner = nullptr;
 static thread_local FocusSession *boundFocusSession = nullptr;
 static thread_local std::atomic<HANDLE> *boundWorkerPipeHandle = nullptr;
 static thread_local std::atomic<FanyImeTemporaryJapanese::Policy> *boundTemporaryJapanesePolicy = nullptr;
+static thread_local std::atomic_bool *boundServerStripsSensitiveFlag = nullptr;
 static thread_local std::atomic<UINT> *boundWorkerPipeGeneration = nullptr;
 static thread_local HANDLE boundWorkerPipePublishedEvent = nullptr;
 // Focused TSF document as reported with FocusFieldState
@@ -663,13 +665,14 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
 void BindNamedpipeFocusState(CMetasequoiaIME *owner, FocusSession *focusSession, std::atomic<HANDLE> *workerPipeHandle,
                              std::atomic<UINT> *workerPipeGeneration,
                              std::atomic<FanyImeTemporaryJapanese::Policy> *temporaryJapanesePolicy,
-                             const HostSettingsChannel::Link *hostSettings)
+                             std::atomic_bool *serverStripsSensitiveFlag, const HostSettingsChannel::Link *hostSettings)
 {
     boundFocusStateOwner = owner;
     boundFocusSession = focusSession;
     boundWorkerPipeHandle = workerPipeHandle;
     boundWorkerPipeGeneration = workerPipeGeneration;
     boundTemporaryJapanesePolicy = temporaryJapanesePolicy;
+    boundServerStripsSensitiveFlag = serverStripsSensitiveFlag;
     HostSettings::Bind(hostSettings);
 }
 
@@ -700,6 +703,7 @@ void UnbindNamedpipeFocusState(const void *owner)
     boundWorkerPipeHandle = nullptr;
     boundWorkerPipeGeneration = nullptr;
     boundTemporaryJapanesePolicy = nullptr;
+    boundServerStripsSensitiveFlag = nullptr;
     HostSettings::Bind(nullptr);
     boundWorkerPipePublishedEvent = nullptr;
 }
@@ -976,6 +980,8 @@ int CloseNamedpipe()
     focusFieldPublishedToken = 0;
     if (boundTemporaryJapanesePolicy)
         boundTemporaryJapanesePolicy->store(0, std::memory_order_relaxed);
+    if (boundServerStripsSensitiveFlag)
+        boundServerStripsSensitiveFlag->store(false, std::memory_order_relaxed);
     ClosePipeHandleIfValid(hPipe);
     ClosePipeHandleIfValid(hFromServerPipe);
     ClosePipeHandleIfValid(hToTsfWorkerThreadPipe);
@@ -1483,9 +1489,9 @@ bool SendToNamedpipe(bool *deliveryAmbiguous = nullptr)
     {
         packet.modifiers_down |= FanyImePipeFlags::UiLess;
     }
-    if ((packet.event_type == FanyImePipeEventType::KeyEvent ||
-         packet.event_type == FanyImePipeEventType::InputStateAction) &&
-        Global::SensitiveInputField && Global::AiContextUploadEnabled.load(std::memory_order_relaxed))
+    if (ShouldMarkSensitiveField(packet.event_type, Global::SensitiveInputField,
+                                 boundServerStripsSensitiveFlag &&
+                                     boundServerStripsSensitiveFlag->load(std::memory_order_relaxed)))
     {
         packet.modifiers_down |= FanyImePipeFlags::SensitiveField;
     }

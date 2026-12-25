@@ -5,6 +5,7 @@
 #include "conversion/chinese_converter.h"
 #include "defines/globals.h"
 #include "statistics/stats_candidate_capture.h"
+#include "typing/typing_session.h"
 
 #include "window/window_hook.h"
 
@@ -297,6 +298,6 @@ typing::Outlets &SessionOutlets()
     static ServerWindowOutlet window;
     static ServerAsyncRequestOutlet async;
     static ServerLearningOutlet learning;
-    static typing::Outlets outlets{reply, window, async, learning};
+    static typing::Outlets outlets{reply, window, async, learning, typing::Session().input_history()};
     return outlets;
 }

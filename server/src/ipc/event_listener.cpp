@@ -586,8 +586,7 @@ void UpdateAiInput(const std::string &identity, uint64_t client_id, uint64_t act
                         (typing::Session().Engine()->current_scheme_type() == SchemeType::Quanpin ||
                          typing::Session().Engine()->current_scheme_type() == SchemeType::Shuangpin) &&
                         typing::Session().Engine()->is_all_complete_pure_pinyin() &&
-                        !typing::Session().Engine()->has_active_helpcode() && !identity.empty() &&
-                        !typing::Session().input_history().SensitiveField();
+                        !typing::Session().Engine()->has_active_helpcode() && !identity.empty();
     (void)0;
     AiAssistant::Request request;
     if (usable)
@@ -753,11 +752,26 @@ FanyImeIpc::VariantChoiceScope CurrentVariantChoiceScope(const WordItem &item)
             zhuyin_scheme};
 }
 
-void NoteAiContextKeySource(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field)
+namespace
 {
+void VoidOnlineRequests()
+{
+    FanyNamedPipe::CancelCloudCandidateRequest();
+    UpdateAiInput("");
+    typing::Session().annotations().CancelTranslationRequest();
+    SessionOutlets().async.ClearTranslations();
+    SessionOutlets().async.ClearCloudTranslations();
+}
+} // namespace
+
+void NoteKeyField(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field)
+{
+    const bool was_sensitive = typing::Session().input_history().SensitiveField();
     if (typing::Session().input_history().OnFocus(client_id, activation_epoch, sensitive_field) &&
         typing::Session().Engine())
         typing::Session().Engine()->set_rescoring_context(typing::Session().input_history().Text());
+    if (was_sensitive != sensitive_field)
+        VoidOnlineRequests();
 }
 
 // 每次提交都把上屏文本追加进 AI 联想的上下文，并按 UTF-8 边界裁剪到 kAiContextMaxBytes。

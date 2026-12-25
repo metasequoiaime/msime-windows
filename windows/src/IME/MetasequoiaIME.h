@@ -957,6 +957,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _deferredProjectedImeOpen;
     bool _deferredProjectedJapaneseMode;
     std::atomic<FanyImeTemporaryJapanese::Policy> _temporaryJapanesePolicy{0};
+    std::atomic_bool _serverStripsSensitiveFlag{false};
     FanyImeTemporaryJapanese::Policy _deferredProjectedTemporaryJapanesePolicy = 0;
     bool _deferredProjectedPunctuationOpen;
     bool _deferredProjectedPrefersChinesePunctuation = true;

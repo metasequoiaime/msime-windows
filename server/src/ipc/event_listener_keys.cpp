@@ -1495,7 +1495,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     const bool ascii_punctuation = requester_status >= 0 && (requester_status & 1) == 0;
     const bool sensitive_field = (key.modifiers & FanyImePipeFlags::SensitiveField) != 0;
     key.modifiers &= ~FanyImePipeFlags::SensitiveField;
-    NoteAiContextKeySource(client_id, activation_epoch, sensitive_field);
+    NoteKeyField(client_id, activation_epoch, sensitive_field);
     // 横排候选的左右键：TSF 只在这项生效、且协商过 CompositionRestore 时打这个标记，并且一定会读这次的回复。
     // 是否生效以标记为准而不是再查配置：配置刚改、TSF 还没收到新状态时，两边仍按同一个约定走。
     const bool horizontal_arrow_request = (key.modifiers & FanyImePipeFlags::HorizontalArrowSelection) != 0;

@@ -184,10 +184,10 @@ constexpr std::uint32_t UiLess = 0x80000000u;
 constexpr std::uint32_t ImeSwitchCapsSnapshotPresent = 0x40000000u;
 constexpr std::uint32_t ImeSwitchCapsSnapshotEnabled = 0x20000000u;
 // KeyEvent only: the focused field declares a password or PIN input scope. The
-// DLL checks only while the Server reports AiContextUploadChanged "1"; the Server
-// then sends no AI request and keeps the committed text out of the AI context.
+// Server then sends no cloud, AI or online translation request, writes no
+// learning and keeps the committed text out of the AI context.
 // The Server strips it before any key-modifier policy runs; old Servers never
-// receive it because the DLL only sets it after the new opcode turned it on.
+// receive it because the DLL only sets it once they sent AiContextUploadChanged.
 // 0x10000000..0x04000000 belong to FanyImeMultilingualInput.
 constexpr std::uint32_t SensitiveField = 0x02000000u;
 // KeyEvent only, plain Left / Right while candidates are shown: the DLL asks the Server to decide between moving
@@ -523,9 +523,9 @@ constexpr std::uint32_t VModeChanged = 32;
 // Legacy language-cycle flag kept for older DLLs. The Server only sends "0" now.
 // Separate from InputModeChanged so old DLLs retain its active-language meaning and ignore this switch.
 constexpr std::uint32_t LegacyLanguageCycleChanged = 33;
-// Whether the AI assistant uploads the committed-text context. Payload "0"/"1". Only while it is "1" does the DLL
-// read the focused field's input scope and mark password fields with FanyImePipeFlags::SensitiveField, so with
-// the assistant off the key path does no extra TSF work.
+// Whether the AI assistant uploads the committed-text context. Payload "0"/"1". The DLL ignores the value: having
+// received the message at all, it knows the Server understands FanyImePipeFlags::SensitiveField and marks password
+// fields with it.
 constexpr std::uint32_t AiContextUploadChanged = 34;
 // UI-less hosts only: the Server replaced the candidate page outside a key reply (cloud/AI suggestion, reranking,
 // mixed English). Payload has the UiLessComposition shape "<preedit>\t<page>\t<selection>\t<generation>" with an
