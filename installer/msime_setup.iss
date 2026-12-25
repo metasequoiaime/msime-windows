@@ -1618,9 +1618,9 @@ begin
   end;
 end;
 
-{ 升级安装只在 [Files] 之前删旧版本目录；删不掉的目录说明里面的 TSF DLL 正被某个在升级前
-  就已经启动的宿主进程（QQ、浏览器等）加载。那个进程直到重启都会继续使用旧版输入法行为，
-  完成页会提醒用户重启它。这里只判断旧版本目录是否还在。}
+{ 升级安装只在 [Files] 之前删旧版本目录；删不掉通常说明里面的 TSF DLL 仍被某个进程加载。
+  占用者不一定是 QQ、浏览器这类应用，也可能是资源管理器、搜索等系统进程或安装器自己。
+  这里只判断旧版本目录是否还在，不判断是谁占用。}
 function LegacyVersionDirStillPresentIn(const RootPath: String): Boolean;
 var
   FindRec: TFindRec;
@@ -1993,8 +1993,9 @@ begin
     Log('keyboard list registration exit code: ' + IntToStr(ErrorCode));
 end;
 
-{ 旧版本目录删不掉，说明有升级前已启动的宿主进程仍加载着旧版 TSF DLL。这些进程不会重新
-  加载新目录里的 DLL，只会一直用旧行为到重启；完成页明确告诉用户需要重启已打开的应用。}
+{ 升级前已启动的进程不会改用新目录里的 TSF DLL，重启前一直是旧行为。旧版本目录还在时，
+  完成页提醒用户重新打开应用；占用者可能是系统进程，所以文案不断言是哪些应用，
+  并给出重开应用无效时的办法。}
 procedure CurPageChanged(CurPageID: Integer);
 var
   Notice: String;
@@ -2002,10 +2003,10 @@ begin
   if (CurPageID = wpFinished) and LegacyTsfVersionDirsRemain then
   begin
     Notice :=
-      '检测到部分应用仍在使用升级前加载的输入法组件。' + #13#10 +
-      '请退出并重新打开这些应用（例如 QQ、浏览器），或注销 / 重启电脑，' +
-      '否则新版本的输入法功能在这些应用中不会生效。';
-    Log('Old TSF version directory remains; running applications keep the old DLL until restarted.');
+      '旧版输入法组件仍被占用。' + #13#10 +
+      '升级前已打开的应用（例如 QQ、浏览器）需要退出并重新打开，才能使用新版本的功能；' +
+      '如果仍未生效，请注销或重启电脑。';
+    Log('Old TSF version directory remains; processes started before the upgrade may keep the old DLL.');
     if not WizardSilent then
     begin
       WizardForm.FinishedLabel.Caption :=
