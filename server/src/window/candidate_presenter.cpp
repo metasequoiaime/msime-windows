@@ -17,6 +17,7 @@
 #include "utils/dr_dict_dock.h"
 #include "utils/dr_dict_lookup.h"
 #include "utils/ime_utils.h"
+#include "typing/published_composition.h"
 #include "utils/window_utils.h"
 #include "window/small_windows.h"
 #include "window/candidate_skin_palette.h"
@@ -87,34 +88,36 @@ constexpr float kShadowPadTop = 20.0f;
 constexpr float kShadowPadRight = 32.0f;
 constexpr float kShadowPadBottom = 40.0f;
 
-// 本次显示的尺寸上限：光标所在显示器的工作区按 `scale`（不大于 0 时取显示器自己的缩放）换成 DIP，
-// 再叠上排列方式、强制单行、固定宽度与固定高度的配置。量版式和定宿主窗口必须用同一份结果。
-CandidateLayoutLimits ResolveCandidateLayoutLimits(POINT caret, FLOAT scale, float cardMinWidthDip)
+CandidateLayoutInputs ReadCandidateLayoutInputs(POINT caret, FLOAT scale, const std::string &layout)
 {
     const HalfScreenDipLimits monitor = QueryHalfScreenDipLimitsForPoint(caret);
     CandidateLayoutInputs in;
     in.workAreaWidthPx = static_cast<double>(monitor.monitor.right) - static_cast<double>(monitor.monitor.left);
     in.workAreaHeightPx = static_cast<double>(monitor.monitor.bottom) - static_cast<double>(monitor.monitor.top);
     in.scale = scale > 0.0f ? scale : monitor.scale;
-    in.horizontal = GetConfiguredCandidateWindowLayout() == "horizontal";
+    in.horizontal = layout == "horizontal";
     in.singleLine = GetConfiguredCandidateWindowSingleLine();
-    in.fixedWidth = CandidateWindowFixedWidthActive();
+    in.fixedWidth = in.horizontal && GetConfiguredCandidateWindowFixedWidth();
     in.fixedWidthRatio = GetConfiguredCandidateWindowFixedWidthRatio();
     in.fixedHeight = GetConfiguredCandidateWindowFixedHeight();
     in.fixedHeightRatio = GetConfiguredCandidateWindowFixedHeightRatio();
-    in.cardMinWidthDip = cardMinWidthDip;
     in.framePadHorizontalDip = kShadowPadLeft + kShadowPadRight;
     in.framePadVerticalDip = kShadowPadTop + kShadowPadBottom;
-    return ComputeCandidateLayoutLimits(in);
+    return in;
 }
-// Below this fraction of the kept extent, the page really got smaller (fewer or
-// shorter candidates) and the card follows it; above it, the difference is a
-// late addition coming or going and the card keeps its size.
-constexpr float kStickyCardShrinkRatio = 0.7f;
 
-float StickyCardExtent(float kept, float natural)
+ResolvedCandidateScale PlacementScale(const ResolvedCandidateScale &resolved, POINT caret)
 {
-    return natural >= kept || natural < kept * kStickyCardShrinkRatio ? natural : kept;
+    if (resolved.scale > 0.0f)
+    {
+        return resolved;
+    }
+    const ResolvedCandidateScale now = ResolveCandidateScaleForCaret(caret);
+    if (now.scale > 0.0f)
+    {
+        return now;
+    }
+    return {1.0f, CandidateScaleSource::Monitor};
 }
 
 // 候选窗 HWND 上的动图帧定时器。宿主自己的定时器编号见 ime_windows_internal.h（2–14），这里避开它们。
@@ -130,6 +133,92 @@ void LogPresentFailure(const FanyImeUi::CandidatePresentFailure &failure)
 
 } // namespace
 
+struct CandidatePresenter::SkinSelection
+{
+    std::string skinId;
+    std::string themeCand;
+    bool light = false;
+    std::string font;
+    int fontSize = 0;
+    int preeditFontSize = 0;
+    std::string layout;
+    std::string textColor;
+    std::string firstTextColor;
+    bool firstBackground = false;
+    std::string preeditStyle;
+    std::string englishFont;
+    bool fitContent = false;
+    bool translationFontActive = false;
+    std::string translationFont;
+    int translationFontSize = 0;
+    int pageSize = 0;
+    std::uint64_t reloadRevision = 0;
+    bool systemTransparency = false;
+    std::vector<std::string> fallbackFonts;
+};
+
+struct CandidatePresenter::FrameInput
+{
+    Global::CandidatePageSnapshotPtr page;
+    FanyImeUi::CandidateFramePreedit preedit;
+    POINT anchor{};
+    SkinSelection skin;
+    bool systemAnimations = false;
+    CandidateLayoutInputs layout;
+    ResolvedCandidateScale scale{};
+};
+
+CandidatePresenter::SkinSelection CandidatePresenter::ReadSkinSelection()
+{
+    SkinSelection skin;
+    skin.skinId = GetConfiguredCandidateSkin();
+    // Resolve the effective light/dark mode before the cache check: with
+    // theme_cand = "follow" the raw setting is unchanged when theme_mode or
+    // the Windows theme flips, but the resolved colors are what we render
+    // with, so the resolved mode must participate in the fingerprint.
+    skin.light = ResolveConfiguredTheme(GetConfiguredThemeCand()) == "light";
+    skin.themeCand = GetConfiguredThemeCand();
+    skin.font = GetConfiguredCandidateFont();
+    skin.fontSize = GetConfiguredCandidateFontSize();
+    skin.preeditFontSize = GetConfiguredCandidateWindowPreeditFontSize();
+    skin.layout = GetConfiguredCandidateWindowLayout();
+    skin.textColor = GetConfiguredCandidateTextColor();
+    skin.firstTextColor = GetConfiguredFirstCandidateTextColor();
+    skin.firstBackground = GetConfiguredFirstCandidateBackground();
+    skin.preeditStyle = GetConfiguredCandidateWindowPreeditStyle();
+    skin.englishFont = GetConfiguredCandidateEnglishFont();
+    skin.fitContent = GetConfiguredCandidateWindowFitContent();
+    skin.translationFontActive =
+        GetConfiguredCandidateTranslationsEnabled() || GetConfiguredEnglishCandidateTranslationsEnabled();
+    skin.translationFont = GetConfiguredCandidateTranslationFont();
+    skin.translationFontSize = GetConfiguredCandidateTranslationFontSize();
+    skin.pageSize = GetConfiguredCandidatePageSize();
+    skin.reloadRevision = GetCandidateSkinReloadRevision();
+    skin.systemTransparency = SystemTransparencyEnabled();
+    skin.fallbackFonts = GetConfiguredCandidateFallbackFonts();
+    return skin;
+}
+
+CandidatePresenter::FrameInput CandidatePresenter::CollectFrameInput(POINT caret, SkinSelection skin)
+{
+    FrameInput input;
+    input.anchor = caret;
+    input.skin = std::move(skin);
+    input.systemAnimations = SystemAnimationsEnabled();
+    japanese::PreeditRange confirmed;
+    std::wstring marked =
+        typing::FormatPreedit(*Global::published_composition.Load(), ConfiguredPreeditSettings(), &confirmed);
+    input.preedit = FanyImeUi::CollectFramePreedit(std::move(marked), confirmed, input.skin.preeditStyle == "empty");
+    input.page = Global::LoadCandidatePageSnapshot();
+    // Resolve the scale once per show and thread it through measure, clamping,
+    // window sizing and rendering DPI — a foreground window changing mid-show
+    // must not split measure (clamped at one scale) from placement (another).
+    const ResolvedCandidateScale resolved = ResolveCandidateScaleForCaret(caret);
+    input.layout = ReadCandidateLayoutInputs(caret, resolved.scale, input.skin.layout);
+    input.scale = PlacementScale(resolved, caret);
+    return input;
+}
+
 struct CandidatePresenter::PresentHost : FanyImeUi::CandidatePresentRecovery::Host
 {
     explicit PresentHost(CandidatePresenter &presenter) : owner(presenter)
@@ -137,15 +226,14 @@ struct CandidatePresenter::PresentHost : FanyImeUi::CandidatePresentRecovery::Ho
     }
     bool shown() const override
     {
-        return ::is_global_wnd_cand_shown;
+        return FanyNamedPipe::IsCandidateWindowOnScreen();
     }
     void withdraw() override
     {
         DrDictDock::Hide();
         owner.StopAnimationFrames();
         SetCandidateHostCloaked(true);
-        ::is_global_wnd_cand_shown = false;
-        FanyNamedPipe::NoteCandidatePageVisibility(false);
+        FanyNamedPipe::SetCandidateWindowPhase(FanyImeIpc::WindowPhase::PaintFailed);
     }
     void schedule_retry(UINT delayMs) override
     {
@@ -264,7 +352,7 @@ bool CandidatePresenter::Bind(HWND hwnd)
         impl_->resources.DiscardTarget();
     }
     // 先按当前皮肤搭好场景，第一次显示之前窗口就有内容可画。
-    ApplySkin();
+    ApplySkin(ReadSkinSelection());
     CAND_DIAG_LOGF(L"candidate-d2d bind hwnd={:#x} composition={}", reinterpret_cast<uintptr_t>(hwnd),
                    composition ? 1 : 0);
     return bound_;
@@ -292,37 +380,27 @@ void CandidatePresenter::RebuildScene()
     impl_->window->SetScene(std::move(scene));
 }
 
-void CandidatePresenter::ApplySkin()
+void CandidatePresenter::ApplySkin(const SkinSelection &skin)
 {
     if (!impl_ || !impl_->window)
     {
         return;
     }
-    const std::string skinId = GetConfiguredCandidateSkin();
-    // Resolve the effective light/dark mode before the cache check: with
-    // theme_cand = "follow" the raw setting is unchanged when theme_mode or
-    // the Windows theme flips, but the resolved colors are what we render
-    // with, so the resolved mode must participate in the fingerprint.
-    const bool candLight = ResolveConfiguredTheme(GetConfiguredThemeCand()) == "light";
     std::ostringstream fingerprint;
-    fingerprint << skinId << '|' << GetConfiguredThemeCand() << '|' << (candLight ? 'L' : 'D') << '|'
-                << GetConfiguredCandidateFont() << '|' << GetConfiguredCandidateFontSize() << '|'
-                << GetConfiguredCandidateWindowPreeditFontSize() << '|' << GetConfiguredCandidateWindowLayout() << '|'
-                << GetConfiguredCandidateTextColor() << '|' << GetConfiguredFirstCandidateTextColor() << '|'
-                << GetConfiguredFirstCandidateBackground() << '|' << GetConfiguredCandidateWindowPreeditStyle();
-    fingerprint << '|' << GetConfiguredCandidateEnglishFont() << '|' << GetConfiguredCandidateWindowFitContent();
+    fingerprint << skin.skinId << '|' << skin.themeCand << '|' << (skin.light ? 'L' : 'D') << '|' << skin.font << '|'
+                << skin.fontSize << '|' << skin.preeditFontSize << '|' << skin.layout << '|' << skin.textColor << '|'
+                << skin.firstTextColor << '|' << skin.firstBackground << '|' << skin.preeditStyle;
+    fingerprint << '|' << skin.englishFont << '|' << skin.fitContent;
     // 译文字体只在候选词翻译开着时生效，开关本身也要进指纹。
-    const bool translationFontActive =
-        GetConfiguredCandidateTranslationsEnabled() || GetConfiguredEnglishCandidateTranslationsEnabled();
-    fingerprint << '|' << translationFontActive << '|' << GetConfiguredCandidateTranslationFont().size() << ':'
-                << GetConfiguredCandidateTranslationFont() << '|' << GetConfiguredCandidateTranslationFontSize();
+    fingerprint << '|' << skin.translationFontActive << '|' << skin.translationFont.size() << ':'
+                << skin.translationFont << '|' << skin.translationFontSize;
     // 卷轴展开网格的列数上限跟每页候选数走。
-    fingerprint << '|' << GetConfiguredCandidatePageSize();
+    fingerprint << '|' << skin.pageSize;
     // 同一个外部皮肤的 skin.toml 或图片改了，只有强制重载能看出来；带上重载代数让 D2D 也重读 manifest。
-    fingerprint << '|' << GetCandidateSkinReloadRevision();
+    fingerprint << '|' << skin.reloadRevision;
     // 亚克力皮肤在透明效果开关切换后要换底色和合成方式。
-    fingerprint << '|' << (SystemTransparencyEnabled() ? 'T' : 't') << (backdropUnavailable_ ? 'U' : 'u');
-    for (const auto &font : GetConfiguredCandidateFallbackFonts())
+    fingerprint << '|' << (skin.systemTransparency ? 'T' : 't') << (backdropUnavailable_ ? 'U' : 'u');
+    for (const auto &font : skin.fallbackFonts)
         fingerprint << '|' << font.size() << ':' << font;
     const std::string skinKey = fingerprint.str();
     if (skinKey == lastSkinFingerprint_ && impl_->card)
@@ -338,32 +416,31 @@ void CandidatePresenter::ApplySkin()
 
     CandidateSkinScene::Settings settings;
     settings.skinsRoot = std::filesystem::path(AssetRoot()) / L"skins";
-    settings.skinId = skinId;
-    settings.light = candLight;
-    settings.horizontal = GetConfiguredCandidateWindowLayout() == "horizontal";
-    settings.fontSize = static_cast<float>((std::max)(12, GetConfiguredCandidateFontSize()));
-    settings.preeditFontSize = static_cast<float>((std::max)(12, GetConfiguredCandidateWindowPreeditFontSize()));
-    settings.fontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(GetConfiguredCandidateEnglishFont()));
+    settings.skinId = skin.skinId;
+    settings.light = skin.light;
+    settings.horizontal = skin.layout == "horizontal";
+    settings.fontSize = static_cast<float>((std::max)(12, skin.fontSize));
+    settings.preeditFontSize = static_cast<float>((std::max)(12, skin.preeditFontSize));
+    settings.fontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(skin.englishFont));
     settings.resolveFontFamily = [](const std::string &family) {
         return string_to_wstring(ResolveSystemFontFamilyForCss(family));
     };
-    for (const auto &font : GetConfiguredCandidateFallbackFontFamilies())
-        settings.fallbackFontFamilies.push_back(string_to_wstring(font));
-    if (translationFontActive)
+    for (const auto &font : skin.fallbackFonts)
+        settings.fallbackFontFamilies.push_back(string_to_wstring(ResolveSystemFontFamilyForCss(font)));
+    if (skin.translationFontActive)
     {
-        if (!GetConfiguredCandidateTranslationFont().empty())
-            settings.translationFontFamily =
-                string_to_wstring(ResolveSystemFontFamilyForCss(GetConfiguredCandidateTranslationFont()));
-        settings.translationFontSize = static_cast<float>(GetConfiguredCandidateTranslationFontSize());
+        if (!skin.translationFont.empty())
+            settings.translationFontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(skin.translationFont));
+        settings.translationFontSize = static_cast<float>(skin.translationFontSize);
     }
-    settings.textColor = GetConfiguredCandidateTextColor();
-    settings.firstTextColor = GetConfiguredFirstCandidateTextColor();
-    settings.firstBackground = GetConfiguredFirstCandidateBackground();
-    settings.preeditHidden = GetConfiguredCandidateWindowPreeditStyle() == "empty";
-    settings.fitContent = GetConfiguredCandidateWindowFitContent();
-    settings.pageSize = GetConfiguredCandidatePageSize();
+    settings.textColor = skin.textColor;
+    settings.firstTextColor = skin.firstTextColor;
+    settings.firstBackground = skin.firstBackground;
+    settings.preeditHidden = skin.preeditStyle == "empty";
+    settings.fitContent = skin.fitContent;
+    settings.pageSize = skin.pageSize;
     settings.framePadding = {kShadowPadLeft, kShadowPadTop, kShadowPadRight, kShadowPadBottom};
-    settings.backdropAvailable = !backdropUnavailable_ && SystemTransparencyEnabled();
+    settings.backdropAvailable = !backdropUnavailable_ && skin.systemTransparency;
     const CandidateSkinScene::Result result = impl_->scene.Apply(settings);
     if (result.rebuilt)
     {
@@ -391,7 +468,7 @@ void CandidatePresenter::ApplySkin()
     impl_->menuHover = tokens.menuHover;
 
     msimeui::Theme theme = msimeui::ThemeManager::GetCurrent();
-    theme.textInputFontFamily = string_to_wstring(GetConfiguredCandidateFont());
+    theme.textInputFontFamily = string_to_wstring(skin.font);
     if (theme.textInputFontFamily.empty())
     {
         theme.textInputFontFamily = L"Microsoft YaHei UI";
@@ -406,9 +483,8 @@ void CandidatePresenter::ApplySkin()
     msimeui::ThemeManager::SetCurrent(theme);
 }
 
-std::uint64_t CandidatePresenter::FillItemsFromUi()
+void CandidatePresenter::FillItemsFromUi(const Global::CandidatePageSnapshotPtr &page)
 {
-    const Global::CandidatePageSnapshotPtr page = Global::LoadCandidatePageSnapshot();
     paintedPage_ = page;
     drDictDockWord_ = page->dr_dict_dock_word;
     std::vector<msimeui::CandidateList::Item> items;
@@ -494,8 +570,6 @@ std::uint64_t CandidatePresenter::FillItemsFromUi()
         impl_->expandContent->SetShowGrid(showGrid);
         impl_->expandToggle->SetExpanded(expanded_);
     }
-    renderedPageStart_ = page->page_start;
-    return page->generation;
 }
 
 void CandidatePresenter::CommitItem(size_t pageIndex)
@@ -546,11 +620,11 @@ void CandidatePresenter::SetExpanded(bool expanded)
     }
 }
 
-void CandidatePresenter::ToggleExpanded()
+bool CandidatePresenter::ToggleExpanded()
 {
-    if (!impl_ || !impl_->expandBody || !::is_global_wnd_cand_shown)
+    if (!bound_ || !impl_ || !impl_->window || !impl_->expandBody || !FanyNamedPipe::IsCandidateWindowOnScreen())
     {
-        return;
+        return false;
     }
     if (expanded_)
     {
@@ -563,7 +637,7 @@ void CandidatePresenter::ToggleExpanded()
         expandRequestedCount_ = static_cast<size_t>(-1);
         PostMessageW(hwnd_, WM_EXPAND_CANDIDATES, 0, 0);
     }
-    ShowFromGlobalState();
+    return true;
 }
 
 void CandidatePresenter::RequestMoreExpandedIfNearEnd()
@@ -634,7 +708,7 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     // A mouse callback has no posted-message handoff at all, so it must not walk the worker's live page either.
     // 菜单的词和随动作发回的代次都取屏上那一页：已发布但还没画出来的一页不算。
     const Global::CandidatePageSnapshotPtr page = paintedPage_;
-    const std::uint64_t paintedGeneration = Global::rendered_candidate_page_generation.load(std::memory_order_acquire);
+    const std::uint64_t paintedGeneration = FanyNamedPipe::LastPaintedCandidatePageGeneration();
     if (!page)
     {
         return;
@@ -945,21 +1019,11 @@ bool CandidatePresenter::RestoreHostAfterMenu()
 }
 
 bool CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightDip, float cardLeftDip, float cardTopDip,
-                                      const ResolvedCandidateScale &resolved, const CandidateLayoutLimits &layoutLimits)
+                                      const ResolvedCandidateScale &resolved, const CandidateLayoutLimits &layoutLimits,
+                                      bool verticalLayout)
 {
-    FLOAT scale = resolved.scale;
-    CandidateScaleSource scaleSource = resolved.source;
-    if (scale <= 0.0f)
-    {
-        const ResolvedCandidateScale now = ResolveCandidateScaleForCaret(caret);
-        scale = now.scale;
-        scaleSource = now.source;
-    }
-    if (scale <= 0.0f)
-    {
-        scale = 1.0f;
-        scaleSource = CandidateScaleSource::Monitor;
-    }
+    const FLOAT scale = resolved.scale;
+    const CandidateScaleSource scaleSource = resolved.source;
     // 和量版式时同一份上限（固定宽度 / 固定高度会把它放开到半屏以外）。Present 会按这里记下的尺寸
     // 重新排版，若在这里另按半屏截，绘制时卡片会比截断候选时小，最后几行就画到卡片外面。
     widthDip = (std::min)(widthDip, layoutLimits.maxWidthDip);
@@ -984,7 +1048,8 @@ bool CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightD
     }
     auto properPos = std::make_shared<std::pair<int, int>>();
     // Position the opaque card, not the decoration or drop shadow around it.
-    AdjustCandidateWindowPosition(&caret, {cardWidthDip, cardHeightDip}, properPos, scale, cardWidthDip);
+    AdjustCandidateWindowPosition(&caret, {cardWidthDip, cardHeightDip}, properPos, verticalLayout, scale,
+                                  cardWidthDip);
     int widthPx = AlignHostPixels((std::max)(1, static_cast<int>(std::ceil(widthDip * scale))));
     int heightPx = AlignHostPixels((std::max)(1, static_cast<int>(std::ceil(heightDip * scale))));
     widthPx = (std::max)(widthPx, lastHostWidthPx_);
@@ -1098,16 +1163,11 @@ bool CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightD
     return true;
 }
 
-bool CandidatePresenter::ShowFromGlobalState()
-{
-    return ShowFromGlobalState(POINT{Global::Point[0], Global::Point[1]});
-}
-
-bool CandidatePresenter::ShowFromGlobalState(POINT caret)
+FanyImeUi::CandidateFrameResult CandidatePresenter::ShowFromGlobalState(POINT caret)
 {
     if (!bound_ || !hwnd_ || !impl_ || !impl_->root)
     {
-        return false;
+        return {};
     }
     // A composition can start before the host reports a usable text extent
     // (first focus, or resuming after a long idle). The caret then arrives as
@@ -1120,41 +1180,25 @@ bool CandidatePresenter::ShowFromGlobalState(POINT caret)
         CloseContextMenu(false);
         StopAnimationFrames();
         SetCandidateHostCloaked(true);
-        ::is_global_wnd_cand_shown = true;
-        FanyNamedPipe::NoteCandidatePageVisibility(true);
+        FanyNamedPipe::SetCandidateWindowPhase(FanyImeIpc::WindowPhase::AwaitingAnchor);
         CAND_DIAG_LOGF(L"candidate-d2d show deferred: no usable caret anchor ({},{})", caret.x, caret.y);
-        return false;
+        return {FanyImeUi::CandidateFrameOutcome::AwaitingAnchor};
     }
     CloseContextMenu(false);
-    ApplySkin();
+    SkinSelection skin = ReadSkinSelection();
+    ApplySkin(skin);
+    const FrameInput input = CollectFrameInput(caret, std::move(skin));
     // 减少动画的系统开关可能随时改，每次显示都重读；v1 皮肤从不播放。动画从候选窗出现时起算，
     // 同一次显示里的按键不会让它重头开始。
-    impl_->resources.SetAnimationsEnabled(skinAnimates_ && SystemAnimationsEnabled());
+    impl_->resources.SetAnimationsEnabled(skinAnimates_ && input.systemAnimations);
     if (!animationClockRunning_)
     {
         impl_->resources.SetAnimationEpoch(msimeui::DeviceResources::AnimationClock::now());
         animationClockRunning_ = true;
     }
-    std::wstring preedit;
-    japanese::PreeditRange confirmed;
-    size_t caretIndex = 0;
-    if (GetConfiguredCandidateWindowPreeditStyle() != "empty")
-    {
-        preedit = GetPreeditWithCaretMarker(&confirmed);
-        const size_t marker = preedit.find(L'\uE000');
-        if (marker != std::wstring::npos)
-        {
-            caretIndex = marker;
-            preedit.erase(marker, 1);
-        }
-        else
-        {
-            caretIndex = preedit.size();
-        }
-    }
-    impl_->preedit->SetText(preedit);
-    impl_->preedit->SetUnderlineRange(confirmed.start, confirmed.length);
-    if (preedit.empty() && GetConfiguredCandidateWindowPreeditStyle() == "empty")
+    impl_->preedit->SetText(input.preedit.text);
+    impl_->preedit->SetUnderlineRange(input.preedit.confirmed.start, input.preedit.confirmed.length);
+    if (input.preedit.rowHidden)
     {
         impl_->preedit->ClearCaret();
         impl_->preedit->SetHeight(0.0f);
@@ -1162,9 +1206,9 @@ bool CandidatePresenter::ShowFromGlobalState(POINT caret)
     else
     {
         impl_->preedit->ClearHeight();
-        impl_->preedit->SetCaretIndex(caretIndex);
+        impl_->preedit->SetCaretIndex(input.preedit.caret);
     }
-    const std::uint64_t renderedGeneration = FillItemsFromUi();
+    FillItemsFromUi(input.page);
     impl_->list->SetHoverEnabled(hoverArmed_);
     if (impl_->pager)
     {
@@ -1175,15 +1219,13 @@ bool CandidatePresenter::ShowFromGlobalState(POINT caret)
         impl_->expandGrid->SetHoverEnabled(hoverArmed_);
         impl_->expandToggle->SetHoverEnabled(hoverArmed_);
     }
-    // Resolve the scale once per show and thread it through measure, clamping,
-    // window sizing and rendering DPI — a foreground window changing mid-show
-    // must not split measure (clamped at one scale) from placement (another).
-    const ResolvedCandidateScale scale = ResolveCandidateScaleForCaret(caret);
     // 尺寸上限也只算这一次，一路传到 PlaceAndShow，绘制前的重新排版用的就是这份。
     // 横排固定宽度：卡片宽度钉在光标所在屏幕宽度（物理像素）的固定比例上，按本次显示的缩放换成 DIP，
     // 一行放不下的候选不换行，裁掉后回报给工作线程，由它把它们划到下一页。
     // 竖排固定高度：卡片高度同理钉在屏幕高度的固定比例上，候选少的页下面留空，放不下的由下面按高度截断。
-    const CandidateLayoutLimits layoutLimits = ResolveCandidateLayoutLimits(caret, scale.scale, cardMinWidthDip_);
+    CandidateLayoutInputs layoutInputs = input.layout;
+    layoutInputs.cardMinWidthDip = cardMinWidthDip_;
+    const CandidateLayoutLimits layoutLimits = ComputeCandidateLayoutLimits(layoutInputs);
     const float maxW = layoutLimits.maxWidthDip;
     const float maxH = layoutLimits.maxHeightDip;
     const bool fixedWidth = layoutLimits.FixedWidth();
@@ -1209,14 +1251,6 @@ bool CandidatePresenter::ShowFromGlobalState(POINT caret)
         impl_->root->InvalidateArrange();
         impl_->root->ArrangeInLayout({0.0f, 0.0f, widthDip, heightDip});
     };
-    // Late additions to the page (translations, cloud/AI/English merges) change
-    // the card's size between two frames of the same input, and the eye reads
-    // that as flicker even though every frame is complete. For one input
-    // (preedit + caret + page) the card therefore only grows; it shrinks back
-    // only when the natural size falls well below the kept one (a page that
-    // really got smaller). Another keystroke, caret move or page turn is a
-    // different page and starts from its natural size, as does Hide();
-    // carrying the old size over leaves blank rows at the bottom.
     if (impl_->card)
     {
         impl_->card->SetMinWidth(fixedWidth ? fixedCardWidthDip : cardMinWidthDip_);
@@ -1258,31 +1292,15 @@ bool CandidatePresenter::ShowFromGlobalState(POINT caret)
     }
     if (impl_->card)
     {
-        std::wstring stickyKey = GetPreeditWithCaretMarker();
-        stickyKey += L'#';
-        stickyKey += std::to_wstring(Global::candidate_ui.page_index);
-        // 展开与收起是两种尺寸，不能互相撑住。
-        if (expanded_)
-            stickyKey += L"#expanded";
-        if (stickyKey != stickyCardKey_)
-        {
-            stickyCardKey_ = std::move(stickyKey);
-            stickyCardWidthDip_ = 0.0f;
-            stickyCardHeightDip_ = 0.0f;
-        }
         const msimeui::RectF natural = impl_->card->GetBounds();
         const float maxCardWidthDip = (std::max)(cardMinWidthDip_, maxW - kShadowPadLeft - kShadowPadRight);
-        // fit_content 的卡片严格跟随文字宽度，只保留高度的只增不减。
-        // 固定宽度的卡片本来就是定宽，不用再撑。
-        stickyCardWidthDip_ = fitContent_ || fixedWidth
-                                  ? natural.width
-                                  : (std::min)(StickyCardExtent(stickyCardWidthDip_, natural.width), maxCardWidthDip);
-        // 固定高度的卡片本来就是定高，不用再撑。
-        stickyCardHeightDip_ = fixedHeight ? natural.height : StickyCardExtent(stickyCardHeightDip_, natural.height);
-        if (stickyCardWidthDip_ > natural.width + 0.5f || stickyCardHeightDip_ > natural.height + 0.5f)
+        const auto held =
+            stickyCard_.Apply(input.preedit.marked, input.page->page_index, expanded_, {natural.width, natural.height},
+                              {maxCardWidthDip, fitContent_ || fixedWidth, fixedHeight});
+        if (held)
         {
-            impl_->card->SetMinWidth((std::max)(cardMinWidthDip_, stickyCardWidthDip_));
-            impl_->card->SetMinHeight(stickyCardHeightDip_);
+            impl_->card->SetMinWidth((std::max)(cardMinWidthDip_, held->width));
+            impl_->card->SetMinHeight(held->height);
             layoutRoot();
         }
     }
@@ -1299,12 +1317,12 @@ bool CandidatePresenter::ShowFromGlobalState(POINT caret)
         cardLeftDip = card.x;
         cardTopDip = card.y;
     }
-    if (!PlaceAndShow(caret, widthDip, heightDip, cardLeftDip, cardTopDip, scale, layoutLimits))
+    if (!PlaceAndShow(input.anchor, widthDip, heightDip, cardLeftDip, cardTopDip, input.scale, layoutLimits,
+                      input.skin.layout == "vertical"))
     {
-        return false;
+        return {};
     }
-    ::is_global_wnd_cand_shown = true;
-    FanyNamedPipe::NoteCandidatePageVisibility(true);
+    FanyNamedPipe::SetCandidateWindowPhase(FanyImeIpc::WindowPhase::Shown);
     // 后续候选不够填满一屏时，不用等滚动就再要一批。
     RequestMoreExpandedIfNearEnd();
     // PlaceAndShow presented while the host was still being placed; it is placed and shown only now.
@@ -1313,12 +1331,7 @@ bool CandidatePresenter::ShowFromGlobalState(POINT caret)
     // snapshot that was actually rendered (not the latest published one) so a pending digit/space
     // selection can settle against the same page the user is looking at.
     lastShownCount_ = shownCount;
-    FanyNamedPipe::NoteCandidatePagePainted(renderedGeneration, true, shownCount);
-    if (shownCount > 0)
-    {
-        FanyNamedPipe::EnqueueCandidatePageFitted(renderedGeneration, renderedPageStart_, shownCount);
-    }
-    return true;
+    return {FanyImeUi::CandidateFrameOutcome::Shown, input.page->generation, input.page->page_start, shownCount};
 }
 
 int CandidatePresenter::LastShownCount() const
@@ -1343,8 +1356,7 @@ void CandidatePresenter::Hide()
     CloseContextMenu(false);
     StopAnimationFrames();
     animationClockRunning_ = false;
-    ::is_global_wnd_cand_shown = false;
-    FanyNamedPipe::NoteCandidatePageVisibility(false);
+    FanyNamedPipe::SetCandidateWindowPhase(FanyImeIpc::WindowPhase::Hidden);
     hoverArmed_ = false;
     wheelDeltaAccumulator_ = 0;
     SetExpanded(false);
@@ -1371,9 +1383,7 @@ void CandidatePresenter::Hide()
     SetCandidateHostCloaked(true);
     lastHostWidthPx_ = 0;
     lastHostHeightPx_ = 0;
-    stickyCardKey_.clear();
-    stickyCardWidthDip_ = 0.0f;
-    stickyCardHeightDip_ = 0.0f;
+    stickyCard_.Reset();
     SetWindowPos(hwnd_, nullptr, 0, Global::INVALID_Y, 0, 0,
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     CancelPresentRetry();
@@ -1481,7 +1491,7 @@ void CandidatePresenter::ScheduleAnimationFrame()
     const auto deadline = scene ? scene->GetNextFrameDeadline() : std::nullopt;
     // While placing, PlaceAndShow presents and schedules once the host is visible; a hidden or
     // parked host has nothing on screen to animate.
-    if (!deadline || placingHost_ || !::is_global_wnd_cand_shown || !IsWindowVisible(hwnd_))
+    if (!deadline || placingHost_ || !FanyNamedPipe::IsCandidateWindowOnScreen() || !IsWindowVisible(hwnd_))
     {
         StopAnimationFrames();
         return;
@@ -1567,7 +1577,7 @@ void CandidatePresenter::ArmHoverIfPointerMoved()
 void CandidatePresenter::NoteHoverOverItem(POINT clientPoint)
 {
     // 指针只是从候选窗上划过不算选词，要真的停到某个候选上才冻结这一页的顺序。
-    const std::uint64_t generation = Global::rendered_candidate_page_generation.load(std::memory_order_acquire);
+    const std::uint64_t generation = FanyNamedPipe::LastPaintedCandidatePageGeneration();
     if (generation == hoverNotedGeneration_ || !impl_ || !impl_->list || !impl_->window)
     {
         return;
@@ -1610,7 +1620,7 @@ bool CandidatePresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
         }
         // One-shot: the Present below schedules the next frame if anything still animates.
         StopAnimationFrames();
-        if (::is_global_wnd_cand_shown && !placingHost_)
+        if (FanyNamedPipe::IsCandidateWindowOnScreen() && !placingHost_)
         {
             Present();
         }
@@ -1623,7 +1633,7 @@ bool CandidatePresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
         return true;
     }
     case WM_SIZE:
-        if (::is_global_wnd_cand_shown)
+        if (FanyNamedPipe::IsCandidateWindowOnScreen())
         {
             impl_->resources.Resize(static_cast<UINT>(LOWORD(lParam)), static_cast<UINT>(HIWORD(lParam)));
             if (!placingHost_)
@@ -1653,16 +1663,13 @@ bool CandidatePresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
             Present();
         }
         return true;
-    case WM_TOGGLE_CANDIDATE_EXPAND:
-        ToggleExpanded();
-        return true;
     case WM_MOUSEWHEEL: {
         if (impl_->expandBody && expanded_)
         {
             // 卷轴展开皮肤展开时：滚轮上下滚动面板，不翻页，也不受「滚轮翻页」开关约束。
             // 收起时和其他皮肤一样按下面的规则翻页。
             wheelDeltaAccumulator_ = 0;
-            if (!::is_global_wnd_cand_shown)
+            if (!FanyNamedPipe::IsCandidateWindowOnScreen())
             {
                 return true;
             }
@@ -1682,7 +1689,7 @@ bool CandidatePresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
             wheelDeltaAccumulator_ = 0;
             return false;
         }
-        if (!::is_global_wnd_cand_shown)
+        if (!FanyNamedPipe::IsCandidateWindowOnScreen())
         {
             // Hide() only parks the host off-screen, so a wheel message posted
             // just before the page went away can still arrive here.

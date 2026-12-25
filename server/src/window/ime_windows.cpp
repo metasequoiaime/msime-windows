@@ -171,7 +171,8 @@ void SetCandidateHostCloaked(bool cloaked)
 
 std::wstring DescribeCandidateHostState()
 {
-    return fmt::format(L"logical_shown={} {}", ::is_global_wnd_cand_shown, DescribeHostWindowState(::global_hwnd));
+    return fmt::format(L"logical_shown={} {}", FanyNamedPipe::IsCandidateWindowOnScreen(),
+                       DescribeHostWindowState(::global_hwnd));
 }
 
 std::wstring DescribeTrayMenuHostState()

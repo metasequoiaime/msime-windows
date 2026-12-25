@@ -8,6 +8,7 @@
 #include "window/floating_toolbar_presenter.h"
 #include "window/ime_windows.h"
 #include "window/tray_menu_presenter.h"
+#include "ipc/event_listener.h"
 
 namespace
 {
@@ -64,7 +65,7 @@ void ApplySmallWindowTopmostStep(SmallWindowTopmostStep step)
     {
     case SmallWindowTopmostStep::Candidate:
         PinHostTopmost(::global_hwnd);
-        if (CandidatePresenter::Instance().IsBound() && ::is_global_wnd_cand_shown && ::global_hwnd)
+        if (CandidatePresenter::Instance().IsBound() && FanyNamedPipe::IsCandidateWindowOnScreen() && ::global_hwnd)
         {
             CandidatePresenter::Instance().Present();
         }

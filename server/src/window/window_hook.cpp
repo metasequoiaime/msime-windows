@@ -130,7 +130,7 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         //
         // Ctrl + Alt + Shift + 1-8 to delete candidate
         //
-        if (!::is_global_wnd_cand_shown)
+        if (!FanyNamedPipe::IsCandidateWindowOnScreen())
         {
             return CallNextHookEx(g_hHook, nCode, wParam, lParam);
         }
@@ -157,9 +157,8 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
                 (void)0;
 #endif
                 // 代次在按下这一刻取：等界面线程处理到消息时再取，中间的重画会让删除落到别的词上，而删除收不回。
-                PostMessage(
-                    ::global_hwnd, WM_DELETE_CANDIDATE, idx + 1,
-                    static_cast<LPARAM>(Global::rendered_candidate_page_generation.load(std::memory_order_acquire)));
+                PostMessage(::global_hwnd, WM_DELETE_CANDIDATE, idx + 1,
+                            static_cast<LPARAM>(FanyNamedPipe::LastPaintedCandidatePageGeneration()));
                 // This is an IME command, not text intended for the foreground
                 // application.  Consuming it also prevents an Alt+number side
                 // effect in the application.

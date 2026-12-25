@@ -116,6 +116,7 @@ int AdjustCandidateWindowPosition(        //
     const POINT *point,                   //
     const std::pair<double, double> &,    //
     std::shared_ptr<std::pair<int, int>>, //
+    bool verticalLayout,                  //
     FLOAT layoutScale = 0.0f,             //
     double minWidthDip = 0.0              //
 );
