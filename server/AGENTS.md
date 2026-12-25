@@ -1,8 +1,18 @@
 # AGENTS.md — server
 
-组织级约定见 [组织 AGENTS.md](https://github.com/metasequoiaime/.github/blob/main/AGENTS.md)，仓库地图和组件之间的边界见[仓库根 AGENTS.md](../AGENTS.md)。本文件补充本组件的实现、数据和验证规则，路径都相对于 `server/`。
+组织级约定见 [组织 AGENTS.md](https://github.com/metasequoiaime/.github/blob/main/AGENTS.md)，组件之间的边界见[仓库根 AGENTS.md](../AGENTS.md#组件之间的边界)。本文件补充本组件的实现、数据和验证规则，路径都相对于 `server/`。
 
 本组件是常驻后端进程：输入引擎与候选状态、配置、词典、Named Pipe 服务，以及候选窗、悬浮工具栏、托盘菜单（`msimeui` Direct2D presenter）。设置窗口（`MetasequoiaImeSettings.exe`）由本组件的 `server/src/settings/` 单独构成一个进程，不在服务端进程内。
+
+## 引擎头文件的引用
+
+按 `engine/...` 前缀引用（`#include "engine/core/input_session.h"`），因为 `server/CMakeLists.txt` 把仓库根放进了 include path。不要用相对路径回跳，那会把调用方绑死在自己的目录深度上。
+
+## Server 侧怎么用引擎
+
+Server 当前仍使用引擎的兼容 `InputSession`，尚未迁移公共 `Session` facade。
+辅助码筛选与候选提示都按会话配置，禁止用全局默认码表驱动活动会话。
+`RuntimePaths::legacy()` 在适配器创建时捕获现有安装布局；完整资源包和用户数据代际切换仍待接入。
 
 ## vcpkg_installed 的解析
 
@@ -27,6 +37,8 @@ CI 现在会真的跑它：根 `.github/workflows/ci.yml` 的 Server job 在 Bui
 数据不全时的典型症状是候选查询返回空集，断言信息看起来像逻辑错误，实际是缺数据。排查测试失败前先确认数据根目录是齐的。
 
 IPC 线格式、opcode 和语音分帧的唯一实现位于 `../engine/contracts/`——引擎已内嵌进本仓，和 Server 在同一个提交里；本仓的 `src/ipc/ipc.h` 只保留连接状态和 Server API。不要重新复制协议定义。共享头的 ABI 断言随主工程编译，主连接必须通过 `NegotiateMainPipeClient` 后才能激活；旧 DLL 的未版本化 hello 仍兼容，版本化客户端会收到关联 request_id 的协议确认。
+
+本机已有构建出的词库（`MetasequoiaImeDict/out/`）时，在仓库根用 `.\scripts\test-server-local.ps1 -Build` 跑：它在临时目录备好一份数据根并指过去，测试不会写进本机已安装输入法的数据。`-Test <ctest 过滤式>` 只跑一部分。
 
 改了协议或候选逻辑，正常构建并备好数据之后自己跑一次：
 
@@ -61,10 +73,6 @@ Boost 是静态链接但没有写进 `vcpkg.json`，所以只能用 classic 模�
 
 `.clangd` 模板用 `@NAME@` 占位符，不再按固定行号替换——旧的行号索引已经漂移过一次，把 Boost 路径写到了别的 include 上。新增 include 时在模板里加占位符、并在脚本的 `clangd_substitutions` 里补上对应项即可；有占位符没被替换脚本会直接报错。
 
-## 提交
-
-提交信息用 `type(scope): 摘要`。不要添加 `Co-Authored-By`、`Generated with` 或其他 AI 生成标记。
-
 ## 窗口与设置窗口的维护边界
 
 - **界面只有 Direct2D 一套**：候选窗、悬浮工具栏和托盘菜单的 HWND、尺寸、位置、显示、DPI、Z-order 在
@@ -87,6 +95,8 @@ Boost 是静态链接但没有写进 `vcpkg.json`，所以只能用 classic 模�
 - 设置页的控件与页面用 `tests/includes/settings_window_harness.h` 测，它持有一个从不显示的真实窗口：
   文本框的 TSF 需要 HWND，把空指针传给 `Attach` 会在 `TextBox::Attach` 里崩。这些用例进
   `MetasequoiaImeSettingsUiTests`，`tests/CMakeLists.txt` 会把设置程序的源文件全量链进去。
+- **设置窗口的繁体显示**：界面文字写简体、不做多语言（见根 AGENTS.md），唯一的例外是设置窗口的「繁体显示」开关（`appearance.settings_traditional`）：打开后设置进程在绘制时把文字交给 OpenCC（`s2t` + `t2tw`）转成繁体，不改任何字符串；输入框里的内容不转换。新加的设置页文字照常写简体即可。
+- **界面设计参考稿在独立仓库 [msime-design](https://github.com/metasequoiaime/msime-design)。** Windows 设置窗口参考稿位于 `windows/settings-design-reference.html`，macOS 参考稿位于 `macos/settings-design-reference.html`；其他平台的界面与输入法功能设计也整理在那里。本仓不再保存设计稿副本；改设置页元素、文案或皮肤时同步更新对应参考稿，实际界面以原生实现为准。
 
 ### 尺寸、坐标与 DPI
 

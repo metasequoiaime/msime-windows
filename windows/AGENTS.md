@@ -1,6 +1,6 @@
 # AGENTS.md — windows
 
-组织级约定见 [组织 AGENTS.md](https://github.com/metasequoiaime/.github/blob/main/AGENTS.md)，仓库地图、组件边界和发布流程见[仓库根 AGENTS.md](../AGENTS.md)。本文件只规定 TSF 前端本身：COM / 焦点 / 线程、注册和本目录的构建。路径都相对于 `windows/`。
+组织级约定见 [组织 AGENTS.md](https://github.com/metasequoiaime/.github/blob/main/AGENTS.md)，组件边界见[仓库根 AGENTS.md](../AGENTS.md#组件之间的边界)，发版见 [docs/product-release.md](../docs/product-release.md)。本文件只规定 TSF 前端本身：COM / 焦点 / 线程、注册和本目录的构建。路径都相对于 `windows/`。
 
 ## 本目录地图
 
@@ -63,6 +63,10 @@
   `/Zc:threadSafeInit-` 约定，避免和 QQ、浏览器等宿主的 CRT/TLS 冲突；不要随意增加全局构造器、
   进程级 hook 或修改宿主状态。
 
+## 引擎与契约头的引用
+
+本目录没有仓库根（include path 只有 `./src/*` 平铺项），契约头用相对路径 `../../../engine/contracts/...` 引用；在这里写 `engine/...` 前缀编不过。
+
 ## IPC 协议——单一契约
 
 协议定义的唯一来源是 `../engine/contracts/`，Server 读的是同一份——引擎已经是本仓的目录，两侧由同一个提交钉住，不可能不一致。TSF 仅引用头文件，不链接引擎运行库。这里保留已发布的固定宽度 Win32 ABI：
@@ -85,7 +89,7 @@
 
 被吃掉的键要么被处理，要么被有意吞掉；绝不交还宿主，也绝不处理两次。会话在组合中途出错时
 清掉组合、从空开始，失败那一刻已排队的键一并吞掉（它们是按即将丢弃的组合分类的）。不要
-重新引入按键回放或恢复前缀：回放带来过闪烁、双上屏和重试循环（#259、#404、#427）。
+重新引入按键回放或恢复前缀：回放带来过闪烁、双上屏和重试循环（#259、#481、#498）。
 
 失败经 `_FailDeferredKey`（有在飞的键）或 `_ResetSessionAfterFailure`（没有）处理，由
 `DeferredKeyFailurePolicy.h` 决定代价。新增失败点时选对原因走这两个入口，不要单独调用
@@ -115,6 +119,8 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
 这个结果，只有 session 自己的钩子在两种情形下都会跑。新增会上屏的异步路径必须接入同一套轮询，
 不要在 session 里阻塞等回复，不要把「结果要靠调用方从 `_InvokeKeyHandler` 的返回值里读」
 当作契约，也不要让 session 的超时触发会话重置。
+
+决策记录：[按键处理失败时丢键，不回放](../.agents/notes/implemented/input-behavior/no-replay-on-key-failure.md)。
 
 ## 焦点、候选与离线回退
 
@@ -147,7 +153,7 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
   `IME\MetasequoiaIME`），文件名记在 `HKLM\Software\Metasequoia\MetasequoiaIME\ProfileIconFile`；`RegisterProfiles`
   经 `GetStableIconFile` 优先注册它，文件不在时退回 `MetasequoiaImeTip.ico`。约束：
   - **文件名必须随内容变**，不能原地覆盖 `MetasequoiaImeTip.ico`：shell 按路径缓存 profile 图标，覆盖后 Win+Space
-    会一直显示旧图标直到资源管理器重启。
+    会一直显示旧图标直到资源管理器重启。见[记录](../.agents/notes/implemented/architecture/icon-file-name-follows-content.md)。
   - 注册表值会被拼到系统目录上，DLL 只认 `MetasequoiaImeTip-` + 16 位十六进制 + `.ico` 这一种形状，别放宽。
   - 安装/升级重新注册时要读这条记录，否则用户的选择会被静默覆盖；卸载在 `CurUninstallStepChanged` 里删掉
     `ProfileIconFile` / `ProfileIconChoice` 两个值。
@@ -158,7 +164,7 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
     打包到数据目录 `assets\settings\profile-icons\`。
 - 安装器把 DLL 装到 `System32\IME\MetasequoiaIME\msime_v*\`（x86 在 `SysWOW64` 下同名目录），不要挪回
   Program Files：CS2 等开启 Trusted Mode 的游戏只放行「位于系统目录且有代码签名」的第三方 in-proc DLL，
-  否则输入法在游戏里根本切不出来。用 `linstall.ps1` 从构建目录注册的开发版不满足这一条，游戏内不可用。
+  否则输入法在游戏里根本切不出来。用 `linstall.ps1` 从构建目录注册的开发版不满足这一条，游戏内不可用。见[记录](../.agents/notes/implemented/build-release/tsf-dll-in-system-directory.md)。
 - 语言配置的登记名称不总是 `TEXTSERVICE_DESC`：设置页「游戏兼容」会把它换成 CS2 / Dota 2 白名单里的名字
   （游戏按登记名称决定要不要自己处理输入法消息，不在名单里就弹系统默认组合窗，独占全屏下会把游戏踢出全屏）。
   选择记在 `HKLM\Software\Metasequoia\MetasequoiaIME\GameCompatProfileName`，`RegisterProfiles` 注册时以它为准——
@@ -236,40 +242,4 @@ Release：
 
 签名脚本包含本机 Windows SDK 路径和证书占位符；没有对应证书时不要运行或提交真实 thumbprint。
 
-需要生成可安装包做本地测试时，从仓库根目录开始，严格按以下顺序执行。任一步失败都先
-停止并修复，不要继续使用旧产物打包：
-
-```powershell
-Set-Location .\windows
-.\scripts\lcompile-release-both.ps1
-
-Set-Location ..\server
-.\scripts\lcompile-release.ps1
-
-Set-Location ..\installer
-$version = (Get-Content ..\version.txt -Raw).Trim() + '-local'
-.\Prepare-PackageFiles.ps1 -RepoRoot .. -TsfDirectory windows -ServerDirectory server -NoticesDirectory . -TargetVersion $version
-.\Sign-PackageBinaries-Local.ps1
-.\Compile-Installer.ps1 -TargetVersion $version
-.\Sign-Installer-Local.ps1
-```
-
-`Prepare-PackageFiles.ps1` 会收集 Server Release、x86/x64 TSF DLL、词库和前端资源；因此必须在两个
-C++ 组件编译完成且相关前端/词库产物已准备好之后运行。`Sign-PackageBinaries-Local.ps1` 使用本机
-测试证书，只用于内部安装验证；它可能创建证书并尝试写入本机受信任存储，不得把本机证书指纹或
-私钥提交到仓库。`Compile-Installer.ps1` 会调用 Inno Setup 命令行编译器 `ISCC.exe` 编译同目录的
-`msime_setup.iss`，安装包输出到该版本目录的 `Output\`；`Sign-Installer-Local.ps1` 再给安装包本身
-签名。机器上须预先安装 Inno Setup 6.6+；若脚本无法自动找到编译器，可显式传入：
-
-```powershell
-.\Compile-Installer.ps1 -IsccPath 'C:\Program Files\Inno Setup 7\ISCC.exe'
-```
-
-## 提交纪律
-
-一次改动经常同时落在 `windows/`、`server/` 和 `engine/`，现在它们在同一次提交里。提交前执行
-`git status --short`，只暂存本任务涉及的显式路径，禁止 `git add -A` / `git add .` 把构建产物或其他
-会话改动卷入提交。
-
-提交信息沿用项目现有工程风格，推荐 `type(scope): 摘要`。不要添加 `Co-Authored-By`、
-`Generated with` 或其他 AI 生成标记。
+需要生成可安装包做本地测试时，按 [CONTRIBUTING.md 的〈打一个可安装的包〉](../CONTRIBUTING.md#打一个可安装的包)执行。

@@ -43,6 +43,7 @@ Issue 已经逐条核过并按可接手程度打了标签，可以直接筛：
 
 - [功能说明](docs/features.md)：功能简介、各功能的用法与软件截图
 - [项目结构](docs/project-structure.md)：目录职责与引擎来源
+- [文档索引](docs/README.md)：全部开发文档与决策记录
 
 ## 代码签名策略
 
