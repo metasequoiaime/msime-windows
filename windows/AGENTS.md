@@ -130,7 +130,9 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
   对焦点的处理不同，修改时都要回归。
 - 候选 presenter teardown 时要先隐藏并清除**当前 Server 会话**，同时防止旧 cleanup 消息清掉
   新 composition 的候选；保留现有 session-active 与 async-cleanup 防护。
-- Server 不可用时只能提交 TSF 已确定拥有的本地原始输入。没有候选权威时不要猜测候选文本；服务
+- Server 不可用时只能提交 TSF 已确定拥有的本地原始输入。没有候选权威时不要猜测候选文本；空格、数字、
+  回车、标点等在离线时结束组字的键要把已选前缀和键入缓冲写回文档（回车不带换行）。哪种功能加哪个键走哪条路
+  由 `src/Key/OfflineCommitPolicy.h` 决定：退格只删一个键入字符，Esc 和切换临时英文会丢掉整段组字；服务
   恢复后先完成 focus session 激活/reset，再排空 deferred keys。
 - CN→EN、标点和全半角切换同时涉及 preserved key、TSF compartment、语言栏和 Server 状态。
   composition 中切换模式时须保持“先正确提交，再应用 compartment”的既有顺序，避免宿主双提交。

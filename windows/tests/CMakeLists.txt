@@ -89,6 +89,11 @@ target_include_directories(test_commit_candidate_and_continue_payload PRIVATE ..
 target_compile_features(test_commit_candidate_and_continue_payload PRIVATE cxx_std_17)
 add_test(NAME commit_candidate_and_continue_payload COMMAND test_commit_candidate_and_continue_payload)
 
+add_executable(test_offline_commit_policy offline_commit_policy.cpp)
+target_include_directories(test_offline_commit_policy PRIVATE ../src)
+target_compile_features(test_offline_commit_policy PRIVATE cxx_std_17)
+add_test(NAME offline_commit_policy COMMAND test_offline_commit_policy)
+
 add_executable(test_punctuation_commit_text punctuation_commit_text.cpp)
 target_include_directories(test_punctuation_commit_text PRIVATE ../src)
 target_compile_features(test_punctuation_commit_text PRIVATE cxx_std_17)
