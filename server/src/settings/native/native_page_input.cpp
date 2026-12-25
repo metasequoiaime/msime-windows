@@ -1757,9 +1757,9 @@ VisualPtr BuildInputPage(PageContext &context)
         // The group titles grey out with their lists while the master switch is off.
         s->fuzzyRules = {std::make_shared<Dimmable>(Card({MakeSubTitle(L"声母"), initialList})),
                          std::make_shared<Dimmable>(Card({MakeSubTitle(L"韵母"), finalList})),
-                         std::make_shared<Dimmable>(
-                             DetailsRow(L"标出正确拼写", L"模糊音候选在读音不同的字后显示正确拼写，如“桌(zhuo)子”",
-                                        Toggle(context, "input.fuzzy_pinyin_hint")))};
+                         std::make_shared<Dimmable>(DetailsRow(
+                             L"标出正确拼写", L"每页首个模糊音候选在读音不同的字后显示正确拼写，如“桌(zhuo)子”",
+                             Toggle(context, "input.fuzzy_pinyin_hint")))};
         s->fuzzyHint = std::make_shared<Hideable>(DisabledHint(), false);
         auto details =
             Card({Description(L"开启后两个读音互相匹配，如输入 zhang 也可命中 zang 开头的词；全拼与双拼均生效", 0.0f),
