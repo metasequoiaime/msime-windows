@@ -2,12 +2,12 @@
 #include "tests/includes/test_utf8_path.h"
 
 #include "config/credential_protection.h"
+#include "utils/common_utils.h"
 #include "config/ime_config.h"
 #include "config/ime_config_internal.h"
 #include "global/globals.h"
 #include "ai/ai_candidate_position.h"
 #include "ipc/candidate_selection_policy.h"
-#include "utils/common_utils.h"
 
 #include <windows.h>
 
