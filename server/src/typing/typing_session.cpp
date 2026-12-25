@@ -17,7 +17,17 @@ Composition &TypingSession::composition()
     return composition_;
 }
 
+const Composition &TypingSession::composition() const
+{
+    return composition_;
+}
+
 CandidateList &TypingSession::candidate_list()
+{
+    return candidate_list_;
+}
+
+const CandidateList &TypingSession::candidate_list() const
 {
     return candidate_list_;
 }

@@ -23,7 +23,9 @@ class TypingSession
     TypingSession &operator=(const TypingSession &) = delete;
 
     Composition &composition();
+    const Composition &composition() const;
     CandidateList &candidate_list();
+    const CandidateList &candidate_list() const;
     Annotations &annotations();
     LateResults &late_results();
     EngineSessions &engine_sessions();
