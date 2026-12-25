@@ -1,5 +1,6 @@
 #include "voice_batch_protocol.h"
 #include "voice_providers.h"
+#include "ai/chat_request_params.h"
 #include <msime/voice/wav_writer.h>
 #include <nlohmann/json.hpp>
 
@@ -51,6 +52,9 @@ std::string BuildBatchPolish(const std::string &text, const VoiceInputConfig &co
     {
         body["thinking"] = {{"type", "disabled"}};
     }
+    ChatCompletions::SetMoonshotThinkingFields(
+        body, ChatCompletions::ClassifyMoonshotRequest(config.polish_provider, config.polish_endpoint,
+                                                       ResolvePolishModel(config)));
     return body.dump();
 }
 } // namespace VoiceInput

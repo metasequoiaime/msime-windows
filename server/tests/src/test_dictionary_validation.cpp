@@ -8,9 +8,11 @@
 #include <sqlite3.h>
 #include <stdlib.h>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 TEST_CASE(DictionaryFullPinyinValidationRejectsAbbreviatedSyllables)
@@ -367,7 +369,7 @@ TEST_CASE(DictionaryExportLeavesOutTraditionalVariantChoices)
 class ScopedWubiDataDir
 {
   public:
-    ScopedWubiDataDir() : dir_(L"msime-hans-wubi-import-test")
+    ScopedWubiDataDir() : dir_(L"msime-hans-wubi-import-test-中文目录")
     {
         sqlite3 *db = nullptr;
         REQUIRE_EQ(sqlite3_open(test::Utf8(dir_.path() / L"msime.db").c_str(), &db), SQLITE_OK);
@@ -404,7 +406,7 @@ class ScopedWubiDataDir
 
 TEST_CASE(QuanpinImportAndQueryKeepExplicitSyllableBoundaries)
 {
-    const ScopedTempDir dir(L"msime-quanpin-syllable-boundaries");
+    const ScopedTempDir dir(L"msime-quanpin-syllable-boundaries-中文目录");
     const ScopedDataDir scoped(dir.path());
     sqlite3 *raw = nullptr;
     const int opened = sqlite3_open(test::Utf8(dir.path() / L"msime.db").c_str(), &raw);
@@ -456,6 +458,20 @@ TEST_CASE(QuanpinImportAndQueryKeepExplicitSyllableBoundaries)
             REQUIRE_EQ(row.at("weight").as_int64(), SettingsDictionary::Validation::kMinImportWeight);
         }
     }
+
+    const auto listed =
+        SettingsDictionary::HandleRequest({{"dictionary", "quanpin"}, {"action", "query"}, {"scope", "user"}});
+    REQUIRE(listed.at("ok").as_bool());
+    REQUIRE_EQ(listed.at("rows").as_array().size(), std::size(entries));
+
+    const auto exported = SettingsDictionary::HandleRequest({{"dictionary", "quanpin"}, {"action", "export"}});
+    user_dictionary::close_default_user_database();
+    REQUIRE(exported.at("ok").as_bool());
+    std::string expected;
+    for (const auto &entry : entries)
+        expected += std::string(entry.word) + '\t' + entry.key + '\t' +
+                    std::to_string(SettingsDictionary::Validation::kMinImportWeight) + '\n';
+    REQUIRE_EQ(std::string(exported.at("content").as_string()), expected);
 }
 
 // 词库页的默认视图：只列用户新增或亲手改过权重的条目，最近修改在前，删掉的不再出现。
@@ -791,7 +807,7 @@ TEST_CASE(HansImportIntoWubiWritesDerivedCodesAtTheWubiWeight)
 
     // record_user_insert 必须落到用户词库，「导出五笔用户词库」才收得回这些词条。
     sqlite3 *user_db = nullptr;
-    REQUIRE_EQ(sqlite3_open(test::Utf8(user_dictionary::default_user_db_path()).c_str(), &user_db), SQLITE_OK);
+    REQUIRE_EQ(sqlite3_open(user_dictionary::default_user_db_path().c_str(), &user_db), SQLITE_OK);
     sqlite3_stmt *count = nullptr;
     REQUIRE_EQ(sqlite3_prepare_v2(user_db,
                                   "SELECT COUNT(*) FROM user_dictionary_operations "
@@ -1140,4 +1156,421 @@ TEST_CASE(EnglishBatchDeleteRemovesTheSelectedWords)
         REQUIRE(listed.at("ok").as_bool());
         REQUIRE(listed.at("rows").as_array().empty());
     }
+}
+
+namespace
+{
+using SqliteHandle = std::unique_ptr<sqlite3, decltype(&sqlite3_close)>;
+
+SqliteHandle OpenSqlite(const std::filesystem::path &path)
+{
+    sqlite3 *raw = nullptr;
+    const int result = sqlite3_open(test::Utf8(path).c_str(), &raw);
+    SqliteHandle db(raw, sqlite3_close);
+    REQUIRE_EQ(result, SQLITE_OK);
+    sqlite3_busy_timeout(raw, 5000);
+    return db;
+}
+
+void Exec(sqlite3 *db, const std::string &sql)
+{
+    REQUIRE_EQ(sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr), SQLITE_OK);
+}
+
+std::string Text(sqlite3 *db, const std::string &sql)
+{
+    sqlite3_stmt *stmt = nullptr;
+    REQUIRE_EQ(sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr), SQLITE_OK);
+    REQUIRE_EQ(sqlite3_step(stmt), SQLITE_ROW);
+    const unsigned char *raw = sqlite3_column_text(stmt, 0);
+    const std::string value = raw ? reinterpret_cast<const char *>(raw) : "";
+    sqlite3_finalize(stmt);
+    return value;
+}
+
+class HeldTransaction
+{
+  public:
+    HeldTransaction(const std::filesystem::path &path, const std::string &begin) : db_(OpenSqlite(path))
+    {
+        Exec(db_.get(), begin);
+    }
+    ~HeldTransaction()
+    {
+        Release();
+        if (releaser_.joinable())
+            releaser_.join();
+    }
+    HeldTransaction(const HeldTransaction &) = delete;
+    HeldTransaction &operator=(const HeldTransaction &) = delete;
+
+    void Release()
+    {
+        if (sqlite3_get_autocommit(db_.get()) == 0)
+            sqlite3_exec(db_.get(), "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    void ReleaseAfter(std::chrono::milliseconds delay)
+    {
+        releaser_ = std::thread([this, delay] {
+            std::this_thread::sleep_for(delay);
+            Release();
+        });
+    }
+
+  private:
+    SqliteHandle db_;
+    std::thread releaser_;
+};
+
+constexpr const char *kWriteLock = "BEGIN IMMEDIATE";
+// 回滚日志模式下只读事务让写方提交时拿不到排他锁，COMMIT 才失败。
+constexpr const char *kReadLock = "BEGIN; SELECT count(*) FROM sqlite_master";
+
+class ScopedDictionaries
+{
+  public:
+    ScopedDictionaries() : dir_(L"msime-journal-consistency"), scoped_(dir_.path())
+    {
+        const auto main = OpenSqlite(dir_.path() / L"msime.db");
+        Exec(main.get(), "CREATE TABLE tbl_2_n(key TEXT NOT NULL,jp TEXT NOT NULL,value TEXT NOT NULL,"
+                         "weight INTEGER NOT NULL,UNIQUE(key,value));"
+                         "CREATE TABLE wubi86(key TEXT NOT NULL,value TEXT NOT NULL,weight INTEGER NOT NULL DEFAULT 0,"
+                         "UNIQUE(key,value));"
+                         "INSERT INTO wubi86 VALUES('xtay','张',10),('dggg','三',10);"
+                         "CREATE TABLE quick_parases(key TEXT NOT NULL,value TEXT NOT NULL,"
+                         "weight INTEGER NOT NULL DEFAULT 0,UNIQUE(key,value))");
+        const auto english = OpenSqlite(dir_.path() / L"english.db");
+        Exec(english.get(), "CREATE TABLE english_words(word TEXT NOT NULL,display TEXT NOT NULL,"
+                            "weight INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(word,display))");
+        REQUIRE(user_dictionary::ensure_user_database(user_dictionary::default_user_db_path()));
+    }
+    ~ScopedDictionaries()
+    {
+        user_dictionary::close_default_user_database();
+    }
+
+    std::filesystem::path file(const wchar_t *name) const
+    {
+        return dir_.path() / name;
+    }
+    std::filesystem::path journal() const
+    {
+        return std::filesystem::u8path(user_dictionary::default_user_db_path());
+    }
+    std::string query(const wchar_t *db, const std::string &sql) const
+    {
+        return Text(OpenSqlite(file(db)).get(), sql);
+    }
+    std::string journalQuery(const std::string &sql) const
+    {
+        return Text(OpenSqlite(journal()).get(), sql);
+    }
+    void journalExec(const std::string &sql) const
+    {
+        Exec(OpenSqlite(journal()).get(), sql);
+    }
+    std::string journalRows() const
+    {
+        return journalQuery("SELECT group_concat(dictionary||'|'||key||'|'||value||'|'||operation||'|'||weight||'|'||"
+                            "display||'|'||user_inserted||'|'||weight_edited, ';') "
+                            "FROM (SELECT * FROM user_dictionary_operations ORDER BY rowid)");
+    }
+
+  private:
+    ScopedTempDir dir_;
+    ScopedDataDir scoped_;
+};
+
+struct ImportPath
+{
+    const char *dictionary;
+    const char *action;
+    const char *content;
+    const wchar_t *db;
+    const char *mainCount;
+    const char *firstRow;
+    const char *secondRow;
+    const char *secondValue;
+};
+
+const ImportPath kImportPaths[] = {
+    {"quanpin", "import", "你好\tni hao\t100\n你们\tni men\t50\n", L"msime.db", "SELECT count(*) FROM tbl_2_n",
+     "pinyin|ni'hao|你好|upsert|1000||1|0", "pinyin|ni'men|你们|upsert|10||1|0", "你们"},
+    {"quanpin", "importHans", "你好\n你们\n", L"msime.db", "SELECT count(*) FROM tbl_2_n",
+     "pinyin|ni'hao|你好|upsert|10||1|0", "pinyin|ni'men|你们|upsert|10||1|0", "你们"},
+    {"wubi", "import", "甲甲\taaaa\t41\n乙乙\tbbbb\t42\n", L"msime.db", "SELECT count(*)-2 FROM wubi86",
+     "wubi|aaaa|甲甲|upsert|41||1|0", "wubi|bbbb|乙乙|upsert|42||1|0", "乙乙"},
+    {"wubi", "importHans", "张三\n三张\n", L"msime.db", "SELECT count(*)-2 FROM wubi86",
+     "wubi|xtdg|张三|upsert|30||1|0", "wubi|dgxt|三张|upsert|30||1|0", "三张"},
+    {"english", "import", "alpha\tAlpha\t7\nbeta\tBeta\t8\n", L"english.db", "SELECT count(*) FROM english_words",
+     "english|alpha|Alpha|upsert|7|Alpha|1|0", "english|beta|Beta|upsert|8|Beta|1|0", "Beta"},
+    {"quick", "import", "aa\t短语甲\t11\nbb\t短语乙\t12\n", L"msime.db", "SELECT count(*) FROM quick_parases",
+     "quick|aa|短语甲|upsert|11||1|0", "quick|bb|短语乙|upsert|12||1|0", "短语乙"},
+};
+
+boost::json::object Import(const ImportPath &path)
+{
+    return SettingsDictionary::HandleRequest(
+        {{"dictionary", path.dictionary}, {"action", path.action}, {"content", path.content}});
+}
+
+bool Contains(const boost::json::object &response, const char *text)
+{
+    return Message(response).find(text) != std::string::npos;
+}
+
+void RequireCounts(const boost::json::object &response, int inserted, int skipped, int failed)
+{
+    REQUIRE_EQ(response.at("inserted").as_int64(), inserted);
+    REQUIRE_EQ(response.at("skipped").as_int64(), skipped);
+    REQUIRE_EQ(response.at("failed").as_int64(), failed);
+}
+
+void RequireStored(const ScopedDictionaries &data, const ImportPath &path, int expected)
+{
+    REQUIRE_EQ(data.query(path.db, path.mainCount), std::to_string(expected));
+    std::string rows = expected > 0 ? path.firstRow : "";
+    if (expected > 1)
+        rows += std::string(";") + path.secondRow;
+    REQUIRE_EQ(data.journalRows(), rows);
+}
+
+void EnsureEnglishSchemaBeforeHoldingALock()
+{
+    REQUIRE(SettingsDictionary::HandleRequest({{"dictionary", "english"}, {"action", "query"}, {"word", "a"}})
+                .at("ok")
+                .as_bool());
+}
+} // namespace
+
+TEST_CASE(ImportWaitsForABrieflyBusyJournal)
+{
+    const auto &path = kImportPaths[0];
+    const ScopedDictionaries data;
+    HeldTransaction writer(data.journal(), kWriteLock);
+    writer.ReleaseAfter(std::chrono::milliseconds(1200));
+    const auto response = Import(path);
+    REQUIRE(response.at("ok").as_bool());
+    RequireCounts(response, 2, 0, 0);
+    RequireStored(data, path, 2);
+}
+
+TEST_CASE(ImportFailsAndLeavesNothingWhileTheJournalStaysBusy)
+{
+    const auto &path = kImportPaths[0];
+    const ScopedDictionaries data;
+    {
+        HeldTransaction writer(data.journal(), kWriteLock);
+        const auto response = Import(path);
+        REQUIRE(!response.at("ok").as_bool());
+        RequireCounts(response, 0, 0, 2);
+        REQUIRE(Contains(response, "词库正被占用，请稍后重试"));
+        writer.Release();
+        RequireStored(data, path, 0);
+    }
+    const auto retried = Import(path);
+    REQUIRE(retried.at("ok").as_bool());
+    RequireCounts(retried, 2, 0, 0);
+    RequireStored(data, path, 2);
+}
+
+TEST_CASE(BatchDeleteStopsWaitingOnceTheJournalStaysBusy)
+{
+    const ScopedDictionaries data;
+    boost::json::array entries;
+    for (const char *code : {"aa", "bb", "cc", "dd"})
+    {
+        Exec(OpenSqlite(data.file(L"msime.db")).get(),
+             std::string("INSERT INTO quick_parases VALUES('") + code + "','短语',10)");
+        entries.push_back(boost::json::object{{"code", code}, {"word", "短语"}});
+    }
+    const boost::json::object request{{"dictionary", "quick"}, {"action", "deleteMany"}, {"entries", entries}};
+    {
+        HeldTransaction writer(data.journal(), kWriteLock);
+        const auto start = std::chrono::steady_clock::now();
+        const auto response = SettingsDictionary::HandleRequest(request);
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        REQUIRE(!response.at("ok").as_bool());
+        REQUIRE_EQ(response.at("failed").as_int64(), 4);
+        REQUIRE(Contains(response, "词库正被占用，请稍后重试"));
+        // 每条最多等 3 秒，四条都等要 12 秒。
+        REQUIRE(elapsed < std::chrono::seconds(8));
+    }
+    REQUIRE_EQ(data.query(L"msime.db", "SELECT count(*) FROM quick_parases"), std::string("4"));
+    REQUIRE(SettingsDictionary::HandleRequest(request).at("ok").as_bool());
+    REQUIRE_EQ(data.query(L"msime.db", "SELECT count(*) FROM quick_parases"), std::string("0"));
+}
+
+TEST_CASE(ImportKeepsAnEntryOutOfTheDictionaryWhenTheJournalRejectsIt)
+{
+    for (const auto &path : kImportPaths)
+    {
+        const ScopedDictionaries data;
+        data.journalExec(std::string("CREATE TRIGGER reject_entry BEFORE INSERT ON user_dictionary_operations "
+                                     "WHEN NEW.value='") +
+                         path.secondValue + "' BEGIN SELECT RAISE(ABORT,'journal rejection'); END");
+        const auto response = Import(path);
+        REQUIRE(response.at("ok").as_bool());
+        RequireCounts(response, 1, 0, 1);
+        REQUIRE(Contains(response, "journal rejection"));
+        RequireStored(data, path, 1);
+    }
+}
+
+TEST_CASE(ImportFailsAsAWholeWhenTheCommitFails)
+{
+    const auto &path = kImportPaths[4];
+    const ScopedDictionaries data;
+    EnsureEnglishSchemaBeforeHoldingALock();
+    HeldTransaction reader(data.file(path.db), kReadLock);
+    const auto response = Import(path);
+    reader.Release();
+    REQUIRE(!response.at("ok").as_bool());
+    RequireCounts(response, 0, 0, 2);
+    REQUIRE(Contains(response, "词库正被占用，请稍后重试"));
+    RequireStored(data, path, 0);
+}
+
+namespace
+{
+struct SingleEntry
+{
+    const char *dictionary;
+    const wchar_t *db;
+    const char *seed;
+    const char *snapshot;
+    boost::json::object create;
+    boost::json::object update;
+    boost::json::object remove;
+    const char *createdRow;
+    const char *updatedRow;
+    const char *removedRow;
+};
+
+std::vector<SingleEntry> SingleEntries()
+{
+    const auto coded = [](const char *dictionary, const char *action, const char *code, const char *word) {
+        return boost::json::object{
+            {"dictionary", dictionary}, {"action", action}, {"code", code}, {"word", word}, {"weight", 55},
+            {"oldCode", code},          {"oldWord", word}};
+    };
+    const auto english = [](const char *action, const char *word, const char *display) {
+        return boost::json::object{{"dictionary", "english"}, {"action", action}, {"word", word},
+                                   {"display", display},      {"weight", 55},     {"oldWord", word},
+                                   {"oldDisplay", display}};
+    };
+    return {
+        {"quanpin", L"msime.db", "INSERT INTO tbl_2_n VALUES('ni''hao','nh','你好',10)",
+         "SELECT group_concat(key||value||weight) FROM tbl_2_n", coded("quanpin", "create", "ni'men", "你们"),
+         coded("quanpin", "update", "ni'hao", "你好"), coded("quanpin", "delete", "ni'hao", "你好"),
+         "pinyin|ni'men|你们|upsert|55||1|0", "pinyin|ni'hao|你好|upsert|55||0|1", "pinyin|ni'hao|你好|delete|0||0|1"},
+        {"wubi", L"msime.db", "SELECT 1", "SELECT group_concat(key||value||weight) FROM wubi86",
+         coded("wubi", "create", "aaaa", "甲甲"), coded("wubi", "update", "xtay", "张"),
+         coded("wubi", "delete", "xtay", "张"), "wubi|aaaa|甲甲|upsert|55||1|0", "wubi|xtay|张|upsert|55||0|1",
+         "wubi|xtay|张|delete|0||0|1"},
+        {"english", L"english.db", "INSERT INTO english_words VALUES('alpha','Alpha',10)",
+         "SELECT group_concat(word||display||weight) FROM english_words", english("create", "beta", "Beta"),
+         english("update", "alpha", "Alpha"), english("delete", "alpha", "Alpha"),
+         "english|beta|Beta|upsert|55|Beta|1|0", "english|alpha|Alpha|upsert|55|Alpha|0|1",
+         "english|alpha|Alpha|delete|0||0|1"},
+        {"quick", L"msime.db", "INSERT INTO quick_parases VALUES('aa','短语甲',10)",
+         "SELECT group_concat(key||value||weight) FROM quick_parases", coded("quick", "create", "bb", "短语乙"),
+         coded("quick", "update", "aa", "短语甲"), coded("quick", "delete", "aa", "短语甲"),
+         "quick|bb|短语乙|upsert|55||1|0", "quick|aa|短语甲|upsert|55||0|1", "quick|aa|短语甲|delete|0||0|1"},
+    };
+}
+} // namespace
+
+TEST_CASE(SingleEntryChangeIsUndoneWhenTheJournalRejectsIt)
+{
+    for (const auto &entry : SingleEntries())
+    {
+        const ScopedDictionaries data;
+        Exec(OpenSqlite(data.file(entry.db)).get(), entry.seed);
+        const std::string before = data.query(entry.db, entry.snapshot);
+        data.journalExec("CREATE TRIGGER reject_entry BEFORE INSERT ON user_dictionary_operations "
+                         "BEGIN SELECT RAISE(ABORT,'journal rejection'); END");
+        const std::pair<const boost::json::object *, const char *> changes[] = {
+            {&entry.create, "新增失败：journal rejection"},
+            {&entry.update, "修改失败：journal rejection"},
+            {&entry.remove, "删除失败：journal rejection"},
+        };
+        for (const auto &[request, message] : changes)
+        {
+            const auto response = SettingsDictionary::HandleRequest(*request);
+            REQUIRE(!response.at("ok").as_bool());
+            REQUIRE_EQ(Message(response), std::string(message));
+            REQUIRE_EQ(data.query(entry.db, entry.snapshot), before);
+        }
+        data.journalExec("DROP TRIGGER reject_entry");
+        REQUIRE(SettingsDictionary::HandleRequest(entry.create).at("ok").as_bool());
+        REQUIRE_EQ(data.journalRows(), std::string(entry.createdRow));
+        REQUIRE(SettingsDictionary::HandleRequest(entry.update).at("ok").as_bool());
+        REQUIRE_EQ(data.journalRows(), std::string(entry.createdRow) + ";" + entry.updatedRow);
+        REQUIRE(SettingsDictionary::HandleRequest(entry.remove).at("ok").as_bool());
+        REQUIRE_EQ(data.journalRows(), std::string(entry.createdRow) + ";" + entry.removedRow);
+    }
+}
+
+TEST_CASE(ChangingAnEntryThatIsGoneSaysSo)
+{
+    for (const auto &entry : SingleEntries())
+    {
+        if (std::string(entry.dictionary) == "quanpin")
+            continue;
+        const ScopedDictionaries data;
+        Exec(OpenSqlite(data.file(L"msime.db")).get(), "DELETE FROM wubi86");
+        const auto update = SettingsDictionary::HandleRequest(entry.update);
+        REQUIRE(!update.at("ok").as_bool());
+        REQUIRE_EQ(Message(update), std::string("修改失败：原词条不存在或已被删除"));
+        const auto remove = SettingsDictionary::HandleRequest(entry.remove);
+        REQUIRE(!remove.at("ok").as_bool());
+        REQUIRE_EQ(Message(remove), std::string("删除失败：原词条不存在或已被删除"));
+        REQUIRE_EQ(data.journalRows(), std::string());
+    }
+}
+
+TEST_CASE(PinyinWordSavedWithZeroWeightStaysInTheUserList)
+{
+    const ScopedDictionaries data;
+    const auto entry = SingleEntries()[0];
+    Exec(OpenSqlite(data.file(entry.db)).get(), entry.seed);
+    for (auto request : {entry.create, entry.update})
+    {
+        request["weight"] = 0;
+        REQUIRE(SettingsDictionary::HandleRequest(request).at("ok").as_bool());
+    }
+    const auto listed =
+        SettingsDictionary::HandleRequest({{"dictionary", "quanpin"}, {"action", "query"}, {"scope", "user"}});
+    REQUIRE_EQ(listed.at("rows").as_array().size(), size_t{2});
+    REQUIRE_EQ(data.journalRows(), std::string("pinyin|ni'men|你们|upsert|1||1|0;pinyin|ni'hao|你好|upsert|1||0|1"));
+}
+
+TEST_CASE(EditingAnEntryKeepsItsOriginInTheJournal)
+{
+    const ScopedDictionaries data;
+    Exec(OpenSqlite(data.file(L"msime.db")).get(), "INSERT INTO wubi86 VALUES('aaaa','内置',10)");
+    const auto change = [](const char *action, const char *code, const char *word, const char *oldCode,
+                           const char *oldWord) {
+        REQUIRE(SettingsDictionary::HandleRequest({{"dictionary", "wubi"},
+                                                   {"action", action},
+                                                   {"code", code},
+                                                   {"word", word},
+                                                   {"weight", 77},
+                                                   {"oldCode", oldCode},
+                                                   {"oldWord", oldWord}})
+                    .at("ok")
+                    .as_bool());
+    };
+    const auto row = [&data](const char *word) {
+        return data.journalQuery(std::string("SELECT key||' '||operation||' '||user_inserted||' '||weight_edited "
+                                             "FROM user_dictionary_operations WHERE value='") +
+                                 word + "'");
+    };
+    change("update", "aaaa", "内置", "aaaa", "内置");
+    REQUIRE_EQ(row("内置"), std::string("aaaa upsert 0 1"));
+    change("create", "bbbb", "自加", "", "");
+    change("update", "cccc", "改名", "bbbb", "自加");
+    REQUIRE_EQ(row("改名"), std::string("cccc upsert 1 0"));
+    REQUIRE_EQ(row("自加").substr(0, 11), std::string("bbbb delete"));
 }

@@ -16,6 +16,7 @@ nlohmann::json BuildRequestBody(const Request &request)
     const bool openai_reasoning = ChatCompletions::IsOpenAiReasoningRequest(config.provider, config.model);
     const bool thinking = vendor == VoiceInput::ChatVendor::DeepSeek &&
                           VoiceInput::IsValidThinkingLevel(config.thinking) && config.thinking != "disabled";
+    const auto moonshot = ChatCompletions::ClassifyMoonshotRequest(config.provider, config.endpoint, config.model);
     nlohmann::json input = {{"segmented_pinyin", request.pinyin_segments},
                             {"context", request.context},
                             {"candidate_limit", config.candidate_limit}};
@@ -27,14 +28,15 @@ nlohmann::json BuildRequestBody(const Request &request)
     // 本地部署与未知服务默认不带，见 ChatCompletions::JsonMode。
     if (ChatCompletions::UsesJsonResponseFormat(config.json_mode, config.endpoint))
         body["response_format"] = {{"type", "json_object"}};
-    if (!openai_reasoning)
+    if (!openai_reasoning && moonshot == ChatCompletions::MoonshotModelClass::NotMoonshot)
         body["temperature"] = 0.2;
     // Qwen3 on SiliconFlow may spend more than the eight-second IME budget thinking before it emits
     // any content. Suggestions need the direct answer; the connection test uses this body too.
     if (vendor == VoiceInput::ChatVendor::SiliconFlow)
         body["enable_thinking"] = false;
     // Reasoning tokens count against the output limit and can leave no room for JSON.
-    ChatCompletions::SetTokenLimit(body, config.provider, thinking || openai_reasoning ? 8192 : 512);
+    const bool reasoning = thinking || openai_reasoning || ChatCompletions::IsMoonshotReasoningModel(moonshot);
+    ChatCompletions::SetTokenLimit(body, config.provider, reasoning ? 8192 : 512);
     if (thinking)
     {
         body["thinking"] = {{"type", "enabled"}};
@@ -50,13 +52,16 @@ nlohmann::json BuildRequestBody(const Request &request)
         // an IME suggestion. Every other service gets a plain OpenAI-compatible request.
         body["thinking"] = {{"type", "disabled"}};
     }
+    ChatCompletions::SetMoonshotThinkingFields(body, moonshot);
     return body;
 }
 
 long RequestTimeoutMs(const AiAssistantConfig &config)
 {
     return VoiceInput::UsesDeepSeekThinking(config.provider, config.endpoint, config.thinking) ||
-                   ChatCompletions::IsOpenAiReasoningRequest(config.provider, config.model)
+                   ChatCompletions::IsOpenAiReasoningRequest(config.provider, config.model) ||
+                   ChatCompletions::IsMoonshotReasoningModel(
+                       ChatCompletions::ClassifyMoonshotRequest(config.provider, config.endpoint, config.model))
                ? ChatCompletions::kReasoningTimeoutMs
                : ChatCompletions::kDefaultTimeoutMs;
 }

@@ -216,16 +216,18 @@ TEST_CASE(voice_page_local_provider_replaces_cloud_fields)
 {
     auto &scene = VoicePageScene::Create();
     scene.Snapshot("doubao", "", Json::object());
-    // ASR 与文本润色各有一个「接口地址」。
+    // ASR 与文本润色各有一个「接口地址」和「API Key」。
     REQUIRE(scene.CountLabels(L"接口地址") == 2);
+    REQUIRE(scene.CountLabels(L"API Key") == 2);
     REQUIRE(scene.PlainButtonVisible(L"测试配置"));
     REQUIRE(!scene.LabelVisible(L"本地模型"));
 
     scene.Snapshot("local", "", Json{{"x-asr-zh-en-streaming", Status("absent")}});
     REQUIRE(scene.LabelVisible(L"本地模型"));
     REQUIRE(scene.CountLabels(L"接口地址") == 1);
+    // 云端 ASR 的凭据栏隐藏，只剩文本润色那一份 API Key。
     REQUIRE(!scene.LabelVisible(L"Access Token / API Key"));
-    REQUIRE(!scene.LabelVisible(L"API Key"));
+    REQUIRE(scene.CountLabels(L"API Key") == 1);
     REQUIRE(scene.LabelVisible(L"未下载"));
     REQUIRE(scene.LabelVisible(L"运行库压缩包"));
     // 流式模型不需要 VAD，不给它的下载链接。
@@ -323,4 +325,21 @@ TEST_CASE(voice_page_switching_to_local_keeps_token_slots_untouched)
     // asr_token_local 这个槽位不存在，写它会让宿主报「设置保存失败」。
     for (const Json &message : scene.Sent("configUpdate"))
         REQUIRE(message["data"].value("path", std::string()) != "voice_input.asr_token_local");
+}
+
+TEST_CASE(voice_page_switching_polish_to_groq_fills_the_current_default_model)
+{
+    auto &scene = VoicePageScene::Create();
+    scene.Snapshot("doubao", "", Json::object());
+    native_settings::Dropdown *provider = nullptr;
+    for (auto *dropdown : scene.Visible<native_settings::Dropdown>())
+        if (dropdown->GetValue() == "siliconflow")
+            provider = dropdown;
+    REQUIRE(provider != nullptr && provider->GetOptions().back().value == "groq");
+    scene.harness.GiveWindowKeyboardFocus();
+    const auto rect = provider->GetBounds();
+    scene.harness.Click(rect.x + 20.0f, rect.y + rect.height * 0.5f);
+    scene.harness.Key(VK_UP);
+    scene.harness.Key(VK_RETURN);
+    REQUIRE(scene.ConfigWritten("voice_input.polish_model", "qwen/qwen3.8-27b"));
 }

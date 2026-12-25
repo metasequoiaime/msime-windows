@@ -1,6 +1,7 @@
 #include "ai/ai_assistant_request.h"
 #include "settings/api_credential_test_request.h"
 #include "tests/includes/test_framework.h"
+#include "voice-input/voice_batch_protocol.h"
 #include "voice-input/voice_providers.h"
 
 #include <msime/voice/provider_protocol.h>
@@ -277,4 +278,105 @@ TEST_CASE(credential_test_polish_probe_is_plain_text)
     // 否则又变成探测与正式使用标准不一致。这条断言钉的正是「两边同口径」。
     REQUIRE_EQ(ApiCredentialTest::detail::ParsePolishedText(R"({"candidates":[{"text":"实施"}]})"),
                std::string(R"({"candidates":[{"text":"实施"}]})"));
+}
+
+namespace
+{
+struct KimiProfile
+{
+    const char *model;
+    const char *reasoning_effort;
+    const char *thinking;
+    bool reasoning_budget;
+};
+
+constexpr KimiProfile kKimiProfiles[] = {
+    {"kimi-k3", "low", nullptr, true},
+    {"kimi-k3.1-pro", "low", nullptr, true},
+    {"Kimi-K3", "low", nullptr, true},
+    {"kimi-k2.5", nullptr, "disabled", false},
+    {"kimi-k2.6", nullptr, "disabled", false},
+    {"kimi-k2.7-code", nullptr, nullptr, true},
+    {"kimi-k2.7-code-highspeed", nullptr, nullptr, true},
+    {"kimi-k2-0905-preview", nullptr, nullptr, false},
+    {"moonshot-v1-8k", nullptr, nullptr, false},
+};
+
+constexpr const char *kMoonshotEndpoints[] = {"https://api.moonshot.cn/v1/chat/completions",
+                                              "https://api.moonshot.ai/v1/chat/completions"};
+
+void RequireKimiFields(const nlohmann::json &body, const KimiProfile &profile)
+{
+    REQUIRE(!body.contains("temperature"));
+    REQUIRE_EQ(body.value("reasoning_effort", std::string()),
+               std::string(profile.reasoning_effort ? profile.reasoning_effort : ""));
+    if (profile.thinking)
+        REQUIRE_EQ(body.at("thinking").at("type").get<std::string>(), std::string(profile.thinking));
+    else
+        REQUIRE(!body.contains("thinking"));
+    REQUIRE(!body.contains("enable_thinking"));
+}
+} // namespace
+
+TEST_CASE(ai_request_follows_moonshot_model_rules)
+{
+    for (const char *endpoint : kMoonshotEndpoints)
+    {
+        for (const auto &profile : kKimiProfiles)
+        {
+            // 标签与 thinking 设置都是 DeepSeek 的，地址是 Moonshot：只能按地址走。
+            auto request = MakeRequest("deepseek", "high", endpoint);
+            request.config.model = profile.model;
+            const auto body = AiAssistant::detail::BuildRequestBody(request);
+            RequireKimiFields(body, profile);
+            REQUIRE_EQ(body.at("max_tokens").get<int>(), profile.reasoning_budget ? 8192 : 512);
+            REQUIRE_EQ(AiAssistant::detail::RequestTimeoutMs(request.config),
+                       profile.reasoning_budget ? 30000L : 8000L);
+        }
+    }
+}
+
+TEST_CASE(ai_request_keeps_kimi_models_on_other_hosts_unchanged)
+{
+    for (const char *endpoint :
+         {"https://relay.example.com/v1/chat/completions", "https://notmoonshot.cn/v1/chat/completions",
+          "https://api.moonshot.ai.attacker.example/v1/chat/completions"})
+    {
+        for (const auto &profile : kKimiProfiles)
+        {
+            auto request = MakeRequest("moonshot", "disabled", endpoint);
+            request.config.model = profile.model;
+            const auto body = AiAssistant::detail::BuildRequestBody(request);
+            REQUIRE_EQ(body.at("temperature").get<double>(), 0.2);
+            REQUIRE(!body.contains("reasoning_effort"));
+            REQUIRE(!body.contains("thinking"));
+            REQUIRE_EQ(body.at("max_tokens").get<int>(), 512);
+            REQUIRE_EQ(AiAssistant::detail::RequestTimeoutMs(request.config), 8000L);
+        }
+    }
+}
+
+TEST_CASE(polish_requests_follow_moonshot_model_rules)
+{
+    for (const char *endpoint : kMoonshotEndpoints)
+    {
+        for (const auto &profile : kKimiProfiles)
+        {
+            VoiceInputConfig config;
+            config.polish_provider = "deepseek";
+            config.polish_endpoint = endpoint;
+            config.polish_model = profile.model;
+            config.polish_prompt = "fixture prompt";
+            config.polish_thinking = "high";
+            const auto real = nlohmann::json::parse(
+                VoiceInput::BuildBatchPolish(ApiCredentialTest::detail::kPolishProbeText, config));
+            const auto probe = ApiCredentialTest::detail::BuildPolishProbeRequestBody(
+                profile.model, real.at("messages").at(0).at("content").get<std::string>(), "deepseek", endpoint,
+                config);
+            REQUIRE_EQ(probe, real);
+            RequireKimiFields(real, profile);
+            REQUIRE(!real.contains("max_tokens"));
+            REQUIRE_EQ(ApiCredentialTest::detail::PolishProbeTimeoutMs(config), 15000L);
+        }
+    }
 }

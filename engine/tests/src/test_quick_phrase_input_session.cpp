@@ -161,7 +161,6 @@ void test_placement()
     require(first_quick_phrase(wubi.candidates()) == wubi.candidates().size(),
             "Quick phrases were mixed into a wubi composition.");
 
-    // 混排关掉只影响候选，Shift+K 仍可用。
     metasequoia::InputSession disabled(SchemeType::Quanpin);
     disabled.enable_fixed_positions();
     metasequoia::LocalModeOptions disabled_options;
@@ -171,24 +170,6 @@ void test_placement()
     require(first_quick_phrase(disabled.candidates()) == disabled.candidates().size() &&
                 index_of(disabled.candidates(), "泥") < disabled.candidates().size(),
             "Disabled quick-phrase candidates still reached the candidate list.");
-    metasequoia::InputSession k_only(SchemeType::Quanpin);
-    k_only.set_local_mode_options(disabled_options);
-    require(k_only.handle_character('K', true).handled &&
-                k_only.local_input_mode() == metasequoia::LocalInputMode::QuickPhrase,
-            "Disabling quick-phrase candidates also disabled Shift+K.");
-    type(k_only, "n");
-    require(!k_only.candidates().empty() && k_only.candidates().front().word == "快捷一",
-            "Shift+K lost its prefix query when quick-phrase candidates were disabled.");
-
-    // K 模式关掉不影响混排。
-    auto without_k = make_session(true);
-    metasequoia::LocalModeOptions without_k_options;
-    without_k_options.quick_phrase = false;
-    without_k->set_local_mode_options(without_k_options);
-    require(!without_k->handle_character('K', true).handled, "A disabled Shift+K was still swallowed.");
-    type(*without_k, "ni");
-    require(first_quick_phrase(without_k->candidates()) == 0,
-            "Disabling Shift+K also removed quick phrases from the candidate list.");
 
     // 双拼辅助码把 dia 读成 di + 辅助码 a，整串仍是用户编码，短语照样出现。
     metasequoia::InputSession shuangpin(SchemeType::Shuangpin);

@@ -868,7 +868,7 @@ bool InputSession::has_active_helpcode() const
 std::optional<std::string> InputSession::paging_helpcode_prefix(const std::string &typed)
 {
     constexpr char kEndMarker = FanyImeMidSentenceHelpcode::kEndMarker;
-    // 大写字母开头的是 U/V/K 等本地模式，它们的字母不是拼音；串尾的 ' 说明最后一节还没开始。
+    // 大写字母开头的是 U/V 等本地模式，它们的字母不是拼音；串尾的 ' 说明最后一节还没开始。
     if (dedicated_english_mode_ || local_input_mode_ != LocalInputMode::None || typed.empty() || typed.front() < 'a' ||
         typed.front() > 'z' || typed.back() == '\'')
     {
@@ -1000,7 +1000,7 @@ int InputSession::store_user_phrase_from_canonical_pinyin(std::string pinyin, st
 // 走正常调频。
 std::optional<std::string> InputSession::learn_sentence_candidate(const WordItem &selected)
 {
-    // 本地模式（U/K/E/M/J/Y/R、日期时间）和英文模式也用 Generated 装自己的候选，
+    // 本地模式（U/E/M/J/Y/R、日期时间）和英文模式也用 Generated 装自己的候选，
     // 那些不是拼音整句，不能往拼音用户词库里塞。五笔码表候选也不进这里：混输追加的整句
     // 候选自带 Quanpin 方案，按候选自己的方案判断，不看会话方案。
     if (local_input_mode_ != LocalInputMode::None || dedicated_english_mode_ || is_japanese() ||
@@ -1246,6 +1246,11 @@ InputSession::SelectionTransition InputSession::advance_composition_after_select
         quanpin::literal_mixed_pinyin_match(raw_input_without_helpcodes, candidates().front().pinyin,
                                             candidates().front().canonical_pinyin) &&
         raw_input_without_helpcodes.compare(0, consumed_letters, selected_pure_pinyin) == 0;
+    const bool typed_fuzzy_reading =
+        raw_input_without_helpcodes.compare(0, consumed_letters, selected_pure_pinyin) == 0 &&
+        std::any_of(candidates().begin(), candidates().end(), [&](const WordItem &item) {
+            return item.fuzzy && item.pinyin == selected_pinyin && item.canonical_pinyin == selected_canonical_pinyin;
+        });
     if (autocorrect_types != 0 && !literal_mixed_prefix && raw_input_without_helpcodes.find('\'') == std::string::npos)
     {
         if (const auto aligned = quanpin::corrected_reading_raw_length(
@@ -1253,8 +1258,10 @@ InputSession::SelectionTransition InputSession::advance_composition_after_select
         {
             consumed_letters = *aligned;
         }
-        else if (const auto fault_aligned = quanpin::fault_reading_raw_length(raw_input_without_helpcodes,
-                                                                              quanpin::split_segments(selected_pinyin)))
+        else if (const auto fault_aligned =
+                     typed_fuzzy_reading ? std::nullopt
+                                         : quanpin::fault_reading_raw_length(raw_input_without_helpcodes,
+                                                                             quanpin::split_segments(selected_pinyin)))
         {
             // 长句容错仲裁的读音（句中简拼展开、槽内漏字变体）不在 k-best 切分里，
             // corrected_reading_raw_length 对不上；按槽位模型对回原始字母。

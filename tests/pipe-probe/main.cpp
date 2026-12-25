@@ -124,7 +124,10 @@ void Probe(unsigned sequence, bool legacy, bool incompatible, bool character_set
     activation.request_id = sequence + 100;
     main.Write(activation);
     bool activated = false;
-    for (int count = 0; count < 32; ++count)
+    // Registration sends every persisted TSF setting before FocusSessionReady.
+    // Keep enough slack for those frames (and future settings) while still
+    // bounding a stuck worker pipe.
+    for (int count = 0; count < 128; ++count)
     {
         const auto reply = workers.Read<FanyImeNamedpipeDataToTsfWorkerThread>();
         if (reply.msg_type == FanyImeWorkerReplyType::FocusSessionReady)

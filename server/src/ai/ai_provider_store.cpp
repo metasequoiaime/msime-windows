@@ -43,7 +43,7 @@ const std::map<std::string_view, std::pair<std::string_view, std::string_view>> 
         {"siliconflow", {"https://api.siliconflow.cn/v1/chat/completions", "Qwen/Qwen3-8B"}},
         {"groq", {"https://api.groq.com/openai/v1/chat/completions", "qwen/qwen3.8-27b"}},
         {"minimax", {"https://api.minimax.cn/v1/chat/completions", "MiniMax-M3.1-Flash-Preview"}},
-        {"moonshot", {"https://api.moonshot.cn/v1/chat/completions", "kimi-k2-0905-preview"}},
+        {"moonshot", {"https://api.moonshot.cn/v1/chat/completions", "kimi-k3"}},
         {"zhipu", {"https://open.bigmodel.cn/api/paas/v4/chat/completions", "glm-4-flash"}},
         {"dashscope", {"https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen-plus"}},
         {"volcengine", {"https://ark.cn-beijing.volces.com/api/v3/chat/completions", "doubao-seed-1.6-flash"}},

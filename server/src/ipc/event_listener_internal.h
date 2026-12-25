@@ -48,12 +48,13 @@ const std::string &JevSelectionWord();
 const std::string &MixedRowsInput();
 using AsyncRequestOrigin = FanyImeIpc::AsyncRequestOrigin;
 
-extern bool g_quick_phrase_triggered;
 extern bool g_radical_mode_triggered;
 extern bool g_date_time_mode_triggered;
 extern bool g_emoji_mode_triggered;
 extern bool g_kaomoji_mode_triggered;
 extern bool g_symbol_mode_triggered;
+extern bool g_japanese_bracket_triggered;
+extern char g_japanese_bracket_key;
 extern bool g_jianpin_mode_triggered;
 extern bool g_y_mode_triggered;
 extern bool g_r_mode_triggered;
@@ -114,7 +115,6 @@ bool IsUiLessMode();
 void ApplyUiLessFromPacket(const FanyImeNamedpipeData &pipe_data);
 void RequestShowCandidateWindow();
 void HideCandidateWindowAndDropItems();
-bool IsQuickPhraseCompositionActive(const std::string &raw);
 // U 模式（部件拆字反查）：Shift+U 的唤醒标记仍在，且输入串以大写 U 开头。U 之后的字符不看。
 bool IsRadicalCompositionActive(const std::string &raw);
 bool IsDateTimeCompositionActive(const std::string &raw);
@@ -122,6 +122,7 @@ bool IsEmojiCompositionActive(const std::string &raw);
 bool IsKaomojiCompositionActive(const std::string &raw);
 // S 模式（符号快捷输入）：唤醒键 S 之后是一串字母编码。
 bool IsSymbolCompositionActive(const std::string &raw);
+bool IsJapaneseBracketCompositionActive(const std::string &raw);
 bool IsJianpinCompositionActive(const std::string &raw);
 bool IsYModeCompositionActive(const std::string &raw);
 bool IsYModeInput(const std::string &raw);

@@ -159,7 +159,7 @@ void MuteSystemAudioIfEnabled(const VoiceInputConfig &config)
 {
     if (!config.mute_system_audio)
         return;
-    VoiceInput::MuteOtherSystemAudio();
+    VoiceInput::MuteOtherSystemAudio(config.duck_volume_percent);
     g_muted_system_audio = true;
 }
 
@@ -1564,8 +1564,7 @@ bool StartRecording()
     }
     else if (asr_token.empty())
     {
-        ShowVoiceNotice(L"请先在设置的“语音输入”分区填写当前 ASR 提供商的 API Token。",
-                        VoiceNoticeKind::SettingsNeeded);
+        ShowVoiceNotice(L"请先在设置的“语音输入”分区填写当前 ASR 提供商的 API Key。", VoiceNoticeKind::SettingsNeeded);
         return false;
     }
     {

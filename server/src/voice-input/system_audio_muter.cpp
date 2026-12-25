@@ -1,11 +1,14 @@
 #include "system_audio_muter.h"
+#include "system_audio_ducking_policy.h"
 #include "utils/common_utils.h"
 
 #include <audiopolicy.h>
 #include <mmdeviceapi.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <fstream>
 #include <mutex>
 #include <string>
@@ -18,6 +21,7 @@ struct MutedSession
     ISimpleAudioVolume *volume = nullptr;
     std::wstring identifier;
     bool was_muted = false;
+    std::optional<VoiceInput::DuckedVolume> ducked;
 };
 
 class SessionNotification;
@@ -28,6 +32,27 @@ IAudioSessionManager2 *g_manager = nullptr;
 SessionNotification *g_notification = nullptr;
 bool g_active = false;
 bool g_com_owned = false;
+int g_keep_percent = 0;
+
+std::string ToUtf8(const std::wstring &text)
+{
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (bytes <= 1)
+        return {};
+    std::string utf8(static_cast<size_t>(bytes - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, utf8.data(), bytes, nullptr, nullptr);
+    return utf8;
+}
+
+std::wstring FromUtf8(const std::string &text)
+{
+    const int count = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+    if (count <= 1)
+        return {};
+    std::wstring wide(static_cast<size_t>(count - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wide.data(), count);
+    return wide;
+}
 
 std::wstring StateFilePath()
 {
@@ -41,14 +66,14 @@ void PersistStateLocked()
         return;
     for (const MutedSession &session : g_muted)
     {
-        if (session.identifier.empty())
+        const std::string identifier = ToUtf8(session.identifier);
+        if (identifier.empty())
             continue;
-        const int bytes = WideCharToMultiByte(CP_UTF8, 0, session.identifier.c_str(), -1, nullptr, 0, nullptr, nullptr);
-        if (bytes <= 1)
-            continue;
-        std::string utf8(static_cast<size_t>(bytes - 1), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, session.identifier.c_str(), -1, utf8.data(), bytes, nullptr, nullptr);
-        output << (session.was_muted ? '1' : '0') << '\t' << utf8 << '\n';
+        if (session.ducked)
+            output << "d\t" << session.ducked->original << '\t' << session.ducked->target << '\t'
+                   << ToUtf8(session.ducked->app) << '\t' << identifier << '\n';
+        else
+            output << (session.was_muted ? '1' : '0') << '\t' << identifier << '\n';
     }
 }
 
@@ -57,7 +82,8 @@ void ClearStateFile()
     DeleteFileW(StateFilePath().c_str());
 }
 
-std::wstring SessionIdentifier(IAudioSessionControl *session)
+// 实例标识认一条会话，应用标识认同一个应用的所有会话：Windows 按应用记住音量，应用重开后实例标识会变。
+std::wstring SessionIdentifier(IAudioSessionControl *session, bool per_app = false)
 {
     IAudioSessionControl2 *control = nullptr;
     if (FAILED(session->QueryInterface(__uuidof(IAudioSessionControl2), reinterpret_cast<void **>(&control))) ||
@@ -65,7 +91,9 @@ std::wstring SessionIdentifier(IAudioSessionControl *session)
         return {};
     LPWSTR identifier = nullptr;
     std::wstring result;
-    if (SUCCEEDED(control->GetSessionInstanceIdentifier(&identifier)) && identifier)
+    if (SUCCEEDED(per_app ? control->GetSessionIdentifier(&identifier)
+                          : control->GetSessionInstanceIdentifier(&identifier)) &&
+        identifier)
     {
         result = identifier;
         CoTaskMemFree(identifier);
@@ -98,7 +126,31 @@ bool HasIdentifierLocked(const std::wstring &identifier)
     return false;
 }
 
-void MuteSession(IAudioSessionControl *session)
+bool SilenceLocked(IAudioSessionControl *session, ISimpleAudioVolume *volume, VoiceInput::SessionSeen seen,
+                   MutedSession &entry)
+{
+    if (g_keep_percent == 0)
+        return SUCCEEDED(volume->SetMute(TRUE, nullptr));
+
+    float current = 0.0f;
+    if (FAILED(volume->GetMasterVolume(&current)) || current <= 0.0f)
+        return false;
+    std::vector<VoiceInput::DuckedVolume> ducked;
+    for (const MutedSession &other : g_muted)
+    {
+        if (other.ducked)
+            ducked.push_back(*other.ducked);
+    }
+    const std::wstring app = SessionIdentifier(session, true);
+    const float original = VoiceInput::DuckOriginalVolume(current, app, ducked, seen);
+    const float target = VoiceInput::DuckTargetVolume(original, g_keep_percent);
+    if (FAILED(volume->SetMasterVolume(target, nullptr)))
+        return false;
+    entry.ducked = VoiceInput::DuckedVolume{app, original, target};
+    return true;
+}
+
+void MuteSession(IAudioSessionControl *session, VoiceInput::SessionSeen seen)
 {
     if (!session || IsCurrentProcessSession(session))
         return;
@@ -117,19 +169,29 @@ void MuteSession(IAudioSessionControl *session)
     const std::wstring identifier = SessionIdentifier(session);
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        if (!g_active || HasIdentifierLocked(identifier))
+        MutedSession entry{volume, identifier, false, std::nullopt};
+        if (!g_active || HasIdentifierLocked(identifier) || !SilenceLocked(session, volume, seen, entry))
         {
             volume->Release();
             return;
         }
-        if (FAILED(volume->SetMute(TRUE, nullptr)))
-        {
-            volume->Release();
-            return;
-        }
-        g_muted.push_back({volume, identifier, false});
+        g_muted.push_back(std::move(entry));
         PersistStateLocked();
     }
+}
+
+void RestoreVolume(ISimpleAudioVolume *volume, const MutedSession &session)
+{
+    if (!session.ducked)
+    {
+        volume->SetMute(session.was_muted ? TRUE : FALSE, nullptr);
+        return;
+    }
+    float current = 0.0f;
+    if (FAILED(volume->GetMasterVolume(&current)))
+        return;
+    if (const auto original = VoiceInput::DuckRestoreVolume(current, *session.ducked))
+        volume->SetMasterVolume(*original, nullptr);
 }
 
 void MuteExistingSessions(IAudioSessionManager2 *manager)
@@ -145,7 +207,7 @@ void MuteExistingSessions(IAudioSessionManager2 *manager)
             IAudioSessionControl *session = nullptr;
             if (SUCCEEDED(enumerator->GetSession(i, &session)) && session)
             {
-                MuteSession(session);
+                MuteSession(session, VoiceInput::SessionSeen::AtStart);
                 session->Release();
             }
         }
@@ -184,6 +246,13 @@ void RestoreSessions(IAudioSessionManager2 *manager, const std::vector<MutedSess
     if (FAILED(manager->GetSessionEnumerator(&enumerator)) || !enumerator)
         return;
 
+    std::vector<VoiceInput::DuckedVolume> ducked;
+    for (const MutedSession &muted : sessions)
+    {
+        if (muted.ducked)
+            ducked.push_back(*muted.ducked);
+    }
+
     int count = 0;
     enumerator->GetCount(&count);
     for (int i = 0; i < count; ++i)
@@ -197,19 +266,28 @@ void RestoreSessions(IAudioSessionManager2 *manager, const std::vector<MutedSess
             SUCCEEDED(session->QueryInterface(__uuidof(ISimpleAudioVolume), reinterpret_cast<void **>(&volume))) &&
             volume)
         {
-            for (const MutedSession &muted : sessions)
+            const auto record =
+                std::find_if(sessions.begin(), sessions.end(),
+                             [&identifier](const MutedSession &muted) { return muted.identifier == identifier; });
+            float current = 0.0f;
+            if (record != sessions.end())
+                RestoreVolume(volume, *record);
+            else if (SUCCEEDED(volume->GetMasterVolume(&current)))
             {
-                if (muted.identifier == identifier)
-                {
-                    volume->SetMute(muted.was_muted ? TRUE : FALSE, nullptr);
-                    break;
-                }
+                if (const auto original =
+                        VoiceInput::DuckRecoverVolume(current, SessionIdentifier(session, true), ducked))
+                    volume->SetMasterVolume(*original, nullptr);
             }
             volume->Release();
         }
         session->Release();
     }
     enumerator->Release();
+}
+
+bool ParseVolume(const std::string &text, float &value)
+{
+    return std::from_chars(text.data(), text.data() + text.size(), value).ec == std::errc{};
 }
 
 void RestoreFromDisk()
@@ -226,16 +304,35 @@ void RestoreFromDisk()
             line.pop_back();
         if (line.empty())
             continue;
-        const size_t tab = line.find('\t');
-        if (tab == std::string::npos || tab + 1 >= line.size())
-            continue;
+        std::vector<std::string> fields;
+        for (size_t start = 0;;)
+        {
+            const size_t tab = line.find('\t', start);
+            fields.push_back(line.substr(start, tab == std::string::npos ? tab : tab - start));
+            if (tab == std::string::npos)
+                break;
+            start = tab + 1;
+        }
         MutedSession session;
-        session.was_muted = line[0] == '1';
-        const int wide_count = MultiByteToWideChar(CP_UTF8, 0, line.c_str() + tab + 1, -1, nullptr, 0);
-        if (wide_count <= 1)
+        if (fields.size() == 5 && fields[0] == "d")
+        {
+            VoiceInput::DuckedVolume ducked;
+            if (!ParseVolume(fields[1], ducked.original) || !ParseVolume(fields[2], ducked.target))
+                continue;
+            ducked.app = FromUtf8(fields[3]);
+            session.ducked = std::move(ducked);
+        }
+        else if (fields.size() == 2)
+        {
+            session.was_muted = fields[0] == "1";
+        }
+        else
+        {
             continue;
-        session.identifier.assign(static_cast<size_t>(wide_count - 1), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, line.c_str() + tab + 1, -1, session.identifier.data(), wide_count);
+        }
+        session.identifier = FromUtf8(fields.back());
+        if (session.identifier.empty())
+            continue;
         recorded.push_back(std::move(session));
     }
     input.close();
@@ -260,7 +357,7 @@ void ReleaseMutedLocked()
     {
         if (!session.volume)
             continue;
-        session.volume->SetMute(session.was_muted ? TRUE : FALSE, nullptr);
+        RestoreVolume(session.volume, session);
         session.volume->Release();
         session.volume = nullptr;
     }
@@ -301,7 +398,7 @@ class SessionNotification final : public IAudioSessionNotification
 
     HRESULT STDMETHODCALLTYPE OnSessionCreated(IAudioSessionControl *session) override
     {
-        MuteSession(session);
+        MuteSession(session, VoiceInput::SessionSeen::Opened);
         return S_OK;
     }
 
@@ -340,7 +437,7 @@ void TeardownActiveMute()
 }
 } // namespace
 
-void VoiceInput::MuteOtherSystemAudio()
+void VoiceInput::MuteOtherSystemAudio(int keep_percent)
 {
     RestoreOtherSystemAudio();
 
@@ -361,6 +458,7 @@ void VoiceInput::MuteOtherSystemAudio()
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_active = true;
+        g_keep_percent = std::clamp(keep_percent, 0, 90);
         g_manager = manager;
         g_notification = notification;
         g_com_owned = com_owned;

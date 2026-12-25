@@ -371,3 +371,14 @@ TEST_CASE(candidate_text_policy_a_renumbered_spelling_is_not_the_first_spelling)
         FanyImeIpc::CommitTextAfterCreatingWordPrefix(Shown("", ""), zhe, kOtherCandidateList, FakeFirstSpelling),
         kZhe);
 }
+
+// 整条组合记号垫虚线圆圈，带附标的正常字与空串不变。
+TEST_CASE(candidate_display_puts_a_base_under_lone_combining_marks)
+{
+    const std::string circle = "\xE2\x97\x8C";
+    for (const std::string marks : {"\xCC\x83", "\xCC\x80\xCC\x81", "\xE2\x83\x97", "\xE3\x82\x99"})
+        REQUIRE_EQ(FanyImeIpc::CandidateDisplayText(marks), circle + marks);
+    REQUIRE_EQ(FanyImeIpc::CandidateDisplayText(std::wstring(L"\u0303")), std::wstring(L"\u25CC\u0303"));
+    for (const std::string plain : {"a\xCC\x83", "\xC3\xA3", "\xE4\xBD\xA0", "1", ""})
+        REQUIRE_EQ(FanyImeIpc::CandidateDisplayText(plain), plain);
+}

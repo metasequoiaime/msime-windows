@@ -20,6 +20,7 @@ add_executable(${TEST_EXECUTABLE_NAME}
     src/test_text_layout.cpp
     src/test_text_selection.cpp
     src/test_window_focus.cpp
+    src/test_window_removed_visuals.cpp
     includes/test_framework.h
 )
 

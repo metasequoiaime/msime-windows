@@ -476,21 +476,6 @@ bool SetConfiguredRadicalModeEnabled(bool enabled)
     return true;
 }
 
-bool GetConfiguredQuickPhraseEnabled()
-{
-    return g_quick_phrase_enabled;
-}
-
-bool SetConfiguredQuickPhraseEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "quick_phrase", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quick_phrase_enabled = enabled;
-    return true;
-}
-
 bool GetConfiguredQuickPhraseCandidatesEnabled()
 {
     return g_quick_phrase_candidates_enabled;

@@ -135,6 +135,8 @@ ChatVendor VendorFromChatEndpoint(std::string_view endpoint)
         return ChatVendor::Groq;
     if (owned_by("openai.com"))
         return ChatVendor::OpenAI;
+    if (owned_by("moonshot.cn") || owned_by("moonshot.ai"))
+        return ChatVendor::Moonshot;
     return ChatVendor::Other;
 }
 
@@ -334,7 +336,7 @@ std::string DefaultPolishModel(std::string_view provider)
     if (id == "minimax")
         return "MiniMax-M3.1-Flash-Preview";
     if (id == "moonshot")
-        return "kimi-k2-0905-preview";
+        return "kimi-k3";
     if (id == "zhipu")
         return "glm-4-flash";
     if (id == "dashscope")

@@ -663,6 +663,7 @@ struct DropdownOption
     bool disabled = false;
     // Font preview of the system-font menu (empty uses the page font).
     std::wstring previewFamily;
+    std::wstring toolTip;
 };
 
 class DropdownMenu;
@@ -723,6 +724,7 @@ class Dropdown : public msimeui::Visual
     size_t GetSelectedIndex() const;
     void SetLabelOverride(std::wstring label);
     void SetDisabled(bool disabled);
+    const HoverToolTip *ShownToolTip() const;
 
     SizeF Measure(const SizeF &availableSize) override;
     void Arrange(const RectF &finalRect) override;

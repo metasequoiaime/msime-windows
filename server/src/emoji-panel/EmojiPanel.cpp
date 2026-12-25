@@ -5,6 +5,7 @@
 #include "utils/common_utils.h"
 
 #include "msimeui/DeviceResources.h"
+#include "msimeui/Fonts.h"
 #include "msimeui/Theme.h"
 #include "msimeui/Window.h"
 
@@ -626,6 +627,7 @@ void DrawClipboardItemText(DeviceResources &resources, const std::wstring &text,
     if (FAILED(factory->CreateTextLayout(line.c_str(), static_cast<UINT32>(line.size()), format, textRect.width,
                                          textRect.height, &layout)))
         return;
+    msimeui::ApplyKeycapFont(layout.Get(), line);
 
     Microsoft::WRL::ComPtr<IDWriteInlineObject> ellipsis;
     if (SUCCEEDED(factory->CreateEllipsisTrimmingSign(format, &ellipsis)))
@@ -683,6 +685,7 @@ void DrawClipboardHoverTooltip(DeviceResources &resources, const std::wstring &r
     if (FAILED(factory->CreateTextLayout(tip.c_str(), static_cast<UINT32>(tip.size()), format, maxTextWidth,
                                          maxTextHeight, &layout)))
         return;
+    msimeui::ApplyKeycapFont(layout.Get(), tip);
 
     Microsoft::WRL::ComPtr<IDWriteInlineObject> ellipsis;
     if (SUCCEEDED(factory->CreateEllipsisTrimmingSign(format, &ellipsis)))

@@ -395,22 +395,6 @@ int run_test()
         database.execute("INSERT INTO quick_parases VALUES('b','outside prefix',100)");
     }
 
-    const auto quick_phrases = metasequoia::local_modes::query_quick_phrases("a", quick_phrase_database, 10);
-    require(!quick_phrases.diagnostic.has_value() && quick_phrases.candidates.size() == 3 &&
-                quick_phrases.candidates[0].pinyin == "ab" && quick_phrases.candidates[0].word == "highest weight" &&
-                quick_phrases.candidates[1].pinyin == "aa" && quick_phrases.candidates[1].word == "tie a" &&
-                quick_phrases.candidates[2].word == "tie b" &&
-                quick_phrases.candidates[0].source == CandidateSource::QuickPhrase,
-            "Quick-phrase prefix ordering diverged from Windows.");
-    const auto limited_quick_phrases = metasequoia::local_modes::query_quick_phrases("a", quick_phrase_database, 2);
-    require(!limited_quick_phrases.diagnostic.has_value() && limited_quick_phrases.candidates.size() == 2,
-            "Quick-phrase query did not honor its limit.");
-    require(metasequoia::local_modes::query_quick_phrases("", quick_phrase_database, 10).candidates.empty() &&
-                metasequoia::local_modes::query_quick_phrases("A", quick_phrase_database, 10).candidates.empty() &&
-                metasequoia::local_modes::query_quick_phrases("a1", quick_phrase_database, 10).candidates.empty() &&
-                metasequoia::local_modes::query_quick_phrases("a", quick_phrase_database, 0).candidates.empty(),
-            "Quick-phrase query accepted an invalid prefix or limit.");
-
     const auto exact_quick_phrases =
         metasequoia::local_modes::query_quick_phrases_by_code("aa", quick_phrase_database, 10);
     require(!exact_quick_phrases.diagnostic.has_value() && exact_quick_phrases.candidates.size() == 2 &&
@@ -422,8 +406,8 @@ int run_test()
             metasequoia::local_modes::query_quick_phrases_by_code("aa", quick_phrase_database, 0).candidates.empty(),
         "Exact quick-phrase query matched a prefix or accepted an invalid code or limit.");
 
-    const auto missing_quick_phrases =
-        metasequoia::local_modes::query_quick_phrases("secret", quick_phrase_directory / "private-missing.db", 10);
+    const auto missing_quick_phrases = metasequoia::local_modes::query_quick_phrases_by_code(
+        "secret", quick_phrase_directory / "private-missing.db", 10);
     require(missing_quick_phrases.candidates.empty() && missing_quick_phrases.diagnostic.has_value() &&
                 missing_quick_phrases.diagnostic->find("secret") == std::string::npos &&
                 missing_quick_phrases.diagnostic->find("private-missing") == std::string::npos,
@@ -434,7 +418,8 @@ int run_test()
         std::ofstream stream(corrupt_database, std::ios::binary);
         stream << "not a sqlite database";
     }
-    const auto corrupt_quick_phrases = metasequoia::local_modes::query_quick_phrases("secret", corrupt_database, 10);
+    const auto corrupt_quick_phrases =
+        metasequoia::local_modes::query_quick_phrases_by_code("secret", corrupt_database, 10);
     require(corrupt_quick_phrases.candidates.empty() && corrupt_quick_phrases.diagnostic.has_value() &&
                 corrupt_quick_phrases.diagnostic->find("secret") == std::string::npos &&
                 corrupt_quick_phrases.diagnostic->find("private-corrupt") == std::string::npos,

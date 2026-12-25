@@ -76,6 +76,51 @@ inline std::wstring QuickPhraseDisplayText(const std::wstring &text)
     return line + L" \u21B5";
 }
 
+inline bool IsCombiningMark(char32_t c)
+{
+    return (c >= 0x0300 && c <= 0x036F) || (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) ||
+           (c >= 0x20D0 && c <= 0x20FF) || (c >= 0x3099 && c <= 0x309A) || (c >= 0xFE20 && c <= 0xFE2F);
+}
+
+inline bool IsOnlyCombiningMarks(const std::wstring &text)
+{
+    for (const wchar_t c : text)
+        if (!IsCombiningMark(c))
+            return false;
+    return !text.empty();
+}
+
+inline bool IsOnlyCombiningMarks(const std::string &text)
+{
+    for (std::size_t i = 0; i < text.size();)
+    {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        const std::size_t length = (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : 0;
+        if (length == 0 || i + length > text.size())
+            return false;
+        char32_t c = lead & (length == 2 ? 0x1F : 0x0F);
+        for (std::size_t k = 1; k < length; ++k)
+            c = (c << 6) | (static_cast<unsigned char>(text[i + k]) & 0x3F);
+        if (!IsCombiningMark(c))
+            return false;
+        i += length;
+    }
+    return !text.empty();
+}
+
+// 整条都是组合记号时单独画会被裁掉，垫虚线圆圈。只用于展示，上屏读原文。
+inline std::string CandidateDisplayText(const std::string &text)
+{
+    const std::string shown = QuickPhraseDisplayText(text);
+    return IsOnlyCombiningMarks(text) ? "\xE2\x97\x8C" + shown : shown;
+}
+
+inline std::wstring CandidateDisplayText(const std::wstring &text)
+{
+    const std::wstring shown = QuickPhraseDisplayText(text);
+    return IsOnlyCombiningMarks(text) ? L"\u25CC" + shown : shown;
+}
+
 // U 模式候选的读音注解。拆字表用逗号分隔一个字的前两个读音（长 = zhǎng,cháng），
 // 候选窗里换成「 / 」更易读；空串仍返回空串，调用方据此不显示注解。
 inline std::string ReadingAnnotation(const std::string &reading)
