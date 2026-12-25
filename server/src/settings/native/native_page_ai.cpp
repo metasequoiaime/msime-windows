@@ -114,6 +114,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
     std::unique_ptr<CredentialTest> test;
     std::string pendingFetch;
     Json feedbackConfig;
+    std::string generativeProvider;
     // 切换模式或服务商后，配置要等宿主写盘并推回快照才算落地。这期间状态栏说「保存中」，
     // 免得「界面已经切好、后端还是旧服务商」的那几百毫秒被当成已经可用。
     bool saving = false;
@@ -338,7 +339,9 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         if (next == mode)
             return;
         mode = next;
-        const std::string target = AiProviderForMode(mode, provider);
+        if (mode == "select")
+            generativeProvider = provider;
+        const std::string target = AiProviderForMode(mode, OfferedGenerativeProvider());
         if (target != provider)
         {
             // 配置层在 provider 变更时自动记下离开的那家，页面不需要单独写 generate_provider。
@@ -351,6 +354,14 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         ApplyProviderFields();
         ClearFeedback();
         SyncLayout();
+    }
+
+    std::string OfferedGenerativeProvider() const
+    {
+        const auto choices = AiProviderChoices(context.model.Find("ai_assistant.providers"), "generate");
+        const bool offered = std::any_of(choices.begin(), choices.end(),
+                                         [this](const auto &choice) { return choice.first == generativeProvider; });
+        return offered ? generativeProvider : std::string();
     }
 
     void SwitchPrompt(const std::string &id)
@@ -423,6 +434,7 @@ struct AiPage : std::enable_shared_from_this<AiPage>
         // provider 是当前选择。generate_provider 记录进入 Jev 前的生成式服务商，普通生成式快照里
         // 它可能仍是旧值；优先读它会撤销刚完成的供应商切换，让用户必须再点一次。
         provider = AiProviderForMode(mode, stored);
+        generativeProvider = mode == "select" ? m.GetString("ai_assistant.generate_provider") : provider;
         providerDropdown->SetValue(provider);
         ApplyProviderFields();
         limit->SetText(std::to_wstring(m.GetInt("ai_assistant.candidate_limit", 3)));
