@@ -82,13 +82,8 @@ void WorkerLoop()
         MixedCandidates::Result result;
         if (!request.date_time_keyword.empty())
         {
-            // 和 Shift+T 模式同一份顺序，混进来的就是那里排第一的格式。固定位置说的是日期页里的位置，
-            // 在普通候选里不作数，所以清掉，免得混输里的日期也被标成固定候选。
-            result.date_time = OrderedDateTimeCandidates(request.date_time_keyword);
-            if (result.date_time.size() > kDateTimeCandidateLimit)
-                result.date_time.resize(kDateTimeCandidateLimit);
-            for (auto &item : result.date_time)
-                item.fixed_position = 0;
+            result.date_time =
+                MixedDateTimeCandidates(request.date_time_keyword, request.date_time_format, kDateTimeCandidateLimit);
             if (!result.date_time.empty())
                 result.date_time.push_back(metasequoia::local_modes::date_time_menu_item(request.date_time_keyword));
             if (IsStale(observed_generation))

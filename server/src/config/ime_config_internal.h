@@ -267,6 +267,9 @@ extern bool g_quick_phrase_frequency_enabled;
 extern bool g_mixed_candidates_enabled;
 extern bool g_date_time_candidates_enabled;
 extern bool g_date_time_menu_enabled;
+extern std::mutex g_date_time_format_mutex;
+extern std::string g_date_time_date_format; // guarded by g_date_time_format_mutex
+extern std::string g_date_time_time_format; // guarded by g_date_time_format_mutex
 extern bool g_date_time_mode_enabled;
 extern bool g_emoji_mode_enabled;
 extern bool g_kaomoji_mode_enabled;

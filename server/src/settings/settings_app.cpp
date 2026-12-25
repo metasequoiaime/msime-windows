@@ -599,6 +599,8 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"mixed_candidates", GetConfiguredMixedCandidatesEnabled()},
             {"date_time_candidates", GetConfiguredDateTimeCandidatesEnabled()},
             {"date_time_menu", GetConfiguredDateTimeMenuEnabled()},
+            {"date_time_date_format", GetConfiguredDateTimeDateFormat()},
+            {"date_time_time_format", GetConfiguredDateTimeTimeFormat()},
             {"date_time_mode", GetConfiguredDateTimeModeEnabled()},
             {"emoji_mode", GetConfiguredEmojiModeEnabled()},
             {"kaomoji_mode", GetConfiguredKaomojiModeEnabled()},
@@ -1149,6 +1151,10 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredDateTimeCandidatesEnabled(json::value_to<bool>(data.at("value")));
     if (path == "utility.date_time_menu")
         return SetConfiguredDateTimeMenuEnabled(json::value_to<bool>(data.at("value")));
+    if (path == "utility.date_time_date_format")
+        return SetConfiguredDateTimeDateFormat(json::value_to<std::string>(data.at("value")));
+    if (path == "utility.date_time_time_format")
+        return SetConfiguredDateTimeTimeFormat(json::value_to<std::string>(data.at("value")));
     if (path == "utility.date_time_mode")
         return SetConfiguredDateTimeModeEnabled(json::value_to<bool>(data.at("value")));
     if (path == "utility.emoji_mode")

@@ -1227,6 +1227,7 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
             mixed.symbol_codes = SymbolMixedCodes(current_input, scheme);
         if (GetConfiguredDateTimeCandidatesEnabled() && g_inputSession->prefix_end() == current_input.size())
             mixed.date_time_keyword = DateTimeMixedKeyword(current_input, scheme);
+        mixed.date_time_format = ConfiguredDateTimeFormat(mixed.date_time_keyword);
         if (mixed.english || mixed.emoji || mixed.kaomoji || !mixed.symbol_codes.empty() ||
             !mixed.date_time_keyword.empty())
         {

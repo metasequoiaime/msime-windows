@@ -1,5 +1,6 @@
 // 通用功能开关：诊断日志、输入统计、中英与表情混输、候选翻译、云候选、整句联想、各工具模式与剪贴板历史。
 #include "config/ime_config_internal.h"
+#include "engine/local_modes/date_time_format.h"
 #include <atomic>
 #include <string>
 #include "clipboard/clipboard_history.h"
@@ -548,6 +549,44 @@ bool SetConfiguredDateTimeMenuEnabled(bool enabled)
     }
     g_date_time_menu_enabled = enabled;
     return true;
+}
+
+namespace
+{
+bool WriteDateTimeFormat(const char *key, const std::string &pattern, std::string &current)
+{
+    const bool usable = pattern.empty() || metasequoia::local_modes::check_date_time_format(pattern) ==
+                                               metasequoia::local_modes::DateTimeFormatError::None;
+    if (!usable || !WriteConfiguredValue("utility", key, EscapeTomlBasicString(pattern)))
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(g_date_time_format_mutex);
+    current = pattern;
+    return true;
+}
+} // namespace
+
+std::string GetConfiguredDateTimeDateFormat()
+{
+    std::lock_guard<std::mutex> lock(g_date_time_format_mutex);
+    return g_date_time_date_format;
+}
+
+bool SetConfiguredDateTimeDateFormat(const std::string &pattern)
+{
+    return WriteDateTimeFormat("date_time_date_format", pattern, g_date_time_date_format);
+}
+
+std::string GetConfiguredDateTimeTimeFormat()
+{
+    std::lock_guard<std::mutex> lock(g_date_time_format_mutex);
+    return g_date_time_time_format;
+}
+
+bool SetConfiguredDateTimeTimeFormat(const std::string &pattern)
+{
+    return WriteDateTimeFormat("date_time_time_format", pattern, g_date_time_time_format);
 }
 
 bool GetConfiguredDateTimeModeEnabled()

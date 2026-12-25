@@ -1,4 +1,5 @@
 #include "window/caret_state_indicator_policy.h"
+#include "engine/local_modes/date_time_format.h"
 #include "window/candidate_view_model.h"
 #include "ime_config.h"
 #include "config/ime_config_internal.h"
@@ -229,6 +230,9 @@ bool g_quick_phrase_frequency_enabled = true;
 bool g_mixed_candidates_enabled = true;
 bool g_date_time_candidates_enabled = false;
 bool g_date_time_menu_enabled = true;
+std::mutex g_date_time_format_mutex;
+std::string g_date_time_date_format; // guarded by g_date_time_format_mutex
+std::string g_date_time_time_format; // guarded by g_date_time_format_mutex
 bool g_date_time_mode_enabled = true;
 bool g_emoji_mode_enabled = false;
 bool g_kaomoji_mode_enabled = false;
@@ -1045,6 +1049,19 @@ bool LoadImeConfig()
         g_mixed_candidates_enabled = tbl["utility"]["mixed_candidates"].value_or(true);
         g_date_time_candidates_enabled = tbl["utility"]["date_time_candidates"].value_or(false);
         g_date_time_menu_enabled = tbl["utility"]["date_time_menu"].value_or(true);
+        const auto date_time_format = [&tbl](const char *key) {
+            std::string pattern = tbl["utility"][key].value_or(std::string());
+            const bool usable = metasequoia::local_modes::check_date_time_format(pattern) ==
+                                metasequoia::local_modes::DateTimeFormatError::None;
+            return usable ? pattern : std::string();
+        };
+        {
+            std::string date_format = date_time_format("date_time_date_format");
+            std::string time_format = date_time_format("date_time_time_format");
+            std::lock_guard<std::mutex> format_lock(g_date_time_format_mutex);
+            g_date_time_date_format = std::move(date_format);
+            g_date_time_time_format = std::move(time_format);
+        }
         g_date_time_mode_enabled = tbl["utility"]["date_time_mode"].value_or(true);
         g_emoji_mode_enabled = tbl["utility"]["emoji_mode"].value_or(false);
         g_kaomoji_mode_enabled = tbl["utility"]["kaomoji_mode"].value_or(false);

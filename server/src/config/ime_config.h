@@ -741,6 +741,11 @@ bool SetConfiguredDateTimeCandidatesEnabled(bool enabled);
 // 日期时间混入候选时，第三位的「📅日期」入口：选中后候选框换成全部日期格式。依附 date_time_candidates。
 bool GetConfiguredDateTimeMenuEnabled();
 bool SetConfiguredDateTimeMenuEnabled(bool enabled);
+// 候选线程读、界面线程重载配置时写，所以按值返回。
+std::string GetConfiguredDateTimeDateFormat();
+bool SetConfiguredDateTimeDateFormat(const std::string &pattern);
+std::string GetConfiguredDateTimeTimeFormat();
+bool SetConfiguredDateTimeTimeFormat(const std::string &pattern);
 bool GetConfiguredDateTimeModeEnabled();
 bool SetConfiguredDateTimeModeEnabled(bool enabled);
 bool GetConfiguredEmojiModeEnabled();
