@@ -182,9 +182,10 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure --timeout 20
 ```
 
-Those commands build the engine on its own, which is useful while working on it. The product build
-does not run them: `server/CMakeLists.txt` adds this directory as a subdirectory, so CI exercises
-the engine through the server and the TSF frontend instead.
+Those commands build the engine on its own, which is useful while working on it. CI also builds
+it on its own, in the `Engine` job of `.github/workflows/ci.yml`, and runs the tests through
+`scripts/ci/test-engine.ps1`. The product build also adds this directory as a subdirectory of
+`server/CMakeLists.txt`.
 
 The dictionary producer used to run a further consumer test against its complete produced archive.
 That pipeline is not part of this repository; the dictionaries arrive as a release, pinned by
