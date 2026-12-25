@@ -2232,6 +2232,11 @@ HRESULT CMetasequoiaIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pCont
         pRangeInsert->Release();
     }
 
+    if (!exist_composing && pRange)
+    {
+        pRange->Release();
+    }
+
     return S_OK;
 }
 
@@ -2352,9 +2357,14 @@ BOOL CMetasequoiaIME::_SetCompositionLanguage(TfEditCookie ec, _In_ ITfContext *
         goto Exit;
     }
 
-    pLanguageProperty->Release();
-    pRangeComposition->Release();
-
 Exit:
+    if (pLanguageProperty)
+    {
+        pLanguageProperty->Release();
+    }
+    if (pRangeComposition)
+    {
+        pRangeComposition->Release();
+    }
     return ret;
 }
