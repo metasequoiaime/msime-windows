@@ -22,5 +22,5 @@ Windows 端的全部一方源码都在本仓，一次 clone 就能拿到完整�
 
 仍在仓外的部分：
 
-- 词库：按固定 tag 和摘要在构建时从 `dict-*` release 取用。建库流水线不在本仓，已归档的 [MSIME-Dict](https://github.com/metasequoiaime/MSIME-Dict) 只读保留，其已发布的 release 仍可用。
+- 词库：按固定 tag 和摘要在构建时从 `dict-*` release 取用。建库流水线不在本仓。
 - 语音输入的独立工具 [MetasequoiaVoiceInput](https://github.com/metasequoiaime/MetasequoiaVoiceInput) 已归档，其已发布的 release 仍可下载；录音、WAV 编码与识别/润色协议现在在 `engine/voice/`。
