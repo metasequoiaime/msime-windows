@@ -9,7 +9,7 @@ namespace FanyImeIpc
 // 五笔码注解：五笔会话里，把拼音打出来的那些候选标上该词的五笔全码，方便学五笔。
 // 组页时读一次上下文、循环里逐行判定；判定放在这里是为了不依赖 IPC 全局状态就能自动
 // 验证（见 tests/src/test_candidate_wubi_code_hint_policy.cpp），生产调用点只有
-// event_listener_candidates.cpp 的 BuildCurrentCandidatePage()。
+// typing/page_builder.cpp 的 PageContext。
 struct WubiCodeHintContext
 {
     SchemeType session_scheme = SchemeType::Quanpin;

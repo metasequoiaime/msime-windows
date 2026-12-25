@@ -11,6 +11,7 @@
 | `src/Composition/` | 预编辑缓冲、光标、按键表、preserved key、输入模式与标点/全半角状态 |
 | `src/Edit/` | TSF edit session、文本范围和 composition 写入 |
 | `src/UI/`、`src/Candidate/` | TSF 候选 UI element、候选状态、候选提交与布局通知；可见候选窗主要由 Server 绘制 |
+| `src/Config/` | 输入框要用的设置：Server 下发的快照，连不上时读 `config.toml`；标点锁 |
 | `src/IPC/` | Main / ToTsf / Worker / Aux Named Pipe 协议、握手、请求配对和重连状态 |
 | `src/Thread/`、`src/Tf/` | 焦点、context stack、文本布局等 TSF sink |
 | `src/Compartment/`、`src/LanguageBar/` | 中英文、标点、全半角 compartment 与语言栏按钮 |
