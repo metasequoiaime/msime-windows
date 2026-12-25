@@ -2,6 +2,7 @@
 
 #include "shuangpin_profile.h"
 #include "../contracts/mid_sentence_helpcode.h"
+#include "../core/fuzzy_pinyin_options.h"
 #include "../core/syllable_helpcode.h"
 #include <cstddef>
 #include <string>
@@ -12,6 +13,15 @@ namespace shuangpin
 {
 
 std::string segment_input(const std::string &raw_input, const ShuangpinProfile &profile = GetXiaoheShuangpinProfile());
+// 把 sl → suang 这类只有模糊音才读得通的两键也当一个音节的切分：codes 是各节的键，spellings 是对应的
+// 全拼拼写（单键节原样）。一节这样的都没有时两者为空。segment_input 仍把这两键拆开，简拼照常可用。
+struct FuzzyOnlySegmentation
+{
+    std::vector<std::string> codes;
+    std::vector<std::string> spellings;
+};
+FuzzyOnlySegmentation segment_fuzzy_only(const std::string &raw_input, const ShuangpinProfile &profile,
+                                         metasequoia::FuzzyPinyinOptions fuzzy);
 // Raw offsets where one shuangpin syllable starts, always including 0 (when
 // non-empty) and raw_input.size(). A unit is one syllable: 1-2 keys decided by
 // the same forward-greedy acceptance pinyin_segmentation uses, so the Microsoft

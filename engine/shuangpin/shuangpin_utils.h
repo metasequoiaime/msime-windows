@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/data_path.h"
+#include "../core/fuzzy_pinyin_options.h"
 #include "shuangpin_profile.h"
 #include <filesystem>
 #include <string>
@@ -29,6 +30,10 @@ class ShuangpinUtil
     // deleted unit can never disagree with the displayed segmentation.
     static bool is_accepted_syllable_code(const std::string &sp_str,
                                           const ShuangpinProfile &profile = GetXiaoheShuangpinProfile());
+    // 两键解不成合法音节、但拼出的串（小鹤 sl 的 suang）按模糊音规则能翻成合法读音时返回那个串，
+    // 否则返回空。
+    static std::string fuzzy_only_spelling(const std::string &sp_str, const ShuangpinProfile &profile,
+                                           metasequoia::FuzzyPinyinOptions fuzzy);
     // Every syllable cvt_single_sp_to_pinyin can produce, whatever the profile.
     static const std::unordered_set<std::string> &decodable_syllables();
     static std::string::size_type get_first_char_size(std::string words);

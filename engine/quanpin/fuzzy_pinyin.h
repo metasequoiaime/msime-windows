@@ -66,10 +66,9 @@ inline std::vector<std::string> fuzzy_syllables(const std::string &syllable, met
                                                 {"ian", "iang", R::IAN_IANG},
                                                 {"uan", "uang", R::UAN_UANG}}};
     const auto &legal = intact_pinyin_set();
-    // 不合法、但又是某个合法音节前缀的拼写（sua 之于 suan、zua 之于 zuan）多半还没敲完，
-    // 照旧走补全，不翻成 shua / zhua，否则敲 zuan 的途中会冒出「抓」再消失。模糊专属拼写
-    // 只认 suang、eng 这类不可能再长成合法音节的串。
-    if (!options.rules || (!legal.count(syllable) && prefix_pinyin_set().count(syllable)))
+    // 不合法、但又是某个合法音节前缀的拼写也要翻：sua / zua / cua 既是 suan / zuan / cuan 没敲完，
+    // 也是 shua / zhua / chua 的模糊写法，len、nia 同理。前缀补全由查询侧照常给出（#1827）。
+    if (!options.rules)
         return {syllable};
     const auto [initial, final] = split_initial_final(syllable);
     std::vector<std::string> starts{initial}, ends{final}, result;

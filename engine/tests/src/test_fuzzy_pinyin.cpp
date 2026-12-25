@@ -48,6 +48,7 @@ struct ResegRow
     std::string key;
     std::string word;
     std::int64_t weight;
+    std::string jp = {};
 };
 
 FuzzyPinyinOptions rules_of(std::initializer_list<FuzzyPinyinRule> rules)
@@ -70,7 +71,7 @@ void insert_reseg_row(sqlite3 *db, const ResegRow &row)
     }
     const auto sql = "CREATE TABLE IF NOT EXISTS " + table +
                      "(key TEXT,jp TEXT,value TEXT,weight INTEGER);INSERT INTO " + table + " VALUES('" + escaped +
-                     "','','" + row.word + "'," + std::to_string(row.weight) + ");";
+                     "','" + row.jp + "','" + row.word + "'," + std::to_string(row.weight) + ");";
     require(sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK,
             "fixture insert " + row.key + ": " + sqlite3_errmsg(db));
 }
@@ -179,6 +180,161 @@ bool run_reseg_cases()
             type(session, "suangfang");
             require(session.select(index(session, "双")).commit == "双", "prefix row did not commit");
             require(session.snapshot().editing_text == "fang", "remaining input after the prefix row is not fang");
+        });
+    run("fuzzy-only spellings that are also prefixes still expand: zua/cua/sua/nia/len",
+        {{"zhua", "抓", 1000},
+         {"shua", "刷", 1000},
+         {"chua", "欻", 1000},
+         {"lia", "俩", 1000},
+         {"nen", "嫩", 1000},
+         {"leng", "冷", 1000},
+         {"zhua'ren", "抓人", 1000},
+         {"zuan", "钻", 10000}},
+        [](const std::filesystem::path &directory) {
+            {
+                Session session(reseg_session(directory, rules_of({FuzzyPinyinRule::Z_ZH})));
+                type(session, "zua");
+                require(contains(session.snapshot().candidates, "抓"), "zua did not match zhua");
+                require(contains(session.snapshot().candidates, "钻"), "zua lost prefix completion for zuan");
+                require(session.select(index(session, "抓")).commit == "抓" && session.snapshot().preedit.empty(),
+                        "zua selection did not consume the whole input");
+            }
+            {
+                Session session(reseg_session(directory, rules_of({FuzzyPinyinRule::S_SH})));
+                type(session, "sua");
+                require(contains(session.snapshot().candidates, "刷"), "sua did not match shua");
+            }
+            {
+                Session session(reseg_session(directory, rules_of({FuzzyPinyinRule::C_CH})));
+                type(session, "cua");
+                require(contains(session.snapshot().candidates, "欻"), "cua did not match chua");
+            }
+            {
+                Session session(reseg_session(directory, rules_of({FuzzyPinyinRule::N_L})));
+                type(session, "nia");
+                require(contains(session.snapshot().candidates, "俩"), "nia did not match lia");
+            }
+            {
+                Session session(reseg_session(directory, rules_of({FuzzyPinyinRule::N_L})));
+                type(session, "len");
+                require(contains(session.snapshot().candidates, "嫩"), "len did not match nen");
+            }
+            {
+                Session session(reseg_session(directory, rules_of({FuzzyPinyinRule::Z_ZH})));
+                type(session, "zuaren");
+                require(contains(session.snapshot().candidates, "抓人"), "zuaren did not match zhua'ren");
+            }
+        });
+    run("shuangpin fuzzy-only codes expand and consume both keys",
+        {{"shuang", "双", 1000},
+         {"zhuang", "装", 1000},
+         {"chuang", "窗", 1000},
+         {"zhua", "抓", 1000},
+         {"shuang'pin", "双拼", 1000}},
+        [](const std::filesystem::path &directory) {
+            {
+                auto options = reseg_session(directory, rules_of({FuzzyPinyinRule::S_SH}));
+                options.scheme = SchemeType::Shuangpin;
+                options.shuangpin_profile = GetXiaoheShuangpinProfile();
+                Session session(options);
+                type(session, "sl");
+                const auto snapshot = session.snapshot();
+                std::string dump;
+                for (const auto &c : snapshot.candidates)
+                    dump += c.word + "[" + c.pinyin + "|" + c.canonical_pinyin + (c.fuzzy ? "|fuzzy" : "") + "] ";
+                require(contains(snapshot.candidates, "双"), "xiaohe sl did not match shuang: " + dump);
+                require(session.select(index(session, "双")).commit == "双", "xiaohe sl selection failed: " + dump);
+                require(session.snapshot().editing_text.empty(),
+                        "xiaohe sl selection left input behind: " + session.snapshot().editing_text);
+            }
+            {
+                auto options = reseg_session(directory, rules_of({FuzzyPinyinRule::Z_ZH}));
+                options.scheme = SchemeType::Shuangpin;
+                options.shuangpin_profile = GetXiaoheShuangpinProfile();
+                Session session(options);
+                type(session, "zl");
+                require(contains(session.snapshot().candidates, "装"), "xiaohe zl did not match zhuang");
+            }
+            {
+                auto options = reseg_session(directory, rules_of({FuzzyPinyinRule::C_CH}));
+                options.scheme = SchemeType::Shuangpin;
+                options.shuangpin_profile = GetXiaoheShuangpinProfile();
+                Session session(options);
+                type(session, "cl");
+                require(contains(session.snapshot().candidates, "窗"), "xiaohe cl did not match chuang");
+            }
+            {
+                auto options = reseg_session(directory, rules_of({FuzzyPinyinRule::Z_ZH}));
+                options.scheme = SchemeType::Shuangpin;
+                options.shuangpin_profile = GetXiaoheShuangpinProfile();
+                Session session(options);
+                type(session, "zx");
+                require(contains(session.snapshot().candidates, "抓"), "xiaohe zx did not match zhua");
+                require(session.select(index(session, "抓")).commit == "抓", "xiaohe zx selection failed");
+                require(session.snapshot().editing_text.empty(), "xiaohe zx selection left input behind");
+            }
+            {
+                auto options = reseg_session(directory, rules_of({FuzzyPinyinRule::S_SH}));
+                options.scheme = SchemeType::Shuangpin;
+                options.shuangpin_profile = GetZiranmaShuangpinProfile();
+                Session session(options);
+                type(session, "sdpn");
+                const auto snapshot = session.snapshot();
+                require(contains(snapshot.candidates, "双拼"), "ziranma sdpn did not match shuangpin");
+                require(session.select(index(session, "双拼")).commit == "双拼", "sdpn selection failed");
+                require(session.snapshot().editing_text.empty(), "sdpn selection left input behind");
+            }
+            {
+                auto options = reseg_session(directory, {});
+                options.scheme = SchemeType::Shuangpin;
+                options.shuangpin_profile = GetXiaoheShuangpinProfile();
+                Session session(options);
+                type(session, "sl");
+                bool whole_match = false;
+                for (const auto &candidate : session.snapshot().candidates)
+                    whole_match = whole_match || (candidate.word == "双" && candidate.pinyin == "sl");
+                require(!whole_match, "fuzzy-off sl still matched shuang as one syllable");
+            }
+        });
+    const auto shuangpin_session = [](const std::filesystem::path &directory, const ShuangpinProfile &profile,
+                                      FuzzyPinyinOptions fuzzy) {
+        auto options = reseg_session(directory, fuzzy);
+        options.scheme = SchemeType::Shuangpin;
+        options.shuangpin_profile = profile;
+        return options;
+    };
+    run("shuangpin fuzzy-only codes keep the two-initial words and rank with them by weight",
+        {{"zi'liao", "资料", 9000000, "zl"},
+         {"zhuang", "装", 1000000},
+         {"zuo'le", "座了", 10, "zl"},
+         {"shuang", "双", 9000000},
+         {"suo'lve", "所略", 1000, "sl"},
+         {"fang", "方", 1000}},
+        [&](const std::filesystem::path &directory) {
+            const auto xiaohe = GetXiaoheShuangpinProfile();
+            {
+                Session session(shuangpin_session(directory, xiaohe, rules_of({FuzzyPinyinRule::Z_ZH})));
+                type(session, "zl");
+                const auto candidates = session.snapshot().candidates;
+                require(position(candidates, "资料") < position(candidates, "装"), "frequent 资料 lost to 装");
+                require(position(candidates, "装") < position(candidates, "座了"), "装 is behind rare 座了");
+                require(session.select(index(session, "资料")).commit == "资料", "资料 did not commit");
+                require(session.snapshot().editing_text.empty(), "资料 left input behind");
+            }
+            {
+                Session session(shuangpin_session(directory, xiaohe, rules_of({FuzzyPinyinRule::S_SH})));
+                type(session, "slfh");
+                require(session.select(index(session, "双")).commit == "双", "双 did not commit");
+                require(session.snapshot().editing_text == "fh",
+                        "双 should consume sl only: " + session.snapshot().editing_text);
+                require(contains(session.snapshot().candidates, "方"), "the rest is not read as fang");
+            }
+            {
+                Session session(shuangpin_session(directory, xiaohe, rules_of({FuzzyPinyinRule::S_SH})));
+                type(session, "s'l");
+                for (const auto &candidate : session.snapshot().candidates)
+                    require(candidate.word != "双" || candidate.pinyin != "sl", "a typed separator was ignored");
+            }
         });
     std::vector<ResegRow> shei_rows = {{"shei", "谁", 1064240}, {"shei", "誰", 0},     {"shi", "是", 9000000},
                                        {"shi", "时", 5000000},  {"si", "四", 2000000}, {"shang", "上", 8000000},
@@ -435,15 +591,41 @@ int main()
                 "an rule changed ian final");
         require(quanpin::fuzzy_segmentations(quanpin::Segments(20, "lan"), {0x7ff}).size() <= 63,
                 "unbounded fuzzy beam");
-        // 没敲完的前缀（sua 之于 suan、zua 之于 zuan）不翻成 shua / zhua；敲不长的 suang 才翻。
+        // 模糊专属拼写无论是否能再补成合法音节都要翻：sua/zua/cua 既是 suan/cuan/zuan 的
+        // 前缀，也是 shua/chua/zhua 的模糊写法；nia、len、fe、ho、ra、ro、din、ten、tin 同理。
         {
             const auto s_sh = rules_of({FuzzyPinyinRule::S_SH});
             const auto z_zh = rules_of({FuzzyPinyinRule::Z_ZH});
-            require(quanpin::fuzzy_syllables("sua", s_sh) == std::vector<std::string>{"sua"},
-                    "incomplete prefix sua expanded to shua");
-            require(quanpin::fuzzy_syllables("zua", z_zh) == std::vector<std::string>{"zua"},
-                    "incomplete prefix zua expanded to zhua");
-            require(quanpin::fuzzy_resegment("zua", z_zh).empty(), "incomplete prefix zua was resegmented");
+            const auto c_ch = rules_of({FuzzyPinyinRule::C_CH});
+            const auto n_l = rules_of({FuzzyPinyinRule::N_L});
+            const auto f_h = rules_of({FuzzyPinyinRule::F_H});
+            const auto r_l = rules_of({FuzzyPinyinRule::R_L});
+            const auto en_eng = rules_of({FuzzyPinyinRule::EN_ENG});
+            const auto in_ing = rules_of({FuzzyPinyinRule::IN_ING});
+            const auto check = [](const char *typed, FuzzyPinyinOptions options, std::vector<std::string> expected,
+                                  const char *message) {
+                require(quanpin::fuzzy_syllables(typed, options) == expected, message);
+            };
+            check("sua", s_sh, {"shua"}, "sua did not expand to shua");
+            check("zua", z_zh, {"zhua"}, "zua did not expand to zhua");
+            check("cua", c_ch, {"chua"}, "cua did not expand to chua");
+            check("nia", n_l, {"lia"}, "nia did not expand to lia");
+            check("len", n_l, {"nen"}, "len did not expand to nen");
+            check("len", r_l, {"ren"}, "len did not expand to ren");
+            check("len", en_eng, {"leng"}, "len did not expand to leng");
+            check("fe", f_h, {"he"}, "fe did not expand to he");
+            check("ho", f_h, {"fo"}, "ho did not expand to fo");
+            check("no", n_l, {"lo"}, "no did not expand to lo");
+            check("ra", r_l, {"la"}, "ra did not expand to la");
+            check("ro", r_l, {"lo"}, "ro did not expand to lo");
+            check("din", in_ing, {"ding"}, "din did not expand to ding");
+            check("ten", en_eng, {"teng"}, "ten did not expand to teng");
+            check("tin", in_ing, {"ting"}, "tin did not expand to ting");
+            check("zuan", z_zh, {"zuan", "zhuan"}, "legal syllable lost itself or its fuzzy reading");
+            require(quanpin::fuzzy_resegment("zua", z_zh) == quanpin::Segments{"zua"},
+                    "prefix zua was not resegmented as a fuzzy-only syllable");
+            require(quanpin::fuzzy_resegment("zuaren", z_zh) == quanpin::Segments{"zua", "ren"},
+                    "zuaren did not resegment at zua");
             require(quanpin::fuzzy_syllables("suang", s_sh) == std::vector<std::string>{"shuang"},
                     "fuzzy-only spelling suang no longer expands");
             require(quanpin::fuzzy_resegment("suangfang", s_sh) == quanpin::Segments{"suang", "fang"},

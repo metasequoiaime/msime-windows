@@ -53,6 +53,40 @@ std::string segment_input(const std::string &raw_input, const ShuangpinProfile &
     return result;
 }
 
+FuzzyOnlySegmentation segment_fuzzy_only(const std::string &raw_input, const ShuangpinProfile &profile,
+                                         metasequoia::FuzzyPinyinOptions fuzzy)
+{
+    FuzzyOnlySegmentation result;
+    bool found = false;
+    std::size_t position = 0;
+    while (fuzzy.rules && position < raw_input.size())
+    {
+        if (raw_input[position] == '\'')
+        {
+            ++position;
+            continue;
+        }
+        const std::string pair = boost::algorithm::to_lower_copy(raw_input.substr(position, 2));
+        std::string spelling;
+        if (pair.size() == 2 && pair[1] != '\'')
+        {
+            if (ShuangpinUtil::is_accepted_syllable_code(pair, profile))
+                spelling = ShuangpinUtil::cvt_single_sp_to_pinyin(pair, profile);
+            else
+            {
+                spelling = ShuangpinUtil::fuzzy_only_spelling(pair, profile, fuzzy);
+                found = found || !spelling.empty();
+            }
+        }
+        const std::string code = spelling.empty() ? pair.substr(0, 1) : pair;
+        result.codes.push_back(code);
+        result.spellings.push_back(
+            spelling.empty() ? ShuangpinUtil::convert_seg_shuangpin_to_seg_complete_pinyin(code, profile) : spelling);
+        position += code.size();
+    }
+    return found ? result : FuzzyOnlySegmentation{};
+}
+
 std::vector<std::size_t> segment_raw_boundaries(const std::string &raw_input, const ShuangpinProfile &profile)
 {
     std::vector<std::size_t> boundaries;

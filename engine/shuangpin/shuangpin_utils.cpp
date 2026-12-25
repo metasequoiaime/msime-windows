@@ -8,6 +8,7 @@
 #include <boost/algorithm/string/case_conv.hpp>
 #include "shuangpin_utils.h"
 #include "../core/data_path.h"
+#include "../quanpin/fuzzy_pinyin.h"
 #include "../quanpin/quanpin_utils.h"
 
 using namespace std;
@@ -126,6 +127,26 @@ string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProf
 bool ShuangpinUtil::is_accepted_syllable_code(const std::string &sp_str, const ShuangpinProfile &profile)
 {
     return shuangpin_pinyin_set().count(cvt_single_sp_to_pinyin(sp_str, profile)) > 0;
+}
+
+std::string ShuangpinUtil::fuzzy_only_spelling(const std::string &sp_str, const ShuangpinProfile &profile,
+                                               metasequoia::FuzzyPinyinOptions fuzzy)
+{
+    if (!fuzzy.rules || sp_str.size() != 2 || is_accepted_syllable_code(sp_str, profile))
+        return {};
+    std::string initial = find_source_by_code(profile.initials, sp_str.substr(0, 1));
+    if (initial.empty())
+        initial = sp_str.substr(0, 1);
+    std::vector<std::string> spellings;
+    for (const auto &[final, code] : profile.finals)
+    {
+        // 双拼有意不收的合法音节（chua、lo 等）不借模糊音放回来。
+        if (code == sp_str.substr(1, 1) && quanpin::intact_pinyin_set().count(initial + final) == 0 &&
+            quanpin::fuzzy_spelling_accepted(initial + final, fuzzy))
+            spellings.push_back(initial + final);
+    }
+    // profile.finals 的遍历顺序不确定，取最小的一个，结果才稳定。
+    return spellings.empty() ? std::string{} : *std::min_element(spellings.begin(), spellings.end());
 }
 
 const std::unordered_set<std::string> &ShuangpinUtil::decodable_syllables()

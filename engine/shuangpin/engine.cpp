@@ -6,6 +6,7 @@
 
 #include <optional>
 #include <algorithm>
+#include <unordered_map>
 #include <utility>
 
 namespace
@@ -99,6 +100,12 @@ std::optional<HelpcodeQuery> build_single_helpcode_query(const std::string &raw_
     query.help_codes = pure_input_with_cases.substr(pure_input_with_cases.size() - 1, 1);
     return query;
 }
+
+// 候选用掉几个键。s'l 与 sl 都是两个。
+std::size_t typed_keys(const WordItem &item)
+{
+    return shuangpin::remove_manual_delimiters(item.pinyin).size();
+}
 } // namespace
 
 ShuangpinEngine::ShuangpinEngine(const ShuangpinProfile &profile, metasequoia::RuntimePaths paths)
@@ -175,8 +182,10 @@ ShuangpinEngine::UnfilteredQuery ShuangpinEngine::query_unfiltered(const QueryRe
             request.end_helpcodes.size() == 2
                 ? HelpcodeUtils::filter_candidates_with_double_helpcodes(base, request.end_helpcodes, helpcodes_.get())
                 : HelpcodeUtils::reorder_candidates_with_single_helpcode(base, request.end_helpcodes, helpcodes_.get());
-        return {append_fuzzy(std::move(filtered), segmentation, request.fuzzy_pinyin, request.end_helpcodes),
-                pure_input};
+        return {
+            append_fuzzy_only(
+                append_fuzzy(std::move(filtered), segmentation, request.fuzzy_pinyin, request.end_helpcodes), request),
+            pure_input};
     }
 
     if (request.enable_shuangpin_helpcode)
@@ -204,8 +213,9 @@ ShuangpinEngine::UnfilteredQuery ShuangpinEngine::query_unfiltered(const QueryRe
         // 不满足辅助码条件，单独查询，比如，cls -> c'ls，也就直接走下面的 query_normal 了
     }
 
-    return {append_fuzzy(query_normal(dictionary_, request, profile_), shuangpin::segment_input(raw_input, profile_),
-                         request.fuzzy_pinyin),
+    return {append_fuzzy_only(append_fuzzy(query_normal(dictionary_, request, profile_),
+                                           shuangpin::segment_input(raw_input, profile_), request.fuzzy_pinyin),
+                              request),
             pure_input};
 }
 
@@ -292,22 +302,56 @@ std::vector<WordItem> ShuangpinEngine::append_fuzzy(std::vector<WordItem> exact,
 {
     if (!options.rules)
         return exact;
+    auto fuzzy = fuzzy_rows(quanpin::split_segments(raw_segmentation),
+                            shuangpin::to_quanpin_segmentation(raw_segmentation, profile_), options, helpcodes);
+    return quanpin::merge_fuzzy_candidates(std::move(exact), std::move(fuzzy), typed_keys);
+}
+
+std::vector<WordItem> ShuangpinEngine::append_fuzzy_only(std::vector<WordItem> candidates, const QueryRequest &request)
+{
+    // 句中辅助码按主切分的音节序号约束，换一种切分就对不上了。
+    if (!request.syllable_helpcodes.empty())
+        return candidates;
+    const auto segmentation = shuangpin::segment_fuzzy_only(request.raw_input, profile_, request.fuzzy_pinyin);
+    if (segmentation.codes.empty())
+        return candidates;
+    const std::size_t keys = shuangpin::remove_manual_delimiters(request.raw_input).size();
+    std::vector<WordItem> whole;
+    std::vector<WordItem> partial;
+    for (auto &row : fuzzy_rows(segmentation.codes, quanpin::join_segments(segmentation.spellings),
+                                request.fuzzy_pinyin, request.end_helpcodes))
+        (typed_keys(row) == keys ? whole : partial).push_back(std::move(row));
+    // 同一个词按单个声母也可能查出来（s 的「双」），留下它的话选中后只用掉一个键，剩下的 l 又成了新的拼音。
+    std::unordered_map<std::string, std::size_t> covered;
+    for (const auto &row : partial)
+        covered[row.word] = (std::max)(covered[row.word], typed_keys(row));
+    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                    [&](const WordItem &item) {
+                                        const auto found = covered.find(item.word);
+                                        return found != covered.end() && typed_keys(item) < found->second &&
+                                               item.fixed_position == 0 && item.corrected_from.empty();
+                                    }),
+                     candidates.end());
+    candidates = quanpin::merge_fuzzy_candidates(std::move(candidates), std::move(partial), typed_keys);
+    return quanpin::place_whole_fuzzy_candidates(std::move(candidates), std::move(whole), keys, typed_keys);
+}
+
+std::vector<WordItem> ShuangpinEngine::fuzzy_rows(const std::vector<std::string> &codes, const std::string &spellings,
+                                                  metasequoia::FuzzyPinyinOptions options, const std::string &helpcodes)
+{
     if (!fuzzy_dictionary_)
         fuzzy_dictionary_ = std::make_unique<QuanpinDictionary>(std::string{}, paths_);
-    const auto typed = quanpin::split_segments(raw_segmentation);
-    auto fuzzy =
-        fuzzy_dictionary_->fuzzy_candidates(shuangpin::to_quanpin_segmentation(raw_segmentation, profile_), options);
-    for (auto &item : fuzzy)
+    auto rows = fuzzy_dictionary_->fuzzy_candidates(spellings, options);
+    for (auto &item : rows)
     {
         const auto count = quanpin::split_segments(item.pinyin).size();
-        if (count > typed.size())
+        if (count > codes.size())
             continue;
-        item.pinyin = quanpin::join_segments(quanpin::Segments(typed.begin(), typed.begin() + count));
+        item.pinyin = quanpin::join_segments(quanpin::Segments(codes.begin(), codes.begin() + count));
     }
     if (helpcodes.size() == 2)
-        fuzzy = HelpcodeUtils::filter_candidates_with_double_helpcodes(fuzzy, helpcodes, helpcodes_.get());
-    else if (helpcodes.size() == 1)
-        fuzzy = HelpcodeUtils::reorder_candidates_with_single_helpcode(fuzzy, helpcodes, helpcodes_.get());
-    return quanpin::merge_fuzzy_candidates(std::move(exact), std::move(fuzzy),
-                                           [](const WordItem &item) { return item.pinyin.size(); });
+        return HelpcodeUtils::filter_candidates_with_double_helpcodes(rows, helpcodes, helpcodes_.get());
+    if (helpcodes.size() == 1)
+        return HelpcodeUtils::reorder_candidates_with_single_helpcode(rows, helpcodes, helpcodes_.get());
+    return rows;
 }
