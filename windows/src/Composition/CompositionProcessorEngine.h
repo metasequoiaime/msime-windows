@@ -151,6 +151,9 @@ class CCompositionProcessorEngine
     void RememberManualPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL chinese);
     void ApplyAdoptedPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void ResyncPunctuationForLanguage(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
+    // Resyncs when the Chinese/Japanese language differs from the one this instance last applied. The language
+    // flag is process wide while punctuation is per TSF thread, so every instance has to track its own edge.
+    bool SyncPunctuationWithLanguage(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void SetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL bOpen);
     BOOL GetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
 
@@ -348,6 +351,7 @@ class CCompositionProcessorEngine
     bool _capsLockPunctuationApplied = false;
     // The English-candidates state punctuation was last synced for. Starts off, like the mode itself.
     bool _englishCandidatesPunctuationApplied = false;
+    bool _japanesePunctuationApplied = false;
     // The compartment may still hold a locked value that "follow" has to replace.
     bool _punctuationHeldByLock = false;
     BOOL _suppressKeyboardCloseCommit;

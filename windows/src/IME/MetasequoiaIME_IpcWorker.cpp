@@ -818,16 +818,13 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged)
         {
-            const bool japanese = buf.data[0] == L'1';
-            const bool languageChanged =
-                Global::JapaneseInputModeEnabled.exchange(japanese, std::memory_order_relaxed) != japanese;
+            Global::JapaneseInputModeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
             const HWND ownerWindow = pIME->_msgWndHandle;
             if (ownerWindow && IsWindow(ownerWindow))
             {
-                if (languageChanged)
-                {
-                    PostMessage(ownerWindow, WM_ApplyManualPunctuation, TRUE, 0);
-                }
+                // Another TSF thread of this process may have stored the new language already, so the
+                // owner thread compares with what it applied itself and ignores repeats.
+                PostMessage(ownerWindow, WM_ApplyManualPunctuation, TRUE, 0);
                 PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
                 // CN↔JP keeps KEYBOARD_OPENCLOSE unchanged but is still a
                 // language switch for the width-follows-language setting.

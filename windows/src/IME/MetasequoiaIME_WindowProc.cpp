@@ -1244,7 +1244,10 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         if (CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine())
         {
             if (wParam)
-                engine->ResyncPunctuationForLanguage(pIME->_GetThreadMgr(), pIME->_GetClientId());
+            {
+                if (!engine->SyncPunctuationWithLanguage(pIME->_GetThreadMgr(), pIME->_GetClientId()))
+                    break;
+            }
             else
                 engine->ApplyAdoptedPunctuation(pIME->_GetThreadMgr(), pIME->_GetClientId());
         }

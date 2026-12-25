@@ -480,6 +480,18 @@ void CCompositionProcessorEngine::ResyncPunctuationForLanguage(_In_ ITfThreadMgr
     }
 }
 
+bool CCompositionProcessorEngine::SyncPunctuationWithLanguage(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
+{
+    const bool japanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    if (_japanesePunctuationApplied == japanese)
+    {
+        return false;
+    }
+    _japanesePunctuationApplied = japanese;
+    ResyncPunctuationForLanguage(pThreadMgr, tfClientId);
+    return true;
+}
+
 void CCompositionProcessorEngine::SyncPunctuationWithCapsLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
                                                               bool capsLockEnabled)
 {
@@ -687,6 +699,7 @@ void CCompositionProcessorEngine::InitializeMetasequoiaIMECompartment(_In_ ITfTh
     _capsLockPunctuationKnown = true;
     _capsLockPunctuationApplied = Global::CapsLockEnabled.load(std::memory_order_relaxed);
     _englishCandidatesPunctuationApplied = Global::EnglishCandidatesActive();
+    _japanesePunctuationApplied = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     SyncPunctuationWithImeMode(pThreadMgr, tfClientId, openChinese);
 
     PrivateCompartmentsUpdated(pThreadMgr);
