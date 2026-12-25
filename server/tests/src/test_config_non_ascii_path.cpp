@@ -1190,6 +1190,10 @@ TEST_CASE(config_salvage_drops_only_what_does_not_parse)
 
     REQUIRE(upgraded(with(chosen, "input", "vim_mode_apps", "[\"code.exe\",") + "\n]\n") == fixed);
     REQUIRE(upgraded(with(chosen, "voice_input", "asr_token_openai", "\"sk-re\"al\"")) == fixed);
+    const auto kept = toml::parse(
+        MergeConfigIntoTemplate(shipped, with(chosen, "voice_input", "asr_token_openai", "\"sk-real\""), baseline));
+    for (const char *written : {"\"sk-real\",", "\"sk-real\" // 备注"})
+        REQUIRE(upgraded(with(chosen, "voice_input", "asr_token_openai", written)) == kept);
 
     std::string cut =
         with(with(chosen, "general", "candidate_translations", "true"), "aliyun_mt", "secret_key", "\"half-real-key\"");
@@ -1260,6 +1264,39 @@ TEST_CASE(config_salvage_drops_only_what_does_not_parse)
            {"ai_assistant", "endpoint", "\"\""},
            {"general", "candidate_translations", "false"},
            {"general", "english_candidate_translations", "false"}});
+    check(edited(by_ai, {{"ai_assistant", "provider", "\"jev\""}, {"ai_assistant", "generate_provider", "\"custom\""}}),
+          "ai_assistant", "endpoint_custom",
+          {{"ai_assistant", "endpoint_custom", "\"\""},
+           {"general", "candidate_translations", "false"},
+           {"general", "english_candidate_translations", "false"}});
+    check(with(on, "translation", "english_provider", "\"\""), "translation", "provider",
+          {{"translation", "provider", "\"\""},
+           {"general", "candidate_translations", "false"},
+           {"general", "english_candidate_translations", "false"}});
+    check(with(on, "ai_assistant", "provider", "\"OpenAI\""), "ai_assistant", "endpoint_openai",
+          {{"ai_assistant", "endpoint_openai", "\"\""},
+           {"ai_assistant", "endpoint", "\"\""},
+           {"ai_assistant", "enabled", "false"}});
+}
+
+TEST_CASE(cleared_ai_provider_does_not_inherit_the_legacy_token)
+{
+    namespace fs = std::filesystem;
+    const fs::path data_dir = MakeProfileRoot() / L"cleared-provider" / L"metasequoiaime";
+    SeedTemplate(data_dir);
+    ScopedConfigLocation location(data_dir.parent_path());
+    std::string text = ReadText(data_dir / L"config.default.toml");
+    REQUIRE(ime_config_detail::ReplaceTomlValuePreservingFormatting(text, "ai_assistant", "token", "\"old-key\""));
+    REQUIRE(ime_config_detail::ReplaceTomlValuePreservingFormatting(text, "ai_assistant", "provider", "\"\""));
+    WriteText(data_dir / L"config.toml", text);
+    InitImeConfig();
+    REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string());
+
+    const size_t line = text.find("\nprovider =", text.find("\n[ai_assistant]"));
+    text.erase(line, text.find('\n', line + 1) - line);
+    WriteText(data_dir / L"config.toml", text);
+    InitImeConfig();
+    REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("old-key"));
 }
 
 TEST_CASE(config_overwrites_readonly_file)

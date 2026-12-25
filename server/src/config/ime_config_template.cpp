@@ -264,7 +264,10 @@ SalvagedConfig SalvageTomlValues(const std::string &user_text,
             const bool quoted = text[value_begin] == '"' || text[value_begin] == '\'';
             const std::string literal = (quoted ? original : text).substr(value_begin, value_end - value_begin);
             const size_t rest = text.find_first_not_of(" \t\r", value_end);
-            const bool alone = rest == std::string::npos || text[rest] == '\n' || text[rest] == '#';
+            bool alone = rest == std::string::npos || text[rest] == '\n' || text[rest] == '#';
+            if (!alone && quoted && std::string(" \t,;/").find(text[value_end]) != std::string::npos)
+                alone = text.substr(value_end, text.find('\n', value_end) - value_end).find(text[value_begin]) ==
+                        std::string::npos;
             if (alone && TomlTextIsParseable("[" + section + "]\n" + key + " = " + literal + "\n"))
                 salvaged.values[id] = literal;
             else
@@ -320,8 +323,14 @@ void CloseWhatLostItsSetting(std::string &text, const std::set<std::string> &los
             set(section, key, "false");
     }
 
-    const std::string ai_provider = value("ai_assistant", "provider");
-    const std::string ai_translator = ai_provider == "jev" ? value("ai_assistant", "generate_provider") : ai_provider;
+    const auto stored_providers = AiAssistant::ProviderStore::Load();
+    const std::vector<AiAssistant::AiProvider> providers =
+        stored_providers ? *stored_providers : AiAssistant::ProviderStore::SeedBuiltins();
+    const std::string ai_provider = ResolveAiProviderId(value("ai_assistant", "provider"), providers);
+    const std::string ai_translator =
+        ai_provider == "jev"
+            ? ResolveAiGenerateProviderId(value("ai_assistant", "generate_provider"), ai_provider, providers)
+            : ai_provider;
     if (any_lost("ai_assistant", {"endpoint_" + ai_provider}))
         set("ai_assistant", "endpoint", "\"\"");
     if (any_lost("ai_assistant", {"provider", "generate_provider", "endpoint", "endpoint_" + ai_provider}))
