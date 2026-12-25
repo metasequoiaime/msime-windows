@@ -7,6 +7,7 @@
 #include "global/globals.h"
 #include "ai/ai_candidate_position.h"
 #include "ipc/candidate_selection_policy.h"
+#include "utils/common_utils.h"
 
 #include <windows.h>
 
@@ -1144,6 +1145,45 @@ TEST_CASE(config_recovers_unparseable_file_and_saves)
     }
 
     fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(config_salvage_drops_only_what_does_not_parse)
+{
+    namespace fs = std::filesystem;
+    const fs::path data_dir = MakeProfileRoot() / L"抢救" / L"metasequoiaime";
+    SeedTemplate(data_dir);
+    ScopedConfigLocation location(data_dir.parent_path());
+    const std::string shipped = ReadText(data_dir / L"config.default.toml");
+    const auto with = [](std::string text, const char *section, const char *key, const char *literal) {
+        REQUIRE(ime_config_detail::ReplaceTomlValuePreservingFormatting(text, section, key, literal));
+        return text;
+    };
+    const std::string baseline = with(shipped, "appearance", "page_size", "5");
+    const std::string chosen = with(baseline, "keybindings", "switch_language_ctrl", "true");
+    const auto upgraded = [&](const std::string &user) {
+        WriteText(data_dir / L"config.base.toml", baseline);
+        WriteText(data_dir / L"config.toml", user);
+        ime_config_detail::SyncConfigWithInstalledTemplate();
+        return toml::parse(ReadText(data_dir / L"config.toml"));
+    };
+    InitImeConfig();
+
+    const auto fixed = toml::parse(MergeConfigIntoTemplate(shipped, chosen, baseline));
+    REQUIRE(upgraded("\xEF\xBB\xBF" + with(chosen, "language_bar", "enabled", "False")) == fixed);
+    REQUIRE(upgraded(with(chosen, "input", "default_ime_mode", "english")) == fixed);
+    REQUIRE(upgraded(with(chosen, "input", "vim_mode_apps", "[\"code.exe\",")) == fixed);
+
+    std::string cut = with(chosen, "aliyun_mt", "secret_key", "\"half-real-key\"");
+    cut.resize(cut.find("half-real-key") + 4);
+    REQUIRE(upgraded(cut) == toml::parse(MergeConfigIntoTemplate(shipped, baseline, baseline)));
+
+    // Saved as GBK by an old editor. The last byte of 乗 there is a backslash.
+    const std::string listed = with(chosen, "input", "vim_mode_apps", "[ # 记事本\n \"a.exe\",\n]");
+    const std::wstring wide = string_to_wstring(with(listed, "tencent_tmt", "target_language", "\"记事本乗\""));
+    std::string gbk(wide.size() * 2, '\0');
+    gbk.resize(WideCharToMultiByte(936, 0, wide.data(), static_cast<int>(wide.size()), gbk.data(),
+                                   static_cast<int>(gbk.size()), nullptr, nullptr));
+    REQUIRE(upgraded(gbk) == toml::parse(MergeConfigIntoTemplate(shipped, listed, baseline)));
 }
 
 TEST_CASE(config_overwrites_readonly_file)

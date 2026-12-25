@@ -366,7 +366,10 @@ void ForEachTomlAssignment(const std::string &text, const TomlAssignmentVisitor 
                 const size_t value_begin = line_begin + value_offset;
                 const size_t value_end = FindTomlValueEndInText(text, value_begin);
                 visit(section, key, value_begin, value_end);
-                if (value_end > line_end)
+                const bool runs_off_the_end =
+                    value_end >= text.size() &&
+                    !TomlTextIsParseable("v = " + text.substr(value_begin, value_end - value_begin));
+                if (value_end > line_end && !runs_off_the_end)
                 {
                     // 多行值：跳过它占用的所有行，避免把字符串内容当成新的键。
                     const size_t after = text.find('\n', value_end);

@@ -3,6 +3,7 @@
 #include "config/ime_config_internal.h"
 #include <fmt/xchar.h>
 #include <Windows.h>
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -201,6 +202,61 @@ std::filesystem::path AcpDecodedUtf8Path(const std::filesystem::path &wide_path)
     }
 }
 
+// 旧编辑器存成 GBK 之类时，注释里的字节会连累整个跨行数组；注释内容本来就不抢救。
+void BlankUndecodableComments(std::string &text)
+{
+    for (size_t begin = 0, end = 0; begin < text.size(); begin = end + 1)
+    {
+        end = (std::min)(text.find('\n', begin), text.size());
+        if (TomlTextIsParseable("#" + text.substr(begin, end - begin - (end > begin && text[end - 1] == '\r'))))
+        {
+            continue;
+        }
+        char quote = 0;
+        bool comment = false;
+        for (size_t i = begin; i < end; ++i)
+        {
+            const char c = text[i];
+            if (comment && static_cast<unsigned char>(c) >= 0x80)
+                text[i] = '?';
+            else if (quote && c == quote)
+                quote = 0;
+            else if (!quote && (c == '"' || c == '\''))
+                quote = c;
+            else if (!quote && c == '#')
+                comment = true;
+        }
+    }
+}
+
+std::map<std::string, std::string> SalvageTomlValues(const std::string &user_text,
+                                                     const std::map<std::string, std::string> &template_values,
+                                                     const std::map<std::string, std::string> &baseline_values)
+{
+    std::string text = user_text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? user_text.substr(3) : user_text;
+    BlankUndecodableComments(text);
+    std::map<std::string, std::string> values;
+    std::set<std::string> lost;
+    ForEachTomlAssignment(
+        text, [&](const std::string &section, const std::string &key, size_t value_begin, size_t value_end) {
+            const std::string id = MakeTomlAssignmentId(section, key);
+            const std::string literal = text.substr(value_begin, value_end - value_begin);
+            if (TomlTextIsParseable("[" + section + "]\n" + key + " = " + literal + "\n"))
+                values[id] = literal;
+            else
+                lost.insert(id);
+        });
+    for (const auto &entry : baseline_values)
+        lost.insert(entry.first);
+    for (const std::string &id : lost)
+    {
+        const auto stock = template_values.find(id);
+        if (stock != template_values.end())
+            values.emplace(id, stock->second);
+    }
+    return values;
+}
+
 // 把一份解析不过的 config.toml 原样留证到 config.toml.corrupt-<时间戳>，方便事后排查到底是什么
 // 字符破坏了 TOML，也给用户一个手工找回的机会。备份失败不影响后续流程。
 void BackupCorruptConfig(const std::string &corrupt_text)
@@ -301,12 +357,16 @@ void SyncConfigWithInstalledTemplate()
         // 走到这里：config.toml 存在、非空，但解析不过（上次写入被打断留下半截文件，或某个值里混入了
         // 破坏 TOML 的字符）。旧逻辑直接拿模板覆盖，等于把用户全部配置——尤其是 API token——清零，
         // 这正是「更新后 token 又要重填」的根因。改为：先备份坏文件留证，再逐行抢救出可识别的赋值重放
-        // 到新模板上；即便整体抢救结果仍解析不过，也只回退到「模板 + 重放凭证」，保住最难重填的 token。
+        // 到新模板上；只丢解析不了的那几个赋值；万一整体结果仍解析不过，也只回退到「模板 + 重放凭证」，保住最难重填的
+        // token。
         if (config_exists && config_size > 0)
         {
             BackupCorruptConfig(user_text);
-            const std::map<std::string, std::string> salvaged_values = ParseTomlAssignments(user_text);
-            const std::string salvaged = MergeTomlIntoTemplate(template_text, salvaged_values, {});
+            const std::map<std::string, std::string> baseline_values =
+                ParseTomlAssignments(ReadFileText(baseline_path));
+            const std::map<std::string, std::string> salvaged_values =
+                SalvageTomlValues(user_text, ParseTomlAssignments(template_text), baseline_values);
+            const std::string salvaged = MergeTomlIntoTemplate(template_text, salvaged_values, baseline_values);
             if (TomlTextIsParseable(salvaged))
             {
                 if (WriteFileTextAtomically(g_config_path, salvaged))
