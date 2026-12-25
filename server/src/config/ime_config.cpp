@@ -230,8 +230,9 @@ bool g_quick_phrase_frequency_enabled = true;
 bool g_mixed_candidates_enabled = true;
 bool g_date_time_candidates_enabled = false;
 bool g_date_time_menu_enabled = true;
-std::string g_date_time_date_format;
-std::string g_date_time_time_format;
+std::mutex g_date_time_format_mutex;
+std::string g_date_time_date_format; // guarded by g_date_time_format_mutex
+std::string g_date_time_time_format; // guarded by g_date_time_format_mutex
 bool g_date_time_mode_enabled = true;
 bool g_emoji_mode_enabled = false;
 bool g_kaomoji_mode_enabled = false;
@@ -1054,8 +1055,13 @@ bool LoadImeConfig()
                                 metasequoia::local_modes::DateTimeFormatError::None;
             return usable ? pattern : std::string();
         };
-        g_date_time_date_format = date_time_format("date_time_date_format");
-        g_date_time_time_format = date_time_format("date_time_time_format");
+        {
+            std::string date_format = date_time_format("date_time_date_format");
+            std::string time_format = date_time_format("date_time_time_format");
+            std::lock_guard<std::mutex> format_lock(g_date_time_format_mutex);
+            g_date_time_date_format = std::move(date_format);
+            g_date_time_time_format = std::move(time_format);
+        }
         g_date_time_mode_enabled = tbl["utility"]["date_time_mode"].value_or(true);
         g_emoji_mode_enabled = tbl["utility"]["emoji_mode"].value_or(false);
         g_kaomoji_mode_enabled = tbl["utility"]["kaomoji_mode"].value_or(false);

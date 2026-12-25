@@ -561,13 +561,15 @@ bool WriteDateTimeFormat(const char *key, const std::string &pattern, std::strin
     {
         return false;
     }
+    std::lock_guard<std::mutex> lock(g_date_time_format_mutex);
     current = pattern;
     return true;
 }
 } // namespace
 
-const std::string &GetConfiguredDateTimeDateFormat()
+std::string GetConfiguredDateTimeDateFormat()
 {
+    std::lock_guard<std::mutex> lock(g_date_time_format_mutex);
     return g_date_time_date_format;
 }
 
@@ -576,8 +578,9 @@ bool SetConfiguredDateTimeDateFormat(const std::string &pattern)
     return WriteDateTimeFormat("date_time_date_format", pattern, g_date_time_date_format);
 }
 
-const std::string &GetConfiguredDateTimeTimeFormat()
+std::string GetConfiguredDateTimeTimeFormat()
 {
+    std::lock_guard<std::mutex> lock(g_date_time_format_mutex);
     return g_date_time_time_format;
 }
 
