@@ -4,13 +4,14 @@ from .config_keys import KEY_TABLES, key_table
 from .report import Violation
 from .sources import closing_brace, code_files, function_body, line_of, read_code, split_top_level
 
-SETTINGS_APP = "server/src/settings/settings_app.cpp"
+SETTINGS_BRIDGE = "server/src/settings/settings_config_bridge.cpp"
 CONFIG_DIRECTORY = "server/src/config"
 PAGE_DIRECTORY = "server/src/settings/native"
 THIS_FILE = "scripts/ci/structure_checks/settings_bridge.py"
 WITHOUT_DISPATCH = "settings-snapshot-without-dispatch"
 WITHOUT_SNAPSHOT = "settings-dispatch-without-snapshot"
-RULES = (WITHOUT_DISPATCH, WITHOUT_SNAPSHOT)
+TABLE_KEY_BY_HAND = "settings-table-key-handwritten"
+RULES = (WITHOUT_DISPATCH, WITHOUT_SNAPSHOT, TABLE_KEY_BY_HAND)
 
 _READ_ONLY = "只发给页面展示，页面不回写"
 _SAVED_PER_SERVICE = "页面按服务商回写别的路径，这里是它展开后的只读视图"
@@ -56,6 +57,10 @@ SNAPSHOT_ONLY = {
     "ai_assistant.providers": "服务商列表经 aiProviderSync 消息回写",
 }
 DISPATCH_ONLY = {}
+_TABLE_NOTE = (
+    f"。这一项在定义表里，本检查只按固定写法认快照里遍历表的循环和分发里的 Find<类型>ConfigItem 查表；"
+    f"改写这两句时要同步改 {THIS_FILE} 的 _TABLE_SNAPSHOT、_TABLE_DISPATCH"
+)
 
 _STRING = re.compile(r'"((?:\\.|[^"\\])*)"$', re.S)
 _SETTER_NAME = r"(?:SetConfigured|Apply)\w+"
@@ -66,6 +71,18 @@ _LOCAL_USE = re.compile(r'\.(?:substr|size|empty)\(|\.at\("value"\)')
 _DECLARATION = re.compile(r"(?:std::string|json::object)\s*&?$")
 _PAYLOAD_USE = re.compile(r'"(?:\\.|[^"\\\n])*"|\b(payload)\b')
 _PAYLOAD_KNOWN = re.compile(r'payload(?:\.dump\(|\["(?!data")\w+"\]|\["data"\]\["\w+"\])')
+_TABLE_VALUE_TYPES = {"Bool": "bool", "Choice": "std::string"}
+_TABLE_SNAPSHOT = re.compile(
+    r"for \(const (?P<kind>\w+)ConfigItem &item : k(?P=kind)ConfigItems\)\s*"
+    r'payload\["data"\]\[std::string\(item\.section\)\]\[std::string\(item\.key\)\]\s*=\s*GetConfigured(?P=kind)\(item\.id\);'
+)
+_TABLE_DISPATCH = re.compile(
+    "|".join(
+        rf"if \(const {kind}ConfigItem \*item = Find{kind}ConfigItem\(path\)\)\s*"
+        rf'return SetConfigured{kind}\(item->id, json::value_to<{value}>\(data\.at\("value"\)\)\);'
+        for kind, value in _TABLE_VALUE_TYPES.items()
+    )
+)
 _PREPROCESSOR = re.compile(r"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", re.M)
 
 
@@ -99,9 +116,15 @@ def _as_object(part, offset):
     return [pair for pair in pairs if pair], all(pairs)
 
 
-def snapshot_paths(code):
-    code = _PREPROCESSOR.sub(lambda match: re.sub(r"[^\n]", " ", match.group()), code)
+def _blank(match):
+    return re.sub(r"[^\n]", " ", match.group())
+
+
+def snapshot_paths(code, tables=None):
+    code = _PREPROCESSOR.sub(_blank, code)
     paths, unread, blind = {}, {}, None
+    loops = [(found["kind"], line_of(code, found.start())) for found in _TABLE_SNAPSHOT.finditer(code)]
+    code = _TABLE_SNAPSHOT.sub(_blank, code)
     declaration = re.search(r"nlohmann::json\s+payload\s*=\s*\{", code)
     if declaration:
         opening = declaration.end() - 1
@@ -124,7 +147,9 @@ def snapshot_paths(code):
             if use.group(1) and not _PAYLOAD_KNOWN.match(code, use.start()):
                 blind = blind or line_of(code, use.start())
     if not paths:
-        raise ValueError(f"{SETTINGS_APP} 的快照整个解析不出来（nlohmann::json payload = {{...}}）；请同步改 {THIS_FILE}")
+        raise ValueError(f"{SETTINGS_BRIDGE} 的快照整个解析不出来（nlohmann::json payload = {{...}}）；请同步改 {THIS_FILE}")
+    for kind, line in loops:
+        paths.update({path: line for path in (tables or {}).get(kind, ())})
     for match in re.finditer(r'payload\["data"\]\["(\w+)"\](\["(\w+)"\]\s*=(?!=))?', code):
         section, assigned, key = match.groups()
         if assigned:
@@ -197,13 +222,16 @@ def _is_known_use(body, use, constants):
 def _walk(code, constants):
     found = _definition(code, "ApplyConfigUpdate")
     if not found:
-        raise ValueError(f"{SETTINGS_APP} 里找不到 ApplyConfigUpdate；请同步改 {THIS_FILE}")
+        raise ValueError(f"{SETTINGS_BRIDGE} 里找不到 ApplyConfigUpdate；请同步改 {THIS_FILE}")
     pending, seen, bodies, blind = [found[1:]], {"ApplyConfigUpdate"}, [], None
     while pending:
         base, body = pending.pop()
         bodies.append((base, body))
+        lookups = [found.span() for found in _TABLE_DISPATCH.finditer(body)]
         for use in _USE.finditer(body):
             if not use.group(1) or _is_known_use(body, use, constants):
+                continue
+            if any(start <= use.start() < end for start, end in lookups):
                 continue
             whole = body[: use.start()].rstrip().endswith(("(", ",")) and body[use.end() :].lstrip().startswith((")", ","))
             name = _callee(body, use.start()) if whole else ""
@@ -225,19 +253,24 @@ def _handler_after(body, condition_end):
 
 
 class Dispatch:
-    def __init__(self, root, code):
+    def __init__(self, root, code, by_kind=None):
         constants = dict(re.findall(r'\b(\w+)\s*=\s*"([^"]*)"', code))
         bodies, self.blind = _walk(code, constants)
-        self.exact, self.prefixes = {}, []
+        self.exact, self.compared, self.prefixes = {}, {}, []
         setters = _setter_bodies(root)
         tables = {table[2]: {key for _, key, _, _ in key_table(root, table[2])} for table in KEY_TABLES}
         for base, body in bodies:
+            for match in _TABLE_DISPATCH.finditer(body):
+                kind = re.search(r"Find(\w+)ConfigItem", match.group())[1]
+                for path in (by_kind or {}).get(kind, ()):
+                    self.exact.setdefault(path, line_of(code, base + match.start()))
             for match in _COMPARED_PATH.finditer(body):
                 literal = match.group(1) or constants.get(match.group(2)) or match.group(3)
                 line = line_of(code, base + match.start())
                 if not body[match.end() :].lstrip().startswith("+"):
                     if literal:
                         self.exact.setdefault(literal, line)
+                        self.compared.setdefault(literal, line)
                     continue
                 keys = set().union(*(table for name, table in tables.items() if name in body))
                 if keys and literal and literal.endswith("."):
@@ -283,19 +316,25 @@ def _unbound_page_paths(root, snapshot, unread, dispatch):
 
 
 def check(root):
-    code = read_code(root, SETTINGS_APP)
-    snapshot, unread, blind = snapshot_paths(code)
-    dispatch = Dispatch(root, code)
+    code = read_code(root, SETTINGS_BRIDGE)
+    tables = {
+        kind: [f"{section}.{key}" for section, key, _, _ in key_table(root, f"k{kind}ConfigItems")]
+        for kind in _TABLE_VALUE_TYPES
+    }
+    rows = {path for paths in tables.values() for path in paths}
+    snapshot, unread, blind = snapshot_paths(code, tables)
+    dispatch = Dispatch(root, code, tables)
 
     undispatched = [
         Violation(
             WITHOUT_DISPATCH,
-            SETTINGS_APP,
+            SETTINGS_BRIDGE,
             line,
             f"快照下发了 {path}，但 ApplyConfigUpdate 不处理它：设置页能点，重开就回退",
-            f'在 {SETTINGS_APP} 的 ApplyConfigUpdate 里加 path == "{path}" 分支，放在所有 path.rfind 前缀判断之前'
+            f'在 {SETTINGS_BRIDGE} 的 ApplyConfigUpdate 里加 path == "{path}" 分支，放在所有 path.rfind 前缀判断之前'
             f"（放在后面走不到）；按前缀分发的分节，改 {CONFIG_DIRECTORY}/ 下对应的 SetConfigured*。"
-            f"页面确实不回写的，写进 {THIS_FILE} 的 SNAPSHOT_ONLY 并注明原因",
+            f"页面确实不回写的，写进 {THIS_FILE} 的 SNAPSHOT_ONLY 并注明原因"
+            + (_TABLE_NOTE if path in rows else ""),
         )
         for path, line in snapshot.items()
         if not dispatch.handles(path) and path not in SNAPSHOT_ONLY
@@ -303,25 +342,41 @@ def check(root):
     unsent = [
         Violation(
             WITHOUT_SNAPSHOT,
-            SETTINGS_APP,
+            SETTINGS_BRIDGE,
             line,
             f"ApplyConfigUpdate 处理了 {path}，但快照没下发它：设置页重开后读不到当前值",
-            f"在 {SETTINGS_APP} 的 BuildConfigMessage 快照里补上这个字段；确实只写不读的，写进 {THIS_FILE} "
-            "的 DISPATCH_ONLY 并注明原因",
+            f"在 {SETTINGS_BRIDGE} 的 BuildConfigMessage 快照里补上这个字段；确实只写不读的，写进 {THIS_FILE} "
+            "的 DISPATCH_ONLY 并注明原因"
+            + (_TABLE_NOTE if path in rows else ""),
         )
         for path, line in dispatch.exact.items()
         if path not in snapshot and path not in DISPATCH_ONLY and path.partition(".")[0] not in unread
     ]
 
-    violations, hints = [], []
+    violations = [
+        Violation(
+            TABLE_KEY_BY_HAND,
+            SETTINGS_BRIDGE,
+            line,
+            f"{path} 已经在定义表里，这里又手写了一份{what}：{effect}",
+            f"删掉手写的这一处；要给它加副作用或改读法，先把它从 {CONFIG_DIRECTORY}/ 的定义表里拿出来",
+        )
+        for found, what, effect in (
+            (dispatch.compared, "分发分支", "查表在前面先接走，这个分支走不到"),
+            (snapshot_paths(code)[0], "快照字段", "遍历定义表时会把它覆盖掉"),
+        )
+        for path, line in found.items()
+        if path in rows
+    ]
+    hints = []
     for found, line, side in ((undispatched, dispatch.blind, "分发"), (unsent, blind, "快照")):
         if line is None:
             violations += found
             continue
-        hints.append(f"{SETTINGS_APP}:{line}: 这一行让检查认不全{side}，依赖{side}认全的那个方向只提示")
+        hints.append(f"{SETTINGS_BRIDGE}:{line}: 这一行让检查认不全{side}，依赖{side}认全的那个方向只提示")
         hints += [f"{item.path}:{item.line}: {item.message}（认不全，只提示）" for item in found]
     hints += [
-        f"{SETTINGS_APP}:{line}: 快照的 {section} 分节有认不出的写法，这一节放过不查"
+        f"{SETTINGS_BRIDGE}:{line}: 快照的 {section} 分节有认不出的写法，这一节放过不查"
         for section, line in unread.items()
     ]
     hints += _unbound_page_paths(root, snapshot, unread, dispatch)

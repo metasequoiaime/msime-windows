@@ -51,7 +51,6 @@ using ApplyCallback = std::function<void(Result result, const std::string &input
 
 void Start(const std::string &english_db_path, const std::string &others_db_path, ApplyCallback apply_callback);
 void Stop();
-void OnInputChanged(Request request);
-void Clear();
+void OnInputChanged(Request request, std::uint64_t generation);
 bool IsCurrent(const std::string &input, uint64_t generation);
 } // namespace MixedCandidates

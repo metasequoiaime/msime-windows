@@ -24,7 +24,7 @@ models, not in a presenter.
 The window speaks the message contract in `engine/contracts/webview/` (the name is
 historical): it receives `configSnapshot` and the response messages as JSON and posts
 `configUpdate` and the request messages through `HandleClientMessage` in
-`settings_app.cpp`, so config paths are mapped in one place. Its image assets live in
+`settings_app.cpp`; config paths are mapped in one place, `settings_config_bridge.cpp`. Its image assets live in
 `server/assets/settings/` and are installed to `<data dir>\assets\settings\`.
 
 The pages were ported one to one from the former HTML/CSS settings page: each page

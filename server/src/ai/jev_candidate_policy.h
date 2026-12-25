@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/candidate_traits.h"
 #include "engine/core/word_item.h"
 #include "engine/core/input_session_types.h"
 #include "engine/common/helpcode_utils.h"
@@ -25,9 +26,9 @@ inline bool IsPoolSource(const WordItem &item)
 {
     if (item.latin_word)
         return false;
-    return item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase ||
-           item.sentence_association || item.source == CandidateSource::NeuralDesktop ||
-           item.source == CandidateSource::NeuralKeyboard || item.source == CandidateSource::Collocation;
+    return is_dictionary_row_source(item.source) || item.sentence_association ||
+           item.source == CandidateSource::NeuralDesktop || item.source == CandidateSource::NeuralKeyboard ||
+           item.source == CandidateSource::Collocation;
 }
 
 inline std::vector<std::string> CandidatePool(const std::vector<WordItem> &items, size_t syllables)

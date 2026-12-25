@@ -2,8 +2,12 @@
 
 #include "engine/core/word_item.h"
 #include "global/globals.h"
+#include "ipc/candidate_interaction_latch_policy.h"
+#include "ipc/candidate_render_sync.h"
+#include "ipc/window_phase.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -46,8 +50,18 @@ struct SeenPage
     int shown = 0;
 };
 
-// Worker-affine publish/show/latch/selection state machine. The only UI-thread entries are Painted() and
-// Gesture(); everything else runs on the task thread and is serialized by the task queue.
+struct PublishedPaintWait
+{
+    bool needed = false;
+    bool synced = false;
+    long long waited_ms = 0;
+    std::uint64_t published = 0;
+    std::uint64_t painted = 0;
+};
+
+// Worker-affine publish/show/latch/selection state machine. The only UI-thread entries are Painted(),
+// NoteInteraction(), SetPhase(), OnScreen() and LastPaintedGeneration(); everything else runs on the task thread and
+// is serialized by the task queue.
 class CandidatePages
 {
   public:
@@ -58,7 +72,7 @@ class CandidatePages
         virtual void publish(const CandidatePage &page) = 0;
         virtual void request_show() = 0;
         virtual void hide() = 0;
-        virtual bool visible() const = 0;
+        virtual void dismiss_window(bool late) = 0;
         virtual bool uiless() const = 0;
     };
 
@@ -81,6 +95,79 @@ class CandidatePages
     {
         std::lock_guard lock(mutex_);
         return published_ ? published_->generation : 0;
+    }
+
+    void SetPhase(WindowPhase phase)
+    {
+        std::lock_guard lock(mutex_);
+        SetPhaseLocked(phase);
+    }
+
+    void Withdraw()
+    {
+        SetPhase(WindowPhase::Hidden);
+        surface_.dismiss_window(false);
+    }
+
+    void DismissWindow(bool late = false)
+    {
+        surface_.dismiss_window(late);
+    }
+
+    bool OnScreen() const noexcept
+    {
+        return IsOnScreen(Phase());
+    }
+
+    WindowPhase Phase() const noexcept
+    {
+        return phase_.load(std::memory_order_acquire);
+    }
+
+    std::uint64_t LastPublishedGeneration() const noexcept
+    {
+        return published_generation_.load(std::memory_order_acquire);
+    }
+
+    std::uint64_t LastPaintedGeneration() const noexcept
+    {
+        return painted_generation_.load(std::memory_order_acquire);
+    }
+
+    PublishedPaintWait WaitForPublishedPaint()
+    {
+        const bool uiless = surface_.uiless();
+        const auto lags = [this, uiless] {
+            return ShouldWaitForCandidateRender(LastPaintedGeneration(), LastPublishedGeneration(), uiless, OnScreen());
+        };
+        if (!lags())
+            return {};
+        std::unique_lock lock(mutex_);
+        surface_.request_show();
+        const auto started = std::chrono::steady_clock::now();
+        const bool synced = cv_.wait_for(lock, wait_, [&lags] { return !lags(); });
+        const auto waited =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+        return {true, synced, static_cast<long long>(waited.count()), LastPublishedGeneration(),
+                LastPaintedGeneration()};
+    }
+
+    // 界面线程记下的鼠标操作所在页面代次，0 表示没有。不走任务队列：排在它前面的异步结果
+    // 必须在合并前就看到它，而且鼠标事件不能打断翻页任务的合并。
+    void NoteInteraction(std::uint64_t painted_generation) noexcept
+    {
+        if (painted_generation != 0)
+            interaction_generation_.store(painted_generation, std::memory_order_release);
+    }
+
+    // 只认用户操作时屏幕上那一页：已发布但还没画出来的一页不算。
+    bool TakeInteraction()
+    {
+        const std::uint64_t generation = interaction_generation_.exchange(0, std::memory_order_acq_rel);
+        if (!ShouldLatchCandidateInteraction(generation, LastPaintedGeneration()))
+            return false;
+        Gesture(generation);
+        return true;
     }
 
     // Silent publish: the page is what the next show will paint, but no frame is requested. The key path builds a
@@ -111,11 +198,11 @@ class CandidatePages
     // An asynchronous result (mixed input, rerank, cloud/AI, gloss) for the current input: publish and paint now.
     // There is no coalescing window and no per-input frame budget — callers only reach here when the visible list
     // really changed, and holding a real change back leaves the screen behind the list. Returns false when the page
-    // belongs to another input, or a latched interaction or a selection blocks async updates.
+    // belongs to another input or a latched interaction blocks async updates.
     bool Update(CandidatePage page)
     {
         std::lock_guard lock(mutex_);
-        if (input_.empty() || page.input != input_ || latched_ || async_blocked_)
+        if (input_.empty() || page.input != input_ || latched_)
             return false;
         StorePage(std::move(page));
         surface_.request_show();
@@ -136,20 +223,6 @@ class CandidatePages
         return Update(*page);
     }
 
-    // A new keystroke starts a new input: async results for it may paint again.
-    void AllowAsyncUpdates()
-    {
-        std::lock_guard lock(mutex_);
-        async_blocked_ = false;
-    }
-
-    // Selection or another user action: later async results for this input must not repaint on top of it.
-    void BlockAsyncUpdates()
-    {
-        std::lock_guard lock(mutex_);
-        async_blocked_ = true;
-    }
-
     void Hide()
     {
         std::lock_guard lock(mutex_);
@@ -157,10 +230,9 @@ class CandidatePages
         published_.reset();
         rendered_.reset();
         published_pages_.clear();
-        async_blocked_ = false;
         latched_ = false;
         rendered_generation_ = 0;
-        rendered_visible_ = false;
+        SetPhaseLocked(WindowPhase::Hidden);
         surface_.hide();
     }
 
@@ -222,7 +294,7 @@ class CandidatePages
     // when this echo belongs to a page the module still knows; a stale or foreign echo must not advance the mirror.
     // shown_count >= 0 says the presenter drew only that many leading items of the page (a fixed-width horizontal
     // window that fits fewer than page_size); slots past it are not on screen and cannot be committed.
-    bool Painted(std::uint64_t generation, bool visible, int shown_count = -1)
+    bool Painted(std::uint64_t generation, int shown_count = -1)
     {
         std::lock_guard lock(mutex_);
         if (generation == 0 || generation > published_generation_ || generation < rendered_generation_)
@@ -233,36 +305,36 @@ class CandidatePages
             return false;
         rendered_ = *found;
         rendered_generation_ = generation;
-        rendered_visible_ = visible;
+        painted_generation_.store(AdvanceRenderedCandidateGeneration(LastPaintedGeneration(), generation),
+                                  std::memory_order_release);
         rendered_shown_count_ = shown_count;
         cv_.notify_all();
         return true;
     }
 
-    // UI thread: the user interacted with the page it saw. Freeze only that page; later async updates are rejected
+    // The user interacted with the page it saw. Freeze only that page; later async updates are rejected
     // until a page for a new input is published or the page is hidden.
     void Gesture(std::uint64_t generation)
     {
         std::lock_guard lock(mutex_);
-        if (generation == 0 || generation != rendered_generation_ || !rendered_ || !rendered_visible_)
+        if (generation == 0 || generation != rendered_generation_ || !rendered_ || !OnScreen())
             return;
         latched_ = true;
     }
 
-    void Visibility(bool visible)
+  private:
+    void SetPhaseLocked(WindowPhase phase)
     {
-        std::lock_guard lock(mutex_);
-        rendered_visible_ = visible;
-        if (!visible)
+        phase_.store(phase, std::memory_order_release);
+        if (!IsOnScreen(phase))
             rendered_.reset();
+        cv_.notify_all();
     }
 
-  private:
     void BeginInputIfChanged(const std::string &input)
     {
         if (input == input_)
             return;
-        async_blocked_ = false;
         latched_ = false;
     }
 
@@ -300,7 +372,7 @@ class CandidatePages
     PaintWait WaitForPaint(std::unique_lock<std::mutex> &lock)
     {
         const bool rendered_is_current = rendered_ && rendered_->input == input_;
-        if (wait_.count() <= 0 || !surface_.visible() || surface_.uiless() ||
+        if (wait_.count() <= 0 || !OnScreen() || surface_.uiless() ||
             (rendered_is_current && rendered_generation_ >= published_generation_))
             return {};
         // A silently published page has no frame on the way. Ask for one before waiting, or the timeout
@@ -362,11 +434,12 @@ class CandidatePages
     std::condition_variable cv_;
     std::string input_;
     std::uint64_t layout_epoch_ = 0;
-    std::uint64_t published_generation_ = 0;
+    std::atomic<std::uint64_t> published_generation_{0};
+    std::atomic<std::uint64_t> painted_generation_{0};
+    std::atomic<std::uint64_t> interaction_generation_{0};
     std::uint64_t rendered_generation_ = 0;
-    bool rendered_visible_ = false;
+    std::atomic<WindowPhase> phase_{WindowPhase::Hidden};
     int rendered_shown_count_ = -1;
-    bool async_blocked_ = false;
     bool latched_ = false;
     std::shared_ptr<const CandidatePage> published_;
     std::shared_ptr<const CandidatePage> rendered_;

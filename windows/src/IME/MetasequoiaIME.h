@@ -2,10 +2,14 @@
 
 #include "InlinePreview.h"
 #include "../../../engine/contracts/chinese_ascii_spacing.h"
+#include "../../../engine/contracts/creating_word_payload.h"
 #include "KeyHandlerEditSession.h"
 #include "MetasequoiaIMEBaseStructure.h"
 #include "Ipc.h"
+#include "FocusSession.h"
+#include "Config/PunctuationLock.h"
 #include "DeferredKeyFailurePolicy.h"
+#include "../Key/CommitReplyPoller.h"
 #include "ModifierClickWatch.h"
 #include "char_classify.h"
 #include <atomic>
@@ -34,10 +38,6 @@ const DWORD WM_UpdateDoubleSingleByte = WM_USER + 7;
 const DWORD WM_UpdatePuncMode = WM_USER + 8;
 const DWORD WM_CommitCandidate = WM_USER + 9;
 const DWORD WM_CleanupCandidatePresenter = WM_USER + 10;
-const DWORD WM_AsyncFinalizeCandidate = WM_USER + 11;
-const DWORD WM_AsyncPunctuationCommit = WM_USER + 12;
-const DWORD WM_AsyncNumberCandidateCommit = WM_USER + 13;
-const DWORD WM_AsyncServerCandidateKey = WM_USER + 14;
 const DWORD WM_IpcWorkerDisconnected = WM_USER + 15;
 const DWORD WM_IpcReconnect = WM_USER + 16;
 const DWORD WM_IpcSessionDirty = WM_USER + 17;
@@ -55,7 +55,6 @@ const DWORD WM_CommitVoiceComposition = WM_USER + 25;
 const DWORD WM_CancelVoiceComposition = WM_USER + 26;
 const DWORD WM_ApplyPunctuationLock = WM_USER + 27;
 const DWORD WM_CommitCandidateAndContinue = WM_USER + 28;
-const DWORD WM_AsyncLanguageSwitchMode = WM_USER + 29;
 const DWORD WM_SyncCapsLockPunctuation = WM_USER + 30;
 const DWORD WM_ApplyUiLessCandidates = WM_USER + 31;
 const DWORD WM_ApplyCapsLockEdge = WM_USER + 32;
@@ -74,6 +73,7 @@ const DWORD WM_SyncCharacterWidthFollowsLanguage = WM_USER + 37;
 // the remembered per-language preference (wParam: fullwidth, lParam: Japanese).
 const DWORD WM_NotifyFullwidthPreference = WM_USER + 38;
 const DWORD WM_ApplyManualPunctuation = WM_USER + 39;
+const DWORD WM_ApplyHostSettings = WM_USER + 40;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -85,67 +85,6 @@ constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 constexpr bool IsSelfGeneratedSendInputExtraInfo(ULONG_PTR extraInfo)
 {
     return extraInfo == SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO || extraInfo == PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO;
-}
-// Payload shared by the NeedToCreateWord and CompositionRestored replies:
-//   remaining_raw \t committed_word \t display_preedit [\t caret]
-// The caret is an optional decimal offset into remaining_raw; omitting it means
-// "caret at the end", which is what a legacy three-field payload meant.
-struct CreatingWordPayload
-{
-    std::wstring remaining_raw;
-    std::wstring word;
-    std::wstring display_preedit;
-    bool has_caret = false;
-    size_t caret = 0;
-};
-
-inline bool ParseCreatingWordPayload(const std::wstring &data, CreatingWordPayload &payload)
-{
-    const size_t separator = data.find(L'\t');
-    if (separator == std::wstring::npos)
-    {
-        return false;
-    }
-    payload.remaining_raw = data.substr(0, separator);
-    const std::wstring rest = data.substr(separator + 1);
-    const size_t second_separator = rest.find(L'\t');
-    if (second_separator == std::wstring::npos)
-    {
-        payload.word = rest;
-        return true;
-    }
-    payload.word = rest.substr(0, second_separator);
-    const std::wstring tail = rest.substr(second_separator + 1);
-    const size_t third_separator = tail.find(L'\t');
-    if (third_separator == std::wstring::npos)
-    {
-        payload.display_preedit = tail;
-        return true;
-    }
-    payload.display_preedit = tail.substr(0, third_separator);
-    const std::wstring caret_text = tail.substr(third_separator + 1);
-    if (caret_text.empty())
-    {
-        return true;
-    }
-    // A raw pinyin offset fits easily in nine digits; anything longer is a
-    // malformed frame rather than a caret to obey.
-    if (caret_text.size() > 9)
-    {
-        return false;
-    }
-    size_t caret = 0;
-    for (const wchar_t ch : caret_text)
-    {
-        if (ch < L'0' || ch > L'9')
-        {
-            return false;
-        }
-        caret = caret * 10 + static_cast<size_t>(ch - L'0');
-    }
-    payload.has_caret = true;
-    payload.caret = caret;
-    return true;
 }
 constexpr ULONGLONG SMART_PUNCTUATION_REPEAT_INTERVAL_MS = 2000;
 // The SendInput rewrite is posted from inside the edit session and normally
@@ -334,7 +273,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // accumulated word, preedit and caret. Used both when a selection continues a
     // word (NeedToCreateWord) and when the Server retracts it
     // (CompositionRestored).
-    HRESULT _ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfContext *pContext, const CreatingWordPayload &payload);
+    HRESULT _ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfContext *pContext,
+                                      const FanyImeCreatingWord::Payload &payload);
     // Applies a Server-driven composition rebuild carried by an asynchronous
     // candidate-key request. The payload is the ordinary creating-word frame.
     HRESULT _HandleApplyCompositionRestore(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
@@ -512,36 +452,12 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // resend it) and discard what DeferredKeyFailurePolicy.h says the reason
     // costs.
     void _FailDeferredKey(uint64_t replayToken, DeferredKeyFailureReason reason);
-    // Hands a committing key whose reply has not arrived back to
-    // _PollCommitReply, resuming the window the request already started so
-    // TIMER_COMMIT_REPLY_POLL picks it up again. Called from the edit session
-    // itself, because that is the only place that runs both when the session is
-    // granted synchronously and when it is granted asynchronously. A request
-    // that cannot be kept alive is dropped as unanswered, the same cost the
-    // poll's own end-of-window failure takes.
-    // Public, unlike the rest of the reply-poll internals: one of its callers,
-    // CPunctuationCommitEditSession, is defined in an anonymous namespace in
-    // MetasequoiaIME_AsyncRequests.cpp, so a friend declaration here could not
-    // name it.
-    void _HandOffUnreadyCommitReply(uint64_t requestId, uint64_t deferredReplayToken, UINT message,
-                                    ULONGLONG commitReplyDeadlineTick, UINT code, WCHAR wch,
-                                    KEYSTROKE_FUNCTION keystrokeFunction, const std::wstring &prefetchedText,
-                                    uint64_t focusToken, uint64_t compositionEpoch);
-    // The committing sessions record, for the length of their key handler, which
-    // poll message owns the request they apply (0 when none does), so the reply
-    // read inside the handler knows whether a not-ready reply can be handed back.
-    // Returns the previous value for the caller to restore.
-    UINT _ExchangeSessionCommitReplyMessage(UINT commitReplyMessage)
+    // The commit keys waiting for their reply. Public for the edit sessions, one
+    // of which is not a member and could not be named by a friend declaration.
+    CommitReplyPoller &_CommitReplyPoller()
     {
-        const UINT previous = _sessionCommitReplyMessage;
-        _sessionCommitReplyMessage = commitReplyMessage;
-        return previous;
+        return _commitReplyPoller;
     }
-    // How long the running session's own commit-reply read may block: 0 when its
-    // request can be handed back to _PollCommitReply, otherwise the bounded
-    // single-shot wait (FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS) a session with
-    // nothing to hand back to has always had.
-    DWORD _SessionCommitReplyWaitMs() const;
 
     // comless helpers
     static HRESULT CMetasequoiaIME::CreateInstance(REFCLSID rclsid, REFIID riid, _Outptr_result_maybenull_ LPVOID *ppv,
@@ -568,63 +484,10 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, uint64_t requestId,
                                    const std::wstring &prefetchedText);
 
-    struct AsyncKeyRequest
-    {
-        UINT message = 0;
-        UINT code = 0;
-        WCHAR wch = L'\0';
-        uint64_t requestId = UINT64_MAX;
-        uint64_t focusToken = 0;
-        uint64_t compositionEpoch = 0;
-        uint64_t deferredReplayToken = 0;
-        // Which key function the edit session must run. WM_AsyncFinalizeCandidate
-        // carries the two finalize variants as well as the bare convert it was
-        // built for, so the classification travels with the request instead of
-        // being re-derived from the key.
-        KEYSTROKE_FUNCTION keystrokeFunction = FUNCTION_FINALIZE_CANDIDATELIST;
-        std::wstring prefetchedText;
-        // End of the cooperative commit-reply window (GetTickCount64 domain),
-        // 0 until the first slice starts it. Kept on the request so a re-posted
-        // slice resumes the same window instead of restarting it.
-        ULONGLONG commitReplyDeadlineTick = 0;
-    };
-    // Bound on _pendingAsyncKeyMessages. Every path that takes a fresh slot,
-    // posting a key or a session handing its request back, checks it.
-    static constexpr size_t kMaxPendingAsyncKeys = 64;
     bool _PostAsyncKeyRequest(UINT message, UINT code, WCHAR wch, uint64_t requestId, std::wstring prefetchedText = {},
                               uint64_t expectedFocusToken = 0, uint64_t expectedCompositionEpoch = 0,
                               uint64_t deferredReplayToken = 0,
                               KEYSTROKE_FUNCTION keystrokeFunction = FUNCTION_FINALIZE_CANDIDATELIST);
-    bool _TakeAsyncKeyRequest(UINT message, UINT token, _Out_ AsyncKeyRequest &request);
-    // One slice of a committing key's reply wait. The wait runs on the host UI
-    // thread, so instead of blocking for the whole window this polls without
-    // blocking, re-queues the request on "not ready", and returns false so the
-    // handler yields the message pump. A request that is behind an older
-    // waiting commit yields without reading, so commits settle in send order.
-    // Returns true with *receivedData set to the reply or to a
-    // TransportUnavailable frame.
-    bool _PollCommitReply(UINT message, UINT token, _Inout_ AsyncKeyRequest &request,
-                          _Outptr_result_maybenull_ FanyImeNamedpipeDataToTsf **receivedData);
-    // Puts a request back in the table and wakes the poll timer.
-    // token == 0 means the caller never held a slot of its own (an edit session
-    // handing a request back): a free slot is taken instead.
-    bool _RequeueAsyncKeyRequest(UINT token, UINT message, AsyncKeyRequest request);
-    // Runs on TIMER_COMMIT_REPLY_POLL: re-dispatches, oldest request first, the
-    // requests that yielded waiting for their committing reply, and stops the
-    // timer once none is left.
-    void _DispatchPendingCommitReplyPolls();
-    // Fetches the reply a commit key's edit session would otherwise wait for and
-    // caches it by request id, so the session consumes it at once. Returns false
-    // when the caller must not invoke the session: it yielded, or the reply was
-    // a transport failure that has already been settled here.
-    bool _FetchCommitReplyForEditSession(UINT message, UINT token, AsyncKeyRequest &request);
-    // A delivered commit key whose reply is lost: the Server may already have
-    // committed, so it is dropped and never resent, with a transport reset.
-    void _FailUnansweredCommitKey(uint64_t requestId, uint64_t deferredReplayToken);
-    // The request's focus token or composition epoch was replaced. A commit
-    // key that already yielded waiting for its reply was delivered, so on the
-    // same focus it fails as unanswered instead of being dropped as stale.
-    void _FailSupersededAsyncKeyRequest(const AsyncKeyRequest &request);
     struct WorkerCandidateCommit
     {
         std::wstring text;
@@ -648,7 +511,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     };
     bool _PostWorkerCompartmentSwitch(UINT messageType, uint64_t focusToken);
     bool _TakeWorkerCompartmentSwitch(UINT token, _Out_ WorkerCompartmentSwitch &request);
-    void _ClearAsyncKeyRequests();
     void _ClearPendingIpcRequests();
     void _RequestLocalSessionReset(_In_opt_ ITfContext *preferredContext, UINT resetToken);
     // Opens the local reset gate without rotating the focus token or closing a
@@ -719,6 +581,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _ScheduleDeferredKeyDownDrain();
     void _DrainOneDeferredKeyDown();
     void _TryLeaveServerUnavailableFallback();
+    struct FocusRecoveryHost;
     void _WakeServerIfNeeded();
     void _NoteKeyEventIpcFailure();
     HRESULT _RequestDeferredApplicationTextEditSession(_In_ ITfContext *pContext, WCHAR wch,
@@ -803,7 +666,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // consumes, and commitReplyDeadlineTick the end of the cooperative window it
     // must keep using when it has to hand that request back. 0 means no such
     // request (a session started off the key path, which cannot hand off; see
-    // _HandOffUnreadyCommitReply).
+    // CommitReplyPoller::HandOff).
     HRESULT _RequestDirectPunctuationEditSession(_In_ ITfContext *pContext, UINT code, WCHAR wch, uint64_t requestId,
                                                  std::wstring prefetchedText, uint64_t expectedFocusToken = 0,
                                                  uint64_t expectedCompositionEpoch = 0,
@@ -1014,9 +877,12 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     std::thread *_pIpcThread;
     std::atomic<HANDLE> _hToTsfWorkerThreadPipe;
     std::atomic<UINT> _workerPipeGeneration;
+    HostSettings::PunctuationLock::Connection _punctuationLockConnection{_hToTsfWorkerThreadPipe,
+                                                                         _workerPipeGeneration};
+    HostSettingsChannel::Link _hostSettings{_hToTsfWorkerThreadPipe, _workerPipeGeneration, _punctuationLockConnection};
     HANDLE _ipcStopEvent;
-    // Auto-reset wake-ups that replace polling (see BindNamedpipeWakeEvents): the
-    // worker signals _workerAckEvent after recording the focus acknowledgement,
+    // Auto-reset wake-ups that replace polling: _focus signals _workerAckEvent
+    // when the worker records the focus acknowledgement,
     // and the UI thread signals _workerPipePublishedEvent when it publishes a
     // worker pipe. Created before the IPC thread starts, closed after it joins.
     HANDLE _workerAckEvent;
@@ -1030,12 +896,30 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     std::mutex _pendingCommitCandidateMutex;
     std::map<UINT, WorkerCandidateCommit> _pendingServerCommitMessages;
     std::map<UINT, WorkerCompartmentSwitch> _pendingWorkerSwitchMessages;
-    std::map<UINT, AsyncKeyRequest> _pendingAsyncKeyMessages;
-    // See _ExchangeSessionCommitReplyMessage. UI thread only, like the sessions.
-    UINT _sessionCommitReplyMessage = 0;
-    std::atomic<bool> _workerCommitReady;
-    std::atomic<uint64_t> _expectedWorkerFocusToken;
-    std::atomic<uint64_t> _acknowledgedWorkerFocusToken;
+    struct CommitReplyHost : CommitReplyPipe, CommitReplyClock, CommitReplyWindow, CommitReplyEffects
+    {
+        explicit CommitReplyHost(CMetasequoiaIME *textService) : service(textService)
+        {
+        }
+        CommitReplyWaitStatus ReadSlice(uint64_t requestId, ULONGLONG deadlineTick,
+                                        FanyImeNamedpipeDataToTsf **reply) override;
+        void Cache(uint64_t requestId, const FanyImeNamedpipeDataToTsf &reply) override;
+        ULONGLONG NowMs() override;
+        bool IsUsable() override;
+        UINT NextToken() override;
+        bool StartPollTimer() override;
+        void StopPollTimer() override;
+        bool Post(UINT message, UINT token) override;
+        void Send(UINT message, UINT token) override;
+        bool IsFocusSessionCurrent(uint64_t focusToken) override;
+        void FailDeferredKey(uint64_t replayToken, DeferredKeyFailureReason reason) override;
+        void ResetSession(DeferredKeyFailureKind kind) override;
+        void ReportNotReady(uint64_t requestId, double waitedMs) override;
+        CMetasequoiaIME *service;
+    };
+    CommitReplyHost _commitReplyHost{this};
+    CommitReplyPoller _commitReplyPoller{_commitReplyHost, _commitReplyHost, _commitReplyHost, _commitReplyHost};
+    FocusSession _focus;
     std::atomic<uint64_t> _compositionEpoch;
     // De-duplicates the two composition exits that can observe the same commit
     // (_TerminateComposition can re-enter OnCompositionTerminated). Reset when
@@ -1046,15 +930,11 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     wchar_t _voiceCompositionAssembleGeneration = 0;
     bool _voiceCompositionAssembleActive = false;
     InlinePreview _inlinePreview = InlinePreview::None;
-    std::atomic<bool> _localSessionResetPending;
-    std::atomic<UINT> _localSessionResetToken;
     bool _localResetEditSessionQueued;
     UINT _queuedLocalResetToken;
     // Reset token opened by _RequestLocalResync; 0 when the pending reset (if
     // any) is a transport or focus reset.
     UINT _localResyncResetToken;
-    bool _focusResetPending;
-    bool _activationRequired;
     bool _focusLostToWindowsTextInputHost;
     bool _focusLossDeferPending;
     // Focus window of the last editable document, and whether the last focus

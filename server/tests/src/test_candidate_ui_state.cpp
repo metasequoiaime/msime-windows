@@ -1,3 +1,4 @@
+#include "typing/typing_session.h"
 #include "global/globals.h"
 #include "tests/includes/test_framework.h"
 
@@ -128,21 +129,21 @@ TEST_CASE(candidate_ui_detects_entry_into_a_partial_last_page)
 TEST_CASE(candidate_page_snapshot_survives_a_rebuild_of_the_live_state)
 {
     Global::ClearCandidatePageSnapshot();
-    Global::candidate_ui.clear_page();
-    Global::candidate_ui.page_views.push_back(CandidateViewItem{"ni", "", "", "", false});
-    Global::candidate_ui.page_words.push_back(L"ni");
-    Global::candidate_ui.cur_page_item_cnt = 1;
-    Global::candidate_ui.item_total_count = 1;
-    Global::candidate_ui.page_size = 8;
-    Global::candidate_ui.selected_index_in_page = 0;
+    typing::Session().candidate_list().ui.clear_page();
+    typing::Session().candidate_list().ui.page_views.push_back(CandidateViewItem{"ni", "", "", "", false});
+    typing::Session().candidate_list().ui.page_words.push_back(L"ni");
+    typing::Session().candidate_list().ui.cur_page_item_cnt = 1;
+    typing::Session().candidate_list().ui.item_total_count = 1;
+    typing::Session().candidate_list().ui.page_size = 8;
+    typing::Session().candidate_list().ui.selected_index_in_page = 0;
 
     auto published = std::make_shared<Global::CandidatePageSnapshot>();
-    published->page_views = Global::candidate_ui.page_views;
-    published->page_words = Global::candidate_ui.page_words;
+    published->page_views = typing::Session().candidate_list().ui.page_views;
+    published->page_words = typing::Session().candidate_list().ui.page_words;
     published->candidate_string = L"1.ni";
-    published->selected_index_in_page = Global::candidate_ui.selected_index_in_page;
-    published->page_count = Global::candidate_ui.current_page_count();
-    published->page_item_count = Global::candidate_ui.cur_page_item_cnt;
+    published->selected_index_in_page = typing::Session().candidate_list().ui.selected_index_in_page;
+    published->page_count = typing::Session().candidate_list().ui.current_page_count();
+    published->page_item_count = typing::Session().candidate_list().ui.cur_page_item_cnt;
     Global::PublishCandidatePageSnapshot(std::move(published));
 
     const Global::CandidatePageSnapshotPtr page = Global::LoadCandidatePageSnapshot();
@@ -150,7 +151,7 @@ TEST_CASE(candidate_page_snapshot_survives_a_rebuild_of_the_live_state)
     // The worker rebuilds the live page while the UI thread still holds the snapshot it was handed. Reading the live
     // vectors here is exactly the use-after-free the snapshot exists to prevent, so the loaded page has to be
     // unaffected.
-    Global::candidate_ui.set_items({});
+    typing::Session().candidate_list().ui.set_items({});
 
     REQUIRE_EQ(page->page_views.size(), static_cast<size_t>(1));
     REQUIRE_EQ(page->page_views[0].text, std::string("ni"));
@@ -158,7 +159,7 @@ TEST_CASE(candidate_page_snapshot_survives_a_rebuild_of_the_live_state)
     REQUIRE_EQ(page->candidate_string, std::wstring(L"1.ni"));
     REQUIRE_EQ(page->page_count, 1);
     REQUIRE_EQ(page->page_item_count, 1);
-    REQUIRE(Global::candidate_ui.page_views.empty());
+    REQUIRE(typing::Session().candidate_list().ui.page_views.empty());
 
     Global::ClearCandidatePageSnapshot();
     REQUIRE(Global::LoadCandidatePageSnapshot()->page_views.empty());

@@ -13,6 +13,8 @@
 
 namespace
 {
+// Stop 与 Start 之间代次也要继续往上走。
+std::uint64_t g_ai_generation = 0;
 using namespace std::chrono_literals;
 
 struct AssistantScope
@@ -53,7 +55,7 @@ TEST_CASE(ai_assistant_custom_provider_without_token_sends_no_authorization_head
         cv.notify_all();
     });
     AssistantScope assistant;
-    AiAssistant::OnInputChanged(OptionalTokenRequest(server.Endpoint(), "custom", ""));
+    AiAssistant::OnInputChanged(OptionalTokenRequest(server.Endpoint(), "custom", ""), ++g_ai_generation);
     REQUIRE(server.WaitForRequests(1));
     const auto requests = server.Requests();
     REQUIRE(requests.size() == 1);

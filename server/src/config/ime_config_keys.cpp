@@ -1,6 +1,9 @@
 // 按键行为配置：翻页键、方向键选词（含横排左右键）、以词定字、智能标点、配对标点、顿号键与标点锁定，
 // 以及发给 TSF 的对应载荷。
+#include "config/bool_config_items.h"
+#include "config/config_rules.h"
 #include "config/ime_config_internal.h"
+#include "config/value_config_items.h"
 #include <string>
 #include "engine/contracts/enumeration_comma.h"
 #include "utils/common_utils.h"
@@ -15,7 +18,8 @@ bool GetConfiguredPagingMinusEqualEnabled()
 
 bool SetConfiguredPagingMinusEqualEnabled(bool enabled)
 {
-    const bool word_enabled = g_word_to_character_enabled && !(enabled && g_word_to_character_keys == "minus_equal");
+    const bool word_enabled = config_rules::WordToCharacterBesidePaging(
+        g_word_to_character_enabled, g_word_to_character_keys, enabled, "minus_equal");
     if (!WriteConfiguredValues({{"general", "paging_minus_equal", enabled ? "true" : "false"},
                                 {"input", "word_to_character", word_enabled ? "true" : "false"}}))
     {
@@ -63,7 +67,8 @@ bool GetConfiguredPagingBracketsEnabled()
 
 bool SetConfiguredPagingBracketsEnabled(bool enabled)
 {
-    const bool word_enabled = g_word_to_character_enabled && !(enabled && g_word_to_character_keys == "brackets");
+    const bool word_enabled = config_rules::WordToCharacterBesidePaging(g_word_to_character_enabled,
+                                                                        g_word_to_character_keys, enabled, "brackets");
     if (!WriteConfiguredValues({{"general", "paging_brackets", enabled ? "true" : "false"},
                                 {"input", "word_to_character", word_enabled ? "true" : "false"}}))
     {
@@ -83,67 +88,25 @@ std::wstring FormatPagingCommaPeriodWorkerPayload()
 
 bool GetConfiguredPagingPageUpDownEnabled()
 {
-    return g_paging_page_up_down_enabled;
-}
-
-bool SetConfiguredPagingPageUpDownEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "paging_page_up_down", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_paging_page_up_down_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::PagingPageUpDown);
 }
 
 bool GetConfiguredPagingMouseWheelEnabled()
 {
-    return g_paging_mouse_wheel_enabled;
-}
-
-bool SetConfiguredPagingMouseWheelEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "paging_mouse_wheel", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_paging_mouse_wheel_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::PagingMouseWheel);
 }
 
 bool GetConfiguredCandidateArrowNavigationEnabled()
 {
-    return g_candidate_arrow_navigation_enabled;
-}
-
-bool SetConfiguredCandidateArrowNavigationEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "candidate_arrow_navigation", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_arrow_navigation_enabled = enabled;
-    return true;
-}
-
-bool GetConfiguredCandidateHorizontalArrowNavigationEnabled()
-{
-    return g_candidate_horizontal_arrow_navigation_enabled;
-}
-
-bool SetConfiguredCandidateHorizontalArrowNavigationEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("general", "candidate_horizontal_arrow_navigation", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_horizontal_arrow_navigation_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CandidateArrowNavigation);
 }
 
 std::wstring FormatHorizontalArrowSelectionWorkerPayload()
 {
-    return g_candidate_horizontal_arrow_navigation_enabled && g_candidate_window_layout == "horizontal" ? L"1" : L"0";
+    return GetConfiguredBool(BoolConfig::CandidateHorizontalArrowNavigation) &&
+                   GetConfiguredChoice(ChoiceConfig::CandidateWindowLayout) == "horizontal"
+               ? L"1"
+               : L"0";
 }
 
 bool GetConfiguredWordToCharacterEnabled()
@@ -160,8 +123,10 @@ static bool SetWordToCharacterConfig(bool enabled, const std::string &keys)
 {
     if (keys != "brackets" && keys != "minus_equal")
         return false;
-    const bool brackets = g_paging_brackets_enabled && !(enabled && keys == "brackets");
-    const bool minus_equal = g_paging_minus_equal_enabled && !(enabled && keys == "minus_equal");
+    const bool brackets =
+        config_rules::PagingBesideWordToCharacter(g_paging_brackets_enabled, "brackets", enabled, keys);
+    const bool minus_equal =
+        config_rules::PagingBesideWordToCharacter(g_paging_minus_equal_enabled, "minus_equal", enabled, keys);
     if (!WriteConfiguredValues({{"input", "word_to_character", enabled ? "true" : "false"},
                                 {"input", "word_to_character_keys", EscapeTomlBasicString(keys)},
                                 {"general", "paging_brackets", brackets ? "true" : "false"},
@@ -188,162 +153,72 @@ bool SetConfiguredWordToCharacterKeys(const std::string &keys)
 
 bool GetConfiguredSmartPunctuationEnabled()
 {
-    return g_smart_punctuation_enabled;
-}
-
-bool SetConfiguredSmartPunctuationEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "smart_punctuation", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_smart_punctuation_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::SmartPunctuation);
 }
 
 bool GetConfiguredSmartPunctuationRepeatToChineseEnabled()
 {
-    return g_smart_punctuation_repeat_to_chinese_enabled;
-}
-
-bool SetConfiguredSmartPunctuationRepeatToChineseEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "smart_punctuation_repeat_to_chinese", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_smart_punctuation_repeat_to_chinese_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::SmartPunctuationRepeatToChinese);
 }
 
 bool GetConfiguredSmartPunctuationSpaceConvertEnabled()
 {
-    return g_smart_punctuation_space_convert_enabled;
-}
-
-bool SetConfiguredSmartPunctuationSpaceConvertEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "smart_punctuation_space_convert", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_smart_punctuation_space_convert_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::SmartPunctuationSpaceConvert);
 }
 
 bool GetConfiguredSmartPunctuationDirectDigitEnabled()
 {
-    return g_smart_punctuation_direct_digit_enabled;
-}
-
-bool SetConfiguredSmartPunctuationDirectDigitEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "smart_punctuation_direct_digit", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_smart_punctuation_direct_digit_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::SmartPunctuationDirectDigit);
 }
 
 bool GetConfiguredSmartPunctuationDirectLetterEnabled()
 {
-    return g_smart_punctuation_direct_letter_enabled;
-}
-
-bool SetConfiguredSmartPunctuationDirectLetterEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "smart_punctuation_direct_letter", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_smart_punctuation_direct_letter_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::SmartPunctuationDirectLetter);
 }
 
 bool GetConfiguredPairedPunctuationEnabled()
 {
-    return g_paired_punctuation_enabled;
-}
-
-bool SetConfiguredPairedPunctuationEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "paired_punctuation", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_paired_punctuation_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::PairedPunctuation);
 }
 
 bool GetConfiguredFullwidthFollowsLanguage()
 {
-    return g_fullwidth_follows_language;
-}
-
-bool SetConfiguredFullwidthFollowsLanguage(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "fullwidth_follows_language", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_fullwidth_follows_language = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::FullwidthFollowsLanguage);
 }
 
 bool GetConfiguredChineseFullwidth()
 {
-    return g_chinese_fullwidth;
+    return GetConfiguredBool(BoolConfig::FullwidthChinese);
 }
 
 bool SetConfiguredChineseFullwidth(bool enabled)
 {
-    if (!WriteConfiguredValue("input", "fullwidth_chinese", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_chinese_fullwidth = enabled;
-    return true;
+    return SetConfiguredBool(BoolConfig::FullwidthChinese, enabled);
 }
 
 bool GetConfiguredJapaneseFullwidth()
 {
-    return g_japanese_fullwidth;
+    return GetConfiguredBool(BoolConfig::FullwidthJapanese);
 }
 
 bool SetConfiguredJapaneseFullwidth(bool enabled)
 {
-    if (!WriteConfiguredValue("input", "fullwidth_japanese", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_japanese_fullwidth = enabled;
-    return true;
+    return SetConfiguredBool(BoolConfig::FullwidthJapanese, enabled);
 }
 
 std::wstring FormatFullwidthFollowsLanguageWorkerPayload()
 {
     std::wstring payload;
     payload.reserve(3);
-    payload.push_back(g_fullwidth_follows_language ? L'1' : L'0');
-    payload.push_back(g_chinese_fullwidth ? L'1' : L'0');
-    payload.push_back(g_japanese_fullwidth ? L'1' : L'0');
+    payload.push_back(GetConfiguredBool(BoolConfig::FullwidthFollowsLanguage) ? L'1' : L'0');
+    payload.push_back(GetConfiguredBool(BoolConfig::FullwidthChinese) ? L'1' : L'0');
+    payload.push_back(GetConfiguredBool(BoolConfig::FullwidthJapanese) ? L'1' : L'0');
     return payload;
 }
 
 bool GetConfiguredDiscardSpellingOnBlurEnabled()
 {
-    return g_discard_spelling_on_blur_enabled;
-}
-
-bool SetConfiguredDiscardSpellingOnBlurEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "discard_spelling_on_blur", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_discard_spelling_on_blur_enabled = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::DiscardSpellingOnBlur);
 }
 
 bool GetConfiguredEnumerationCommaBackslashEnabled()
@@ -354,7 +229,7 @@ bool GetConfiguredEnumerationCommaBackslashEnabled()
 bool SetConfiguredEnumerationCommaBackslashEnabled(bool enabled)
 {
     // 至少留一个：设置页取消不掉最后一个，这里同样不收。
-    if (!enabled && !g_enumeration_comma_slash_enabled)
+    if (!config_rules::KeepsOneKey(enabled, g_enumeration_comma_slash_enabled))
     {
         return false;
     }
@@ -373,7 +248,7 @@ bool GetConfiguredEnumerationCommaSlashEnabled()
 
 bool SetConfiguredEnumerationCommaSlashEnabled(bool enabled)
 {
-    if (!enabled && !g_enumeration_comma_backslash_enabled)
+    if (!config_rules::KeepsOneKey(enabled, g_enumeration_comma_backslash_enabled))
     {
         return false;
     }

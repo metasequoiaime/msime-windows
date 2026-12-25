@@ -20,7 +20,6 @@
 #include "FanyLog.h"
 #include "EditSession.h"
 #include "TfTextLayoutSink.h"
-#include "../../../engine/contracts/date_time_input.h"
 #include "../../../engine/contracts/direct_helpcode.h"
 #include "../../../engine/contracts/mid_sentence_helpcode.h"
 #include "../../../engine/contracts/zhuyin_key_policy.h"
@@ -1095,14 +1094,8 @@ bool CCompositionProcessorEngine::IsDirectHelpcodeInputKey(UINT uCode, WCHAR wch
 bool CCompositionProcessorEngine::IsDateTimeInputKey(UINT uCode, WCHAR wch, const WCHAR *buffer, DWORD_PTR length,
                                                      DWORD_PTR caret)
 {
-    const bool digit_key = (uCode >= L'0' && uCode <= L'9') || (uCode >= VK_NUMPAD0 && uCode <= VK_NUMPAD9);
-    const bool digit = digit_key && wch >= L'0' && wch <= L'9';
-    const bool slash = uCode == VK_OEM_2 && wch == L'/';
-    const bool colon = uCode == VK_OEM_1 && wch == L':';
-    return (digit || slash || colon) && buffer != nullptr &&
-           FanyImeDateTimeInput::AcceptsAt(buffer, static_cast<std::size_t>(length),
-                                           static_cast<std::size_t>(min(caret, length)), wch,
-                                           Global::DateTimeModeEnabled.load(std::memory_order_relaxed));
+    return IsDateTimeKey(uCode, wch, buffer, static_cast<std::size_t>(length), static_cast<std::size_t>(caret),
+                         Global::DateTimeModeEnabled.load(std::memory_order_relaxed));
 }
 
 // 只看字符不看键位：主键盘和小键盘的数字、运算符一样收，Server 也只看字符。前缀认哪个由 Server 的

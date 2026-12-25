@@ -85,7 +85,7 @@ int main()
     CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
     CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 53);
     CHECK(FanyImeWorkerReplyType::ManualPunctuationChanged == 54);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ManualPunctuationChanged);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::HostSettingsSnapshot);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
@@ -383,7 +383,7 @@ int main()
     CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
     CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 53);
     CHECK(FanyImeWorkerReplyType::ManualPunctuationChanged == 54);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::ManualPunctuationChanged);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::HostSettingsSnapshot);
     {
         // 二三候选键：设置值 → 生效的键 → 载荷，两侧对同一颗键算出同一个序号。
         namespace Keys = FanyImeCandidateSelectKeys;

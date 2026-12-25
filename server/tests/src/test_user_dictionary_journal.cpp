@@ -1,6 +1,7 @@
 #include "tests/includes/fake_traditional_spelling_index.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
+#include "engine/contracts/windows_ipc.h"
 #include "engine/local_modes/date_time_query.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "ipc/traditional_variant_expansion_policy.h"
@@ -109,9 +110,9 @@ TEST_CASE(DictionaryLockWaitEndsBeforeTheClientGivesUp)
 {
     // The wait exists to absorb a lock held for one commit. Anything longer than the client's own reply window cannot
     // end in a reply the client is still listening for, so the reader is better off failing the page than holding a
-    // key until the client resets the composition. windows/src/IPC/Ipc.h owns the numbers; keep this the shorter of
-    // the two.
-    static_assert(user_dictionary::kJournalBusyTimeoutMs < 300,
+    // key until the client resets the composition. engine/contracts/windows_ipc.h owns the numbers; keep this the
+    // shorter of the two.
+    static_assert(user_dictionary::kJournalBusyTimeoutMs < FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS,
                   "must fit inside FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS");
 
     const auto directory = test::TempRoot() / ("msime-lock-wait-" + std::to_string(GetCurrentProcessId()));

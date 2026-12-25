@@ -19,6 +19,7 @@
 #include <InputScope.h>
 #include "Ipc.h"
 #include "FanyUtils.h"
+#include "Config/HostSettings.h"
 #include "FanyDefines.h"
 #include "FanyLog.h"
 #include "EditSession.h"
@@ -186,7 +187,7 @@ void ApplyVimModeEscape(CCompositionProcessorEngine *engine, ITfThreadMgr *threa
     const bool winDown = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
     if (!VimMode::ShouldSwitchToEnglish(static_cast<UINT>(key), eaten, IsAutoRepeat(keyFlags), CaptureIpcModifiers(),
                                         winDown, compositionActive, deferredKeysPending) ||
-        !engine || !engine->GetIMEMode(threadMgr, clientId) || !FanyUtils::ReadConfiguredVimMode())
+        !engine || !engine->GetIMEMode(threadMgr, clientId) || !HostSettings::VimModeEnabled())
     {
         return;
     }
@@ -263,7 +264,7 @@ bool IsEnglishInputModeToggle(UINT code, UINT modifiers)
         return IsLegacyEnglishInputModeToggle(code, modifiers);
     if ((GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000))
         modifiers |= FanyImeKeyChord::Win;
-    return FanyUtils::ReadConfiguredSwitchLanguageHotkeys().input_state.Match(code, modifiers) ==
+    return HostSettings::SwitchLanguageHotkeys().input_state.Match(code, modifiers) ==
            FanyImeInputStateShortcuts::Action::EnglishCandidates;
 }
 
@@ -278,7 +279,7 @@ static bool CanQueueHotkeyBehindBarrier(REFGUID hotkeyGuid)
 
 bool TranslationKeysAreOurs(bool serverTakesThem)
 {
-    return serverTakesThem && FanyUtils::ReadConfiguredCandidateTranslationsEnabled();
+    return serverTakesThem && HostSettings::CandidateTranslationsEnabled();
 }
 
 // Ctrl+Enter, without Shift/Alt/Windows: commit the translation shown to the right of the
@@ -306,15 +307,15 @@ bool IsTranslationDigitShortcut(UINT code, UINT modifiers, bool serverTakesThem)
 bool IsPinyinCommitShortcut(UINT code, UINT modifiers)
 {
     const bool windowsKeyDown = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
-    return ShouldCommitPinyinOnShiftEnter(FanyUtils::ReadConfiguredSwitchLanguageHotkeys().commit_pinyin_shift_enter,
-                                          code, modifiers, windowsKeyDown);
+    return ShouldCommitPinyinOnShiftEnter(HostSettings::SwitchLanguageHotkeys().commit_pinyin_shift_enter, code,
+                                          modifiers, windowsKeyDown);
 }
 
 bool IsDictionaryCandidateLookupShortcut(UINT code, UINT modifiers)
 {
     return FanyImeDictionaryLookupKeys::IsCandidateLookupKey(code, modifiers) &&
            (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 && (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 &&
-           FanyUtils::ReadConfiguredSwitchLanguageHotkeys().dr_dict_lookup_candidate;
+           HostSettings::SwitchLanguageHotkeys().dr_dict_lookup_candidate;
 }
 
 void AllowDictionaryPopupForeground()
@@ -334,14 +335,14 @@ bool IsJapaneseModeToggle(UINT code, UINT modifiers)
 {
     return FanyImeProtocol::IsJapaneseModeShortcut(code, modifiers) && SupportsJapaneseModeShortcut() &&
            (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 && (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 &&
-           FanyUtils::ReadConfiguredSwitchLanguageHotkeys().japanese_ctrl_shift_r;
+           HostSettings::SwitchLanguageHotkeys().japanese_ctrl_shift_r;
 }
 
 bool IsCharacterSetInputModeToggle(UINT code, UINT modifiers)
 {
     return FanyImeProtocol::IsCharacterSetShortcut(code, modifiers) && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 &&
            (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 && SupportsCharacterSetShortcut() &&
-           FanyUtils::ReadConfiguredSwitchLanguageHotkeys().character_set_ctrl_shift_f;
+           HostSettings::SwitchLanguageHotkeys().character_set_ctrl_shift_f;
 }
 
 bool UsesLanguageSwitchTargetRequest()
@@ -426,7 +427,7 @@ void CMetasequoiaIME::_ApplyCapsLockKeyDownSideEffects(bool capsLockEnabled)
     {
         // Keys queued before this edge keep their classification; keys after
         // it classify against the punctuation the edge selects.
-        FanyUtils::RefreshPunctuationLockFromConfig();
+        HostSettings::RefreshPunctuationLock();
         _deferredProjectedPunctuationOpen =
             Global::ResolvePunctuationOpen(Global::PreferredPunctuationOpen(
                 _deferredProjectedImeOpen, capsLockEnabled,
@@ -868,7 +869,6 @@ STDAPI CMetasequoiaIME::OnSetFocus(BOOL fForeground)
                                          IsNamedpipeFocusStateOwner(this)))
     {
         Global::g_connected = true;
-        _workerCommitReady.store(false, std::memory_order_release);
         RequireNamedpipeFocusActivation();
         PostOwnerMessageWithSyncFallback(_msgWndHandle, WM_ConnectNamedpipe);
     }
@@ -1277,9 +1277,9 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                         *pIsEaten ? 1 : 0, _IsComposing(),
                         _pCompositionProcessorEngine ? _pCompositionProcessorEngine->GetVirtualKeyLength() : 0,
                         *pIsEaten ? S_OK : E_FAIL);
-        if (*pIsEaten && _localSessionResetPending.load(std::memory_order_acquire))
+        if (*pIsEaten && _focus.IsLocalResetPending())
         {
-            const UINT resetToken = _localSessionResetToken.load(std::memory_order_acquire);
+            const UINT resetToken = _focus.LocalResetToken();
             _RequestLocalSessionReset(pContext, resetToken);
         }
         return KeyDownDispatchResult::Complete;
@@ -1339,7 +1339,7 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
         return KeyDownDispatchResult::Complete;
     }
 
-    const bool resetPending = _localSessionResetPending.load(std::memory_order_acquire);
+    const bool resetPending = _focus.IsLocalResetPending();
     if (resetPending)
     {
         if (!canDefer)
@@ -1361,7 +1361,7 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
         {
             *pIsEaten = FALSE;
         }
-        const UINT resetToken = _localSessionResetToken.load(std::memory_order_acquire);
+        const UINT resetToken = _focus.LocalResetToken();
         DebugTsfIssue47(*pIsEaten ? L"keydown-reset-queued" : L"keydown-reset-queue-failed", FANY_IME_NO_REQUEST_ID,
                         code, wch, KeystrokeState.Category, KeystrokeState.Function, *pIsEaten ? 1 : 0, _IsComposing(),
                         _pCompositionProcessorEngine ? _pCompositionProcessorEngine->GetVirtualKeyLength() : 0,
@@ -1638,7 +1638,7 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
 
         // Every key whose edit session applies a committing candidate reply goes
         // through the message window first: its handler fetches the reply where
-        // the host message pump can be yielded (_PollCommitReply) and the session
+        // the host message pump can be yielded (CommitReplyPoller::Poll) and the session
         // then consumes it at once. A session that ran on the key path itself
         // would have to read the reply synchronously, so a key handler busy
         // longer than its budget would drop a commit the Server is about to
@@ -1979,7 +1979,7 @@ void CMetasequoiaIME::_DispatchPreservedKey(_In_ ITfContext *pContext, REFGUID p
         // compartment toggle has already been applied and stays; the commit
         // phase is dropped and the transport reset cancels the composition.
         // The replacement epoch receives the authoritative status snapshot.
-        if (deferredReplayToken != 0 && _localSessionResetPending.load(std::memory_order_acquire))
+        if (deferredReplayToken != 0 && _focus.IsLocalResetPending())
         {
             _FailDeferredKey(deferredReplayToken, DeferredKeyFailureReason::TransportBroken);
             return;

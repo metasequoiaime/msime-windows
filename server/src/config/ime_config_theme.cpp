@@ -1,5 +1,6 @@
 // 明暗主题：全局主题模式、各界面的主题覆盖，以及按系统「应用使用浅色主题」解析出实际主题。
 #include "config/ime_config_internal.h"
+#include "config/value_config_items.h"
 #include <Windows.h>
 #include <winreg.h>
 #include <string>
@@ -24,16 +25,6 @@ std::string NormalizeSurfaceTheme(const std::string &theme)
     return "follow";
 }
 
-bool SetSurfaceThemeValue(const char *key, const std::string &theme, std::string &target)
-{
-    const std::string normalized = NormalizeSurfaceTheme(theme);
-    if (theme != "light" && theme != "dark" && theme != "follow")
-        return false;
-    if (!WriteConfiguredValue("appearance", key, EscapeTomlBasicString(normalized)))
-        return false;
-    target = normalized;
-    return true;
-}
 } // namespace
 
 bool IsSystemAppsLightTheme()
@@ -82,80 +73,25 @@ bool SetConfiguredThemeMode(const std::string &mode)
 
 const std::string &GetConfiguredThemeSettings()
 {
-    return g_theme_settings;
-}
-
-bool SetConfiguredThemeSettings(const std::string &theme)
-{
-    return SetSurfaceThemeValue("theme_settings", theme, g_theme_settings);
+    return GetConfiguredChoice(ChoiceConfig::ThemeSettings);
 }
 
 const std::string &GetConfiguredThemeCand()
 {
-    return g_theme_cand;
-}
-
-bool SetConfiguredThemeCand(const std::string &theme)
-{
-    return SetSurfaceThemeValue("theme_cand", theme, g_theme_cand);
+    return GetConfiguredChoice(ChoiceConfig::ThemeCand);
 }
 
 const std::string &GetConfiguredThemeFtb()
 {
-    return g_theme_ftb;
-}
-
-bool SetConfiguredThemeFtb(const std::string &theme)
-{
-    return SetSurfaceThemeValue("theme_ftb", theme, g_theme_ftb);
+    return GetConfiguredChoice(ChoiceConfig::ThemeFtb);
 }
 
 const std::string &GetConfiguredThemeMenu()
 {
-    return g_theme_menu;
-}
-
-bool SetConfiguredThemeMenu(const std::string &theme)
-{
-    return SetSurfaceThemeValue("theme_menu", theme, g_theme_menu);
-}
-
-const std::string &GetConfiguredThemeEmoji()
-{
-    return g_theme_emoji;
-}
-
-bool SetConfiguredThemeEmoji(const std::string &theme)
-{
-    return SetSurfaceThemeValue("theme_emoji", theme, g_theme_emoji);
-}
-
-const std::string &GetConfiguredThemeScreenKeyboard()
-{
-    return g_theme_screen_keyboard;
-}
-
-bool SetConfiguredThemeScreenKeyboard(const std::string &theme)
-{
-    return SetSurfaceThemeValue("theme_screen_keyboard", theme, g_theme_screen_keyboard);
-}
-
-const std::string &GetConfiguredThemeHandwriting()
-{
-    return g_theme_handwriting;
-}
-
-bool SetConfiguredThemeHandwriting(const std::string &theme)
-{
-    return SetSurfaceThemeValue("theme_handwriting", theme, g_theme_handwriting);
+    return GetConfiguredChoice(ChoiceConfig::ThemeMenu);
 }
 
 const std::string &GetConfiguredThemeVoice()
 {
-    return g_theme_voice;
-}
-
-bool SetConfiguredThemeVoice(const std::string &theme)
-{
-    return SetSurfaceThemeValue("theme_voice", theme, g_theme_voice);
+    return GetConfiguredChoice(ChoiceConfig::ThemeVoice);
 }

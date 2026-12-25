@@ -20,7 +20,9 @@
 #include <cwctype>
 #include <string>
 #include "Ipc.h"
+#include "../IPC/FocusRecovery.h"
 #include "FanyUtils.h"
+#include "Config/HostSettings.h"
 #include "FanyDefines.h"
 #include "FanyLog.h"
 #include "EditSession.h"
@@ -414,16 +416,14 @@ const wchar_t *DeferredKeyFailureReasonName(DeferredKeyFailureReason reason)
 
 bool CMetasequoiaIME::_HasDeferredKeyBarrier() const
 {
-    if (_localSessionResetPending.load(std::memory_order_acquire) || _focusResetPending || _activationRequired ||
+    if (_focus.IsLocalResetPending() || _focus.IsFocusResetPending() || _focus.IsActivationRequired() ||
         _deferredKeyProjectionValid || !_deferredKeyDowns.empty() || _hasDeferredKeyInFlight)
     {
         return true;
     }
     if (Global::g_connected)
     {
-        const uint64_t expectedToken = _expectedWorkerFocusToken.load(std::memory_order_acquire);
-        return expectedToken == 0 || _acknowledgedWorkerFocusToken.load(std::memory_order_acquire) != expectedToken ||
-               !_workerCommitReady.load(std::memory_order_acquire);
+        return !_focus.IsAcknowledged();
     }
     return false;
 }
@@ -500,7 +500,7 @@ void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keySta
     shadow.zhuyinListOpen = _deferredProjectedZhuyinListOpen;
     if (keyState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES)
     {
-        FanyUtils::RefreshPunctuationLockFromConfig();
+        HostSettings::RefreshPunctuationLock();
     }
     ApplyDeferredKeyState(shadow, keyState, wch, code);
     if (keyState.Function == FUNCTION_CANCEL && !GlobalIme::word_for_creating_word.empty())
@@ -556,7 +556,7 @@ void CMetasequoiaIME::_ApplyDeferredPreservedKeyProjection(REFGUID preservedKey)
     switch (_pCompositionProcessorEngine->GetPreservedKeyAction(preservedKey))
     {
     case CCompositionProcessorEngine::PreservedKeyAction::ToggleImeMode:
-        FanyUtils::RefreshPunctuationLockFromConfig();
+        HostSettings::RefreshPunctuationLock();
         _deferredProjectedImeOpen = !_deferredProjectedImeOpen;
         _deferredProjectedPunctuationOpen =
             Global::ResolvePunctuationOpen(Global::PreferredPunctuationOpen(
@@ -573,7 +573,7 @@ void CMetasequoiaIME::_ApplyDeferredPreservedKeyProjection(REFGUID preservedKey)
         _deferredProjectedDoubleSingleByteOpen = !_deferredProjectedDoubleSingleByteOpen;
         break;
     case CCompositionProcessorEngine::PreservedKeyAction::TogglePunctuationMode:
-        FanyUtils::RefreshPunctuationLockFromConfig();
+        HostSettings::RefreshPunctuationLock();
         _deferredProjectedPunctuationOpen = Global::ResolvePunctuationOpen(!_deferredProjectedPunctuationOpen) != FALSE;
         if (!Global::IsPunctuationLocked() &&
             IsChinesePunctuationState(
@@ -1245,7 +1245,7 @@ void CMetasequoiaIME::_ReleaseIdleDeferredProjection()
     // composition is authoritative again and the healthy path (including the
     // synchronous first-key drain) must not stay behind a stale barrier.
     if (!_deferredKeyProjectionValid || !_deferredKeyDowns.empty() || _hasDeferredKeyInFlight ||
-        _localSessionResetPending.load(std::memory_order_acquire))
+        _focus.IsLocalResetPending())
     {
         return;
     }
@@ -1284,7 +1284,7 @@ void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind)
         (void)_RequestLocalResync();
     }
     // Offline keeps the local composition: it is the only authority there.
-    if (kind != DeferredKeyFailureKind::Offline && _localSessionResetPending.load(std::memory_order_acquire))
+    if (kind != DeferredKeyFailureKind::Offline && _focus.IsLocalResetPending())
     {
         _ArmEmptyDeferredProjection();
     }
@@ -1392,10 +1392,8 @@ bool CMetasequoiaIME::_IsServerUnavailableFallbackActive() const
 
 void CMetasequoiaIME::_TryLeaveServerUnavailableFallback()
 {
-    const uint64_t expectedToken = _expectedWorkerFocusToken.load(std::memory_order_acquire);
-    if (_serverUnavailableFallbackActive && !_IsComposing() && expectedToken != 0 &&
-        _workerCommitReady.load(std::memory_order_acquire) &&
-        _acknowledgedWorkerFocusToken.load(std::memory_order_acquire) == expectedToken)
+    if (FanyImeFocusRecovery::CanLeaveServerUnavailableFallback(
+            _focus.FallbackFacts(_serverUnavailableFallbackActive, _IsComposing())))
     {
         _serverUnavailableFallbackActive = false;
     }
@@ -1408,7 +1406,7 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
     {
         return;
     }
-    if (_localSessionResetPending.load(std::memory_order_acquire))
+    if (_focus.IsLocalResetPending())
     {
         PostOwnerMessageWithSyncFallback(_msgWndHandle, WM_IpcReconnect);
         return;

@@ -1,4 +1,5 @@
 #include "shuangpin_dictionary.h"
+#include "../core/candidate_traits.h"
 #include "../core/query_request.h"
 #include "../direct_helpcode/direct_resolver.h"
 #include "../user_dictionary/user_dictionary_journal.h"
@@ -1564,7 +1565,7 @@ int ShuangpinDictionary::insert_word_to_cached_buffer_series(const std::string &
     auto list = _cached_buffer_series.get(cache_key).value_or(std::vector<WordItem>{});
 
     // Keep at most one cloud/AI suggestion in the series cache for this key.
-    if (source == CandidateSource::AiSuggestion || source == CandidateSource::CloudSuggestion)
+    if (is_online_suggestion_source(source))
     {
         list.erase(
             std::remove_if(list.begin(), list.end(), [source](const WordItem &item) { return item.source == source; }),
@@ -1609,7 +1610,7 @@ int ShuangpinDictionary::insert_word_to_active_helpcode_cache(const std::string 
         if (auto opt = cache.get(cache_key))
         {
             auto list = opt.value();
-            if (source == CandidateSource::AiSuggestion || source == CandidateSource::CloudSuggestion)
+            if (is_online_suggestion_source(source))
             {
                 list.erase(std::remove_if(list.begin(), list.end(),
                                           [source](const WordItem &item) { return item.source == source; }),

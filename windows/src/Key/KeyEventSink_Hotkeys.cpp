@@ -19,6 +19,7 @@
 #include <string>
 #include "Ipc.h"
 #include "FanyUtils.h"
+#include "Config/HostSettings.h"
 #include "FanyDefines.h"
 #include "FanyLog.h"
 #include "EditSession.h"
@@ -209,7 +210,7 @@ void CMetasequoiaIME::_HandleHookedBareShiftRelease(UINT sequence, bool right)
     }
     const bool slotShift =
         (Global::CandidateSelectKeys.load(std::memory_order_relaxed) & FanyImeCandidateSelectKeys::kShift) != 0;
-    if (!slotShift && !FanyUtils::ReadConfiguredSwitchLanguageHotkeys().shift)
+    if (!slotShift && !HostSettings::SwitchLanguageHotkeys().shift)
     {
         return;
     }
@@ -239,7 +240,7 @@ void CMetasequoiaIME::_HandleHookedBareShiftRelease(UINT sequence, bool right)
     BOOL eaten = FALSE;
     const bool queued =
         (slotShift && _TryQueueCandidateSlotRelease(context, VK_SHIFT, slotLParam, /*hookVerified=*/true)) ||
-        (FanyUtils::ReadConfiguredSwitchLanguageHotkeys().shift &&
+        (HostSettings::SwitchLanguageHotkeys().shift &&
          _QueueInputHotkey(context, Global::MetasequoiaIMEGuidImeModePreserveKey, &eaten));
     DebugTsfIssue47(L"bare-shift-hook-release", FANY_IME_NO_REQUEST_ID, VK_SHIFT, L'\0', 0, 0, queued ? 1 : 0,
                     _IsComposing(),
@@ -326,7 +327,7 @@ bool CMetasequoiaIME::_MatchChordInputHotkey(WPARAM wParam, _Out_ GUID *hotkeyGu
     const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
-    const auto hotkeys = FanyUtils::ReadConfiguredSwitchLanguageHotkeys();
+    const auto hotkeys = HostSettings::SwitchLanguageHotkeys();
 
     if (code == VK_SPACE && ctrl && alt && !shift && hotkeys.ctrl_alt_space)
     {
@@ -359,7 +360,7 @@ bool CMetasequoiaIME::_MatchModifierReleaseHotkey(WPARAM wParam, _Out_ GUID *hot
 
     const UINT code = LOWORD(wParam);
     const auto now = std::chrono::steady_clock::now();
-    const auto hotkeys = FanyUtils::ReadConfiguredSwitchLanguageHotkeys();
+    const auto hotkeys = HostSettings::SwitchLanguageHotkeys();
 
     // _shiftHotkeyArmed already encodes "this Shift went down alone and nothing
     // else has been pressed since" -- _TrackModifierHotkeyArming disarms on any
@@ -426,9 +427,9 @@ bool CMetasequoiaIME::_QueueInputHotkey(_In_ ITfContext *pContext, REFGUID hotke
     {
         *pIsEaten = _QueueDeferredPreservedKey(pContext, hotkeyGuid) ? TRUE : FALSE;
     }
-    if (*pIsEaten && _localSessionResetPending.load(std::memory_order_acquire))
+    if (*pIsEaten && _focus.IsLocalResetPending())
     {
-        const UINT resetToken = _localSessionResetToken.load(std::memory_order_acquire);
+        const UINT resetToken = _focus.LocalResetToken();
         _RequestLocalSessionReset(pContext, resetToken);
     }
     return *pIsEaten != FALSE;
@@ -489,9 +490,9 @@ bool CMetasequoiaIME::_TryQueueCandidateSlotRelease(_In_ ITfContext *pContext, W
     }
     _shiftHotkeyArmed = false;
     _ctrlHotkeyArmed = false;
-    if (_localSessionResetPending.load(std::memory_order_acquire))
+    if (_focus.IsLocalResetPending())
     {
-        const UINT resetToken = _localSessionResetToken.load(std::memory_order_acquire);
+        const UINT resetToken = _focus.LocalResetToken();
         _RequestLocalSessionReset(pContext, resetToken);
     }
     return true;

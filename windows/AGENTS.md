@@ -11,6 +11,7 @@
 | `src/Composition/` | 预编辑缓冲、光标、按键表、preserved key、输入模式与标点/全半角状态 |
 | `src/Edit/` | TSF edit session、文本范围和 composition 写入 |
 | `src/UI/`、`src/Candidate/` | TSF 候选 UI element、候选状态、候选提交与布局通知；可见候选窗主要由 Server 绘制 |
+| `src/Config/` | 输入框要用的设置：Server 下发的快照，连不上时读 `config.toml`；标点锁 |
 | `src/IPC/` | Main / ToTsf / Worker / Aux Named Pipe 协议、握手、请求配对和重连状态 |
 | `src/Thread/`、`src/Tf/` | 焦点、context stack、文本布局等 TSF sink |
 | `src/Compartment/`、`src/LanguageBar/` | 中英文、标点、全半角 compartment 与语言栏按钮 |
@@ -105,15 +106,15 @@
 翻页与高亮移动键（PageUp/PageDown/Up/Down/Tab）的回复只是确认，缺失是软错过，不拆管道、不清
 队列；其余候选键可能上屏，保留「歧义即丢键 + 传输重置」。提交回复的总窗口是
 `FANY_IME_COMMIT_REPLY_TIMEOUT_MS`（1500 ms），但等待跑在宿主 UI 线程上，不能一次阻塞读完：
-消息处理函数用 `_PollCommitReply` 做不阻塞的轮询，没到就把请求放回表里、由
+消息处理函数用 `CommitReplyPoller::Poll` 做不阻塞的轮询，没到就把请求放回表里、由
 `TIMER_COMMIT_REPLY_POLL` 唤醒再试，并按请求 id 顺序结算。**会进 edit session 的提交路径
 （确定、数字选词、标点顶高亮候选、空格顶首选）一律先经消息处理函数取回复**、按请求 id 缓存，
 session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPipe`）只剩「缓存被清掉」
 的竞态，它不阻塞、也不再把超时当传输失败——读不到就返回 `FANY_S_COMMIT_REPLY_NOT_READY`，
-并由 **session 自己在完成钩子里**把请求交回 `_PollCommitReply`（窗口仍是同一个 1500 ms，
-`_HandOffUnreadyCommitReply`）。没有轮询可交回的 session（消息窗口不可用、按键直接走同步
+并由 **session 自己在完成钩子里**把请求交回 `CommitReplyPoller::Poll`（窗口仍是同一个 1500 ms，
+`CommitReplyPoller::HandOff`）。没有轮询可交回的 session（消息窗口不可用、按键直接走同步
 `_InvokeKeyHandler` 的路径）不能让出，仍保留 `FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS`（300 ms）的
-单次有界等待，超时按传输失败处理；由 `_SessionCommitReplyWaitMs` 按 session 记录的轮询消息判定。
+单次有界等待，超时按传输失败处理；由 `CommitReplyPoller::SessionWaitMs` 按 session 记录的轮询消息判定。
 交回必须发生在 session 侧：`RequestEditSession` 用的是
 `TF_ES_ASYNCDONTCARE`，TSF 可能把 session 排到之后执行，那时消息处理函数早已返回、根本看不到
 这个结果，只有 session 自己的钩子在两种情形下都会跑。新增会上屏的异步路径必须接入同一套轮询，

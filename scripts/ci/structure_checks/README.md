@@ -11,11 +11,19 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 
 ## 基线
 
-`baseline.json` 记存量违反：按规则、文件列出每处那一行的内容。判红只比每条规则的总数，搬文件、改名、拆文件不算新增。超出时只列基线里没有的行。
+`baseline.json` 记存量违反：按规则、文件列出每处那一行的内容。判红只比每条规则的总数，搬文件、改名、拆文件不算新增。两条规则例外：`candidate-phase-write` 按文件和阶段值比，`global-pending-removal` 按全局名字比。超出时只列基线里没有的行。
 
 `scripts/check-structure.sh --update-baseline` 按当前分布重写基线，判红的规则总数只能持平或减少，只提示的规则可以上调（基线里整条规则还没有记录时写入当前数量）。总数没超但分布变了，检查会提示跑它。
 
 基线文件能手工改大，检查拦不住。每次输出末尾打一行各规则的存量总数，评审时看它和 `baseline.json` 有没有变大。
+
+## 可变全局登记
+
+能消除的全局改成参数、返回值或对象成员。消不掉的允许存在、也允许新增，条件是在 `globals.toml` 里登记：名字、所在文件、是什么、归哪个模块、谁能写、为什么消不掉（`keep`）。同类的可以一组共用说明，名字逐个列。
+
+`remove`（待消除与打算怎么消）只留给 `baseline.json` 里 `global-pending-removal` 记下的存量，个数只许减少。新的全局标成 `remove`、或把别的登记项改成 `remove` 都判红。出路有两条：现在消掉，连登记一起删；或写 `keep`，说明为什么消不掉。消掉一个之后跑 `--update-baseline` 把存量降下来。
+
+判红的情形：代码里有而没登记；登记了而代码里没有，或文件对不上；头文件里定义、或被 `extern` 声明出去的全局，被 `users` 之外的 `server/src` 文件引用；`users` 里列了不再引用它的文件；登记项缺字段或重复；同一个文件的不同命名空间里有两个同名全局。
 
 ## 规则
 
@@ -23,14 +31,21 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 |---|---|
 | `config-key-not-in-template` | 代码读写的配置键都在出厂模板 `installer/default_config/config.default.toml` 里，缺了升级时用户的值会丢 |
 | `config-template-dev-drift` | 出厂模板与 `server/assets/config/config.toml` 的键一致 |
+| `config-table-enum-name` | 定义表里的枚举项按键名命名（下划线转大驼峰；出厂模板里多个分节同名的键前面加分节名），两行键名写反会判红 |
 | `settings-snapshot-without-dispatch` | 设置窗口快照下发的字段，`ApplyConfigUpdate` 都处理 |
 | `settings-dispatch-without-snapshot` | `ApplyConfigUpdate` 按完整路径处理的字段，快照都下发 |
+| `settings-table-key-handwritten` | 已进定义表的键不再手写分发分支或快照字段：手写分支走不到，手写字段会被遍历覆盖 |
 | `host-reads-config` | `windows/src` 不新增读 `config.toml` 的地方：AppContainer 宿主读不到它，设置应由 Server 下发 |
 | `config-parsed-outside-module` | `server/src` 里只有 `config/` 解析配置文件（`skin/` 解析的是 `skin.toml`） |
 | `outbound-bypasses-proxy` | `server/src`、`windows/src` 的出站请求经 `NetworkProxy`，用户配置的代理才生效 |
-| `candidate-shown-write` | `candidate_presenter.cpp` 以外写 `is_global_wnd_cand_shown` 的地方只减不增：窗口线程经 `CandidatePresenter`，`server/src/ipc` 发窗口消息 |
-| `ipc-mutable-global` | 只提示，不判红：`server/src/ipc` 的文件级可变全局比基线多时列出新增的。会话状态还没有统一的归属类型，等有了再转红 |
+| `candidate-phase-write` | `candidate_presenter.cpp` 以外写候选窗阶段（`SetCandidateWindowPhase`、`SetPhase`）的地方只减不增，按「文件＋阶段值」计数（换个值也算新增）：窗口线程经 `CandidatePresenter`，`server/src/ipc` 经候选页模块 |
+| `candidate-hide-post` | `server/src/ipc` 里直接投 `WM_HIDE_MAIN_WINDOW` 的地方只减不增（存量一处是候选页的投递层） |
+| `ui-reads-engine-session` | `server/src/window`、`server/src/utils` 不引用 `typing::Session`（以及旧名 `GlobalIme`、`g_inputSession`、`candidate_ui`）：组合、候选列表与引擎会话只归任务线程 |
+| `mutable-global` | 判红：`server/src/ipc`、`server/src/typing`、`server/src/global` 里有没登记的文件级可变全局，或登记表与代码对不上。见下面〈可变全局登记〉，不记基线 |
+| `global-pending-removal` | 可变全局登记里带 `remove` 的名字只减不增，见下面〈可变全局登记〉 |
 | `tip-guid-copy` | TIP 的 CLSID 与 profile GUID 只写在 `windows/src/Global/Globals.cpp` 和约定的共享头 `engine/contracts/tip_identity.h`（要给别处用时新建）；其他文件里的二进制写法和字符串写法都算副本 |
+| `tab-format-outside-contract` | `server/src/ipc`、`windows/src` 不新增含制表符的宽字符串：制表符分隔的消息格式（组字回复串见 `engine/contracts/creating_word_payload.h`）在 `engine/contracts/` 里定义拼解函数 |
+| `candidate-source-list` | `server/src`、`engine` 里手列三种以上 `CandidateSource` 做分类的地方只减不增（一条语句里的比较或花括号列表、一个 `switch` 的 `case`）；分类问 `engine/core/candidate_traits.h`。存量是按来源分发的 `switch` 和只有一处在问的判断。分成几条语句的 `if` 链查不到 |
 
 有意的例外写在规则源码里并注明原因：改名前的旧键在 `config_keys.py` 的 `LEGACY_KEYS`，快照与分发的不对称在 `settings_bridge.py` 的 `SNAPSHOT_ONLY`、`DISPATCH_ONLY`。
 
@@ -46,7 +61,7 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 - `WriteConfiguredValue("节", "键", …)`，以及 `server/src/config/` 下 `WriteConfiguredValues`、`updates.push_back`、`writes.push_back` 里的 `{"节", "键", …}`。
 - `server/src/config/` 下节名写死、键名由首个 `const char *` 形参传入的函数或 lambda：认同一文件里传字面量键名的调用，例如 `WriteDateTimeFormat("date_time_date_format", …)`。
 - 手写的行扫描：文件里出现 `"[节]"` 字面量时，`key == "键"`、`substr(0, eq)) != "键"`、`values.find("键")`。键要在同一个函数里出现的某个节下；函数里没有节字面量时放过。
-- 两张键表：`kFuzzyPinyinRuleKeys`、`FanyImeInputStateShortcuts::Definitions`。
+- 五张键表：`kFuzzyPinyinRuleKeys`、`FanyImeInputStateShortcuts::Definitions`、`kBoolConfigItems`、`kChoiceConfigItems`、`FANY_IME_HOST_SWITCHES`。
 
 放过：节名或键名是其他变量、拼接出来的（例如 `"token_" + id`）；`tests`、`third_party` 目录；注释与原始字符串。
 
@@ -54,6 +69,7 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 
 - 快照：`nlohmann::json payload = {…}` 里的「节、字段」两层，`payload["data"]["节"]["字段"] =`，`payload.dump()`。
 - 分发：`path == "…"`（正反两种写法，含字符串常量）、`path.rfind(前缀, 0) == 0`、`path.substr(…)`、`data.at("value")`，以及把整个 `path` 或 `data` 交给同一文件里、形参同名的函数（会跟进去）。
+- 定义表：快照里遍历 `k<类型>ConfigItems` 的循环、分发里的 `Find<类型>ConfigItem(path)` 查表写回，只认现在这两句的写法；改了写法就退回「认不全」。
 
 `path`、`data`、`payload` 出现任何别的用法，对应方向就只打提示，并写明是哪一行：分发认不全时「快照有、分发没有」不判红，快照认不全时「分发有、快照没有」不判红。例如在分发函数里加一行带 `path` 的日志，那个方向就只剩提示。看到这类提示就靠评审看，或把认得的写法补进 `settings_bridge.py`。单个分节认不出（分节由函数生成、引用赋值）只跳过那一节。
 
@@ -74,6 +90,26 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 - 宿主读配置：`SharedConfigPath()` 的调用，和它函数体之外的 `"config.toml"` 字面量。在已有的读取函数里多读一个键不算新增。
 - 配置解析：`toml::parse`、`toml::parse_file`，和节名在出厂模板里的 `"[节]"` 窄字符串。`(void)toml::parse(…)`、`static_cast<void>(toml::parse(…))` 只校验不取值，不算；`surface_theme_config.cpp` 是面板程序的配置读取处，不算；解析别的 TOML 文件的登记进 `boundaries.py` 的 `OTHER_TOML`。
 - 出站请求：`curl_easy_init` 的个数不多于同一文件里 `ApplyToCurl` 的个数；`WinHttpOpen` 只在 `network_proxy.cpp`；`InternetOpen`、`URLDownloadToFile` 一律不许。按个数比，分不出是哪一个请求漏了；代理设置藏在共用准备函数里时会误报，在发请求的文件里也直接调一次。原始套接字和 `engine/` 不查。
-- 候选可见标志：赋值、复合赋值和取地址；`candidate_presenter.cpp` 归它自己管，不查。
-- 可变全局：命名空间作用域上、没有 `const` / `constexpr` 的变量声明（指向常量的指针仍算可变）。函数内的 `static`、类的静态成员、函数指针、带圆括号初始化的变量不算；互斥量、条件变量、`once_flag`、`thread_local`、运算符声明、单独一行的宏不算。
+- 候选窗阶段：`SetCandidateWindowPhase(`、`SetPhase(` 的调用（紧跟 `void ` 的声明与定义不算）；`candidate_presenter.cpp` 与持有阶段的 `candidate_pages.h` 不查。
+- 界面引用引擎会话：这三个名字的任何出现，注释与字符串不算。
+- 可变全局：命名空间作用域上、没有 `const` / `constexpr` 的变量声明（指向常量的指针仍算可变）。圆括号初始化只认 `name(某个常量.size())` 这一种。结构体定义后直接带出的对象、lambda 初始化、`struct Foo g_x`、`alignas`、`decltype`、带初值的 `extern "C"` 都认。互斥量、条件变量、`once_flag`、`thread_local`、运算符声明、单独一行的宏不算。
+- 可变全局的引用：`命名空间::名字`；文件里开着同名命名空间或 `using namespace` 时也认裸名字。`.名字`、`->名字`、字符串、`extern` 声明行不算。没登记为使用方的文件里声明了同名的局部变量、参数或成员时，只认 `::名字` 与 `命名空间::名字`。
+- 手写格式：只认 `L"…"`、`L'…'` 里的 `\t`、`\x09`、`\u0009`、`\011`。窄字符串拼好再转宽、`static_cast<wchar_t>(9)`、引用契约常量自己拼，都查不到。
 - GUID：两个 GUID 的首段，不分大小写。安装脚本 `installer/` 不查。
+
+## 已知限制
+
+可变全局查不到：
+
+- 函数内的 `static`，包括藏在取值函数后面的那种（例如 `typing::Session()`、候选页快照）；类的静态成员。
+下面这几种写法查不到，评审时看：
+
+- 别的圆括号初始化写法（`std::atomic<int> x(0);`）；一条语句声明多个变量时只认最后一个。
+- `struct Foo g_x{…};`（带花括号初值的 `struct` 变量）；函数指针；宏里带出的定义；类名与 `class` 之间夹宏的类定义后面直接带出的对象。
+- 同一个文件里声明了同名局部变量、参数或成员，又直接用裸名字访问这个全局。
+
+还有：
+
+- 谁在写：只记引用的文件，不查写入点的数据流；“谁能写”靠评审核对。取了地址或引用传出去之后的改动看不到。
+- 经命名空间别名（`namespace G = Global;`）引用；经别的头文件带进来的 `using namespace`。
+- `server/src/ipc`、`typing`、`global` 之外的全局（例如 `server/src/window`）。

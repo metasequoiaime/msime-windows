@@ -144,6 +144,8 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_layout_limits.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_choice.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_present.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_frame.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_sticky_card_size.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_v_mode_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_emoji_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_kaomoji_query.cpp"
@@ -214,6 +216,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_serial_task_runner.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/serial_task_runner.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_task_classes.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_top_commit_hide_ledger.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_requery_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_interaction_latch_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_rescore_budget.cpp"
@@ -223,6 +226,36 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_pages.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_task_class.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/date_time_input_key.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_typing_session.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/typing_session.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/event_listener.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_keys.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_selection.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_candidates.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_async_candidates.cpp"
+    "${CMAKE_SOURCE_DIR}/src/log/candidate_diag_log.cpp"
+    "${CMAKE_SOURCE_DIR}/src/conversion/chinese_converter.cpp"
+    "${CMAKE_SOURCE_DIR}/src/conversion/traditional_spelling_index.cpp"
+    "${CMAKE_SOURCE_DIR}/src/utils/ime_utils.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/composition.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/engine_sessions.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/input_history.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_input_history.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_engine_sessions.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/candidate_merge.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_merge.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/late_results.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_late_results.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/page_builder.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_page_builder.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/annotations.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_annotations.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/candidate_list.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_list.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/preedit.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_preedit.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_caret_anchor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_composition.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_input_cadence.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_sentence_association_options.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/input_cadence.cpp"
@@ -238,8 +271,6 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_traditional_variant_expansion_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_traditional_variant_choice_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_performance.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_size_estimator.cpp"
-    "${CMAKE_SOURCE_DIR}/src/utils/candidate_size_estimator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ipc_protocol_constants.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_diagnostic_log_naming.cpp"
     "${CMAKE_SOURCE_DIR}/src/log/diagnostic_log_naming.cpp"
@@ -265,6 +296,10 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_user_dictionary_journal.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_template_merge.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_non_ascii_path.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_host_settings_view.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_rules.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_table_parity.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_table_values.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_collocation_model.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_neural_model.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_lattice_model.cpp"
@@ -316,8 +351,10 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_template.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_theme.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_toml.cpp"
+    "${CMAKE_SOURCE_DIR}/src/config/ime_config_table.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_toolbar.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_write.cpp"
+    "${CMAKE_SOURCE_DIR}/src/config/host_settings_view.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/engine_input_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/model_path_cache.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/session_factory.cpp"
@@ -370,6 +407,9 @@ target_include_directories(gram_model_holder PRIVATE "${CMAKE_SOURCE_DIR}")
 target_link_libraries(gram_model_holder PRIVATE MetasequoiaIme::Engine)
 
 add_executable(${TEST_EXECUTABLE_NAME} ${TEST_SOURCE_FILES})
+if(MSVC)
+    target_compile_options(${TEST_EXECUTABLE_NAME} PRIVATE /we4834)
+endif()
 
 target_include_directories(${TEST_EXECUTABLE_NAME}
     PRIVATE
@@ -401,6 +441,7 @@ target_link_libraries(${TEST_EXECUTABLE_NAME}
     PRIVATE
     MetasequoiaIme::Engine
     MetasequoiaIme::Voice
+    OpenCC::OpenCC
     nlohmann_json::nlohmann_json
     fmt::fmt
     spdlog::spdlog
@@ -449,6 +490,7 @@ set(SETTINGS_UI_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_api_credential_optional_token.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_ai_custom_token.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_scene_overflow.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_config_bridge.cpp"
 )
 foreach(_source IN LISTS _settings_sources)
     if(_source MATCHES "settings_app\\.cpp$" OR NOT _source MATCHES "\\.cpp$")
@@ -458,6 +500,9 @@ foreach(_source IN LISTS _settings_sources)
     list(APPEND SETTINGS_UI_TEST_SOURCES "${_source}")
 endforeach()
 add_executable(MetasequoiaImeSettingsUiTests ${SETTINGS_UI_TEST_SOURCES})
+target_compile_definitions(MetasequoiaImeSettingsUiTests PRIVATE
+    MSIME_CONFIG_TEST_HOOKS
+    "MSIME_DEFAULT_CONFIG_PATH=\"${CMAKE_SOURCE_DIR}/../installer/default_config/config.default.toml\"")
 target_include_directories(MetasequoiaImeSettingsUiTests PRIVATE "${CMAKE_BINARY_DIR}/vcpkg_installed/x64-windows/include")
 target_link_libraries(MetasequoiaImeSettingsUiTests PRIVATE
     msimeui
@@ -535,13 +580,13 @@ target_compile_features(test_voice_commit_policy PRIVATE cxx_std_17)
 add_test(NAME voice_commit_policy COMMAND test_voice_commit_policy)
 
 # Exercise production lifecycle bodies without microphone, credentials or UI.
-# Share the body extractor already used by the DLL's standalone fixtures.
+# Share the body extractor with the DLL's standalone fixtures.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(voice_service_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/voice-input/voice_input_service.cpp")
 set(voice_service_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_voice_service_fixture.py")
-set(voice_fixture_helpers "${MSIME_REPO_ROOT}/windows/tests")
+set(voice_fixture_helpers "${MSIME_REPO_ROOT}/scripts")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${voice_service_source}" "${voice_service_generator}" "${voice_fixture_helpers}/generate_reconnect_fixture.py")
+    "${voice_service_source}" "${voice_service_generator}" "${voice_fixture_helpers}/fixture_source.py")
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${voice_service_generator}"
     "${voice_service_source}" "${voice_fixture_helpers}" "${CMAKE_CURRENT_BINARY_DIR}/voice_service_source.h"
     COMMAND_ERROR_IS_FATAL ANY)

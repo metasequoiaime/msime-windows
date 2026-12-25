@@ -273,22 +273,15 @@ CMetasequoiaIME::CMetasequoiaIME()
     _shouldStopIpcThread = false;
     _ipcReconnectDelayMs = CONNECT_NAMEDPIPE_RETRY_INTERVAL_MS;
     _ipcConsecutiveFailures = 0;
-    _workerCommitReady.store(false);
-    _expectedWorkerFocusToken.store(0);
-    _acknowledgedWorkerFocusToken.store(0);
     _compositionEpoch.store(1);
     _voiceCompositionAssemble.clear();
     _voiceCompositionAssembleMsg = 0;
     _voiceCompositionAssembleGeneration = 0;
     _voiceCompositionAssembleActive = false;
     _inlinePreview = InlinePreview::None;
-    _localSessionResetPending.store(false);
-    _localSessionResetToken.store(0);
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;
     _localResyncResetToken = 0;
-    _focusResetPending = false;
-    _activationRequired = false;
     _focusLostToWindowsTextInputHost = false;
     _focusLossDeferPending = false;
     _focusAnnouncementWindow = nullptr;
@@ -384,16 +377,12 @@ CMetasequoiaIME::~CMetasequoiaIME()
 
 uint64_t CMetasequoiaIME::_CaptureFocusSessionToken() const
 {
-    return _expectedWorkerFocusToken.load(std::memory_order_acquire);
+    return _focus.ExpectedToken();
 }
 
 bool CMetasequoiaIME::_IsFocusSessionCurrent(uint64_t focusToken, _In_opt_ ITfContext *expectedContext) const
 {
-    if (focusToken == 0 || !Global::g_connected ||
-        _expectedWorkerFocusToken.load(std::memory_order_acquire) != focusToken ||
-        _acknowledgedWorkerFocusToken.load(std::memory_order_acquire) != focusToken ||
-        !_workerCommitReady.load(std::memory_order_acquire) ||
-        _localSessionResetPending.load(std::memory_order_acquire))
+    if (!Global::g_connected || !_focus.IsOpenFor(focusToken))
     {
         return false;
     }
@@ -439,8 +428,7 @@ bool CMetasequoiaIME::_IsCompositionCurrent(_In_opt_ ITfComposition *expectedCom
 bool CMetasequoiaIME::_IsLocalSessionResetCurrent(UINT resetToken) const
 {
     return resetToken != 0 && _localResetEditSessionQueued && _queuedLocalResetToken == resetToken &&
-           _localSessionResetPending.load(std::memory_order_acquire) &&
-           _localSessionResetToken.load(std::memory_order_acquire) == resetToken;
+           _focus.IsLocalResetOpen(resetToken);
 }
 
 void CMetasequoiaIME::_CompleteLocalSessionReset(UINT resetToken)
@@ -452,8 +440,8 @@ void CMetasequoiaIME::_CompleteLocalSessionReset(UINT resetToken)
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;
 
-    const UINT currentToken = _localSessionResetToken.load(std::memory_order_acquire);
-    if (_localSessionResetPending.load(std::memory_order_acquire) && currentToken != resetToken)
+    const UINT currentToken = _focus.LocalResetToken();
+    if (_focus.IsLocalResetPending() && currentToken != resetToken)
     {
         // A focus loss superseded an already-granted dirty reset.  The old
         // cancel has finished; process the exact newer token before reopening
@@ -463,10 +451,10 @@ void CMetasequoiaIME::_CompleteLocalSessionReset(UINT resetToken)
     }
     if (currentToken == resetToken && !_IsComposing() && _pCandidateListUIPresenter == nullptr)
     {
-        _localSessionResetPending.store(false, std::memory_order_release);
+        _focus.CompleteLocalReset(resetToken);
         _OnLocalSessionResetReleased(resetToken);
     }
-    else if (currentToken == resetToken && _localSessionResetPending.load(std::memory_order_acquire))
+    else if (currentToken == resetToken && _focus.IsLocalResetPending())
     {
         // A granted edit session can still fail inside the key-state handler.
         // Do not reopen the transport while the old local composition or
@@ -487,8 +475,7 @@ void CMetasequoiaIME::_CompleteLocalSessionReset(UINT resetToken)
 
 void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredContext, UINT resetToken)
 {
-    if (resetToken == 0 || _localSessionResetToken.load(std::memory_order_acquire) != resetToken ||
-        !_localSessionResetPending.load(std::memory_order_acquire))
+    if (resetToken == 0 || !_focus.IsLocalResetOpen(resetToken))
     {
         return;
     }
@@ -496,7 +483,7 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
     {
         // A resync keeps the focus token, so its worker acknowledgement stays
         // valid; the pending gate alone already fences worker deliveries.
-        _workerCommitReady.store(false, std::memory_order_release);
+        _focus.ForgetAcknowledgement();
     }
     _ClearPendingIpcRequests();
 
@@ -508,9 +495,8 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
     const bool needsCancel = _IsComposing() || _pCandidateListUIPresenter != nullptr;
     if (!needsCancel)
     {
-        if (_localSessionResetToken.load(std::memory_order_acquire) == resetToken)
+        if (_focus.CompleteLocalReset(resetToken))
         {
-            _localSessionResetPending.store(false, std::memory_order_release);
             _OnLocalSessionResetReleased(resetToken);
         }
         if (Global::g_connected && _msgWndHandle && IsWindow(_msgWndHandle))
@@ -571,9 +557,8 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
     // No context remains capable of granting an edit session. At least tear
     // down the local presenter so a stale candidate cannot commit later.
     _DeleteCandidateList(TRUE, nullptr);
-    if (_localSessionResetToken.load(std::memory_order_acquire) == resetToken)
+    if (_focus.CompleteLocalReset(resetToken))
     {
-        _localSessionResetPending.store(false, std::memory_order_release);
         _OnLocalSessionResetReleased(resetToken);
     }
     if (Global::g_connected && _msgWndHandle && IsWindow(_msgWndHandle))
@@ -589,7 +574,7 @@ bool CMetasequoiaIME::_RequestLocalResync()
     {
         return false;
     }
-    if (_localSessionResetPending.load(std::memory_order_acquire))
+    if (_focus.IsLocalResetPending())
     {
         // The pending reset already cancels this composition before the next
         // key is drained, and either rotates the focus token or resyncs.
@@ -792,18 +777,12 @@ STDAPI CMetasequoiaIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClient
     // explicit user request, so revive a missing Server immediately. Merely
     // focusing another text box still uses reconnect-only behavior.
     _WakeServerIfNeeded();
-    _focusResetPending = false;
-    _activationRequired = false;
+    _focus.BeginTipActivation();
     _focusLossDeferPending = false;
-    _workerCommitReady.store(false, std::memory_order_release);
-    _acknowledgedWorkerFocusToken.store(0, std::memory_order_release);
-    _localSessionResetPending.store(false, std::memory_order_release);
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;
-    BindNamedpipeFocusState(this, &_focusResetPending, &_activationRequired, &_expectedWorkerFocusToken,
-                            &_localSessionResetPending, &_localSessionResetToken, &_workerCommitReady,
-                            &_acknowledgedWorkerFocusToken, &_hToTsfWorkerThreadPipe, &_workerPipeGeneration,
-                            &_temporaryJapanesePolicy);
+    BindNamedpipeFocusState(this, &_focus, &_hToTsfWorkerThreadPipe, &_workerPipeGeneration, &_temporaryJapanesePolicy,
+                            &_hostSettings);
 
     /*
     std::wstring processName = FanyUtils::GetCurrentProcessName();
@@ -869,7 +848,8 @@ STDAPI CMetasequoiaIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClient
     // Optional: if either fails the waits fall back to the original polling.
     _workerAckEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     _workerPipePublishedEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    BindNamedpipeWakeEvents(this, _workerAckEvent, _workerPipePublishedEvent);
+    _focus.UseAcknowledgementEvent(_workerAckEvent);
+    BindNamedpipeWakeEvents(this, _workerPipePublishedEvent);
     _shouldStopIpcThread.store(false);
     _pIpcThread = new std::thread(IpcWorkerThread, this);
 
@@ -954,11 +934,11 @@ STDAPI CMetasequoiaIME::Deactivate()
     // Send this synchronously before destroying the message window. OnKill can
     // queue the same lifecycle event, but that queued message may never run
     // during a rapid TIP deactivation; the server treats duplicates as idempotent.
-    const uint64_t deactivatedFocusToken = _expectedWorkerFocusToken.load(std::memory_order_acquire);
+    const uint64_t deactivatedFocusToken = _focus.ExpectedToken();
     Global::g_connected = false;
-    _workerCommitReady.store(false, std::memory_order_release);
+    _focus.ForgetAcknowledgement();
     BeginNamedpipeLocalSessionReset(); // invalidate queued dirty-reset messages
-    _localSessionResetPending.store(false, std::memory_order_release);
+    _focus.AbandonLocalReset();
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;
     _localResyncResetToken = 0;
@@ -1002,10 +982,10 @@ STDAPI CMetasequoiaIME::Deactivate()
         CloseHandle(_ipcStopEvent);
         _ipcStopEvent = nullptr;
     }
+    BindNamedpipeWakeEvents(this, nullptr);
     // _EndComposition below can still reach the focus-activation wait on this
-    // thread; unbind first so it falls back to polling instead of waiting on a
-    // closed (or recycled) handle.
-    BindNamedpipeWakeEvents(this, nullptr, nullptr);
+    // thread; this takes the handle away from _focus before closing it, so that
+    // wait falls back to polling.
     _CloseIpcWakeEvents();
     // Stop callbacks from the previously focused top context before tearing
     // down the engine and thread manager. Context stack changes can otherwise
@@ -1107,8 +1087,7 @@ STDAPI CMetasequoiaIME::Deactivate()
     UnregisterClass(L"MetasequoiaIMEWorkerWnd", Global::dllInstanceHandle);
 
     UnbindNamedpipeFocusState(this);
-    _focusResetPending = false;
-    _activationRequired = false;
+    _focus.ForgetFocusDebts();
     _focusLossDeferPending = false;
 
     return S_OK;
@@ -1116,6 +1095,7 @@ STDAPI CMetasequoiaIME::Deactivate()
 
 void CMetasequoiaIME::_CloseIpcWakeEvents()
 {
+    _focus.UseAcknowledgementEvent(nullptr);
     if (_workerAckEvent)
     {
         CloseHandle(_workerAckEvent);

@@ -1,3 +1,4 @@
+#include "config/bool_config_items.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 #include "config/ime_config.h"
@@ -304,7 +305,7 @@ class ScopedConfigDirectory
 TEST_CASE(date_time_mode_worker_payload_follows_the_switch_and_the_scheme)
 {
     ScopedConfigDirectory config_directory;
-    REQUIRE(SetConfiguredDateTimeModeEnabled(true));
+    REQUIRE(SetConfiguredBool(BoolConfig::DateTimeMode, true));
     REQUIRE(SetConfiguredInputScheme("quanpin"));
     REQUIRE(FormatDateTimeModeWorkerPayload() == L"1");
     REQUIRE(SetConfiguredInputScheme("shuangpin"));
@@ -316,7 +317,7 @@ TEST_CASE(date_time_mode_worker_payload_follows_the_switch_and_the_scheme)
     REQUIRE(FormatDateTimeModeWorkerPayload() == L"0");
     REQUIRE(SetActiveInputMode("chinese"));
     REQUIRE(FormatDateTimeModeWorkerPayload() == L"1");
-    REQUIRE(SetConfiguredDateTimeModeEnabled(false));
+    REQUIRE(SetConfiguredBool(BoolConfig::DateTimeMode, false));
     REQUIRE(FormatDateTimeModeWorkerPayload() == L"0");
     REQUIRE(SetConfiguredInputScheme("quanpin"));
     REQUIRE(FormatDateTimeModeWorkerPayload() == L"0");
@@ -328,7 +329,7 @@ TEST_CASE(date_time_input_key_reads_the_switch_for_leading_slash_and_empty_middl
 {
     ScopedConfigDirectory config_directory;
     REQUIRE(SetConfiguredInputScheme("quanpin"));
-    REQUIRE(SetConfiguredDateTimeModeEnabled(false));
+    REQUIRE(SetConfiguredBool(BoolConfig::DateTimeMode, false));
     REQUIRE(!IsDateTimeInputCharAt("T", 1, L'/'));
     REQUIRE(!IsDateTimeInputCharAt("T", 1, L':'));
     REQUIRE(!IsDateTimeInputCharAt("T14:", 4, L':'));
@@ -336,7 +337,7 @@ TEST_CASE(date_time_input_key_reads_the_switch_for_leading_slash_and_empty_middl
     REQUIRE(!IsDateTimeInputCharAt("T2024122514:", 12, L':'));
     REQUIRE(IsDateTimeInputCharAt("T2024", 5, L'/'));
     REQUIRE(IsDateTimeInputCharAt("T2024/", 6, L'1'));
-    REQUIRE(SetConfiguredDateTimeModeEnabled(true));
+    REQUIRE(SetConfiguredBool(BoolConfig::DateTimeMode, true));
     REQUIRE(IsDateTimeInputCharAt("T", 1, L'/'));
     REQUIRE(IsDateTimeInputCharAt("T", 1, L':'));
     REQUIRE(IsDateTimeInputCharAt("T14:", 4, L':'));
@@ -350,7 +351,7 @@ TEST_CASE(date_time_input_key_is_off_for_leading_slash_in_japanese_mode)
 {
     ScopedConfigDirectory config_directory;
     REQUIRE(SetConfiguredInputScheme("wubi"));
-    REQUIRE(SetConfiguredDateTimeModeEnabled(true));
+    REQUIRE(SetConfiguredBool(BoolConfig::DateTimeMode, true));
     REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target::ChineseJapanese));
     REQUIRE(SetActiveInputMode("japanese"));
     REQUIRE(!IsDateTimeInputCharAt("T", 1, L'/'));

@@ -21,8 +21,7 @@ struct Request
 using ApplyCallback = std::function<void(const std::string &, const std::string &, uint64_t)>;
 void Start(ApplyCallback callback);
 void Stop();
-void OnInputChanged(Request request);
-void Clear();
+void OnInputChanged(Request request, std::uint64_t generation);
 #if defined(MSIME_AI_ASSISTANT_TEST)
 namespace testing
 {

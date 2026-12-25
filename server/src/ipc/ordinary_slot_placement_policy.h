@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/candidate_traits.h"
 #include "engine/core/word_item.h"
 
 #include <algorithm>
@@ -13,27 +14,6 @@
 
 namespace FanyImeIpc
 {
-// 普通候选的来源：混输各来源（云、AI、英文、emoji、颜文字、符号、日期时间）与快捷短语以外的本地候选。
-// NormalizeMixedCandidateOrder 按来源分拣时把快捷短语算作本地候选（它的 default 分支），与这里不同：
-// 那里决定谁按异步来源重摆，这里决定字母词与符号能占谁的位置。加新来源时两处都要看。
-constexpr bool IsOrdinaryCandidateSource(CandidateSource source) noexcept
-{
-    switch (source)
-    {
-    case CandidateSource::CloudSuggestion:
-    case CandidateSource::AiSuggestion:
-    case CandidateSource::EnglishDictionary:
-    case CandidateSource::QuickPhrase:
-    case CandidateSource::Emoji:
-    case CandidateSource::Kaomoji:
-    case CandidateSource::Symbol:
-    case CandidateSource::DateTime:
-        return false;
-    default:
-        return true;
-    }
-}
-
 namespace detail
 {
 // 写法组：同一底词的繁体写法（variant_rank > 0 的项）归到它前面最近的、来源与 latin_word 都和它相同的组首，
@@ -416,7 +396,7 @@ std::vector<WordItem> TakeOutKeepingFixedInPlace(std::vector<WordItem> &items, P
         // 第一个选中的组首之前、没固定位置的组首都已问过 take。
         const bool taken_group = head.fixed_position == 0 &&
                                  (head_index == first_taken_head || (head_index > first_taken_head && take(head)));
-        const bool anchored = !taken_group && (head.fixed_position > 0 || !IsOrdinaryCandidateSource(head.source));
+        const bool anchored = !taken_group && (head.fixed_position > 0 || !takes_ordinary_slot_source(head.source));
         if (taken_group)
             detail::AppendSources(taken_sources, unit);
         else if (anchored)
@@ -456,7 +436,7 @@ inline void PlaceInOrdinarySlots(std::vector<WordItem> &items, std::vector<WordI
     size_t tail_begin = 0;
     for (size_t index = 0; index < items.size(); ++index)
     {
-        if (IsOrdinaryCandidateSource(items[index].source))
+        if (takes_ordinary_slot_source(items[index].source))
             tail_begin = index + 1;
     }
     if (page_size > 0)
@@ -477,7 +457,7 @@ inline void PlaceInOrdinarySlots(std::vector<WordItem> &items, std::vector<WordI
         const size_t index = groups.head(list_group);
         const WordItem &head = items[index];
         const detail::Unit unit{&groups, list_group, 0};
-        const bool ordinary_source = IsOrdinaryCandidateSource(head.source);
+        const bool ordinary_source = takes_ordinary_slot_source(head.source);
         const bool first_choice = ordinary_source && !seen_first_choice;
         seen_first_choice = seen_first_choice || ordinary_source;
         if (index >= tail_begin)
@@ -537,7 +517,7 @@ void PlaceAtFirstPageEnd(std::vector<WordItem> &items, WordItem candidate, size_
     size_t tail_begin = 0;
     for (size_t index = 0; index < items.size(); ++index)
     {
-        if (IsOrdinaryCandidateSource(items[index].source))
+        if (takes_ordinary_slot_source(items[index].source))
             tail_begin = index + 1;
     }
     const bool pinned_emoji = page_end <= items.size() && items[page_end - 1].source == CandidateSource::Emoji;
@@ -557,7 +537,7 @@ void PlaceAtFirstPageEnd(std::vector<WordItem> &items, WordItem candidate, size_
         const size_t index = groups.head(list_group);
         const WordItem &head = items[index];
         const detail::Unit unit{&groups, list_group, 0};
-        const bool ordinary_source = IsOrdinaryCandidateSource(head.source);
+        const bool ordinary_source = takes_ordinary_slot_source(head.source);
         const bool first_choice = ordinary_source && !seen_first_choice;
         seen_first_choice = seen_first_choice || ordinary_source;
         const bool row = head.source == CandidateSource::Emoji || head.source == CandidateSource::Kaomoji;

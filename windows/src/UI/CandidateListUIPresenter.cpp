@@ -110,7 +110,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         {
             struct FanyImeNamedpipeDataToTsf *receivedData = nullptr;
             const CommitReplyWaitStatus replyStatus =
-                TryReadCommitReplyFromServerPipe(requestId, _SessionCommitReplyWaitMs(), &receivedData);
+                TryReadCommitReplyFromServerPipe(requestId, _commitReplyPoller.SessionWaitMs(), &receivedData);
             if (replyStatus == CommitReplyWaitStatus::NotReady)
             {
                 // The transport is healthy and the reply is simply not here yet.
@@ -220,8 +220,8 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
         /* 处理造词的逻辑 */
         else if (serverMsgType == Global::DataFromServerMsgType::NeedToCreateWord)
         {
-            CreatingWordPayload payload;
-            if (ParseCreatingWordPayload(serverCandidateString, payload))
+            FanyImeCreatingWord::Payload payload;
+            if (FanyImeCreatingWord::Parse(serverCandidateString, payload))
             {
                 (void)_ApplyCreatingWordPayload(ec, pContext, payload);
             }

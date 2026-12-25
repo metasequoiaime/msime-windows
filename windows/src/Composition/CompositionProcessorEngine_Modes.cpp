@@ -17,6 +17,7 @@
 #include <fmt/xchar.h>
 #include "Ipc.h"
 #include "FanyUtils.h"
+#include "Config/HostSettings.h"
 #include "PunctuationLockPolicy.h"
 #include "FanyLog.h"
 #include "EditSession.h"
@@ -431,9 +432,14 @@ void CCompositionProcessorEngine::ReleaseConfiguredImeModeDefense()
 void CCompositionProcessorEngine::SyncPunctuationWithImeMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
                                                              BOOL isOpen)
 {
+    const std::weak_ptr<const char> lifetime = _lifetime;
     SetPunctuationMode(pThreadMgr, tfClientId,
                        Global::PreferredPunctuationOpen(isOpen, Global::CapsLockEnabled.load(std::memory_order_relaxed),
                                                         Global::EnglishCandidatesActive()));
+    if (lifetime.expired())
+    {
+        return;
+    }
     SyncCharacterWidthWithImeMode(pThreadMgr, tfClientId, isOpen);
 }
 
@@ -449,10 +455,14 @@ void CCompositionProcessorEngine::SyncCharacterWidthWithImeMode(_In_ ITfThreadMg
     {
         return;
     }
+    const std::weak_ptr<const char> lifetime = _lifetime;
     const bool previousSuppression = _suppressWidthPreferenceLearning;
     _suppressWidthPreferenceLearning = true;
     SetDoubleSingleByteMode(pThreadMgr, tfClientId, width != 0 ? TRUE : FALSE);
-    _suppressWidthPreferenceLearning = previousSuppression;
+    if (!lifetime.expired())
+    {
+        _suppressWidthPreferenceLearning = previousSuppression;
+    }
 }
 
 bool CCompositionProcessorEngine::IsInChinesePunctuationState(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
@@ -565,8 +575,8 @@ BOOL CCompositionProcessorEngine::GetIMEMode(_In_ ITfThreadMgr *pThreadMgr, TfCl
 //----------------------------------------------------------------------------
 void CCompositionProcessorEngine::SetPunctuationMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL bOpen)
 {
-    FanyUtils::RefreshPunctuationLockFromConfig();
-    _punctuationHeldByLock = Global::IsPunctuationLocked();
+    HostSettings::RefreshPunctuationLock();
+    _appliedPunctuationLock = Global::PunctuationLockMode.load(std::memory_order_relaxed);
     bOpen = Global::ResolvePunctuationOpen(bOpen);
 
     BOOL isOpen = FALSE;
@@ -575,8 +585,9 @@ void CCompositionProcessorEngine::SetPunctuationMode(_In_ ITfThreadMgr *pThreadM
 
     if (isOpen != bOpen)
     {
+        const std::weak_ptr<const char> lifetime = _lifetime;
         WritePunctuationCompartment(CompartmentPunctuation, bOpen);
-        if (_pTextService != nullptr)
+        if (!lifetime.expired() && _pTextService != nullptr)
         {
             // The closing halves already on screen can no longer be stepped
             // over by the key that produced them once the mode decides a
@@ -588,7 +599,8 @@ void CCompositionProcessorEngine::SetPunctuationMode(_In_ ITfThreadMgr *pThreadM
 
 void CCompositionProcessorEngine::ApplyPunctuationLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
 {
-    if (ShouldResyncPunctuationForLock(Global::IsPunctuationLocked(), _punctuationHeldByLock))
+    if (ShouldResyncPunctuationForLock(Global::IsPunctuationLocked(),
+                                       _appliedPunctuationLock != Global::PunctuationLock::Follow))
     {
         SyncPunctuationWithImeMode(pThreadMgr, tfClientId, GetIMEMode(pThreadMgr, tfClientId));
     }
@@ -596,10 +608,14 @@ void CCompositionProcessorEngine::ApplyPunctuationLock(_In_ ITfThreadMgr *pThrea
 
 void CCompositionProcessorEngine::WritePunctuationCompartment(CCompartment &compartment, BOOL bOpen)
 {
+    const std::weak_ptr<const char> lifetime = _lifetime;
     const BOOL previous = _writingPunctuation;
     _writingPunctuation = TRUE;
     compartment._SetCompartmentBOOL(bOpen);
-    _writingPunctuation = previous;
+    if (!lifetime.expired())
+    {
+        _writingPunctuation = previous;
+    }
 }
 
 /**
@@ -689,9 +705,8 @@ void CCompositionProcessorEngine::InitializeMetasequoiaIMECompartment(_In_ ITfTh
                                                                       TfClientId tfClientId)
 {
     // Default CN/EN on IME activate / switch-in (input.default_ime_mode).
-    const BOOL openChinese = FanyUtils::ReadConfiguredDefaultImeModeChinese();
-    Global::JapaneseInputModeEnabled.store(FanyUtils::ReadConfiguredJapaneseInputMode() != FALSE,
-                                           std::memory_order_relaxed);
+    const BOOL openChinese = HostSettings::ConfiguredDefaultImeModeIsChinese();
+    Global::JapaneseInputModeEnabled.store(HostSettings::JapaneseInputMode(), std::memory_order_relaxed);
     // Use the suppressing writer so the OPENCLOSE sink does not treat this as
     // a user choice and drop the defense we are about to arm.
     SetKeyboardOpenCompartment(pThreadMgr, tfClientId, openChinese);
@@ -713,6 +728,17 @@ void CCompositionProcessorEngine::InitializeMetasequoiaIMECompartment(_In_ ITfTh
     SyncPunctuationWithImeMode(pThreadMgr, tfClientId, openChinese);
 
     PrivateCompartmentsUpdated(pThreadMgr);
+}
+
+void CCompositionProcessorEngine::ApplyHostSettings(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
+{
+    // The snapshot carries every setting. Resyncing also recomputes the character width, so an
+    // unrelated change must not undo a width the user picked while a lock is on.
+    if (ShowConfiguredLanguageBar(pThreadMgr, tfClientId) &&
+        PunctuationLockChanged(Global::PunctuationLockMode.load(std::memory_order_relaxed), _appliedPunctuationLock))
+    {
+        ApplyPunctuationLock(pThreadMgr, tfClientId);
+    }
 }
 
 void CCompositionProcessorEngine::SendCaretStateSwitchEvent(UINT eventType, bool enabled, UINT trigger,
@@ -861,8 +887,8 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
         {
             fakeThis->ReleaseConfiguredImeModeDefense();
         }
-        FanyUtils::RefreshPunctuationLockFromConfig();
-        fakeThis->_punctuationHeldByLock = Global::IsPunctuationLocked();
+        HostSettings::RefreshPunctuationLock();
+        fakeThis->_appliedPunctuationLock = Global::PunctuationLockMode.load(std::memory_order_relaxed);
         BOOL isPunctuation = FALSE;
         CCompartment CompartmentPunctuation(pThreadMgr, fakeThis->_tfClientId,
                                             Global::MetasequoiaIMEGuidCompartmentPunctuation);

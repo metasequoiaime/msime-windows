@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from . import boundaries, config_keys, settings_bridge
+from . import boundaries, config_keys, globals_registry, settings_bridge
 from .report import (
     RuleErrors,
     distribution,
@@ -10,12 +10,13 @@ from .report import (
     load_baseline,
     lowered_baseline,
     not_in_baseline,
+    not_in_file_baseline,
     save_baseline,
     totals,
 )
 from .sources import MissingSource, last_read
 
-CHECKS = (config_keys, settings_bridge, boundaries)
+CHECKS = (config_keys, settings_bridge, boundaries, globals_registry)
 BASELINE = "scripts/ci/structure_checks/baseline.json"
 
 
@@ -25,10 +26,13 @@ def main(argv=None, checks=CHECKS):
     parser.add_argument("--update-baseline", action="store_true", help="按当前分布重写基线；判红的规则总数只会减少")
     arguments = parser.parse_args(argv)
 
-    violations, hints, rules, hint_only, errors = [], [], [], set(), []
+    violations, hints, rules, hint_only, per_file, errors = [], [], [], set(), set(), []
+    unbaselined = set()
     for check in checks:
         rules += check.RULES
         hint_only.update(getattr(check, "HINT_ONLY", ()))
+        per_file.update(getattr(check, "PER_FILE", ()))
+        unbaselined.update(getattr(check, "NO_BASELINE", ()))
         try:
             found, notes = check.check(arguments.root)
         except RuleErrors as error:
@@ -46,14 +50,18 @@ def main(argv=None, checks=CHECKS):
 
     groups = group(arguments.root, violations)
     baseline_path = arguments.root / BASELINE
+    baselined = [rule for rule in rules if rule not in unbaselined]
     baseline = load_baseline(baseline_path)
     if arguments.update_baseline and not errors:
-        baseline = lowered_baseline(groups, baseline, rules, hint_only)
+        baseline = lowered_baseline(groups, baseline, baselined, hint_only, per_file)
         save_baseline(baseline_path, baseline)
 
     failures = []
     for rule in rules:
-        lines = _report_rule(rule, groups, baseline, rule in hint_only)
+        if rule in unbaselined:
+            lines = _report_every(rule, groups)
+        else:
+            lines = _report_rule(rule, groups, baseline, rule in hint_only, rule in per_file)
         if lines and rule not in hint_only and lines[0].startswith("\n"):
             failures += lines
         else:
@@ -62,7 +70,7 @@ def main(argv=None, checks=CHECKS):
         print(line)
     for hint in hints:
         print(f"提示 {hint}")
-    print("基线存量总数（只许减少，评审时对一下）：" + "，".join(f"{rule}={totals(baseline, rule)}" for rule in rules))
+    print("基线存量总数（只许减少，评审时对一下）：" + "，".join(f"{rule}={totals(baseline, rule)}" for rule in baselined))
     if failures or errors:
         print("不是你改的文件，先看 develop 的 CI 是否也红")
         return 1
@@ -70,8 +78,22 @@ def main(argv=None, checks=CHECKS):
     return 0
 
 
-def _report_rule(rule, groups, baseline, hint_only):
+def _report_every(rule, groups):
+    found = found_in(groups, rule)
+    if not found:
+        return []
+    return [f"\n{rule} 有 {len(found)} 处：", *(f"（新增）{violation.render()}" for _, violation in found)]
+
+
+def _report_rule(rule, groups, baseline, hint_only, per_file):
     found, allowed = found_in(groups, rule), totals(baseline, rule)
+    if per_file:
+        listed = list(not_in_file_baseline(groups, baseline, rule))
+        if listed:
+            return [
+                f"\n{rule} 按文件和值计数，基线里没有下面这些：",
+                *(f"（{origin}）{violation.render()}" for origin, violation in listed),
+            ]
     if len(found) <= allowed:
         before = {path: len(texts) for path, texts in baseline.get(rule, {}).items()}
         if distribution(groups, rule) == before:

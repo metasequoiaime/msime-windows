@@ -1,4 +1,5 @@
 #include "latin_words.h"
+#include "../core/candidate_traits.h"
 #include "quanpin_query.h"
 
 #include <utf8.h>
@@ -211,11 +212,7 @@ void insert_latin_candidates(std::vector<WordItem> &result, const std::vector<co
 {
     if (exact.empty() && completions.empty())
         return;
-    const auto is_sentence_guess = [](const WordItem &item) {
-        return item.source == CandidateSource::Generated || item.source == CandidateSource::Fallback ||
-               item.source == CandidateSource::NeuralDesktop || item.source == CandidateSource::NeuralKeyboard ||
-               item.source == CandidateSource::Collocation;
-    };
+    const auto is_sentence_guess = [](const WordItem &item) { return is_guessed_sentence_source(item.source); };
     // 先把重复的整句都去掉，再算插入位置，免得下标在插入途中错位。
     for (const auto *words : {&exact, &completions})
     {

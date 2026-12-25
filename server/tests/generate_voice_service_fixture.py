@@ -7,7 +7,7 @@ import sys
 # Reuse the repository's C++ body extractor rather than copy its parser.
 source_path, helper_dir, output_path = map(Path, sys.argv[1:])
 sys.path.insert(0, str(helper_dir))
-from generate_reconnect_fixture import extract_body
+from fixture_source import extract_body
 
 source = source_path.read_text(encoding="utf-8")
 generated = "// Generated from voice_input_service.cpp; do not edit.\n"

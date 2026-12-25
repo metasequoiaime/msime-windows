@@ -13,3 +13,21 @@ inline constexpr bool IsUsableCaretExtent(int left, int top, int right, int bott
     // width. Clipped extents are still usable: the badge is clamped on screen.
     return right >= left && bottom > top;
 }
+
+enum class CaretExtentVerdict
+{
+    Anchor,
+    OffScreen,
+    Keep,
+};
+
+inline constexpr CaretExtentVerdict JudgeCaretExtent(bool isClipped, int left, int top, int right, int bottom)
+{
+    return isClipped && !IsUsableCaretExtent(left, top, right, bottom) ? CaretExtentVerdict::OffScreen
+                                                                       : CaretExtentVerdict::Anchor;
+}
+
+inline constexpr CaretExtentVerdict JudgeFailedCaretQuery(bool layoutPending, bool hasValidAnchor)
+{
+    return layoutPending && hasValidAnchor ? CaretExtentVerdict::Keep : CaretExtentVerdict::OffScreen;
+}

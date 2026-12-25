@@ -1,8 +1,10 @@
+#include "tests/includes/fake_traditional_spelling_index.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 #include "src/ipc/candidate_expansion_policy.h"
 #include "src/ipc/candidate_selection_policy.h"
 #include "src/ipc/queried_candidate_arrangement_policy.h"
+#include "src/typing/candidate_merge.h"
 #include "engine/core/input_session.h"
 #include "engine/shuangpin/shuangpin_profile.h"
 
@@ -1030,7 +1032,7 @@ TEST_CASE(QueriedLatinWordsMoveToTheFirstPageEndThroughTheRealEngine)
 // 后归一化的对照结果相比，字母词与符号只占了普通候选的位置。
 namespace
 {
-// 普通候选的来源：混输各来源与快捷短语以外的本地候选。与实现的 IsOrdinaryCandidateSource 按契约第 1 条各写一份。
+// 普通候选的来源：混输各来源与快捷短语以外的本地候选。与实现的 takes_ordinary_slot_source 按契约第 1 条各写一份。
 bool IsOrdinarySourceForTest(CandidateSource source)
 {
     switch (source)
@@ -1352,51 +1354,72 @@ void Append(std::vector<WordItem> &items, const std::vector<WordItem> &more)
     items.insert(items.end(), more.begin(), more.end());
 }
 
-// 照 event_listener_async_candidates.cpp 的插法：云插在下标 1，AI 插在下标 2（列表更短时插在末尾），混输
-// 结果里日期时间与英文的第一条插在下标 1、其余与 emoji、颜文字、符号追加在末尾；每次回来都归一化一次。
+// 走产品的合并函数：引擎照单全收、不转写法、没有固定位置记录。收拢过的写法组按组页时的样子展开回去。
 void Arrive(std::vector<WordItem> &items, const DifferentialCase &test_case, int arrival,
             const std::vector<WordItem> &symbols)
 {
-    const auto insert_first_and_append_rest = [&](const std::vector<WordItem> &candidates, size_t index) {
+    const auto placement = [&](const std::vector<WordItem> &) { return test_case.placement; };
+    const auto online = [&](const std::vector<WordItem> &candidates, std::size_t slot) {
         if (candidates.empty())
             return;
-        items.insert(items.begin() + static_cast<std::ptrdiff_t>((std::min)(index, items.size())), candidates.front());
-        items.insert(items.end(), candidates.begin() + 1, candidates.end());
+        static const test::FakeTraditionalSpellingIndex index({});
+        const FanyImeIpc::CandidateSpellingSettings spelling{index, FanyImeIpc::TraditionalRegion::Taiwan, false,
+                                                             SchemeType::Quanpin, false};
+        typing::OnlineRules rules;
+        rules.accept = [&]() -> std::optional<WordItem> { return candidates.front(); };
+        rules.placement = placement;
+        typing::MergeOnlineCandidate(items, {"", candidates.front().word, candidates.front().source}, {slot}, spelling,
+                                     rules);
     };
     if (arrival == 0)
     {
-        if (test_case.cloud.empty())
-            return;
-        insert_first_and_append_rest(test_case.cloud, 1);
+        online(test_case.cloud, typing::kCloudSlot);
+        return;
     }
-    else if (arrival == 1)
+    if (arrival == 1)
     {
-        if (test_case.ai.empty())
-            return;
-        insert_first_and_append_rest(test_case.ai, 2);
+        online(test_case.ai, typing::kAiSlot);
+        return;
     }
-    else
+    if (test_case.mixed.empty() && symbols.empty())
+        return;
+    MixedCandidates::Result result;
+    for (const auto &item : test_case.mixed)
     {
-        if (test_case.mixed.empty() && symbols.empty())
-            return;
-        std::vector<WordItem> date_time;
-        std::vector<WordItem> english;
-        std::vector<WordItem> appended;
-        for (const auto &item : test_case.mixed)
+        if (item.source == CandidateSource::DateTime)
+            result.date_time.push_back(item);
+        else if (item.source == CandidateSource::EnglishDictionary)
+            result.english.push_back(item);
+        else if (item.source == CandidateSource::Kaomoji)
+            result.kaomoji.push_back(item);
+        else
+            result.emoji.push_back(item);
+    }
+    result.symbol = symbols;
+    std::vector<WordItem> spellings;
+    for (const auto &item : items)
+    {
+        if (item.variant_rank > 0)
+            spellings.push_back(item);
+    }
+    typing::MixedRules rules;
+    rules.fix_english_positions = [](std::vector<WordItem> &) {};
+    rules.fix_listed_positions = [](std::vector<WordItem> &) {};
+    rules.expand_spellings = [&](std::vector<WordItem> collapsed) {
+        std::vector<WordItem> expanded;
+        for (const auto &item : collapsed)
         {
-            if (item.source == CandidateSource::DateTime)
-                date_time.push_back(item);
-            else if (item.source == CandidateSource::EnglishDictionary)
-                english.push_back(item);
-            else
-                appended.push_back(item);
+            expanded.push_back(item);
+            for (const auto &spelling : spellings)
+            {
+                if (spelling.word == item.word && spelling.source == item.source)
+                    expanded.push_back(spelling);
+            }
         }
-        insert_first_and_append_rest(date_time, 1);
-        insert_first_and_append_rest(english, 1);
-        Append(items, appended);
-        Append(items, symbols);
-    }
-    FanyImeIpc::NormalizeMixedCandidateOrder(items, 1, test_case.placement);
+        return expanded;
+    };
+    rules.placement = placement;
+    typing::MergeMixedCandidates(items, std::move(result), {true, true, true, true, true, true}, rules);
 }
 
 void RequireCase(bool condition, const std::string &what, const std::vector<WordItem> &control,

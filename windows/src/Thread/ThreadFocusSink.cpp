@@ -160,7 +160,7 @@ STDAPI CMetasequoiaIME::OnKillThreadFocus()
     // Some hosts report only thread-focus loss on an application switch.
     // Same-process auxiliary windows and TextInputHost do not end the preview.
     if (_inlinePreview != InlinePreview::None && _IsComposing() && !_focusLostToWindowsTextInputHost &&
-        !_localSessionResetPending.load(std::memory_order_acquire))
+        !_focus.IsLocalResetPending())
     {
         DWORD foregroundProcessId = 0;
         const HWND foreground = GetForegroundWindow();

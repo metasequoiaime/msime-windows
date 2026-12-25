@@ -18,6 +18,7 @@
 #include <vector>
 #include "ipc.h"
 #include "engine/contracts/ipc_negotiation.h"
+#include "config/host_settings_view.h"
 #include "engine/contracts/long_commit_text.h"
 #include "ipc/active_client_state.h"
 #include "ipc/event_listener.h"
@@ -41,7 +42,6 @@ static void *pBuf;
 static FanyImeSharedMemoryData *sharedData;
 
 static bool canUseSharedMemory = true;
-static bool canUseNamedPipe = true;
 
 namespace
 {
@@ -471,9 +471,6 @@ HANDLE CreateToTsfWorkerThreadNamedPipeInstance()
         static_cast<DWORD>(sizeof(FanyImePipeHello)));
 }
 
-//
-// We also create events for thread-communication here
-//
 int InitNamedPipe()
 {
     //
@@ -557,43 +554,6 @@ int InitNamedPipe()
         FANY_IPC_LOG_RAW(L"[msime]: [ipc] To-tsf-worker named pipe created");
     }
 
-    //
-    // Events, create here
-    //
-    for (size_t i = 0; i < FANY_IME_EVENT_PIPE_ARRAY.size(); ++i)
-    {
-        hPipeEvents[i] = CreateEventW(           //
-            nullptr,                             //
-            FALSE,                               //
-            FALSE,                               // Auto reset
-            FANY_IME_EVENT_PIPE_ARRAY[i].c_str() //
-        );                                       //
-        if (!hPipeEvents[i])
-        {
-// Error handling
-#ifdef FANY_DEBUG
-            (void)0;
-#endif
-        }
-    }
-
-    for (size_t i = 0; i < FANY_IME_EVENT_PIPE_TO_TSF_WORKER_THREAD_ARRAY.size(); ++i)
-    {
-        hWorkerPipeEvents[i] = CreateEventW(                          //
-            nullptr,                                                  //
-            FALSE,                                                    //
-            FALSE,                                                    // Auto reset
-            FANY_IME_EVENT_PIPE_TO_TSF_WORKER_THREAD_ARRAY[i].c_str() //
-        );                                                            //
-        if (!hWorkerPipeEvents[i])
-        {
-// Error handling
-#ifdef FANY_DEBUG
-            (void)0;
-#endif
-        }
-    }
-
     return 0;
 }
 
@@ -630,8 +590,6 @@ int CloseIpc()
         }
     };
     closeEvents(hEvents);
-    closeEvents(hPipeEvents);
-    closeEvents(hWorkerPipeEvents);
 
     return 0;
 }
@@ -822,7 +780,7 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
                    FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
                    FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
                    FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::JapaneseBracketCandidates |
-                   FanyImeProtocol::LanguageSwitchTarget);
+                   FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot);
     std::lock_guard lock(g_pipe_clients_mutex);
     auto it = g_pipe_clients.find(hello.client_id);
     if (it == g_pipe_clients.end() || registration_id == 0 || it->second.main_registration_id != registration_id)
@@ -860,6 +818,14 @@ bool ClientSpeaksVersionedProtocol(uint64_t client_id)
     std::lock_guard lock(g_pipe_clients_mutex);
     const auto it = g_pipe_clients.find(client_id);
     return it != g_pipe_clients.end() && !it->second.protocol.legacy;
+}
+
+bool ClientNegotiatedHostSettings(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::HostSettingsSnapshot) != 0;
 }
 
 bool ClientNegotiatedCaretStateIndicator(uint64_t client_id)
@@ -1571,9 +1537,6 @@ int WriteDataToSharedMemory(              //
         return 0;
     }
 
-    // The candidate window is in this process, so retain a local copy even if
-    // the optional cross-process mapping could not be created.
-    Global::CandidateString = candidate_string;
     if (!SharedMemoryAvailable())
     {
         return 0;
@@ -1586,77 +1549,11 @@ int WriteDataToSharedMemory(              //
     return 0;
 }
 
-int ReadDataFromSharedMemory(UINT read_flag)
-{
-    if (!SharedMemoryAvailable())
-    {
-        return 0;
-    }
-    if (read_flag >> 0 & 1u)
-    {
-        Global::Keycode = sharedData->keycode;
-    }
-
-    if (read_flag >> 1 & 1u)
-    {
-        Global::Wch = sharedData->wch;
-    }
-
-    if (read_flag >> 2 & 1u)
-    {
-        Global::ModifiersDown = sharedData->modifiers_down;
-    }
-
-    if (read_flag >> 3 & 1u)
-    {
-        Global::Point[0] = sharedData->point[0];
-        Global::Point[1] = sharedData->point[1];
-    }
-
-    if (read_flag >> 4 & 1u)
-    {
-        Global::PinyinLength = sharedData->pinyin_length;
-    }
-
-    if (read_flag >> 5 & 1u)
-    {
-        Global::PinyinString = sharedData->pinyin_string;
-    }
-
-    if (read_flag >> 6 & 1u)
-    {
-        Global::CandidateString = sharedData->candidate_string;
-    }
-
-    return 0;
-}
-
 int ReadDataFromNamedPipe(UINT read_flag)
 {
-    if (read_flag >> 0 & 1u)
-    {
-        Global::Keycode = namedpipeData.keycode;
-    }
-
-    if (read_flag >> 1 & 1u)
-    {
-        Global::Wch = namedpipeData.wch;
-    }
-
-    if (read_flag >> 2 & 1u)
-    {
-        Global::ModifiersDown = namedpipeData.modifiers_down & ~FanyImePipeFlags::UiLess;
-    }
-
     if (read_flag >> 3 & 1u)
     {
-        Global::Point[0] = namedpipeData.point[0];
-        Global::Point[1] = namedpipeData.point[1];
-    }
-
-    if (read_flag >> 4 & 1u)
-    {
-        Global::PinyinLength = namedpipeData.pinyin_length;
+        Global::caret_anchor.Store(namedpipeData.point[0], namedpipeData.point[1]);
     }
 
     if (read_flag >> 5 & 1u)
@@ -2072,24 +1969,76 @@ void BroadcastConfiguredInputModeState(uint64_t excluded_input_mode_client_id)
                                            FormatPagingCommaPeriodWorkerPayload());
 }
 
-void BroadcastToTsfWorkerThreadViaNamedpipe(UINT msg_type, const std::wstring &pipeData, uint64_t excluded_client_id)
+namespace
+{
+std::vector<uint64_t> ReadyWorkerClients(uint64_t excluded_client_id)
 {
     std::vector<uint64_t> client_ids;
+    std::lock_guard lock(g_pipe_clients_mutex);
+    client_ids.reserve(g_pipe_clients.size());
+    for (const auto &[client_id, session] : g_pipe_clients)
     {
-        std::lock_guard lock(g_pipe_clients_mutex);
-        client_ids.reserve(g_pipe_clients.size());
-        for (const auto &[client_id, session] : g_pipe_clients)
+        if (client_id != 0 && client_id != excluded_client_id && session.to_tsf_worker_thread_pipe &&
+            session.to_tsf_worker_thread_registration_id != 0 && session.to_tsf_worker_thread_ready)
         {
-            if (client_id != 0 && client_id != excluded_client_id && session.to_tsf_worker_thread_pipe &&
-                session.to_tsf_worker_thread_registration_id != 0 && session.to_tsf_worker_thread_ready)
-            {
-                client_ids.push_back(client_id);
-            }
+            client_ids.push_back(client_id);
         }
     }
-    for (const uint64_t client_id : client_ids)
+    return client_ids;
+}
+} // namespace
+
+void BroadcastToTsfWorkerThreadViaNamedpipe(UINT msg_type, const std::wstring &pipeData, uint64_t excluded_client_id)
+{
+    for (const uint64_t client_id : ReadyWorkerClients(excluded_client_id))
     {
         SendToTsfWorkerThreadClientViaNamedpipe(client_id, msg_type, pipeData);
+    }
+}
+
+namespace
+{
+bool SendHostSettingsPublication(uint64_t client_id, uint64_t activation_epoch,
+                                 const HostSettingsPublication &publication)
+{
+    std::vector<FanyImeNamedpipeDataToTsfWorkerThread> packets;
+    for (const std::wstring &frame : FanyImeHostSettings::Encode(publication.settings, publication.revision))
+    {
+        FanyImeNamedpipeDataToTsfWorkerThread packet = {};
+        packet.msg_type = FanyImeWorkerReplyType::HostSettingsSnapshot;
+        if (!CopyPipeText(packet.data, frame))
+        {
+            return false;
+        }
+        packets.push_back(packet);
+    }
+    return SendWorkerPackets(client_id, activation_epoch, activation_epoch != 0, packets);
+}
+} // namespace
+
+bool SendHostSettings(uint64_t client_id, uint64_t activation_epoch)
+{
+    if (!ClientNegotiatedHostSettings(client_id))
+    {
+        return false;
+    }
+    const std::optional<HostSettingsPublication> publication = CurrentHostSettings();
+    return publication && SendHostSettingsPublication(client_id, activation_epoch, *publication);
+}
+
+void BroadcastHostSettingsIfChanged()
+{
+    const std::optional<HostSettingsPublication> publication = TakeHostSettingsToBroadcast();
+    if (!publication)
+    {
+        return;
+    }
+    for (const uint64_t client_id : ReadyWorkerClients(0))
+    {
+        if (ClientNegotiatedHostSettings(client_id))
+        {
+            SendHostSettingsPublication(client_id, 0, *publication);
+        }
     }
 }
 

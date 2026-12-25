@@ -6,6 +6,7 @@
 #include "config/ime_config_change_tracker.h"
 #include "conversion/chinese_converter.h"
 #include "ipc/ipc.h"
+#include "config/host_settings_view.h"
 #include "ime_windows.h"
 #include "window/candidate_presenter.h"
 #include "window/candidate_caret_follow_policy.h"
@@ -25,6 +26,7 @@
 #include "utils/dr_dict_lookup_policy.h"
 #include "ipc/event_listener.h"
 #include "utils/ime_utils.h"
+#include "typing/published_composition.h"
 #include "log/candidate_diag_log.h"
 #include "voice-input/voice_input_service.h"
 
@@ -62,7 +64,7 @@ bool g_caret_fallback_pinned = false;
 void ArmCaretFallback(HWND hwnd)
 {
     const bool resolved = g_caret_fallback_valid && !g_caret_fallback_pinned;
-    if (Global::Point[1] != Global::INVALID_Y || resolved || g_caret_fallback_armed ||
+    if (Global::caret_anchor.Load().y != Global::INVALID_Y || resolved || g_caret_fallback_armed ||
         g_caret_fallback_attempts >= kCandidateCaretFallbackMaxAttempts)
     {
         return;
@@ -94,7 +96,8 @@ void ResetCaretFallback(HWND hwnd)
 // Puts the card's top-left at (2,2) on the foreground window's monitor.
 void PinCandidateToScreenCorner(HWND hwnd)
 {
-    if (g_caret_fallback_pinned || !::is_global_wnd_cand_shown || Global::Point[1] != Global::INVALID_Y)
+    if (g_caret_fallback_pinned || !FanyNamedPipe::IsCandidateWindowOnScreen() ||
+        Global::caret_anchor.Load().y != Global::INVALID_Y)
     {
         return;
     }
@@ -117,7 +120,7 @@ void NotePlacedCandidateCaret(POINT layoutCaret)
 {
     g_last_placed_caret_x = layoutCaret.x;
     g_last_placed_caret_y = layoutCaret.y;
-    g_caret_fallback_placed = g_caret_fallback_valid && Global::Point[1] == Global::INVALID_Y;
+    g_caret_fallback_placed = g_caret_fallback_valid && Global::caret_anchor.Load().y == Global::INVALID_Y;
 }
 
 // DR Dict 查词快捷键的弹窗位置：候选窗本该在的那个光标锚点，取法与 GetCandidateLayoutCaret 同序
@@ -126,7 +129,7 @@ void NotePlacedCandidateCaret(POINT layoutCaret)
 std::optional<RECT> DictionaryLookupCaret()
 {
     std::optional<POINT> anchor;
-    const POINT caret{Global::Point[0], Global::Point[1]};
+    const POINT caret = Global::caret_anchor.Load();
     if (caret.y != Global::INVALID_Y)
     {
         anchor = !GetConfiguredCandidateWindowFollowCursor() && g_candidate_session_anchor_valid
@@ -151,7 +154,7 @@ namespace ime_windows_detail
 {
 POINT GetCandidateLayoutCaret()
 {
-    POINT caret{Global::Point[0], Global::Point[1]};
+    POINT caret = Global::caret_anchor.Load();
     if (caret.y == Global::INVALID_Y)
     {
         return g_caret_fallback_valid ? g_caret_fallback_anchor : caret;
@@ -178,7 +181,7 @@ POINT GetCandidateLayoutCaret()
 
 bool IsCandidateHostPaintedVisible(HWND hwnd)
 {
-    if (!hwnd || !::is_global_wnd_cand_shown || Global::Point[1] == Global::INVALID_Y)
+    if (!hwnd || !FanyNamedPipe::IsCandidateWindowOnScreen() || Global::caret_anchor.Load().y == Global::INVALID_Y)
     {
         return false;
     }
@@ -214,13 +217,24 @@ bool CandidateCaretNeedsStableFollow(HWND hwnd, POINT caret)
 }
 } // namespace ime_windows_detail
 
+namespace
+{
+bool ShowCandidateFrame(POINT caret)
+{
+    const FanyImeUi::CandidateFrameResult frame = CandidatePresenter::Instance().ShowFromGlobalState(caret);
+    FanyImeUi::ReportCandidateFrame(frame, FanyNamedPipe::NoteCandidatePagePainted,
+                                    FanyNamedPipe::EnqueueCandidatePageFitted);
+    return frame.Shown();
+}
+} // namespace
+
 // Re-lays out the candidate window at the current caret anchor.
 int FineTuneWindow(HWND /*hwnd*/)
 {
     const POINT layoutCaret = GetCandidateLayoutCaret();
     if (CandidatePresenter::Instance().IsBound())
     {
-        CandidatePresenter::Instance().ShowFromGlobalState(layoutCaret);
+        ShowCandidateFrame(layoutCaret);
         NotePlacedCandidateCaret(layoutCaret);
     }
     return 0;
@@ -318,6 +332,9 @@ void SyncConfiguredState(bool apply_input_scheme)
 {
     static ImeConfigChangeTracker<ConfigSyncSnapshot> tracker;
     const std::optional<ConfigSyncSnapshot> previous = tracker.Poll([] { return ConfigSyncSnapshot{}; });
+    if (previous)
+        RepublishHostSettings();
+    BroadcastHostSettingsIfChanged();
     if (!previous)
     {
         if (apply_input_scheme)
@@ -367,7 +384,7 @@ void SyncConfiguredState(bool apply_input_scheme)
     {
         ApplyConfiguredUiThemes();
     }
-    if (::is_global_wnd_cand_shown &&
+    if (FanyNamedPipe::IsCandidateWindowOnScreen() &&
         (previous->layout != GetConfiguredCandidateWindowLayout() ||
          previous->fit_content != GetConfiguredCandidateWindowFitContent() ||
          previous->japanese_candidate_style != GetConfiguredJapanesePreeditStyle(true) ||
@@ -388,7 +405,7 @@ void SyncConfiguredState(bool apply_input_scheme)
     {
         if (CandidatePresenter::Instance().IsBound())
         {
-            CandidatePresenter::Instance().ShowFromGlobalState(GetCandidateLayoutCaret());
+            ShowCandidateFrame(GetCandidateLayoutCaret());
         }
     }
     if (previous->floating_toolbar != GetConfiguredFloatingToolbarEnabled())
@@ -603,9 +620,9 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         // A visible candidate window must flip immediately; a hidden one
         // re-resolves its theme on the next ShowFromGlobalState via the
         // ApplySkin fingerprint.
-        if (::is_global_wnd_cand_shown && CandidatePresenter::Instance().IsBound())
+        if (FanyNamedPipe::IsCandidateWindowOnScreen() && CandidatePresenter::Instance().IsBound())
         {
-            CandidatePresenter::Instance().ShowFromGlobalState(GetCandidateLayoutCaret());
+            ShowCandidateFrame(GetCandidateLayoutCaret());
         }
     }
 
@@ -653,24 +670,29 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         // paint that will never come.
         if (IsForegroundD3DExclusiveFullscreen())
         {
-            CAND_DIAG_LOGF(L"candidate-frame path=exclusive-fullscreen shown={}", ::is_global_wnd_cand_shown);
-            if (::is_global_wnd_cand_shown)
+            CAND_DIAG_LOGF(L"candidate-frame path=exclusive-fullscreen shown={}",
+                           FanyNamedPipe::IsCandidateWindowOnScreen());
+            if (FanyNamedPipe::IsCandidateWindowOnScreen())
             {
                 return WndProcCandWindow(hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
             }
-            FanyNamedPipe::NoteCandidatePageVisibility(false);
+            FanyNamedPipe::SetCandidateWindowPhase(FanyImeIpc::WindowPhase::Hidden);
             return 0;
         }
         const ULONGLONG updateStartedTick = GetTickCount64();
-        ::ReadDataFromSharedMemory(0b1000000);
         // The worker does not wait for this posted message before rebuilding its candidate state, so render the page it
         // published rather than the live one.
         const Global::CandidatePageSnapshotPtr candidatePage = Global::LoadCandidatePageSnapshot();
+        const auto composition = Global::published_composition.Load();
+        const typing::PreeditSettings preeditSettings = ConfiguredPreeditSettings();
+        const POINT reportedCaret = Global::caret_anchor.Load();
         CAND_DIAG_LOGF(L"candidate-frame show tick={} preedit_units={} payload_units={} "
                        L"caret=({},{}) follow_cursor={} anchor_valid={} {}",
                        updateStartedTick,
-                       GetConfiguredCandidateWindowPreeditStyle() == "empty" ? 0 : GetPreeditWithCaretMarker().size(),
-                       candidatePage->candidate_string.size(), Global::Point[0], Global::Point[1],
+                       GetConfiguredCandidateWindowPreeditStyle() == "empty"
+                           ? 0
+                           : typing::FormatPreedit(*composition, preeditSettings).size(),
+                       candidatePage->candidate_string.size(), reportedCaret.x, reportedCaret.y,
                        GetConfiguredCandidateWindowFollowCursor(), g_candidate_session_anchor_valid,
                        DescribeCandidateHostState());
         EnsureSmallWindowsTopmost(L"show-candidate");
@@ -678,7 +700,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         ArmCaretFallback(hwnd);
         const bool showPreedit = GetConfiguredCandidateWindowPreeditStyle() != "empty";
         japanese::PreeditRange confirmed;
-        const std::wstring preedit = GetPreeditWithCaretMarker(&confirmed);
+        const std::wstring preedit = typing::FormatPreedit(*composition, preeditSettings, &confirmed);
         g_first_key_placement.NoteShow(preedit);
         // Suppress a repaint that would reproduce the frame already on screen.
         // g_candidate_force_layout marks the cases (DPI / display change) where
@@ -690,14 +712,14 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                                                 candidatePage->has_previous_page, candidatePage->has_next_page};
         const std::wstring frameSignature = CandidateFrameSignature(signaturePreedit, candidatePage->page_views,
                                                                     layoutCaret.x, layoutCaret.y, pageState);
-        if (::is_global_wnd_cand_shown && !g_candidate_force_layout.load() &&
+        if (FanyNamedPipe::IsCandidateWindowOnScreen() && !g_candidate_force_layout.load() &&
             frameSignature == g_last_rendered_candidate_signature &&
             updateStartedTick - g_last_rendered_candidate_tick < kCandidateShowDedupWindowMs)
         {
             // The frame already on screen is identical to the page just loaded, so the render echo is
             // honest even though nothing was repainted. Without it a digit/space selection would wait
             // out the full timeout on content that is already visible.
-            FanyNamedPipe::NoteCandidatePagePainted(candidatePage->generation, true,
+            FanyNamedPipe::NoteCandidatePagePainted(candidatePage->generation,
                                                     CandidatePresenter::Instance().LastShownCount());
             CAND_DIAG_LOGF(L"candidate-frame path=dedup page_gen={}", candidatePage->generation);
             return 0;
@@ -706,7 +728,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         g_last_rendered_candidate_tick = updateStartedTick;
         if (CandidatePresenter::Instance().IsBound())
         {
-            const bool drawn = CandidatePresenter::Instance().ShowFromGlobalState(layoutCaret);
+            const bool drawn = ShowCandidateFrame(layoutCaret);
             NotePlacedCandidateCaret(layoutCaret);
             if (drawn)
             {
@@ -742,8 +764,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         KillTimer(hwnd, TIMER_ID_CANDIDATE_HIDE_GRACE);
         g_candidate_hide_pending = false;
         CAND_DIAG_LOGF(L"hide message begin {}", DescribeCandidateHostState());
-        ::is_global_wnd_cand_shown = false;
-        FanyNamedPipe::NoteCandidatePageVisibility(false);
+        FanyNamedPipe::SetCandidateWindowPhase(FanyImeIpc::WindowPhase::Hidden);
         g_last_rendered_candidate_signature.clear();
         g_first_key_placement.EndComposition();
         KillTimer(hwnd, TIMER_ID_CANDIDATE_MOVE_SETTLE);
@@ -768,9 +789,9 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
     if (message == WM_MOVE_CANDIDATE_WINDOW)
     {
         g_candidate_move_msg_pending.store(false);
-        CAND_DIAG_LOGF(L"move message caret=({},{}) {}", Global::Point[0], Global::Point[1],
-                       DescribeCandidateHostState());
-        if (!::is_global_wnd_cand_shown)
+        const POINT reported = Global::caret_anchor.Load();
+        CAND_DIAG_LOGF(L"move message caret=({},{}) {}", reported.x, reported.y, DescribeCandidateHostState());
+        if (!FanyNamedPipe::IsCandidateWindowOnScreen())
         {
             return 0;
         }
@@ -785,7 +806,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         if (!forceLayout && !GetConfiguredCandidateWindowFollowCursor() && !awaitingInitialPlacement)
         {
             CAND_DIAG_LOGF(L"candidate-position move-ignored locked_anchor=({},{}) reported=({},{})", layoutCaret.x,
-                           layoutCaret.y, Global::Point[0], Global::Point[1]);
+                           layoutCaret.y, Global::caret_anchor.Load().x, Global::caret_anchor.Load().y);
             return 0;
         }
         if (!forceLayout && !sameCaret && !CandidateCaretNeedsStableFollow(hwnd, layoutCaret))
@@ -824,7 +845,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
 
         // Visible candidate: defer the re-layout via the move message so it never
         // nests inside this handler.
-        if (::is_global_wnd_cand_shown && Global::Point[1] != Global::INVALID_Y)
+        if (FanyNamedPipe::IsCandidateWindowOnScreen() && Global::caret_anchor.Load().y != Global::INVALID_Y)
         {
             g_candidate_force_layout.store(true);
             PostMessage(hwnd, WM_MOVE_CANDIDATE_WINDOW, 0, 0);
@@ -886,9 +907,9 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         if (wParam != 0)
         {
             ForceReloadConfiguredCandidateSkin();
-            if (::is_global_wnd_cand_shown && CandidatePresenter::Instance().IsBound())
+            if (FanyNamedPipe::IsCandidateWindowOnScreen() && CandidatePresenter::Instance().IsBound())
             {
-                CandidatePresenter::Instance().ShowFromGlobalState(GetCandidateLayoutCaret());
+                ShowCandidateFrame(GetCandidateLayoutCaret());
             }
             return 0;
         }
@@ -916,7 +937,8 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         }
         CAND_DIAG_LOGF(L"caret-fallback result source={} anchor=({},{}) elapsed_ms={} attempt={} tsf=({},{}) trace:{}",
                        CaretFallback::SourceName(result.source), result.anchor.x, result.anchor.y, result.elapsedMs,
-                       g_caret_fallback_attempts, Global::Point[0], Global::Point[1], result.trace);
+                       g_caret_fallback_attempts, Global::caret_anchor.Load().x, Global::caret_anchor.Load().y,
+                       result.trace);
         if (result.source == CaretFallback::Source::None)
         {
             // Let a later keystroke try again, up to the per-composition cap;
@@ -925,7 +947,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             PinCandidateToScreenCorner(hwnd);
             return 0;
         }
-        if (!::is_global_wnd_cand_shown || Global::Point[1] != Global::INVALID_Y)
+        if (!FanyNamedPipe::IsCandidateWindowOnScreen() || Global::caret_anchor.Load().y != Global::INVALID_Y)
         {
             return 0;
         }
@@ -933,6 +955,15 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         g_caret_fallback_valid = true;
         g_caret_fallback_anchor = result.anchor;
         FineTuneWindow(hwnd);
+        return 0;
+    }
+
+    if (message == WM_TOGGLE_CANDIDATE_EXPAND && CandidatePresenter::Instance().IsBound())
+    {
+        if (CandidatePresenter::Instance().ToggleExpanded())
+        {
+            ShowCandidateFrame(Global::caret_anchor.Load());
+        }
         return 0;
     }
 
@@ -947,7 +978,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         if (wParam == TIMER_ID_CANDIDATE_CARET_FALLBACK)
         {
             KillTimer(hwnd, TIMER_ID_CANDIDATE_CARET_FALLBACK);
-            if (!::is_global_wnd_cand_shown || Global::Point[1] != Global::INVALID_Y)
+            if (!FanyNamedPipe::IsCandidateWindowOnScreen() || Global::caret_anchor.Load().y != Global::INVALID_Y)
             {
                 // TSF delivered an anchor in time; a later unresolved one may arm again.
                 g_caret_fallback_armed = false;
@@ -969,7 +1000,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         if (wParam == TIMER_ID_CANDIDATE_MOVE_SETTLE)
         {
             KillTimer(hwnd, TIMER_ID_CANDIDATE_MOVE_SETTLE);
-            if (!::is_global_wnd_cand_shown)
+            if (!FanyNamedPipe::IsCandidateWindowOnScreen())
             {
                 break;
             }
@@ -1096,7 +1127,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         }
         // 先读锚点：隐藏会清掉会话锚点和 UIA 兜底光标。
         const std::optional<RECT> caret = DictionaryLookupCaret();
-        if (::is_global_wnd_cand_shown)
+        if (FanyNamedPipe::IsCandidateWindowOnScreen())
         {
             WndProcCandWindow(hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
         }

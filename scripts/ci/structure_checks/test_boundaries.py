@@ -13,6 +13,8 @@ WATCHDOG = "server/src/watchdog/main.cpp"
 GUIDS = "windows/src/Global/Globals.cpp"
 SKIN = "server/src/skin/candidate_skin_catalog.cpp"
 PANEL = "server/src/utils/surface_theme_config.cpp"
+TRAITS = "engine/core/candidate_traits.h"
+RANKING = "engine/quanpin/ranking.cpp"
 
 
 class Boundaries(SandboxTest):
@@ -32,13 +34,15 @@ void Read()
 """,
         WINDOW: "void Paint()\n{\n}\n",
         CLIPBOARD: 'void Parse()\n{\n    bool in = line == "[utility]";\n}\n',
-        PRESENTER: "void Show()\n{\n    ::is_global_wnd_cand_shown = true;\n}\n",
+        PRESENTER: "void Show()\n{\n    SetCandidateWindowPhase(phase);\n}\n",
         CLIENT: "void Send()\n{\n    CURL *curl = curl_easy_init();\n    NetworkProxy::ApplyToCurl(curl);\n}\n",
         PROXY: "void Open()\n{\n    WinHttpOpen(agent);\n}\n",
         IPC: "namespace\n{\nint g_stock = 0;\n}\n",
         WATCHDOG: "int main()\n{\n}\n",
         GUIDS: "const CLSID tip = {0xe3062e9a, 0, 0, {0}};\n",
         SKIN: "void Scan()\n{\n}\n",
+        TRAITS: "bool a = s == CandidateSource::Emoji || s == CandidateSource::Symbol || s == CandidateSource::Kaomoji;\n",
+        RANKING: "void Rank()\n{\n}\n",
     }
 
     def assert_new(self, relative, addition, rule, fix):
@@ -48,6 +52,32 @@ void Read()
     def assert_ignored(self, relative, addition):
         with self.appended(relative, addition):
             self.assertNotIn("只提示", self.assert_green())
+
+    def test_candidate_sources_listed_by_hand(self):
+        comparisons = (
+            "bool a = s == CandidateSource::Emoji || s == CandidateSource::Symbol ||\n"
+            "         s == CandidateSource::Kaomoji;\n"
+        )
+        braced = "auto a = {CandidateSource::Emoji, CandidateSource::Symbol, CandidateSource::Kaomoji};\n"
+        switch = (
+            "void F(CandidateSource s)\n{\n    switch (s)\n    {\n"
+            "    case CandidateSource::Emoji:\n        return;\n"
+            "    case CandidateSource::Symbol:\n        return;\n"
+            "    case CandidateSource::Kaomoji:\n        return;\n    }\n}\n"
+        )
+        for relative in (RANKING, PRESENTER):
+            for addition, probe in (
+                (comparisons, "bool a ="),
+                (braced, "auto a ="),
+                (switch, "case CandidateSource::Emoji"),
+            ):
+                with self.subTest(relative=relative, probe=probe), self.appended(relative, addition):
+                    self.assert_red("candidate-source-list", relative, probe, fix=(TRAITS,))
+
+    def test_naming_one_or_two_sources_is_not_a_classification(self):
+        self.assert_ignored(RANKING, "bool a = s == CandidateSource::Emoji || s == CandidateSource::Symbol;\n")
+        self.assert_ignored(RANKING, "auto a = CandidateSource::Emoji;\nauto b = CandidateSource::Symbol;\n")
+        self.assert_ignored(RANKING, "// CandidateSource::Emoji CandidateSource::Symbol CandidateSource::Kaomoji\n")
 
     def test_host_gains_a_config_read(self):
         for addition in ("auto probe = SharedConfigPath();\n", 'auto probe = directory / L"config.toml";\n'):
@@ -98,23 +128,91 @@ void Read()
         self.assert_ignored(CLIENT, "CURL *probe = curl_easy_init(); NetworkProxy::ApplyToCurl(probe);\n")
         self.assert_ignored(CLIENT, "auto probe = WinHttpOpenRequest(connection);\n")
 
-    def test_candidate_visibility_gains_a_writer(self):
+    def test_candidate_phase_gains_a_writer(self):
         for relative in (WINDOW, IPC):
-            for addition in ("::is_global_wnd_cand_shown = false;\n", "bool *probe = &::is_global_wnd_cand_shown;\n"):
+            for addition in (
+                "FanyNamedPipe::SetCandidateWindowPhase(FanyImeIpc::WindowPhase::Shown);\n",
+                "auto probe = [] { Pages().pages.SetPhase(FanyImeIpc::WindowPhase::Hidden); };\n",
+            ):
                 with self.subTest(relative + addition), self.appended(relative, addition):
                     self.assert_red(
-                        "candidate-shown-write", relative, addition.strip(),
-                        fix=(PRESENTER, "server/src/ipc/ 不在窗口线程，不要直接调它们", "WM_HIDE_MAIN_WINDOW"),
+                        "candidate-phase-write", relative, addition.strip(),
+                        fix=(PRESENTER, "server/src/ipc/ 不在窗口线程，不要直接调它们", "WithdrawCandidateWindow"),
                     )
 
-    def test_the_presenter_owns_candidate_visibility(self):
-        self.assert_ignored(PRESENTER, "void Withdraw() { ::is_global_wnd_cand_shown = false; }\n")
+    def test_a_tab_separated_reply_is_built_or_split_by_hand(self):
+        for relative in (IPC, HOST):
+            for addition in (
+                'auto probe = raw + L"\\t" + word;\n',
+                "auto probe = raw + L'\\t' + word;\n",
+                'auto probe = L"\\t\\t\\t0";\n',
+                "auto probe = data.find(L'\\t');\n",
+                'auto probe = remaining + L"\\x09" + word;\n',
+            ):
+                with self.subTest(relative + addition):
+                    self.assert_new(
+                        relative, addition, "tab-format-outside-contract", "engine/contracts/creating_word_payload.h"
+                    )
 
-    def test_reading_candidate_visibility_is_fine(self):
-        self.assert_ignored(
-            WINDOW,
-            "bool probe = ready && ::is_global_wnd_cand_shown; bool same = ::is_global_wnd_cand_shown == probe;\n",
-        )
+    def test_narrow_tabs_and_escaped_backslashes_are_not_wire_formats(self):
+        self.assert_ignored(IPC, "void Check() { bool probe = ch == ' ' || ch == '\\t'; }\n")
+        self.assert_ignored(IPC, 'void Check() { auto probe = L"C:\\\\temp"; auto other = L"\\n"; }\n')
+        self.assert_ignored(IPC, "// L'\\t'\n")
+
+    def test_the_contract_and_other_server_code_may_use_tabs(self):
+        self.write("engine/contracts/creating_word_payload.h", "constexpr wchar_t kSeparator = L'\\t';\n")
+        self.assert_ignored(PRESENTER, "auto probe = L'\\t';\n")
+
+    def test_a_candidate_phase_value_changes_in_place(self):
+        self.write(WINDOW, "void Hide() { SetCandidateWindowPhase(FanyImeIpc::WindowPhase::Hidden); }\n")
+        self.write(BASELINE, "{}")
+        self.run_checks("--update-baseline")
+        self.assert_green()
+        self.write(WINDOW, "void Hide() { SetCandidateWindowPhase(FanyImeIpc::WindowPhase::Shown); }\n")
+        self.assert_red("candidate-phase-write", WINDOW, "WindowPhase::Shown", fix=(PRESENTER,))
+        self.run_checks("--update-baseline")
+        self.assert_red("candidate-phase-write", WINDOW, "WindowPhase::Shown", fix=(PRESENTER,))
+
+    def test_the_presenter_owns_the_candidate_phase(self):
+        self.assert_ignored(PRESENTER, "void Withdraw() { SetCandidateWindowPhase(phase); }\n")
+
+    def test_declaring_and_reading_the_candidate_phase_is_fine(self):
+        self.assert_ignored(IPC, "void SetCandidateWindowPhase(FanyImeIpc::WindowPhase phase);\n")
+        self.assert_ignored(WINDOW, "bool probe = IsCandidateWindowOnScreen() && pages.Phase() == phase;\n")
+
+    def test_ipc_posts_another_candidate_hide(self):
+        for addition in (
+            "void Probe() { PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0); }\n",
+            "void Probe() { SendMessageW(::global_hwnd,\n    WM_HIDE_MAIN_WINDOW, 0, 0); }\n",
+            "void Probe() { PostWindowMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0); }\n",
+        ):
+            with self.subTest(addition), self.appended(IPC, addition):
+                self.assert_red(
+                    "candidate-hide-post", IPC, addition.split("(::global_hwnd")[0].split("{ ")[1],
+                    fix=("DismissCandidateWindow", "server/src/ipc/event_listener_internal.h"),
+                )
+
+    def test_handling_the_hide_message_is_not_posting_it(self):
+        self.assert_ignored(WINDOW, "void Probe() { PostMessage(hwnd, WM_HIDE_MAIN_WINDOW, 0, 0); }\n")
+        self.assert_ignored(IPC, "bool Probe(UINT message) { return message == WM_HIDE_MAIN_WINDOW; }\n")
+
+    def test_the_ui_reaches_into_the_engine_session(self):
+        for relative in (WINDOW, PROXY):
+            for addition in (
+                "auto probe = GlobalIme::composition;\n",
+                "auto probe = typing::Session().english_input_mode();\n",
+                "auto probe = g_inputSession->get_quanpin();\n",
+                "auto probe = Global::candidate_ui.page_index;\n",
+            ):
+                with self.subTest(relative + addition), self.appended(relative, addition):
+                    self.assert_red(
+                        "ui-reads-engine-session", relative, addition.strip(),
+                        fix=("server/src/typing/published_composition.h", "server/src/typing/composition_view.h"),
+                    )
+
+    def test_the_worker_owns_the_engine_session(self):
+        self.assert_ignored(IPC, "void Probe() { auto probe = GlobalIme::composition; auto other = g_inputSession.get(); }\n")
+        self.assert_ignored(WINDOW, "auto probe = Global::published_composition.Load();\n")
 
     def test_a_line_identical_to_stock_is_still_listed(self):
         with self.appended(HOST, "void More()\n{\n    auto stock = SharedConfigPath();\n}\n"):
@@ -147,7 +245,7 @@ void Read()
 
     def test_a_broken_rule_is_named_and_the_others_still_run(self):
         self.write(HOST, "std::filesystem::path SharedConfigPath()\n{\n")
-        with self.appended(WINDOW, "::is_global_wnd_cand_shown = true;\n"):
+        with self.appended(WINDOW, "SetCandidateWindowPhase(phase);\n"):
             code, output = self.run_checks()
         self.assertEqual(code, 1, output)
         self.assertIn(f"host-reads-config 在 {HOST} 上出错", output)
@@ -159,41 +257,6 @@ void Read()
         self.assert_red(
             "outbound-bypasses-proxy", "windows/src/Utils/Fetch.cpp", "WinHttpOpen", fix=("宿主不发网络请求，交给 Server",)
         )
-
-    def test_ipc_gains_a_mutable_global(self):
-        for addition in (
-            "static int g_probe = 0;\n",
-            "namespace probe\n{\nstd::atomic<bool> g_flag{false};\n}\n",
-            "std::function<void(int)> g_callback;\n",
-            "const char *g_name = nullptr;\n",
-            "int g_table[2] = {1, 2};\n",
-        ):
-            with self.subTest(addition), self.appended(IPC, addition):
-                output = self.assert_green()
-                self.assertIn("ipc-mutable-global 现在 2 处，比基线多 1 处（只提示，不判红）", output)
-                self.assertIn(f"（新增）{IPC}:", output)
-
-    def test_constants_functions_and_locals_are_not_mutable_globals(self):
-        self.assert_ignored(
-            IPC,
-            "constexpr int kProbe = 1;\n"
-            'const std::string kName = "a;b";\n'
-            "void Probe(int value = 0);\n"
-            "std::function<void()> MakeProbe();\n"
-            "struct ProbeState\n{\n    int member = 0;\n};\n"
-            "void Run()\n{\n    static int local = 0;\n    int other{1};\n}\n"
-            "using ProbeAlias = int;\n"
-            "extern int g_declared_elsewhere;\n"
-            "std::mutex g_lock;\n"
-            "std::condition_variable g_signal;\n"
-            "std::once_flag g_once;\n"
-            "thread_local int g_local = 0;\n"
-            "bool operator==(const Probe &, const Probe &);\n"
-            "static constexpr struct\n{\n    int a;\n} kShape{1};\n"
-            "DECLARE_THING;\n",
-        )
-        with self.appended(IPC, "std::mutex g_lock;\n"):
-            self.assertNotIn("只提示", self.assert_green())
 
     def test_guid_copied(self):
         for addition in (

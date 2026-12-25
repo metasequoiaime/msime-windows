@@ -7,6 +7,11 @@ inline bool ShouldResyncPunctuationForLock(bool locked, bool heldByLock)
     return locked || heldByLock;
 }
 
+inline bool PunctuationLockChanged(int current, int applied)
+{
+    return current != applied;
+}
+
 inline bool ShouldRestoreLockedPunctuation(bool locked, bool lockedChinese, bool compartmentChinese)
 {
     return locked && lockedChinese != compartmentChinese;

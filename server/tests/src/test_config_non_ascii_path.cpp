@@ -1,3 +1,5 @@
+#include "config/bool_config_items.h"
+#include "config/value_config_items.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 
@@ -137,14 +139,14 @@ TEST_CASE(first_candidate_appearance_round_trips_independently)
     REQUIRE(!SetConfiguredFirstCandidateTextColor("rgba(256,51,0,0.5)"));
     REQUIRE(!SetConfiguredFirstCandidateTextColor("rgba(255,51,0,1.5)"));
     REQUIRE(!SetConfiguredFirstCandidateTextColor("rgb(255,51,0"));
-    REQUIRE(SetConfiguredFirstCandidateBackground(false));
+    REQUIRE(SetConfiguredBool(BoolConfig::FirstCandidateBackground, false));
     InitImeConfig();
     REQUIRE_EQ(GetConfiguredCandidateTextColor(), std::string("#007AFF"));
     REQUIRE_EQ(GetConfiguredFirstCandidateTextColor(), std::string("rgba(255,51,0,0.5)"));
     REQUIRE(SetConfiguredFirstCandidateTextColor("#FF3300"));
     REQUIRE(!GetConfiguredFirstCandidateBackground());
     REQUIRE(SetConfiguredFirstCandidateTextColor("auto"));
-    REQUIRE(SetConfiguredFirstCandidateBackground(true));
+    REQUIRE(SetConfiguredBool(BoolConfig::FirstCandidateBackground, true));
     REQUIRE(SetConfiguredCandidateTextColor("auto"));
 }
 
@@ -249,7 +251,7 @@ TEST_CASE(config_round_trips_under_non_ascii_profile_path)
         }
         for (const bool onFocus : {true, false})
         {
-            REQUIRE(SetConfiguredCaretStateIndicatorOnFocus(onFocus));
+            REQUIRE(SetConfiguredBool(BoolConfig::CaretStateIndicatorOnFocus, onFocus));
             InitImeConfig();
             REQUIRE_EQ(GetConfiguredCaretStateIndicatorOnFocus(), onFocus);
         }
@@ -301,7 +303,7 @@ TEST_CASE(candidate_translation_show_pos_defaults_and_round_trips)
 
         for (const bool show : {false, true, false})
         {
-            REQUIRE(SetConfiguredCandidateTranslationShowPos(show));
+            REQUIRE(SetConfiguredBool(BoolConfig::CandidateTranslationShowPos, show));
             REQUIRE_EQ(GetConfiguredCandidateTranslationShowPos(), show);
             const auto stored = toml::parse(ReadText(config_path));
             REQUIRE_EQ(stored["general"]["candidate_translation_show_pos"].value_or(!show), show);
@@ -318,12 +320,12 @@ TEST_CASE(candidate_translation_show_pos_defaults_and_round_trips)
 
         for (const std::string value : {"\"false\"", "1", "[]"})
         {
-            REQUIRE(SetConfiguredCandidateTranslationShowPos(false));
+            REQUIRE(SetConfiguredBool(BoolConfig::CandidateTranslationShowPos, false));
             WriteText(config_path, "[general]\ncandidate_translation_show_pos = " + value + "\n");
             InitImeConfig();
             REQUIRE(GetConfiguredCandidateTranslationShowPos());
         }
-        REQUIRE(SetConfiguredCandidateTranslationShowPos(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::CandidateTranslationShowPos, false));
         WriteText(config_path, "[general]\ncandidate_translations = false\n");
         InitImeConfig();
         REQUIRE(GetConfiguredCandidateTranslationShowPos());
@@ -351,7 +353,7 @@ TEST_CASE(candidate_translation_single_sense_defaults_and_round_trips)
 
         for (const bool single : {true, false, true})
         {
-            REQUIRE(SetConfiguredCandidateTranslationSingleSense(single));
+            REQUIRE(SetConfiguredBool(BoolConfig::CandidateTranslationSingleSense, single));
             REQUIRE_EQ(GetConfiguredCandidateTranslationSingleSense(), single);
             const auto stored = toml::parse(ReadText(config_path));
             REQUIRE_EQ(stored["general"]["candidate_translation_single_sense"].value_or(!single), single);
@@ -362,7 +364,7 @@ TEST_CASE(candidate_translation_single_sense_defaults_and_round_trips)
         // toml++ reads a non-zero integer as true, so only non-numeric junk falls back to the default.
         for (const std::string value : {"\"true\"", "[]", "{}"})
         {
-            REQUIRE(SetConfiguredCandidateTranslationSingleSense(true));
+            REQUIRE(SetConfiguredBool(BoolConfig::CandidateTranslationSingleSense, true));
             WriteText(config_path, "[general]\ncandidate_translation_single_sense = " + value + "\n");
             InitImeConfig();
             REQUIRE(!GetConfiguredCandidateTranslationSingleSense());
@@ -414,7 +416,7 @@ TEST_CASE(english_first_page_count_defaults_validates_and_round_trips)
         REQUIRE(SetConfiguredEnglishMixedInputFirstPageCount(3));
         for (const bool enabled : {false, true})
         {
-            REQUIRE(SetConfiguredEnglishCandidatesEnabled(enabled));
+            REQUIRE(SetConfiguredBool(BoolConfig::CnEnMixedInput, enabled));
             InitImeConfig();
             REQUIRE_EQ(GetConfiguredEnglishMixedInputFirstPageCount(), 3);
         }
@@ -1409,9 +1411,9 @@ TEST_CASE(quanpin_autocorrect_keys_persist_and_legacy_key_stays_ignored)
         REQUIRE(GetConfiguredQuanpinAutocorrectMarker());
 
         // 缺失段上的首次写入不能失败；重读磁盘后各开关独立保持。
-        REQUIRE(SetConfiguredQuanpinAutocorrectTransposition(true));
-        REQUIRE(SetConfiguredQuanpinAutocorrectNeighbor(false));
-        REQUIRE(SetConfiguredQuanpinAutocorrectMarker(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::AutocorrectTransposition, true));
+        REQUIRE(SetConfiguredBool(BoolConfig::AutocorrectNeighbor, false));
+        REQUIRE(SetConfiguredBool(BoolConfig::AutocorrectMarker, false));
         InitImeConfig();
         REQUIRE(GetConfiguredQuanpinAutocorrectTransposition());
         REQUIRE(!GetConfiguredQuanpinAutocorrectNeighbor());
@@ -1465,8 +1467,8 @@ TEST_CASE(quanpin_autocorrect_deletion_and_insertion_keys_persist_independently)
 
         // 落盘写入在本机沙箱里可能被拒绝（拒绝的是「替换已存在文件」那一步），与其它
         // SetConfigured* 用例同类。写入失败时跳过 reload 断言，写入成功时四个键必须各自保持。
-        const bool wrote =
-            SetConfiguredQuanpinAutocorrectDeletion(true) && SetConfiguredQuanpinAutocorrectInsertion(true);
+        const bool wrote = SetConfiguredBool(BoolConfig::AutocorrectDeletion, true) &&
+                           SetConfiguredBool(BoolConfig::AutocorrectInsertion, true);
         if (wrote)
         {
             InitImeConfig();
@@ -1476,7 +1478,7 @@ TEST_CASE(quanpin_autocorrect_deletion_and_insertion_keys_persist_independently)
             REQUIRE(GetConfiguredQuanpinAutocorrectInsertion());
 
             // 反向：关掉其中一个，另一个不受影响。
-            if (SetConfiguredQuanpinAutocorrectDeletion(false))
+            if (SetConfiguredBool(BoolConfig::AutocorrectDeletion, false))
             {
                 InitImeConfig();
                 REQUIRE(!GetConfiguredQuanpinAutocorrectDeletion());
@@ -1794,18 +1796,18 @@ TEST_CASE(fuzzy_pinyin_hint_defaults_on_and_round_trips)
 
         InitImeConfig();
         REQUIRE(ReadText(data_dir / L"config.toml").find("fuzzy_pinyin_hint = true") != std::string::npos);
-        REQUIRE(GetConfiguredFuzzyPinyinHint());
+        REQUIRE(GetConfiguredBool(BoolConfig::FuzzyPinyinHint));
 
-        REQUIRE(SetConfiguredFuzzyPinyinHint(false));
-        REQUIRE(!GetConfiguredFuzzyPinyinHint());
+        REQUIRE(SetConfiguredBool(BoolConfig::FuzzyPinyinHint, false));
+        REQUIRE(!GetConfiguredBool(BoolConfig::FuzzyPinyinHint));
         REQUIRE(ReadText(data_dir / L"config.toml").find("fuzzy_pinyin_hint = false") != std::string::npos);
         InitImeConfig();
-        REQUIRE(!GetConfiguredFuzzyPinyinHint());
+        REQUIRE(!GetConfiguredBool(BoolConfig::FuzzyPinyinHint));
 
         // 旧配置缺键：回落到默认开启，升级用户保持现有表现。
         WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
         InitImeConfig();
-        REQUIRE(GetConfiguredFuzzyPinyinHint());
+        REQUIRE(GetConfiguredBool(BoolConfig::FuzzyPinyinHint));
     }
 
     fs::remove_all(unique_root, ec);
@@ -1858,14 +1860,14 @@ TEST_CASE(smart_punctuation_conversion_keys_default_and_round_trip)
         REQUIRE(!GetConfiguredSmartPunctuationRepeatToChineseEnabled());
 
         // 逐键往返：只翻目标键，另外两个直出键与相邻键不被动。
-        REQUIRE(SetConfiguredSmartPunctuationSpaceConvertEnabled(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::SmartPunctuationSpaceConvert, true));
         REQUIRE(GetConfiguredSmartPunctuationSpaceConvertEnabled());
         REQUIRE(!GetConfiguredSmartPunctuationDirectDigitEnabled());
         REQUIRE(!GetConfiguredSmartPunctuationDirectLetterEnabled());
-        REQUIRE(SetConfiguredSmartPunctuationDirectDigitEnabled(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::SmartPunctuationDirectDigit, true));
         REQUIRE(GetConfiguredSmartPunctuationDirectDigitEnabled());
         REQUIRE(!GetConfiguredSmartPunctuationDirectLetterEnabled());
-        REQUIRE(SetConfiguredSmartPunctuationDirectLetterEnabled(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::SmartPunctuationDirectLetter, true));
         REQUIRE(GetConfiguredSmartPunctuationDirectLetterEnabled());
         REQUIRE(GetConfiguredSmartPunctuationSpaceConvertEnabled());
 
@@ -1882,9 +1884,9 @@ TEST_CASE(smart_punctuation_conversion_keys_default_and_round_trip)
         }
 
         // 显式切换回默认：逐键可逆，总开关与撤销键不动（默认全关）。
-        REQUIRE(SetConfiguredSmartPunctuationSpaceConvertEnabled(false));
-        REQUIRE(SetConfiguredSmartPunctuationDirectDigitEnabled(false));
-        REQUIRE(SetConfiguredSmartPunctuationDirectLetterEnabled(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::SmartPunctuationSpaceConvert, false));
+        REQUIRE(SetConfiguredBool(BoolConfig::SmartPunctuationDirectDigit, false));
+        REQUIRE(SetConfiguredBool(BoolConfig::SmartPunctuationDirectLetter, false));
         REQUIRE(!GetConfiguredSmartPunctuationSpaceConvertEnabled());
         REQUIRE(!GetConfiguredSmartPunctuationDirectDigitEnabled());
         REQUIRE(!GetConfiguredSmartPunctuationDirectLetterEnabled());
@@ -1936,30 +1938,30 @@ TEST_CASE(chinese_ascii_spacing_default_round_trip_and_template)
         InitImeConfig();
         REQUIRE(!GetConfiguredChineseAsciiSpacing());
 
-        REQUIRE(SetConfiguredChineseAsciiSpacing(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::ChineseAsciiSpacing, true));
         REQUIRE(GetConfiguredChineseAsciiSpacing());
         InitImeConfig();
         REQUIRE(GetConfiguredChineseAsciiSpacing());
         REQUIRE(ReadText(data_dir / L"config.toml").find("chinese_ascii_spacing = true") != std::string::npos);
 
-        REQUIRE(SetConfiguredChineseAsciiSpacing(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::ChineseAsciiSpacing, false));
         REQUIRE(!GetConfiguredChineseAsciiSpacing());
 
         // 词条内部也加空格：独立的键，同样默认关、往返落盘。
         REQUIRE(!GetConfiguredChineseAsciiSpacingWithinWord());
-        REQUIRE(SetConfiguredChineseAsciiSpacingWithinWord(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::ChineseAsciiSpacingWithinWord, true));
         InitImeConfig();
         REQUIRE(GetConfiguredChineseAsciiSpacingWithinWord());
         REQUIRE(ReadText(data_dir / L"config.toml").find("chinese_ascii_spacing_within_word = true") !=
                 std::string::npos);
-        REQUIRE(SetConfiguredChineseAsciiSpacingWithinWord(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::ChineseAsciiSpacingWithinWord, false));
         REQUIRE(!GetConfiguredChineseAsciiSpacingWithinWord());
 
         // 发给 TSF 的开关只跟主开关走。
         REQUIRE(FormatChineseAsciiSpacingWorkerPayload() == L"0");
-        REQUIRE(SetConfiguredChineseAsciiSpacing(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::ChineseAsciiSpacing, true));
         REQUIRE(FormatChineseAsciiSpacingWorkerPayload() == L"1");
-        REQUIRE(SetConfiguredChineseAsciiSpacing(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::ChineseAsciiSpacing, false));
     }
 
     fs::remove_all(unique_root, ec);
@@ -1988,9 +1990,9 @@ TEST_CASE(second_third_candidate_keys_default_round_trip_payload_and_template)
         ScopedConfigLocation local_app_data_env(local_app_data);
         InitImeConfig();
         REQUIRE(!GetConfiguredSecondThirdSemicolonQuote());
-        REQUIRE(!GetConfiguredSecondThirdShift());
-        REQUIRE(!GetConfiguredSecondThirdCtrl());
-        REQUIRE(!GetConfiguredQuanpinQuoteSelectsThird());
+        REQUIRE(!GetConfiguredBool(BoolConfig::SecondThirdShift));
+        REQUIRE(!GetConfiguredBool(BoolConfig::SecondThirdCtrl));
+        REQUIRE(!GetConfiguredBool(BoolConfig::QuanpinQuoteSelectsThird));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
 
         SeedTemplate(data_dir);
@@ -2004,34 +2006,34 @@ TEST_CASE(second_third_candidate_keys_default_round_trip_payload_and_template)
         // 全拼：分号选第二，单引号仍是隔音符，另开开关后才选第三。
         REQUIRE(SetConfiguredSecondThirdSemicolonQuote(true));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"1");
-        REQUIRE(SetConfiguredQuanpinQuoteSelectsThird(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::QuanpinQuoteSelectsThird, true));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"3");
 
         // 多选：三组同时开，载荷是各位之和；关掉其中一组只去掉那一组。
-        REQUIRE(SetConfiguredSecondThirdShift(true));
-        REQUIRE(SetConfiguredSecondThirdCtrl(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::SecondThirdShift, true));
+        REQUIRE(SetConfiguredBool(BoolConfig::SecondThirdCtrl, true));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"?");
         InitImeConfig();
         REQUIRE(GetConfiguredSecondThirdSemicolonQuote());
-        REQUIRE(GetConfiguredSecondThirdShift());
-        REQUIRE(GetConfiguredSecondThirdCtrl());
-        REQUIRE(GetConfiguredQuanpinQuoteSelectsThird());
+        REQUIRE(GetConfiguredBool(BoolConfig::SecondThirdShift));
+        REQUIRE(GetConfiguredBool(BoolConfig::SecondThirdCtrl));
+        REQUIRE(GetConfiguredBool(BoolConfig::QuanpinQuoteSelectsThird));
         const std::string saved = ReadText(data_dir / L"config.toml");
         REQUIRE(saved.find("second_third_semicolon_quote = true") != std::string::npos);
         REQUIRE(saved.find("second_third_shift = true") != std::string::npos);
         REQUIRE(saved.find("second_third_ctrl = true") != std::string::npos);
         REQUIRE(saved.find("quanpin_quote_selects_third = true") != std::string::npos);
 
-        REQUIRE(SetConfiguredQuanpinQuoteSelectsThird(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::QuanpinQuoteSelectsThird, false));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"=");
         REQUIRE(SetConfiguredSecondThirdSemicolonQuote(false));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"<");
-        REQUIRE(SetConfiguredSecondThirdShift(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::SecondThirdShift, false));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"8");
-        REQUIRE(SetConfiguredSecondThirdShift(true));
-        REQUIRE(SetConfiguredSecondThirdCtrl(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::SecondThirdShift, true));
+        REQUIRE(SetConfiguredBool(BoolConfig::SecondThirdCtrl, false));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"4");
-        REQUIRE(SetConfiguredSecondThirdShift(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::SecondThirdShift, false));
         REQUIRE(FormatCandidateSelectKeysWorkerPayload() == L"0");
 
         // 双拼、五笔的单引号不是隔音符，分号单引号两个都生效，也能和 Shift 一起开。
@@ -2228,7 +2230,7 @@ TEST_CASE(statistics_enabled_defaults_off_and_round_trips)
 
         // 缺段写入：手写一份没有 [statistics] 的配置，首次打开开关必须自己把段补出来。
         WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
-        REQUIRE(SetConfiguredStatisticsEnabled(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::StatisticsEnabled, true));
         REQUIRE(GetConfiguredStatisticsEnabled());
         {
             const std::string text = ReadText(data_dir / L"config.toml");
@@ -2242,10 +2244,10 @@ TEST_CASE(statistics_enabled_defaults_off_and_round_trips)
         REQUIRE(!GetConfiguredStatisticsEnabled());
 
         // 重读保持：开关真实落盘、跨 InitImeConfig 存活，关闭同样可逆。
-        REQUIRE(SetConfiguredStatisticsEnabled(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::StatisticsEnabled, true));
         InitImeConfig();
         REQUIRE(GetConfiguredStatisticsEnabled());
-        REQUIRE(SetConfiguredStatisticsEnabled(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::StatisticsEnabled, false));
         REQUIRE(!GetConfiguredStatisticsEnabled());
         InitImeConfig();
         REQUIRE(!GetConfiguredStatisticsEnabled());
@@ -2427,13 +2429,13 @@ TEST_CASE(settings_window_linger_defaults_off_and_round_trips)
         REQUIRE_EQ(GetConfiguredSettingsWindowLinger(), std::string("off"));
 
         const std::string before_invalid_set = ReadText(data_dir / L"config.toml");
-        REQUIRE(!SetConfiguredSettingsWindowLinger("2h"));
+        REQUIRE(!SetConfiguredChoice(ChoiceConfig::SettingsWindowLinger, "2h"));
         REQUIRE_EQ(GetConfiguredSettingsWindowLinger(), std::string("off"));
         REQUIRE_EQ(ReadText(data_dir / L"config.toml"), before_invalid_set);
 
         for (const char *value : {"off", "1m", "5m", "10m", "30m", "60m", "forever"})
         {
-            REQUIRE(SetConfiguredSettingsWindowLinger(value));
+            REQUIRE(SetConfiguredChoice(ChoiceConfig::SettingsWindowLinger, value));
             REQUIRE_EQ(GetConfiguredSettingsWindowLinger(), std::string(value));
             InitImeConfig();
             REQUIRE_EQ(GetConfiguredSettingsWindowLinger(), std::string(value));
@@ -2471,12 +2473,12 @@ TEST_CASE(settings_traditional_defaults_off_and_round_trips)
         InitImeConfig();
         REQUIRE(!GetConfiguredSettingsTraditional());
 
-        REQUIRE(SetConfiguredSettingsTraditional(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::SettingsTraditional, true));
         REQUIRE(GetConfiguredSettingsTraditional());
         InitImeConfig();
         REQUIRE(GetConfiguredSettingsTraditional());
 
-        REQUIRE(SetConfiguredSettingsTraditional(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::SettingsTraditional, false));
         InitImeConfig();
         REQUIRE(!GetConfiguredSettingsTraditional());
     }
@@ -2514,12 +2516,12 @@ TEST_CASE(settings_launch_animation_defaults_on_and_round_trips)
         InitImeConfig();
         REQUIRE(GetConfiguredSettingsLaunchAnimation());
 
-        REQUIRE(SetConfiguredSettingsLaunchAnimation(false));
+        REQUIRE(SetConfiguredBool(BoolConfig::SettingsLaunchAnimation, false));
         REQUIRE(!GetConfiguredSettingsLaunchAnimation());
         InitImeConfig();
         REQUIRE(!GetConfiguredSettingsLaunchAnimation());
 
-        REQUIRE(SetConfiguredSettingsLaunchAnimation(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::SettingsLaunchAnimation, true));
         InitImeConfig();
         REQUIRE(GetConfiguredSettingsLaunchAnimation());
     }
@@ -2578,7 +2580,7 @@ TEST_CASE(floating_toolbar_auto_hide_defaults_and_round_trips)
         REQUIRE_EQ(GetConfiguredFloatingToolbarAutoHideDelay(), 5);
         REQUIRE_EQ(ReadText(data_dir / L"config.toml"), before_invalid_set);
 
-        REQUIRE(SetConfiguredFloatingToolbarAutoHide(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::FloatingToolbarAutoHide, true));
         for (const int seconds : {1, 12, 60})
         {
             REQUIRE(SetConfiguredFloatingToolbarAutoHideDelay(seconds));
@@ -2940,7 +2942,7 @@ TEST_CASE(discard_spelling_on_blur_defaults_off_and_persists)
         REQUIRE(!GetConfiguredDiscardSpellingOnBlurEnabled());
         REQUIRE(ReadText(data_dir / L"config.toml").find("discard_spelling_on_blur = false") != std::string::npos);
 
-        REQUIRE(SetConfiguredDiscardSpellingOnBlurEnabled(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::DiscardSpellingOnBlur, true));
         REQUIRE(GetConfiguredDiscardSpellingOnBlurEnabled());
         REQUIRE(ReadText(data_dir / L"config.toml").find("discard_spelling_on_blur = true") != std::string::npos);
         InitImeConfig();
@@ -3022,13 +3024,13 @@ TEST_CASE(japanese_comma_period_paging_defaults_off_and_needs_the_common_switch)
         // commit with a mark until the user opts in.
         InitImeConfig();
         REQUIRE(SetConfiguredPagingCommaPeriodEnabled(true));
-        REQUIRE(!GetConfiguredJapaneseCommaPeriodPaging());
+        REQUIRE(!GetConfiguredBool(BoolConfig::JapaneseCommaPeriodPaging));
         REQUIRE(!JapaneseCommaPeriodPagingActive());
 
-        REQUIRE(SetConfiguredJapaneseCommaPeriodPaging(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::JapaneseCommaPeriodPaging, true));
         REQUIRE(JapaneseCommaPeriodPagingActive());
         InitImeConfig();
-        REQUIRE(GetConfiguredJapaneseCommaPeriodPaging());
+        REQUIRE(GetConfiguredBool(BoolConfig::JapaneseCommaPeriodPaging));
 
         REQUIRE(SetConfiguredPagingCommaPeriodEnabled(false));
         REQUIRE(!JapaneseCommaPeriodPagingActive());
@@ -3061,7 +3063,7 @@ TEST_CASE(fullwidth_follows_language_defaults_off_and_persists)
         REQUIRE(ReadText(data_dir / L"config.toml").find("fullwidth_japanese = false") != std::string::npos);
         REQUIRE_EQ(FormatFullwidthFollowsLanguageWorkerPayload(), std::wstring(L"000"));
 
-        REQUIRE(SetConfiguredFullwidthFollowsLanguage(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::FullwidthFollowsLanguage, true));
         REQUIRE(GetConfiguredFullwidthFollowsLanguage());
         REQUIRE(SetConfiguredChineseFullwidth(true));
         REQUIRE(GetConfiguredChineseFullwidth());
@@ -3104,7 +3106,7 @@ TEST_CASE(japanese_bracket_candidates_default_off_and_persists)
         REQUIRE(!GetConfiguredJapaneseBracketCandidates());
         REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = false") != std::string::npos);
 
-        REQUIRE(SetConfiguredJapaneseBracketCandidates(true));
+        REQUIRE(SetConfiguredBool(BoolConfig::JapaneseBracketCandidates, true));
         REQUIRE(GetConfiguredJapaneseBracketCandidates());
         REQUIRE(ReadText(data_dir / L"config.toml").find("japanese_bracket_candidates = true") != std::string::npos);
         InitImeConfig();

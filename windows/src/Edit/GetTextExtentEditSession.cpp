@@ -42,7 +42,7 @@ STDAPI CGetTextExtentEditSession::DoEditSession(TfEditCookie ec)
     if (SUCCEEDED(hr))
     {
         // Clipping can leave a zero-width caret with a usable position and height
-        if (isClipped && !IsUsableCaretExtent(rc.left, rc.top, rc.right, rc.bottom))
+        if (JudgeCaretExtent(isClipped, rc.left, rc.top, rc.right, rc.bottom) == CaretExtentVerdict::OffScreen)
         {
             Global::Point[0] = 0;
             Global::Point[1] = Global::INVALID_Y;

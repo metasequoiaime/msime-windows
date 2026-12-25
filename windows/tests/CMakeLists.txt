@@ -18,7 +18,8 @@ add_test(NAME vim_mode COMMAND test_vim_mode)
 # The real config reader, so the unreadable-file cases are the ones a host process meets.
 find_package(fmt CONFIG QUIET)
 if(WIN32 AND fmt_FOUND)
-    add_executable(test_punctuation_lock punctuation_lock.cpp ../src/Utils/FanyUtils.cpp ../src/Key/VimMode.cpp)
+    add_executable(test_punctuation_lock punctuation_lock.cpp
+        ../src/Utils/FanyUtils.cpp ../src/Config/HostSettings.cpp ../src/Config/PunctuationLock.cpp ../src/Config/HostConfigFile.cpp ../src/Key/VimMode.cpp)
     target_include_directories(test_punctuation_lock PRIVATE
         ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
     if(DEFINED VCPKG_TARGET_TRIPLET)
@@ -30,6 +31,13 @@ if(WIN32 AND fmt_FOUND)
     target_link_libraries(test_punctuation_lock PRIVATE fmt::fmt-header-only advapi32 user32)
     add_test(NAME punctuation_lock COMMAND test_punctuation_lock)
 endif()
+
+add_executable(test_lang_bar_sink lang_bar_sink.cpp)
+target_include_directories(test_lang_bar_sink PRIVATE ../src)
+target_compile_definitions(test_lang_bar_sink PRIVATE UNICODE _UNICODE)
+target_compile_features(test_lang_bar_sink PRIVATE cxx_std_17)
+target_link_libraries(test_lang_bar_sink PRIVATE uuid)
+add_test(NAME lang_bar_sink COMMAND test_lang_bar_sink)
 
 add_executable(test_client_fallback client_fallback.cpp)
 target_include_directories(test_client_fallback PRIVATE ../src)
@@ -70,6 +78,11 @@ add_executable(test_pinyin_commit_shortcut_policy pinyin_commit_shortcut_policy.
 target_include_directories(test_pinyin_commit_shortcut_policy PRIVATE ../src)
 target_compile_features(test_pinyin_commit_shortcut_policy PRIVATE cxx_std_17)
 add_test(NAME pinyin_commit_shortcut_policy COMMAND test_pinyin_commit_shortcut_policy)
+
+add_executable(test_server_reply_action server_reply_action.cpp)
+target_include_directories(test_server_reply_action PRIVATE ../src)
+target_compile_features(test_server_reply_action PRIVATE cxx_std_17)
+add_test(NAME server_reply_action COMMAND test_server_reply_action)
 
 add_executable(test_commit_candidate_and_continue_payload commit_candidate_and_continue_payload.cpp)
 target_include_directories(test_commit_candidate_and_continue_payload PRIVATE ../src)
@@ -116,7 +129,8 @@ add_test(NAME statistics COMMAND test_statistics)
 # The real config reader, not a copy of its parsing.
 find_package(fmt CONFIG QUIET)
 if(WIN32 AND fmt_FOUND)
-    add_executable(test_translation_chords translation_chords.cpp ../src/Utils/FanyUtils.cpp ../src/Key/VimMode.cpp)
+    add_executable(test_translation_chords translation_chords.cpp
+        ../src/Utils/FanyUtils.cpp ../src/Config/HostSettings.cpp ../src/Config/PunctuationLock.cpp ../src/Config/HostConfigFile.cpp ../src/Key/VimMode.cpp)
     target_include_directories(test_translation_chords PRIVATE
         ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
     if(DEFINED VCPKG_TARGET_TRIPLET)
@@ -149,55 +163,24 @@ target_include_directories(test_focus_announcement_policy PRIVATE ../src)
 target_compile_features(test_focus_announcement_policy PRIVATE cxx_std_17)
 add_test(NAME focus_announcement_policy COMMAND test_focus_announcement_policy)
 
-# Exercise the production reconnect sequencing without loading a TIP into a host.
-# Regenerate the fixture when either handler changes, so a missing recovery step
-# cannot be hidden by a copied implementation in the test.
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-set(reconnect_window_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IME/MetasequoiaIME_WindowProc.cpp")
-set(reconnect_key_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyEventSink_DeferredKeys.cpp")
-set(reconnect_fixture_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_reconnect_fixture.py")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${reconnect_window_source}" "${reconnect_key_source}" "${reconnect_fixture_generator}")
-execute_process(
-    COMMAND "${Python3_EXECUTABLE}" "${reconnect_fixture_generator}"
-        "${reconnect_window_source}" "${reconnect_key_source}"
-        "${CMAKE_CURRENT_BINARY_DIR}/reconnect_recovery_source.h"
-    COMMAND_ERROR_IS_FATAL ANY)
 add_executable(test_reconnect_recovery reconnect_recovery.cpp)
-target_include_directories(test_reconnect_recovery PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(test_reconnect_recovery PRIVATE ../src)
 target_compile_features(test_reconnect_recovery PRIVATE cxx_std_17)
 add_test(NAME reconnect_recovery COMMAND test_reconnect_recovery)
 
-# All activation callers share this IPC gate, including ordinary background
-# status packets that do not enter either reconnect handler.
-set(focus_activation_ipc_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IPC/Ipc.cpp")
-set(focus_activation_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_focus_activation_fixture.py")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${focus_activation_ipc_source}" "${focus_activation_generator}")
-execute_process(
-    COMMAND "${Python3_EXECUTABLE}" "${focus_activation_generator}"
-        "${focus_activation_ipc_source}" "${CMAKE_CURRENT_BINARY_DIR}/focus_activation_source.h"
-    COMMAND_ERROR_IS_FATAL ANY)
 add_executable(test_focus_activation focus_activation.cpp)
-target_include_directories(test_focus_activation PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(test_focus_activation PRIVATE ../src)
 target_compile_features(test_focus_activation PRIVATE cxx_std_17)
 add_test(NAME focus_activation COMMAND test_focus_activation)
 
-# Shift+T sync: the TSF key classifier and the DateTimeModeChanged handler are compiled from the production
-# sources, so a switch hard-wired on or stored inverted fails here; a removed handler branch fails the generator.
-set(date_time_key_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Composition/CompositionProcessorEngine_KeyClassify.cpp")
-set(date_time_worker_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IME/MetasequoiaIME_IpcWorker.cpp")
-set(date_time_ipc_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IPC/Ipc.h")
-set(date_time_fixture_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_date_time_mode_fixture.py")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${date_time_key_source}" "${date_time_worker_source}" "${date_time_ipc_source}" "${date_time_fixture_generator}")
-execute_process(
-    COMMAND "${Python3_EXECUTABLE}" "${date_time_fixture_generator}"
-        "${date_time_key_source}" "${date_time_worker_source}" "${date_time_ipc_source}"
-        "${CMAKE_CURRENT_BINARY_DIR}/date_time_mode_source.h"
-    COMMAND_ERROR_IS_FATAL ANY)
+add_executable(test_focus_session focus_session.cpp)
+target_include_directories(test_focus_session PRIVATE ../src)
+target_compile_definitions(test_focus_session PRIVATE UNICODE _UNICODE)
+target_compile_features(test_focus_session PRIVATE cxx_std_17)
+add_test(NAME focus_session COMMAND test_focus_session)
+
 add_executable(test_date_time_mode_sync date_time_mode_sync.cpp)
-target_include_directories(test_date_time_mode_sync PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(test_date_time_mode_sync PRIVATE ../src)
 target_compile_features(test_date_time_mode_sync PRIVATE cxx_std_17)
 add_test(NAME date_time_mode_sync COMMAND test_date_time_mode_sync)
 
@@ -215,29 +198,15 @@ if(WIN32 AND fmt_FOUND)
     add_test(NAME manual_punctuation COMMAND test_manual_punctuation)
 endif()
 
-# Exercise both production extent handlers with clipped and collapsed host rectangles
-set(caret_layout_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Tf/TfTextLayoutSink.cpp")
-set(caret_edit_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Edit/GetTextExtentEditSession.cpp")
-set(caret_fixture_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_caret_extent_fixture.py")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${caret_layout_source}" "${caret_edit_source}" "${caret_fixture_generator}" "${reconnect_fixture_generator}")
-execute_process(
-    COMMAND "${Python3_EXECUTABLE}" -B "${caret_fixture_generator}"
-        "${caret_layout_source}" "${caret_edit_source}" "${CMAKE_CURRENT_BINARY_DIR}/caret_extent_source.h"
-    COMMAND_ERROR_IS_FATAL ANY)
-add_executable(test_caret_extent caret_extent.cpp)
-target_include_directories(test_caret_extent PRIVATE ../src "${CMAKE_CURRENT_BINARY_DIR}")
-target_compile_features(test_caret_extent PRIVATE cxx_std_17)
-add_test(NAME caret_extent COMMAND test_caret_extent)
-
 # Link the same inline key classifier used by normal and queued TSF paths.
 if(WIN32)
     # Compile actual preview write/cancel bodies; the text store is in memory, with no host UI.
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(voice_composition_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Composition/Composition.cpp")
     set(voice_key_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyHandler.cpp")
     set(voice_fixture_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_voice_ownership_fixture.py")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${voice_composition_source}" "${voice_key_source}" "${voice_fixture_generator}")
+        "${voice_composition_source}" "${voice_key_source}" "${voice_fixture_generator}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/fixture_source.py")
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${voice_fixture_generator}"
         "${voice_composition_source}" "${voice_key_source}"
         "${CMAKE_CURRENT_BINARY_DIR}/voice_ownership_source.h" COMMAND_ERROR_IS_FATAL ANY)
@@ -254,7 +223,7 @@ if(WIN32)
     set(modifier_click_sink_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyEventSink.cpp")
     set(modifier_click_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_modifier_click_fixture.py")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${modifier_click_hotkey_source}" "${modifier_click_sink_source}" "${modifier_click_generator}")
+        "${modifier_click_hotkey_source}" "${modifier_click_sink_source}" "${modifier_click_generator}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/fixture_source.py")
     execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${modifier_click_generator}"
         "${modifier_click_hotkey_source}" "${modifier_click_sink_source}"
         "${CMAKE_CURRENT_BINARY_DIR}/modifier_click_source.h" COMMAND_ERROR_IS_FATAL ANY)
@@ -264,28 +233,43 @@ if(WIN32)
     add_test(NAME modifier_click_toggle COMMAND test_modifier_click_toggle)
 endif()
 
-# Exercise the session-side commit-reply contract without loading a TIP into a host. The paths
-# that decide what an unready committing reply costs are compiled from the production sources
-# (see generate_commit_reply_fixture.py); only the pipe probe, the message window and the clock
-# are doubles. Regenerate whenever one of those paths changes, so a removed step cannot hide
-# behind a copy in the test.
-set(commit_reply_ipc_header "${CMAKE_CURRENT_SOURCE_DIR}/../src/IPC/Ipc.h")
-set(commit_reply_ipc_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IPC/Ipc.cpp")
-set(commit_reply_ime_header "${CMAKE_CURRENT_SOURCE_DIR}/../src/IME/MetasequoiaIME.h")
-set(commit_reply_async_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IME/MetasequoiaIME_AsyncRequests.cpp")
-set(commit_reply_session_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyHandlerEditSession.cpp")
-set(commit_reply_fixture_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_commit_reply_fixture.py")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${commit_reply_ipc_header}" "${commit_reply_ipc_source}" "${commit_reply_ime_header}"
-    "${commit_reply_async_source}" "${commit_reply_session_source}" "${commit_reply_fixture_generator}")
-execute_process(
-    COMMAND "${Python3_EXECUTABLE}" "${commit_reply_fixture_generator}"
-        "${commit_reply_ipc_header}" "${commit_reply_ipc_source}" "${commit_reply_ime_header}"
-        "${commit_reply_async_source}" "${commit_reply_session_source}"
-        "${CMAKE_CURRENT_BINARY_DIR}/commit_reply_types_source.h"
-        "${CMAKE_CURRENT_BINARY_DIR}/commit_reply_source.h"
-    COMMAND_ERROR_IS_FATAL ANY)
-add_executable(test_commit_reply_not_ready commit_reply_not_ready.cpp)
-target_include_directories(test_commit_reply_not_ready PRIVATE ../src "${CMAKE_CURRENT_BINARY_DIR}")
+add_executable(test_commit_reply_not_ready commit_reply_not_ready.cpp ../src/Key/CommitReplyPoller.cpp)
+target_include_directories(test_commit_reply_not_ready PRIVATE ../src ../src/Header)
 target_compile_features(test_commit_reply_not_ready PRIVATE cxx_std_17)
 add_test(NAME commit_reply_not_ready COMMAND test_commit_reply_not_ready)
+
+# Which settings a host answers with: this connection's snapshot, the config file, or the last snapshot received.
+if(WIN32 AND fmt_FOUND)
+    add_executable(test_host_settings_source host_settings_source.cpp
+        ../src/Utils/FanyUtils.cpp ../src/Config/HostSettings.cpp ../src/Config/PunctuationLock.cpp ../src/Config/HostConfigFile.cpp ../src/Key/VimMode.cpp)
+    target_include_directories(test_host_settings_source PRIVATE
+        ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
+    if(DEFINED VCPKG_TARGET_TRIPLET)
+        target_include_directories(test_host_settings_source PRIVATE
+            "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    endif()
+    target_compile_definitions(test_host_settings_source PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_host_settings_source PRIVATE cxx_std_17)
+    target_link_libraries(test_host_settings_source PRIVATE fmt::fmt-header-only advapi32 user32)
+    add_test(NAME host_settings_source COMMAND test_host_settings_source)
+endif()
+
+if(WIN32 AND fmt_FOUND)
+    add_executable(test_vim_mode_process_name vim_mode_process_name.cpp
+        ../src/Utils/FanyUtils.cpp ../src/Config/HostSettings.cpp ../src/Config/PunctuationLock.cpp ../src/Config/HostConfigFile.cpp ../src/Key/VimMode.cpp)
+    target_include_directories(test_vim_mode_process_name PRIVATE
+        ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
+    if(DEFINED VCPKG_TARGET_TRIPLET)
+        target_include_directories(test_vim_mode_process_name PRIVATE
+            "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    endif()
+    target_compile_definitions(test_vim_mode_process_name PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_vim_mode_process_name PRIVATE cxx_std_17)
+    target_link_libraries(test_vim_mode_process_name PRIVATE fmt::fmt-header-only advapi32 user32)
+    add_test(NAME vim_mode_process_name COMMAND test_vim_mode_process_name)
+endif()
+
+add_executable(test_host_settings_channel host_settings_channel.cpp)
+target_include_directories(test_host_settings_channel PRIVATE ../src)
+target_compile_features(test_host_settings_channel PRIVATE cxx_std_17)
+add_test(NAME host_settings_channel COMMAND test_host_settings_channel)

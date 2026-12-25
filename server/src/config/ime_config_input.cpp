@@ -1,5 +1,9 @@
 // 输入方案与输入行为配置：方案、中日文模式、简繁、中英切换键、双拼与五笔方案、上屏样式、辅助码、全拼纠错、模糊音和调频。
+#include "config/bool_config_items.h"
+#include "config/config_rules.h"
 #include "config/ime_config_internal.h"
+#include "config/value_config_items.h"
+#include <optional>
 #include <cstdint>
 #include <iterator>
 #include <string>
@@ -154,28 +158,9 @@ bool SetConfiguredDefaultImeMode(const std::string &mode)
     return true;
 }
 
-const std::string &GetConfiguredImeModeScope()
-{
-    return g_ime_mode_scope;
-}
-
-bool SetConfiguredImeModeScope(const std::string &scope)
-{
-    if (scope != "app" && scope != "global")
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("input", "ime_mode_scope", EscapeTomlBasicString(scope)))
-    {
-        return false;
-    }
-    g_ime_mode_scope = scope;
-    return true;
-}
-
 bool IsConfiguredImeModeScopeGlobal()
 {
-    return g_ime_mode_scope == "global";
+    return GetConfiguredChoice(ChoiceConfig::ImeModeScope) == "global";
 }
 
 bool GetConfiguredSwitchLanguageShiftEnabled()
@@ -285,161 +270,57 @@ bool SetConfiguredWubiSchema(const std::string &schema)
 
 const std::string &GetConfiguredWubiZMode()
 {
-    return g_wubi_z_mode;
-}
-
-bool SetConfiguredWubiZMode(const std::string &mode)
-{
-    if (mode != "off" && mode != "wildcard")
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("input", "wubi_z_mode", EscapeTomlBasicString(mode)))
-    {
-        return false;
-    }
-    g_wubi_z_mode = mode;
-    return true;
+    return GetConfiguredChoice(ChoiceConfig::WubiZMode);
 }
 
 bool GetConfiguredWubiMixedPinyin()
 {
-    return g_wubi_mixed_pinyin;
-}
-
-bool SetConfiguredWubiMixedPinyin(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "wubi_mixed_pinyin", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_wubi_mixed_pinyin = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::WubiMixedPinyin);
 }
 
 bool GetConfiguredWubiCodeHint()
 {
-    return g_wubi_code_hint;
-}
-
-bool SetConfiguredWubiCodeHint(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "wubi_code_hint", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_wubi_code_hint = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::WubiCodeHint);
 }
 
 bool GetConfiguredWubiFourCodeAutoCommit()
 {
-    return g_wubi_four_code_auto_commit;
-}
-
-bool SetConfiguredWubiFourCodeAutoCommit(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "wubi_four_code_auto_commit", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_wubi_four_code_auto_commit = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::WubiFourCodeAutoCommit);
 }
 
 bool GetConfiguredWubiFifthCodeTopCommit()
 {
-    return g_wubi_fifth_code_top_commit;
-}
-
-bool SetConfiguredWubiFifthCodeTopCommit(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "wubi_fifth_code_top_commit", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_wubi_fifth_code_top_commit = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::WubiFifthCodeTopCommit);
 }
 
 bool GetConfiguredEscapeKeepsSelectedWord()
 {
-    return g_escape_keeps_selected_word;
-}
-
-bool SetConfiguredEscapeKeepsSelectedWord(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "escape_keeps_selected_word", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_escape_keeps_selected_word = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::EscapeKeepsSelectedWord);
 }
 
 bool GetConfiguredEnterLearnsEnglishWord()
 {
-    return g_enter_learns_english_word;
-}
-
-bool SetConfiguredEnterLearnsEnglishWord(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "enter_learns_english_word", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_enter_learns_english_word = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::EnterLearnsEnglishWord);
 }
 
 bool GetConfiguredEnglishCommitWithSpace()
 {
-    return g_english_commit_with_space;
-}
-
-bool SetConfiguredEnglishCommitWithSpace(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "english_commit_with_space", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_english_commit_with_space = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::EnglishCommitWithSpace);
 }
 
 bool GetConfiguredChineseAsciiSpacing()
 {
-    return g_chinese_ascii_spacing;
-}
-
-bool SetConfiguredChineseAsciiSpacing(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "chinese_ascii_spacing", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_chinese_ascii_spacing = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::ChineseAsciiSpacing);
 }
 
 bool GetConfiguredChineseAsciiSpacingWithinWord()
 {
-    return g_chinese_ascii_spacing_within_word;
-}
-
-bool SetConfiguredChineseAsciiSpacingWithinWord(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "chinese_ascii_spacing_within_word", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_chinese_ascii_spacing_within_word = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::ChineseAsciiSpacingWithinWord);
 }
 
 std::wstring FormatChineseAsciiSpacingWorkerPayload()
 {
-    return g_chinese_ascii_spacing ? L"1" : L"0";
+    return GetConfiguredBool(BoolConfig::ChineseAsciiSpacing) ? L"1" : L"0";
 }
 
 namespace
@@ -506,51 +387,6 @@ bool SetConfiguredSecondThirdSemicolonQuote(bool enabled)
     return true;
 }
 
-bool GetConfiguredSecondThirdShift()
-{
-    return g_second_third_shift;
-}
-
-bool SetConfiguredSecondThirdShift(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "second_third_shift", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_second_third_shift = enabled;
-    return true;
-}
-
-bool GetConfiguredSecondThirdCtrl()
-{
-    return g_second_third_ctrl;
-}
-
-bool SetConfiguredSecondThirdCtrl(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "second_third_ctrl", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_second_third_ctrl = enabled;
-    return true;
-}
-
-bool GetConfiguredQuanpinQuoteSelectsThird()
-{
-    return g_quanpin_quote_selects_third;
-}
-
-bool SetConfiguredQuanpinQuoteSelectsThird(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "quanpin_quote_selects_third", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quanpin_quote_selects_third = enabled;
-    return true;
-}
-
 std::wstring FormatCandidateSelectKeysWorkerPayload()
 {
     // 日语模式的候选键、注音的选字表各有自己的一套，二三候选键不进去。
@@ -558,10 +394,11 @@ std::wstring FormatCandidateSelectKeysWorkerPayload()
     FanyImeCandidateSelectKeys::Selection selection;
     if (scheme != SchemeType::JapaneseRomaji && scheme != SchemeType::Zhuyin)
     {
-        selection = {g_second_third_semicolon_quote, g_second_third_shift, g_second_third_ctrl};
+        selection = {g_second_third_semicolon_quote, GetConfiguredBool(BoolConfig::SecondThirdShift),
+                     GetConfiguredBool(BoolConfig::SecondThirdCtrl)};
     }
     // 全拼的单引号是隔音符（xi'an），另开了开关才让给第三候选。
-    const bool quote_allowed = scheme != SchemeType::Quanpin || g_quanpin_quote_selects_third;
+    const bool quote_allowed = scheme != SchemeType::Quanpin || GetConfiguredBool(BoolConfig::QuanpinQuoteSelectsThird);
     unsigned flags = FanyImeCandidateSelectKeys::FlagsFor(selection, quote_allowed);
     // 设置里两者互斥；手改配置两边都开着时，双拼下分号归辅助码引导键，单引号照旧选第三候选。
     if (scheme == SchemeType::Shuangpin && IsConfiguredSemicolonHelpcodeLeaderInUse())
@@ -702,14 +539,20 @@ bool SetHelpcodeTrigger(char trigger, bool end, bool enabled)
     bool *value = end ? keys.end_value : keys.mid_value;
     const char *other_key = end ? keys.mid_key : keys.end_key;
     bool *other_value = end ? keys.mid_value : keys.end_value;
-    if (!enabled && end && *value && CountEndHelpcodeTriggers() == 1)
+    config_rules::HelpcodeTriggerRequest request;
+    request.end_side = end;
+    request.enabled = enabled;
+    request.current = *value;
+    request.other = *other_value;
+    request.end_trigger_count = CountEndHelpcodeTriggers();
+    const std::optional<config_rules::HelpcodeTriggerChange> change = config_rules::PlanHelpcodeTriggerChange(request);
+    if (!change)
     {
         return false;
     }
     std::vector<ConfigValueUpdate> updates;
     updates.push_back({"helpcode", key, enabled ? "true" : "false"});
-    const bool release_other = enabled && *other_value;
-    if (release_other)
+    if (change->release_other)
     {
         updates.push_back({"helpcode", other_key, "false"});
     }
@@ -718,7 +561,7 @@ bool SetHelpcodeTrigger(char trigger, bool end, bool enabled)
         return false;
     }
     *value = enabled;
-    if (release_other)
+    if (change->release_other)
     {
         *other_value = false;
     }
@@ -801,7 +644,7 @@ bool SetConfiguredShuangpinMidSentenceHelpcodeEnabled(bool enabled)
 {
     // 句中辅助码与直接辅助码互斥：开这个就先关掉那个，设置页随回推的配置快照一起更新。先关后开，
     // 写到一半失败时最多两个都关着，不会出现两个都开着。
-    if (enabled && g_shuangpin_direct_helpcode_enabled)
+    if (config_rules::HelpcodeModesConflict(enabled, g_shuangpin_direct_helpcode_enabled))
     {
         if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode", "false"))
         {
@@ -871,7 +714,7 @@ bool GetConfiguredShuangpinDirectHelpcodeEnabled()
 bool SetConfiguredShuangpinDirectHelpcodeEnabled(bool enabled)
 {
     // 与句中辅助码互斥，规则同 SetConfiguredShuangpinMidSentenceHelpcodeEnabled。
-    if (enabled && g_shuangpin_mid_sentence_helpcode_enabled)
+    if (config_rules::HelpcodeModesConflict(g_shuangpin_mid_sentence_helpcode_enabled, enabled))
     {
         if (!WriteConfiguredValue("helpcode", "shuangpin_mid_sentence_helpcode", "false"))
         {
@@ -896,7 +739,7 @@ bool GetConfiguredShuangpinDirectHelpcodeSlash()
 bool SetConfiguredShuangpinDirectHelpcodeSlash(bool enabled)
 {
     // 至少留一个：设置页取消不掉最后一个，这里同样不收。
-    if (!enabled && !g_shuangpin_direct_helpcode_uppercase)
+    if (!config_rules::KeepsOneKey(enabled, g_shuangpin_direct_helpcode_uppercase))
     {
         return false;
     }
@@ -915,7 +758,7 @@ bool GetConfiguredShuangpinDirectHelpcodeUppercase()
 
 bool SetConfiguredShuangpinDirectHelpcodeUppercase(bool enabled)
 {
-    if (!enabled && !g_shuangpin_direct_helpcode_slash)
+    if (!config_rules::KeepsOneKey(enabled, g_shuangpin_direct_helpcode_slash))
     {
         return false;
     }
@@ -1030,28 +873,22 @@ bool SetConfiguredQuanpinHelpcodeEnabled(bool enabled)
 
 namespace
 {
-struct PagingHelpcodeGroupKey
-{
-    const char *key = nullptr;
-    bool *value = nullptr;
-};
-
-PagingHelpcodeGroupKey PagingHelpcodeKeyFor(unsigned group)
+std::optional<BoolConfig> PagingHelpcodeItemFor(unsigned group)
 {
     switch (group)
     {
     case FanyImePagingHelpcode::kMinusEqual:
-        return {"paging_helpcode_minus_equal", &g_paging_helpcode_minus_equal};
+        return BoolConfig::PagingHelpcodeMinusEqual;
     case FanyImePagingHelpcode::kCommaPeriod:
-        return {"paging_helpcode_comma_period", &g_paging_helpcode_comma_period};
+        return BoolConfig::PagingHelpcodeCommaPeriod;
     case FanyImePagingHelpcode::kBrackets:
-        return {"paging_helpcode_brackets", &g_paging_helpcode_brackets};
+        return BoolConfig::PagingHelpcodeBrackets;
     case FanyImePagingHelpcode::kTab:
-        return {"paging_helpcode_tab", &g_paging_helpcode_tab};
+        return BoolConfig::PagingHelpcodeTab;
     case FanyImePagingHelpcode::kPageUpDown:
-        return {"paging_helpcode_page_up_down", &g_paging_helpcode_page_up_down};
+        return BoolConfig::PagingHelpcodePageUpDown;
     default:
-        return {};
+        return std::nullopt;
     }
 }
 
@@ -1069,7 +906,7 @@ bool PagingGroupEnabled(unsigned group)
     case FanyImePagingHelpcode::kTab:
         return g_paging_tab_enabled;
     case FanyImePagingHelpcode::kPageUpDown:
-        return g_paging_page_up_down_enabled;
+        return GetConfiguredBool(BoolConfig::PagingPageUpDown);
     default:
         return false;
     }
@@ -1078,19 +915,14 @@ bool PagingGroupEnabled(unsigned group)
 
 bool GetConfiguredPagingHelpcodeGroup(unsigned group)
 {
-    const PagingHelpcodeGroupKey key = PagingHelpcodeKeyFor(group);
-    return key.value != nullptr && *key.value;
+    const std::optional<BoolConfig> item = PagingHelpcodeItemFor(group);
+    return item && GetConfiguredBool(*item);
 }
 
 bool SetConfiguredPagingHelpcodeGroup(unsigned group, bool enabled)
 {
-    const PagingHelpcodeGroupKey key = PagingHelpcodeKeyFor(group);
-    if (key.value == nullptr || !WriteConfiguredValue("helpcode", key.key, enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    *key.value = enabled;
-    return true;
+    const std::optional<BoolConfig> item = PagingHelpcodeItemFor(group);
+    return item && SetConfiguredBool(*item, enabled);
 }
 
 unsigned GetConfiguredPagingHelpcodeActiveGroups()
@@ -1132,77 +964,27 @@ std::wstring FormatPagingHelpcodeWorkerPayload()
 
 bool GetConfiguredQuanpinAutocorrectTransposition()
 {
-    return g_quanpin_autocorrect_transposition;
-}
-
-bool SetConfiguredQuanpinAutocorrectTransposition(bool enabled)
-{
-    if (!WriteConfiguredValue("quanpin", "autocorrect_transposition", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quanpin_autocorrect_transposition = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::AutocorrectTransposition);
 }
 
 bool GetConfiguredQuanpinAutocorrectNeighbor()
 {
-    return g_quanpin_autocorrect_neighbor;
-}
-
-bool SetConfiguredQuanpinAutocorrectNeighbor(bool enabled)
-{
-    if (!WriteConfiguredValue("quanpin", "autocorrect_neighbor", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quanpin_autocorrect_neighbor = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::AutocorrectNeighbor);
 }
 
 bool GetConfiguredQuanpinAutocorrectDeletion()
 {
-    return g_quanpin_autocorrect_deletion;
-}
-
-bool SetConfiguredQuanpinAutocorrectDeletion(bool enabled)
-{
-    if (!WriteConfiguredValue("quanpin", "autocorrect_deletion", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quanpin_autocorrect_deletion = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::AutocorrectDeletion);
 }
 
 bool GetConfiguredQuanpinAutocorrectInsertion()
 {
-    return g_quanpin_autocorrect_insertion;
-}
-
-bool SetConfiguredQuanpinAutocorrectInsertion(bool enabled)
-{
-    if (!WriteConfiguredValue("quanpin", "autocorrect_insertion", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quanpin_autocorrect_insertion = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::AutocorrectInsertion);
 }
 
 bool GetConfiguredQuanpinAutocorrectMarker()
 {
-    return g_quanpin_autocorrect_marker;
-}
-
-bool SetConfiguredQuanpinAutocorrectMarker(bool enabled)
-{
-    if (!WriteConfiguredValue("quanpin", "autocorrect_marker", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quanpin_autocorrect_marker = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::AutocorrectMarker);
 }
 
 bool GetConfiguredFuzzyPinyinEnabled()
@@ -1279,21 +1061,6 @@ bool SetConfiguredFuzzyPinyinRule(const std::string &key, bool enabled)
     return true;
 }
 
-bool GetConfiguredFuzzyPinyinHint()
-{
-    return g_fuzzy_pinyin_hint;
-}
-
-bool SetConfiguredFuzzyPinyinHint(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "fuzzy_pinyin_hint", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_fuzzy_pinyin_hint = enabled;
-    return true;
-}
-
 const std::string &GetConfiguredQuanpinHelpcodeSchema()
 {
     return g_quanpin_helpcode_schema;
@@ -1327,42 +1094,17 @@ std::string GetCustomHelpcodeDirectory()
     return metasequoia::path_to_utf8(HelpcodeUtils::custom_helpcode_directory(metasequoia::data_directory()));
 }
 
-bool GetConfiguredShowShuangpinHelpcodeInCandidateWindow()
-{
-    return g_show_shuangpin_helpcode_in_candidate_window;
-}
-
-bool SetConfiguredShowShuangpinHelpcodeInCandidateWindow(bool enabled)
-{
-    if (!WriteConfiguredValue("helpcode", "show_sp_helpcode_in_candidate_window", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_show_shuangpin_helpcode_in_candidate_window = enabled;
-    return true;
-}
-
 bool IsConfiguredShuangpinHelpcodeHintShown()
 {
     // shuangpin_helpcode 只管末尾辅助码；只开句中辅助码（引导键或直接）时同样要在候选上看辅码。
-    return g_show_shuangpin_helpcode_in_candidate_window &&
+    return GetConfiguredBool(BoolConfig::ShowSpHelpcodeInCandidateWindow) &&
            (g_shuangpin_helpcode_enabled || g_shuangpin_mid_sentence_helpcode_enabled ||
             g_shuangpin_direct_helpcode_enabled);
 }
 
 bool GetConfiguredShowQuanpinHelpcodeInCandidateWindow()
 {
-    return g_show_quanpin_helpcode_in_candidate_window;
-}
-
-bool SetConfiguredShowQuanpinHelpcodeInCandidateWindow(bool enabled)
-{
-    if (!WriteConfiguredValue("helpcode", "show_qp_helpcode_in_candidate_window", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_show_quanpin_helpcode_in_candidate_window = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::ShowQpHelpcodeInCandidateWindow);
 }
 
 const std::string &GetConfiguredInputMode()
@@ -1450,46 +1192,17 @@ const std::string &GetConfiguredJapaneseSchema()
 
 bool GetConfiguredJapaneseEditByKana()
 {
-    return g_japanese_edit_by_kana.load();
-}
-
-bool SetConfiguredJapaneseEditByKana(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "japanese_edit_by_kana", enabled ? "true" : "false"))
-        return false;
-    g_japanese_edit_by_kana.store(enabled);
-    return true;
-}
-
-bool GetConfiguredJapaneseCommaPeriodPaging()
-{
-    return g_japanese_comma_period_paging.load();
-}
-
-bool SetConfiguredJapaneseCommaPeriodPaging(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "japanese_comma_period_paging", enabled ? "true" : "false"))
-        return false;
-    g_japanese_comma_period_paging.store(enabled);
-    return true;
+    return GetConfiguredBool(BoolConfig::JapaneseEditByKana);
 }
 
 bool JapaneseCommaPeriodPagingActive()
 {
-    return GetConfiguredJapaneseCommaPeriodPaging() && GetConfiguredPagingCommaPeriodEnabled();
+    return GetConfiguredBool(BoolConfig::JapaneseCommaPeriodPaging) && GetConfiguredPagingCommaPeriodEnabled();
 }
 
 bool GetConfiguredJapaneseBracketCandidates()
 {
-    return g_japanese_bracket_candidates.load();
-}
-
-bool SetConfiguredJapaneseBracketCandidates(bool enabled)
-{
-    if (!WriteConfiguredValue("input", "japanese_bracket_candidates", enabled ? "true" : "false"))
-        return false;
-    g_japanese_bracket_candidates.store(enabled);
-    return true;
+    return GetConfiguredBool(BoolConfig::JapaneseBracketCandidates);
 }
 
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window)

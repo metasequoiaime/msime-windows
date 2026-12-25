@@ -1,154 +1,9 @@
-#include <algorithm>
-#include <atomic>
+#include "IPC/FocusRecovery.h"
+
 #include <cstdint>
 #include <iostream>
-
-using UINT = unsigned int;
-using HWND = int;
-using std::min;
-
-constexpr UINT CONNECT_NAMEDPIPE_RETRY_INTERVAL_MS = 50;
-constexpr UINT CONNECT_NAMEDPIPE_MAX_RETRY_INTERVAL_MS = 2000;
-constexpr UINT TIMER_CONNECT_ALL_NAMEDPIPE = 1;
-constexpr UINT WM_IpcReconnect = 2;
-
-#define SUCCEEDED(result) ((result) >= 0)
-
-struct ITfDocumentMgr
-{
-    void Release()
-    {
-    }
-};
-
-struct FakeThreadMgr
-{
-    bool hasDocument = true;
-    ITfDocumentMgr document;
-    int GetFocus(ITfDocumentMgr **focused)
-    {
-        *focused = hasDocument ? &document : nullptr;
-        return 0;
-    }
-};
-
-namespace Global
-{
-bool g_connected = true;
-}
-
-namespace
-{
-bool transportReady = false;
-int handshakeAttempts = 0;
-int stoppedTimers = 0;
-int armedTimers = 0;
-bool threadFocused = true;
-bool ownsFocusState = true;
-int reconnectMessages = 0;
-int activationRequests = 0;
-
-bool IsNamedpipeThreadFocused()
-{
-    return threadFocused;
-}
-
-bool IsNamedpipeFocusStateOwner(const void *)
-{
-    return ownsFocusState;
-}
-
-void RequireNamedpipeFocusActivation()
-{
-    ++activationRequests;
-}
-
-void PostMessage(HWND, UINT message, int, int)
-{
-    if (message == WM_IpcReconnect)
-        ++reconnectMessages;
-}
-
-bool EnsureNamedpipeFocusSessionActivated()
-{
-    ++handshakeAttempts;
-    return transportReady;
-}
-
-void KillTimer(HWND, UINT)
-{
-    ++stoppedTimers;
-}
-
-void SetTimer(HWND, UINT, UINT, void *)
-{
-    ++armedTimers;
-}
-} // namespace
-
-class CMetasequoiaIME
-{
-  public:
-    bool _serverUnavailableFallbackActive = true;
-    bool _focusLostToWindowsTextInputHost = false;
-    bool composing = false;
-    bool releaseReset = false;
-    std::atomic<uint64_t> _expectedWorkerFocusToken{42};
-    std::atomic<uint64_t> _acknowledgedWorkerFocusToken{42};
-    std::atomic<bool> _workerCommitReady{true};
-    std::atomic<bool> _localSessionResetPending{false};
-    std::atomic<UINT> _localSessionResetToken{7};
-    UINT _ipcReconnectDelayMs = 100;
-    UINT _ipcConsecutiveFailures = 4;
-    int snapshots = 0;
-    int drains = 0;
-    bool fallbackAtSnapshot = true;
-    bool fallbackAtDrain = true;
-    FakeThreadMgr threadMgr;
-
-    FakeThreadMgr *_GetThreadMgr()
-    {
-        return &threadMgr;
-    }
-
-    void _RefreshLanguageBarThemeIcons()
-    {
-    }
-    void _ClearSmartPunctuationAction()
-    {
-    }
-
-    bool _IsComposing()
-    {
-        return composing;
-    }
-
-    void _RequestLocalSessionReset(void *, UINT)
-    {
-        if (releaseReset)
-        {
-            _localSessionResetPending.store(false);
-            composing = false;
-        }
-    }
-
-    void _TryLeaveServerUnavailableFallback();
-
-    void _ScheduleDeferredKeyDownDrain()
-    {
-        ++drains;
-        fallbackAtDrain = _serverUnavailableFallbackActive;
-    }
-};
-
-void SendCurrentImeStatusSnapshot(CMetasequoiaIME *service)
-{
-    ++service->snapshots;
-    service->fallbackAtSnapshot = service->_serverUnavailableFallbackActive;
-}
-
-// The generator supplies the actual timer/message handlers and fallback transition.
-#include "reconnect_recovery_source.h"
+#include <string>
+#include <vector>
 
 #define CHECK(condition)                                                                                               \
     do                                                                                                                 \
@@ -160,126 +15,231 @@ void SendCurrentImeStatusSnapshot(CMetasequoiaIME *service)
         }                                                                                                              \
     } while (false)
 
+namespace
+{
+using namespace FanyImeFocusRecovery;
+using Log = std::vector<std::string>;
+
+constexpr RetryDelays kDelays{50, 2000};
+
+struct Host
+{
+    bool connected = true;
+    bool threadFocused = true;
+    bool localResetPending = false;
+    bool resetClears = true;
+    bool activates = true;
+    bool focusStateOwner = true;
+    bool documentFocused = true;
+    bool lostToTextInputHost = false;
+    std::uint32_t delayMs = 100;
+    std::uint32_t delayAfterReset = 0;
+    Log log;
+
+    bool IsConnected()
+    {
+        return connected;
+    }
+    void MarkConnected()
+    {
+        log.push_back("markConnected");
+        connected = true;
+    }
+    bool IsThreadFocused()
+    {
+        return threadFocused;
+    }
+    bool IsFocusStateOwner()
+    {
+        return focusStateOwner;
+    }
+    bool HasFocusedDocument()
+    {
+        log.push_back("queryDocument");
+        return documentFocused;
+    }
+    bool WasFocusLostToTextInputHost()
+    {
+        return lostToTextInputHost;
+    }
+    void ForgetTextInputHostFocusLoss()
+    {
+        log.push_back("forgetHostLoss");
+        lostToTextInputHost = false;
+    }
+    void RequireFocusActivation()
+    {
+        log.push_back("requireActivation");
+    }
+    bool ActivateFocusSession()
+    {
+        log.push_back("activate");
+        return activates;
+    }
+    bool IsLocalSessionResetPending()
+    {
+        return localResetPending;
+    }
+    unsigned LocalSessionResetToken()
+    {
+        return 7;
+    }
+    void RequestLocalSessionReset(unsigned token)
+    {
+        log.push_back("reset(" + std::to_string(token) + ")");
+        if (resetClears)
+            localResetPending = false;
+        if (delayAfterReset != 0)
+            delayMs = delayAfterReset;
+    }
+    std::uint32_t RetryDelayMs()
+    {
+        return delayMs;
+    }
+    void SetRetryDelayMs(std::uint32_t value)
+    {
+        log.push_back("delay(" + std::to_string(value) + ")");
+        delayMs = value;
+    }
+    void ArmRetryTimer()
+    {
+        log.push_back("arm(" + std::to_string(delayMs) + ")");
+    }
+    void StopRetryTimer()
+    {
+        log.push_back("stopTimer");
+    }
+    void ForgetFailures()
+    {
+        log.push_back("forgetFailures");
+    }
+    void LeaveServerUnavailableFallback()
+    {
+        log.push_back("leaveFallback");
+    }
+    void DrainDeferredKeys()
+    {
+        log.push_back("drain");
+    }
+    void SendStatusSnapshot()
+    {
+        log.push_back("snapshot");
+    }
+    void PostReconnect()
+    {
+        log.push_back("postReconnect");
+    }
+    void ClearSmartPunctuationAction()
+    {
+        log.push_back("clearPunctuation");
+    }
+    void RefreshLanguageBarThemeIcons()
+    {
+        log.push_back("theme");
+    }
+};
+
+Log Message(Host host)
+{
+    HandleReconnectMessage(host, kDelays);
+    return host.log;
+}
+
+Log Timer(Host host)
+{
+    HandleRetryTimer(host, kDelays);
+    return host.log;
+}
+
+Log ThreadFocus(Host host)
+{
+    HandleThreadFocusReturn(host);
+    return host.log;
+}
+} // namespace
+
 int main()
 {
-    // A key arrived while the Server was restarting. The immediate attempt failed,
-    // leaving raw fallback active until the background timer completes the handshake.
-    CMetasequoiaIME delayed;
-    RunReconnectMessage(delayed);
-    CHECK(delayed._serverUnavailableFallbackActive);
-    CHECK(delayed.snapshots == 0 && delayed.drains == 0 && armedTimers == 1);
-    transportReady = true;
-    RunReconnectTimer(delayed);
-    CHECK(!delayed._serverUnavailableFallbackActive);
-    CHECK(!delayed.fallbackAtSnapshot && !delayed.fallbackAtDrain);
-    CHECK(delayed.snapshots == 1 && delayed.drains == 1 && stoppedTimers == 1);
-    CHECK(delayed._ipcReconnectDelayMs == CONNECT_NAMEDPIPE_RETRY_INTERVAL_MS);
-    CHECK(delayed._ipcConsecutiveFailures == 0);
+    const Log resumed = {"activate", "stopTimer", "delay(50)", "forgetFailures", "leaveFallback", "snapshot", "drain"};
+    Host offline;
+    offline.activates = false;
 
-    // Immediate and delayed success must resume the same input lane.
-    CMetasequoiaIME immediate;
-    RunReconnectMessage(immediate);
-    CHECK(!immediate._serverUnavailableFallbackActive);
-    CHECK(!immediate.fallbackAtSnapshot && !immediate.fallbackAtDrain);
-
-    // An offline composition owns its raw text until it has been finalized.
-    CMetasequoiaIME composing;
-    composing.composing = true;
-    RunReconnectTimer(composing);
-    CHECK(composing._serverUnavailableFallbackActive && composing.fallbackAtDrain);
-    composing.composing = false;
-    composing._TryLeaveServerUnavailableFallback();
-    CHECK(!composing._serverUnavailableFallbackActive);
-
-    // Invalid or stale worker acknowledgements must not release raw fallback.
-    for (int invalid = 0; invalid < 3; ++invalid)
     {
-        CMetasequoiaIME unacknowledged;
-        if (invalid == 0)
-            unacknowledged._expectedWorkerFocusToken.store(0);
-        else if (invalid == 1)
-            unacknowledged._acknowledgedWorkerFocusToken.store(41);
-        else
-            unacknowledged._workerCommitReady.store(false);
-        unacknowledged._TryLeaveServerUnavailableFallback();
-        CHECK(unacknowledged._serverUnavailableFallbackActive);
+        CHECK((Message(offline) == Log{"activate", "delay(50)", "arm(50)"}));
+        CHECK(Timer(Host{}) == resumed);
+        CHECK(Message(Host{}) == resumed);
+    }
+    {
+        CHECK((Timer(offline) == Log{"activate", "delay(200)", "arm(200)"}));
+        Host slow = offline;
+        slow.delayMs = 1600;
+        CHECK((Timer(slow) == Log{"activate", "delay(2000)", "arm(2000)"}));
+    }
+    {
+        Host resetting;
+        resetting.localResetPending = true;
+        CHECK((Message(resetting) == Log{"delay(50)", "arm(50)"}));
+
+        Host held = resetting;
+        held.resetClears = false;
+        CHECK((Timer(held) == Log{"reset(7)", "delay(200)", "arm(200)"}));
+        held.delayAfterReset = 50;
+        CHECK((Timer(held) == Log{"reset(7)", "delay(100)", "arm(100)"}));
+
+        Log released = {"reset(7)"};
+        released.insert(released.end(), resumed.begin(), resumed.end());
+        CHECK(Timer(resetting) == released);
+    }
+    {
+        const Log abandoned = {"stopTimer", "forgetFailures"};
+        Host disconnected;
+        disconnected.connected = false;
+        Host background;
+        background.threadFocused = false;
+        CHECK(Timer(disconnected) == abandoned);
+        CHECK(Timer(background) == abandoned);
+        disconnected.localResetPending = true;
+        CHECK(Timer(disconnected) == abandoned);
+        CHECK(Message(background) == Log{"stopTimer"});
+        background.connected = false;
+        CHECK(Message(background) == Log{"stopTimer"});
+        disconnected.localResetPending = false;
+        CHECK(Message(disconnected).empty());
+    }
+    {
+        const Log reclaim = {"theme",         "queryDocument",     "clearPunctuation",
+                             "markConnected", "requireActivation", "forgetHostLoss",
+                             "postReconnect", "snapshot"};
+        const Log resume = {"theme", "queryDocument", "postReconnect", "snapshot"};
+        const Log noDocument = {"theme", "queryDocument", "snapshot"};
+
+        Host background;
+        background.connected = false;
+        background.threadFocused = false;
+        CHECK(ThreadFocus(background) == Log{"theme"});
+        Host notOwner;
+        notOwner.connected = false;
+        notOwner.focusStateOwner = false;
+        CHECK(ThreadFocus(notOwner) == Log{"theme"});
+        Host firstReturn;
+        firstReturn.connected = false;
+        CHECK(ThreadFocus(firstReturn) == reclaim);
+        CHECK(ThreadFocus(Host{}) == resume);
+        Host fromHost;
+        fromHost.lostToTextInputHost = true;
+        CHECK(ThreadFocus(fromHost) == reclaim);
+        firstReturn.documentFocused = false;
+        CHECK(ThreadFocus(firstReturn) == noDocument);
+        fromHost.documentFocused = false;
+        CHECK(ThreadFocus(fromHost) == noDocument);
+    }
+    {
+        CHECK(CanLeaveServerUnavailableFallback({true, false, true}));
+        CHECK(!CanLeaveServerUnavailableFallback({false, false, true}));
+        CHECK(!CanLeaveServerUnavailableFallback({true, true, true}));
+        CHECK(!CanLeaveServerUnavailableFallback({true, false, false}));
     }
 
-    // A local reset still waiting for its edit session must block the handshake.
-    CMetasequoiaIME resetting;
-    resetting._localSessionResetPending.store(true);
-    const int attemptsBeforeReset = handshakeAttempts;
-    RunReconnectTimer(resetting);
-    CHECK(resetting._serverUnavailableFallbackActive);
-    CHECK(resetting.snapshots == 0 && resetting.drains == 0);
-    CHECK(handshakeAttempts == attemptsBeforeReset);
-    resetting.releaseReset = true;
-    RunReconnectTimer(resetting);
-    CHECK(!resetting._serverUnavailableFallbackActive && !resetting.fallbackAtDrain);
-
-    // A failed handshake, or focus that moved away, cannot restore Server input.
-    transportReady = false;
-    CMetasequoiaIME unavailable;
-    RunReconnectTimer(unavailable);
-    CHECK(unavailable._serverUnavailableFallbackActive);
-    CHECK(unavailable.snapshots == 0 && unavailable.drains == 0);
-    transportReady = true;
-    Global::g_connected = false;
-    CMetasequoiaIME unfocused;
-    const int attemptsBeforeFocusLoss = handshakeAttempts;
-    RunReconnectTimer(unfocused);
-    CHECK(unfocused._serverUnavailableFallbackActive);
-    CHECK(unfocused.snapshots == 0 && unfocused.drains == 0);
-    CHECK(handshakeAttempts == attemptsBeforeFocusLoss);
-
-    // Document focus can remain set on a background thread. Neither a queued
-    // reconnect message nor a retry timer may activate that thread's session.
-    Global::g_connected = true;
-    threadFocused = false;
-    CMetasequoiaIME background;
-    const int timersBeforeBackground = armedTimers;
-    RunReconnectMessage(background);
-    RunReconnectTimer(background);
-    CHECK(handshakeAttempts == attemptsBeforeFocusLoss);
-    CHECK(armedTimers == timersBeforeBackground);
-    CHECK(background.snapshots == 0 && background.drains == 0);
-
-    // A delayed thread-focus message cannot claim input focus after it moved on.
-    Global::g_connected = false;
-    RunThreadFocusMessage(background);
-    CHECK(!Global::g_connected && reconnectMessages == 0 && activationRequests == 0);
-
-    // A background document's first real thread-focus return need not produce
-    // another document notification. It resumes activation without a keypress.
-    threadFocused = true;
-    ownsFocusState = false;
-    RunThreadFocusMessage(background);
-    CHECK(!Global::g_connected && reconnectMessages == 0 && activationRequests == 0);
-    ownsFocusState = true;
-    RunThreadFocusMessage(background);
-    CHECK(Global::g_connected && reconnectMessages == 1 && activationRequests == 1);
-    RunReconnectMessage(background);
-    CHECK(handshakeAttempts == attemptsBeforeFocusLoss + 1);
-    CHECK(!background._serverUnavailableFallbackActive);
-
-    // Returning with an existing session resumes retries without rotating its
-    // activation token. A non-editable/no-document return starts no session.
-    RunThreadFocusMessage(background);
-    CHECK(reconnectMessages == 2 && activationRequests == 1);
-    Global::g_connected = false;
-    background.threadMgr.hasDocument = false;
-    RunThreadFocusMessage(background);
-    CHECK(!Global::g_connected && reconnectMessages == 2 && activationRequests == 1);
-
-    // TextInputHost owns a separate client. A return with no repeated document
-    // notification still needs a fresh activation even if our pipes are live.
-    Global::g_connected = true;
-    background.threadMgr.hasDocument = true;
-    background._focusLostToWindowsTextInputHost = true;
-    RunThreadFocusMessage(background);
-    CHECK(reconnectMessages == 3 && activationRequests == 2);
-    CHECK(!background._focusLostToWindowsTextInputHost);
-
-    std::cout << "Reconnect recovery and offline-composition guards passed\n";
+    std::cout << "Reconnect recovery order and offline-composition guards passed\n";
     return 0;
 }

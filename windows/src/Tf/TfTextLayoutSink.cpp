@@ -294,7 +294,10 @@ HRESULT CTfTextLayoutSink::_GetTextExt(_Out_ RECT *lpRect, _Out_ POINT *lpAnchor
     // position as soon as layout completes. Only do this once this layout
     // session has produced a good anchor, so composition start still falls back
     // to the sentinel rather than reusing a stale one from another document.
-    if (hr == TS_E_NOLAYOUT && _hasValidAnchor)
+    const CaretExtentVerdict verdict =
+        FAILED(hr) ? JudgeFailedCaretQuery(hr == TS_E_NOLAYOUT, _hasValidAnchor)
+                   : JudgeCaretExtent(isClipped, lpRect->left, lpRect->top, lpRect->right, lpRect->bottom);
+    if (verdict == CaretExtentVerdict::Keep)
     {
         pContextView->Release();
         if (Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
@@ -304,15 +307,9 @@ HRESULT CTfTextLayoutSink::_GetTextExt(_Out_ RECT *lpRect, _Out_ POINT *lpAnchor
         return hr;
     }
 
-    if (FAILED(hr))
+    if (verdict == CaretExtentVerdict::OffScreen)
     {
         // Set default value to make sure the window is hidden by moving it out of the screen
-        lpRect->left = 0;
-        lpRect->bottom = Global::INVALID_Y;
-        *lpAnchor = {0, Global::INVALID_Y};
-    }
-    else if (isClipped && lpRect && !IsUsableCaretExtent(lpRect->left, lpRect->top, lpRect->right, lpRect->bottom))
-    {
         // Clipping can leave a usable zero-width caret; only reject extents
         // without a valid position and height
         lpRect->left = 0;

@@ -83,18 +83,18 @@ void UpdateModifiers(WPARAM, LPARAM)
 }
 } // namespace Global
 
-namespace FanyUtils
+namespace HostSettings
 {
 struct Hotkeys
 {
     bool shift = true;
     bool ctrl = true;
 };
-Hotkeys ReadConfiguredSwitchLanguageHotkeys()
+Hotkeys SwitchLanguageHotkeys()
 {
     return {};
 }
-} // namespace FanyUtils
+} // namespace HostSettings
 
 bool IsShiftVk(UINT code)
 {

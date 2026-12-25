@@ -12,7 +12,7 @@
 // Client side of the settings bridge for the Direct2D window. It speaks the settings
 // protocol of engine/contracts/webview: the host pushes
 // `configSnapshot` and response messages, the window posts `configUpdate` and request
-// messages. settings_app.cpp stays the only place that maps config paths to setters.
+// messages. settings_config_bridge.cpp stays the only place that maps config paths to setters.
 namespace native_settings
 {
 using Json = nlohmann::json;

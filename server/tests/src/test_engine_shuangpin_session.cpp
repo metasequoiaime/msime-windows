@@ -1,3 +1,4 @@
+#include "config/bool_config_items.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 #include "src/session/engine_input_session.h"
@@ -9,6 +10,7 @@
 #include "engine/shuangpin/shuangpin_dictionary.h"
 #include "src/ipc/candidate_selection_policy.h"
 #include "src/global/globals.h"
+#include "src/typing/composition.h"
 #include "src/ipc/input_key_policy.h"
 #include <windows.h>
 #include <algorithm>
@@ -179,7 +181,7 @@ TEST_CASE(ShuangpinHelpcodeHintsFollowAnyHelpcodeMode)
     } reload;
     ScopedConfigRoot config_root;
     InitImeConfig();
-    REQUIRE(SetConfiguredShowShuangpinHelpcodeInCandidateWindow(true));
+    REQUIRE(SetConfiguredBool(BoolConfig::ShowSpHelpcodeInCandidateWindow, true));
     REQUIRE(SetConfiguredShuangpinHelpcodeEnabled(false));
     REQUIRE(SetConfiguredShuangpinDirectHelpcodeEnabled(false));
     REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeEnabled(false));
@@ -194,7 +196,7 @@ TEST_CASE(ShuangpinHelpcodeHintsFollowAnyHelpcodeMode)
 
     REQUIRE(SetConfiguredShuangpinHelpcodeEnabled(true));
     REQUIRE(IsConfiguredShuangpinHelpcodeHintShown());
-    REQUIRE(SetConfiguredShowShuangpinHelpcodeInCandidateWindow(false));
+    REQUIRE(SetConfiguredBool(BoolConfig::ShowSpHelpcodeInCandidateWindow, false));
     REQUIRE(!IsConfiguredShuangpinHelpcodeHintShown());
 }
 
@@ -238,7 +240,7 @@ TEST_CASE(EngineShuangpinTerminalHelpcodeTransitionRoundTripsThroughSelectionHis
             REQUIRE(std::any_of(session.get_candidates().begin(), session.get_candidates().end(),
                                 [](const auto &item) { return item.word == "好"; }));
 
-            GlobalIme::CompositionState composition;
+            typing::Composition composition;
             composition.push_selection_snapshot(transition.consumed_raw_input_with_cases, -1, "",
                                                 transition.consumed_terminal_helpcode_with_cases);
             composition.raw_input_with_cases = session.get_pinyin_sequence_with_cases();
@@ -366,7 +368,8 @@ TEST_CASE(EngineSessionQuanpinAutocorrectSwitchesRoundTripIndependently)
                    GetConfiguredQuanpinAutocorrectDeletion(), GetConfiguredQuanpinAutocorrectInsertion()),
                0u);
 
-    if (SetConfiguredQuanpinAutocorrectDeletion(true) && SetConfiguredQuanpinAutocorrectInsertion(true))
+    if (SetConfiguredBool(BoolConfig::AutocorrectDeletion, true) &&
+        SetConfiguredBool(BoolConfig::AutocorrectInsertion, true))
     {
         REQUIRE(!GetConfiguredQuanpinAutocorrectTransposition());
         REQUIRE(!GetConfiguredQuanpinAutocorrectNeighbor());
@@ -383,7 +386,8 @@ TEST_CASE(EngineSessionQuanpinAutocorrectSwitchesRoundTripIndependently)
 
         // 收尾：两个开关关回去，不留脏状态给进程内后续用例。写回同样可能被沙箱拒绝，
         // 失败时用 InitImeConfig 从磁盘收敛（上面那段已证明磁盘读回是「关」以外的独立路径）。
-        if (SetConfiguredQuanpinAutocorrectDeletion(false) && SetConfiguredQuanpinAutocorrectInsertion(false))
+        if (SetConfiguredBool(BoolConfig::AutocorrectDeletion, false) &&
+            SetConfiguredBool(BoolConfig::AutocorrectInsertion, false))
         {
             InitImeConfig();
             REQUIRE(!GetConfiguredQuanpinAutocorrectDeletion());
@@ -1748,8 +1752,8 @@ TEST_CASE(SegmentBoundariesKeepHelpcodeAndJianpinTailAsTheirOwnUnits)
     // syllable separators instead of the developer's own configuration.
     ScopedConfigRoot config_root;
     InitImeConfig();
-    REQUIRE(SetConfiguredQuanpinAutocorrectTransposition(false));
-    REQUIRE(SetConfiguredQuanpinAutocorrectNeighbor(false));
+    REQUIRE(SetConfiguredBool(BoolConfig::AutocorrectTransposition, false));
+    REQUIRE(SetConfiguredBool(BoolConfig::AutocorrectNeighbor, false));
     InitImeConfig();
     REQUIRE(!GetConfiguredQuanpinAutocorrectTransposition());
     REQUIRE(!GetConfiguredQuanpinAutocorrectNeighbor());
@@ -1829,8 +1833,8 @@ TEST_CASE(EngineShuangpinDirectHelpcodeDecodesWithoutGuideKey)
     REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeEnabled(true));
     REQUIRE(SetConfiguredShuangpinDirectHelpcodeEnabled(true));
     REQUIRE(SetConfiguredShuangpinHelpcodeSchema("ziranma"));
-    REQUIRE(SetConfiguredAssocSentenceWordLattice(true));
-    REQUIRE(SetConfiguredAssocSentenceGoogle(true));
+    REQUIRE(SetConfiguredBool(BoolConfig::SentenceWordlattice, true));
+    REQUIRE(SetConfiguredBool(BoolConfig::SentenceGoogle, true));
     const bool shuangpin_active = GetConfiguredInputScheme() == SchemeType::Shuangpin;
     REQUIRE_EQ(FormatDirectHelpcodeWorkerPayload(), std::wstring(shuangpin_active ? L"1" : L"0"));
     // 直接辅助码接管辅码：句中辅助码的触发键跟着失效，TSF 收到的载荷也是 "0"。
@@ -2172,8 +2176,8 @@ TEST_CASE(EngineShuangpinMidSentenceHelpcodeConstrainsSentenceSources)
     InitImeConfig();
     REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeEnabled(true));
     REQUIRE(SetConfiguredShuangpinHelpcodeSchema("ziranma"));
-    REQUIRE(SetConfiguredAssocSentenceWordLattice(true));
-    REQUIRE(SetConfiguredAssocSentenceGoogle(true));
+    REQUIRE(SetConfiguredBool(BoolConfig::SentenceWordlattice, true));
+    REQUIRE(SetConfiguredBool(BoolConfig::SentenceGoogle, true));
     const bool shuangpin_active = GetConfiguredInputScheme() == SchemeType::Shuangpin;
     const std::wstring on = shuangpin_active ? L"1" : L"0";
     // 触发键可多选，反引号和分号各走一个 opcode，载荷都只能是单个 "0"/"1"——TSF 会丢掉更长的帧。
@@ -2376,7 +2380,7 @@ TEST_CASE(EngineShuangpinMidSentenceUppercaseTriggerActsAsBacktick)
     InitImeConfig();
     REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeEnabled(true));
     REQUIRE(SetConfiguredShuangpinHelpcodeSchema("ziranma"));
-    REQUIRE(SetConfiguredAssocSentenceWordLattice(true));
+    REQUIRE(SetConfiguredBool(BoolConfig::SentenceWordlattice, true));
     REQUIRE(!IsConfiguredMidSentenceHelpcodeUppercaseTrigger());
     REQUIRE_EQ(FormatMidSentenceHelpcodeUppercaseWorkerPayload(), std::wstring(L"0"));
     REQUIRE(SetConfiguredShuangpinMidSentenceHelpcodeUppercase(true));

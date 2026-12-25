@@ -1,4 +1,5 @@
 #include "lattice_rerank.h"
+#include "../core/candidate_traits.h"
 
 #include "../neural/rescore_worker.h"
 #include "quanpin_utils.h"
@@ -88,8 +89,8 @@ void rerank_dictionary_candidates(std::vector<WordItem> &candidates, const std::
     for (std::size_t i = 0; i < candidates.size() && window < options.max_paths; ++i)
     {
         const WordItem &item = candidates[i];
-        if ((item.source != CandidateSource::Database && item.source != CandidateSource::UserDatabase) ||
-            item.canonical_pinyin != key || item.fuzzy || !item.corrected_from.empty() || item.word.empty())
+        if (!is_dictionary_row_source(item.source) || item.canonical_pinyin != key || item.fuzzy ||
+            !item.corrected_from.empty() || item.word.empty())
             continue;
         ++window;
         if (!model->knows(item.word))

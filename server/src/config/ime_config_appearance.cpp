@@ -1,6 +1,8 @@
 // 候选窗外观配置：每页候选数、字体与字号、文字颜色、布局与跟随光标、
 // 皮肤、预编辑样式和设置窗口保留时长。
+#include "config/bool_config_items.h"
 #include "config/ime_config_internal.h"
+#include "config/value_config_items.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -261,95 +263,32 @@ bool SetConfiguredFirstCandidateTextColor(const std::string &color)
 
 bool GetConfiguredFirstCandidateBackground()
 {
-    return g_first_candidate_background;
-}
-
-bool SetConfiguredFirstCandidateBackground(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "first_candidate_background", enabled ? "true" : "false"))
-        return false;
-    g_first_candidate_background = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::FirstCandidateBackground);
 }
 
 const std::string &GetConfiguredCandidateWindowLayout()
 {
-    return g_candidate_window_layout;
-}
-
-bool SetConfiguredCandidateWindowLayout(const std::string &layout)
-{
-    if (layout != "vertical" && layout != "horizontal")
-    {
-        return false;
-    }
-
-    if (!WriteConfiguredValue("appearance", "candidate_window_layout", EscapeTomlBasicString(layout)))
-    {
-        return false;
-    }
-    g_candidate_window_layout = layout;
-    return true;
+    return GetConfiguredChoice(ChoiceConfig::CandidateWindowLayout);
 }
 
 bool GetConfiguredCandidateWindowFollowCursor()
 {
-    return g_candidate_window_follow_cursor;
-}
-
-bool SetConfiguredCandidateWindowFollowCursor(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_follow_cursor", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_follow_cursor = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CandidateWindowFollowCursor);
 }
 
 bool GetConfiguredCandidateWindowFitContent()
 {
-    return g_candidate_window_fit_content;
-}
-
-bool SetConfiguredCandidateWindowFitContent(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_fit_content", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_fit_content = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CandidateWindowFitContent);
 }
 
 bool GetConfiguredCandidateWindowSingleLine()
 {
-    return g_candidate_window_single_line;
-}
-
-bool SetConfiguredCandidateWindowSingleLine(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_single_line", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_single_line = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CandidateWindowSingleLine);
 }
 
 bool GetConfiguredCandidateWindowFixedWidth()
 {
-    return g_candidate_window_fixed_width;
-}
-
-bool SetConfiguredCandidateWindowFixedWidth(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_fixed_width", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_fixed_width = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CandidateWindowFixedWidth);
 }
 
 double GetConfiguredCandidateWindowFixedWidthRatio()
@@ -384,22 +323,13 @@ bool SetConfiguredCandidateWindowFixedWidthRatio(double ratio)
 
 bool CandidateWindowFixedWidthActive()
 {
-    return g_candidate_window_fixed_width && g_candidate_window_layout == "horizontal";
+    return GetConfiguredBool(BoolConfig::CandidateWindowFixedWidth) &&
+           GetConfiguredChoice(ChoiceConfig::CandidateWindowLayout) == "horizontal";
 }
 
 bool GetConfiguredCandidateWindowFixedHeight()
 {
-    return g_candidate_window_fixed_height;
-}
-
-bool SetConfiguredCandidateWindowFixedHeight(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_fixed_height", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_fixed_height = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CandidateWindowFixedHeight);
 }
 
 double GetConfiguredCandidateWindowFixedHeightRatio()
@@ -437,36 +367,12 @@ bool SetConfiguredCandidateSkin(const std::string &skin)
 
 const std::string &GetConfiguredCandidateWindowPreeditStyle()
 {
-    return g_candidate_window_preedit_style;
-}
-
-bool SetConfiguredCandidateWindowPreeditStyle(const std::string &style)
-{
-    if (style != "pinyin" && style != "empty")
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "candidate_window_preedit_style", EscapeTomlBasicString(style)))
-    {
-        return false;
-    }
-    g_candidate_window_preedit_style = style;
-    return true;
+    return GetConfiguredChoice(ChoiceConfig::CandidateWindowPreeditStyle);
 }
 
 bool GetConfiguredCandidateWindowPreeditShuangpinQuanpin()
 {
-    return g_candidate_window_preedit_shuangpin_quanpin;
-}
-
-bool SetConfiguredCandidateWindowPreeditShuangpinQuanpin(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "candidate_window_preedit_shuangpin_quanpin", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_candidate_window_preedit_shuangpin_quanpin = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::CandidateWindowPreeditShuangpinQuanpin);
 }
 
 const std::string &GetConfiguredCandidateAiBadgeStyle()
@@ -490,64 +396,20 @@ bool SetConfiguredCandidateAiBadgeStyle(const std::string &style)
 
 const std::string &GetConfiguredSettingsWindowLinger()
 {
-    return g_settings_window_linger;
-}
-
-bool SetConfiguredSettingsWindowLinger(const std::string &linger)
-{
-    if (!IsValidSettingsWindowLinger(linger))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "settings_window_linger", EscapeTomlBasicString(linger)))
-    {
-        return false;
-    }
-    g_settings_window_linger = linger;
-    return true;
+    return GetConfiguredChoice(ChoiceConfig::SettingsWindowLinger);
 }
 
 bool GetConfiguredSettingsLaunchAnimation()
 {
-    return g_settings_launch_animation;
-}
-
-bool SetConfiguredSettingsLaunchAnimation(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "settings_launch_animation", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_settings_launch_animation = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::SettingsLaunchAnimation);
 }
 
 bool GetConfiguredSettingsTraditional()
 {
-    return g_settings_traditional;
-}
-
-bool SetConfiguredSettingsTraditional(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "settings_traditional", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_settings_traditional = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::SettingsTraditional);
 }
 
 bool GetConfiguredAutoDownloadUpdate()
 {
-    return g_auto_download_update;
-}
-
-bool SetConfiguredAutoDownloadUpdate(bool enabled)
-{
-    if (!WriteConfiguredValue("appearance", "auto_download_update", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_auto_download_update = enabled;
-    return true;
+    return GetConfiguredBool(BoolConfig::AutoDownloadUpdate);
 }

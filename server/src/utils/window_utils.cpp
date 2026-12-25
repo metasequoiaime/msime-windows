@@ -530,12 +530,12 @@ int AdjustCandidateWindowPosition(                  //
     const POINT *point,                             //
     const std::pair<double, double> &containerSize, //
     std::shared_ptr<std::pair<int, int>> properPos, //
+    bool verticalLayout,                            //
     FLOAT layoutScale,                              //
     double minWidthDip                              //
 )
 {
-    const bool isVertical = GetConfiguredCandidateWindowLayout() == "vertical";
-    if (isVertical && containerSize.second > g_max_vertical_container_height_dip)
+    if (verticalLayout && containerSize.second > g_max_vertical_container_height_dip)
     {
         g_max_vertical_container_height_dip = containerSize.second;
     }
@@ -565,7 +565,7 @@ int AdjustCandidateWindowPosition(                  //
     // avoiding a later below-to-above jump as more candidates appear. Position
     // the flipped window using its *current* height, however, so its lower edge
     // stays next to the current input line instead of preserving empty packing.
-    const double decisionHeightDip = isVertical ? g_max_vertical_container_height_dip : containerSize.second;
+    const double decisionHeightDip = verticalLayout ? g_max_vertical_container_height_dip : containerSize.second;
     const int decisionHeightPx = static_cast<int>(std::ceil(decisionHeightDip * scale));
     const int currentHeightPx = static_cast<int>(std::ceil(containerSize.second * scale));
     if (properPos->first + width > coordinates.right - edgePadPx)

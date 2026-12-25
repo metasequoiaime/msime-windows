@@ -1,233 +1,14 @@
 // The client-side commit-reply contract: a committing reply that has not arrived yet must never
 // be reported as a transport failure, must never drop the key waiting for it, and must be handed
 // back to the cooperative poll on the same window.
-//
-// The TSF service, its message window and the reply pipe cannot be instantiated without a host,
-// so the paths that make that decision are compiled from the production sources into
-// commit_reply_source.h (see generate_commit_reply_fixture.py). Only the pipe probe, the message
-// window and the clock are doubles here. Regenerate the fixture when any of those paths changes.
 
-#include "Key/DeferredKeyFailurePolicy.h"
-#include "../../engine/contracts/windows_ipc.h"
+#include "Key/CommitReplyPoller.h"
+#include "Key/DeferredReplayCompletion.h"
 
-#include <algorithm>
-#include <cstdint>
 #include <functional>
 #include <iostream>
-#include <map>
-#include <mutex>
-#include <string>
+#include <utility>
 #include <vector>
-
-// --- the slice of the Win32 / project surface the extracted paths are written against --------
-
-using HRESULT = long;
-using UINT = unsigned int;
-using WCHAR = wchar_t;
-using DWORD = unsigned long;
-using ULONGLONG = unsigned long long;
-using UINT_PTR = unsigned long long;
-using WPARAM = unsigned long long;
-using LONG = long;
-using HWND = UINT_PTR;
-using BOOL = int;
-
-constexpr HRESULT S_OK = 0;
-constexpr HRESULT E_FAIL = static_cast<HRESULT>(0x80004005L);
-constexpr unsigned long SEVERITY_SUCCESS = 0;
-constexpr unsigned long FACILITY_ITF = 4;
-constexpr unsigned long FACILITY_WIN32 = 7;
-
-constexpr unsigned long MAKE_HRESULT(unsigned long severity, unsigned long facility, unsigned long code)
-{
-    return (severity << 31) | (facility << 16) | code;
-}
-
-// ERROR_TIMEOUT (1460) / ERROR_BROKEN_PIPE (109) through the same mapping winerror.h uses.
-constexpr HRESULT HResultFromWin32(unsigned long code)
-{
-    return (code & 0x0000FFFF) | (FACILITY_WIN32 << 16) | 0x80000000L;
-}
-constexpr HRESULT ERROR_TIMEOUT = HResultFromWin32(1460);
-constexpr HRESULT ERROR_BROKEN_PIPE = HResultFromWin32(109);
-
-// The production hooks carry the Win32 spelling of this mapping.
-#define __HRESULT_FROM_WIN32(code) HResultFromWin32(code)
-#define HRESULT_FROM_WIN32(code) HResultFromWin32(code)
-
-// windows/src/IME/MetasequoiaIME.h; the private-message base is fixed by Win32.
-constexpr UINT WM_USER = 0x0400;
-constexpr UINT WM_AsyncFinalizeCandidate = WM_USER + 11;
-constexpr UINT WM_AsyncPunctuationCommit = WM_USER + 12;
-constexpr UINT WM_AsyncNumberCandidateCommit = WM_USER + 13;
-constexpr UINT WM_AsyncServerCandidateKey = WM_USER + 14;
-constexpr UINT WM_AsyncLanguageSwitchMode = WM_USER + 29;
-constexpr UINT_PTR TIMER_COMMIT_REPLY_POLL = 8;
-constexpr UINT COMMIT_REPLY_POLL_INTERVAL_MS = 1;
-
-// The enumerators the fixture round-trips. The values are not asserted; only that whatever the
-// message handler classified the key as comes back unchanged for the re-run.
-enum KEYSTROKE_FUNCTION
-{
-    FUNCTION_FINALIZE_CANDIDATELIST = 0,
-    FUNCTION_FINALIZE_CANDIDATELIST_AND_INPUT,
-    FUNCTION_PUNCTUATION,
-    FUNCTION_SELECT_BY_NUMBER,
-    FUNCTION_CONVERT,
-};
-
-namespace Global
-{
-namespace DataFromServerMsgType = FanyImeReplyType;
-} // namespace Global
-
-#include "commit_reply_types_source.h"
-
-namespace
-{
-// --- pipe probe / clock doubles --------------------------------------------------------------
-
-bool replyAvailable = false;       // what the nonblocking probe reports
-int readCalls = 0;                 // how many times the session entered the read path
-DWORD lastReadTimeoutMs = 0;       // the wait it asked the read path for
-FanyImeNamedpipeDataToTsf frame{}; // the frame the read path yields, when it yields one
-bool readYieldsFrame = false;
-
-ULONGLONG clockMs = 10000;
-bool timerAvailable = true;
-bool postAvailable = true;
-bool timerKilled = false;
-UINT nextToken = 100;
-// What the message window does with a request the poll timer re-dispatches.
-std::function<void(UINT message, UINT token)> onSendMessage;
-
-bool HasCommitReplyToRead(uint64_t)
-{
-    return replyAvailable;
-}
-
-FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithDeadline(uint64_t, bool, DWORD timeoutMs, bool *notReady)
-{
-    ++readCalls;
-    lastReadTimeoutMs = timeoutMs;
-    if (!readYieldsFrame)
-    {
-        if (notReady != nullptr)
-        {
-            *notReady = true;
-        }
-        return nullptr;
-    }
-    if (notReady != nullptr)
-    {
-        *notReady = false;
-    }
-    return &frame;
-}
-
-BOOL IsWindow(HWND window)
-{
-    return window != 0 ? 1 : 0;
-}
-
-UINT_PTR SetTimer(HWND, UINT_PTR, UINT, void *)
-{
-    return timerAvailable ? 1 : 0;
-}
-
-BOOL PostMessage(HWND, UINT, WPARAM, LONG)
-{
-    return postAvailable ? 1 : 0;
-}
-
-LONG SendMessage(HWND, UINT message, WPARAM token, LONG)
-{
-    if (onSendMessage)
-    {
-        onSendMessage(message, static_cast<UINT>(token));
-    }
-    return 0;
-}
-
-BOOL KillTimer(HWND, UINT_PTR)
-{
-    timerKilled = true;
-    return 1;
-}
-
-UINT NextWindowMessageToken()
-{
-    return nextToken++;
-}
-
-ULONGLONG GetTickCount64()
-{
-    return clockMs;
-}
-
-void DebugTsfKeyLatency(const wchar_t *, uint64_t, double, HRESULT)
-{
-}
-
-void resetDoubles()
-{
-    replyAvailable = false;
-    readCalls = 0;
-    lastReadTimeoutMs = 0;
-    frame = {};
-    readYieldsFrame = false;
-    clockMs = 10000;
-    timerAvailable = true;
-    postAvailable = true;
-    timerKilled = false;
-    nextToken = 100;
-    onSendMessage = nullptr;
-}
-
-class CMetasequoiaIME
-{
-  public:
-    HWND _msgWndHandle = 1;
-    std::mutex _pendingCommitCandidateMutex;
-    std::map<UINT, AsyncKeyRequest> _pendingAsyncKeyMessages;
-    UINT _sessionCommitReplyMessage = 0;
-
-    bool _RequeueAsyncKeyRequest(UINT token, UINT message, AsyncKeyRequest request);
-    DWORD _SessionCommitReplyWaitMs() const;
-    void _DispatchPendingCommitReplyPolls();
-    void _HandOffUnreadyCommitReply(uint64_t requestId, uint64_t deferredReplayToken, UINT message,
-                                    ULONGLONG commitReplyDeadlineTick, UINT code, WCHAR wch,
-                                    KEYSTROKE_FUNCTION keystrokeFunction, const std::wstring &prefetchedText,
-                                    uint64_t focusToken, uint64_t compositionEpoch);
-
-    // Recorded outcomes of a deferred key: exactly one of these must happen for every key.
-    void _CompleteDeferredKeyReplay(uint64_t token)
-    {
-        completedTokens.push_back(token);
-    }
-
-    void _FailDeferredKey(uint64_t token, DeferredKeyFailureReason reason)
-    {
-        failedTokens.push_back(token);
-        failureReasons.push_back(reason);
-    }
-
-    void _FailUnansweredCommitKey(uint64_t requestId, uint64_t deferredReplayToken)
-    {
-        unansweredRequestIds.push_back(requestId);
-        unansweredTokens.push_back(deferredReplayToken);
-    }
-
-    std::vector<uint64_t> completedTokens;
-    std::vector<uint64_t> failedTokens;
-    std::vector<DeferredKeyFailureReason> failureReasons;
-    std::vector<uint64_t> unansweredRequestIds;
-    std::vector<uint64_t> unansweredTokens;
-};
-
-#include "commit_reply_source.h"
-
-} // namespace
 
 #define CHECK(condition)                                                                                               \
     do                                                                                                                 \
@@ -241,352 +22,401 @@ class CMetasequoiaIME
 
 namespace
 {
-// The read outcome a session sees for a committing key whose reply has not arrived. Every case
-// below is a different production branch, driven through the real production body.
+using Failures = std::vector<std::pair<uint64_t, DeferredKeyFailureReason>>;
+constexpr auto kAmbiguous = DeferredKeyFailureReason::DeliveryAmbiguous;
+constexpr auto kSuperseded = DeferredKeyFailureReason::Superseded;
+
+struct Host : CommitReplyPipe, CommitReplyClock, CommitReplyWindow, CommitReplyEffects
+{
+    ULONGLONG clockMs = 10000;
+    bool usable = true;
+    bool timerAvailable = true;
+    bool postAvailable = true;
+    bool timerStopped = false;
+    int timerStarts = 0;
+    int posts = 0;
+    std::vector<DeferredKeyFailureKind> resets;
+    std::vector<std::pair<uint64_t, double>> notReady;
+    bool focusCurrent = true;
+    UINT nextToken = 100;
+    CommitReplyWaitStatus sliceStatus = CommitReplyWaitStatus::NotReady;
+    FanyImeNamedpipeDataToTsf frame{};
+    std::vector<uint64_t> reads;
+    std::vector<uint64_t> cached;
+    std::function<void(UINT token)> onSend;
+    Failures failed;
+    CommitReplyPoller poller{*this, *this, *this, *this};
+
+    CommitReplyWaitStatus ReadSlice(uint64_t requestId, ULONGLONG, FanyImeNamedpipeDataToTsf **reply) override
+    {
+        reads.push_back(requestId);
+        *reply = sliceStatus == CommitReplyWaitStatus::NotReady ? nullptr : &frame;
+        return sliceStatus;
+    }
+    void Cache(uint64_t requestId, const FanyImeNamedpipeDataToTsf &) override
+    {
+        cached.push_back(requestId);
+    }
+    ULONGLONG NowMs() override
+    {
+        return clockMs;
+    }
+    bool IsUsable() override
+    {
+        return usable;
+    }
+    UINT NextToken() override
+    {
+        return nextToken++;
+    }
+    bool StartPollTimer() override
+    {
+        ++timerStarts;
+        return timerAvailable;
+    }
+    void StopPollTimer() override
+    {
+        timerStopped = true;
+    }
+    bool Post(UINT, UINT) override
+    {
+        ++posts;
+        return postAvailable;
+    }
+    void Send(UINT, UINT token) override
+    {
+        if (onSend)
+            onSend(token);
+    }
+    bool IsFocusSessionCurrent(uint64_t) override
+    {
+        return focusCurrent;
+    }
+    void FailDeferredKey(uint64_t token, DeferredKeyFailureReason reason) override
+    {
+        failed.emplace_back(token, reason);
+    }
+    void ResetSession(DeferredKeyFailureKind kind) override
+    {
+        resets.push_back(kind);
+    }
+    void ReportNotReady(uint64_t requestId, double waitedMs) override
+    {
+        notReady.emplace_back(requestId, waitedMs);
+    }
+
+    void HandOff(uint64_t requestId, uint64_t replayToken, ULONGLONG windowEnd,
+                 UINT message = WM_AsyncFinalizeCandidate)
+    {
+        poller.HandOff(requestId, replayToken, message, windowEnd, 0x20, L' ', FUNCTION_FINALIZE_CANDIDATELIST, L"一致",
+                       5, 6);
+    }
+    bool Submit(uint64_t requestId, uint64_t replayToken = 0, UINT message = WM_AsyncFinalizeCandidate)
+    {
+        AsyncKeyRequest request;
+        request.message = message;
+        request.requestId = requestId;
+        request.focusToken = 5;
+        request.deferredReplayToken = replayToken;
+        return poller.Submit(request);
+    }
+    bool Take(UINT token, AsyncKeyRequest &request, UINT message = WM_AsyncFinalizeCandidate)
+    {
+        return poller.Take(message, token, request);
+    }
+};
+
+struct Source
+{
+    bool readable = false;
+    bool yieldsFrame = false;
+    int reads = 0;
+    DWORD timeoutMs = 0;
+    FanyImeNamedpipeDataToTsf frame{};
+
+    bool HasReplyToRead(uint64_t) const
+    {
+        return readable;
+    }
+    FanyImeNamedpipeDataToTsf *Read(uint64_t, DWORD timeout, bool *notReady)
+    {
+        ++reads;
+        timeoutMs = timeout;
+        if (notReady)
+            *notReady = !yieldsFrame;
+        return yieldsFrame ? &frame : nullptr;
+    }
+};
+
 int checkReplyReadContract()
 {
-    resetDoubles();
-    FanyImeNamedpipeDataToTsf *reply = &frame;
+    FanyImeNamedpipeDataToTsf *reply = nullptr;
 
-    // A healthy pipe with nothing in it must be NotReady, and the session must not even enter
-    // the read path: this used to be a 300ms blocking read whose timeout came back as
-    // TransportUnavailable, which reset the session and dropped the key.
-    replyAvailable = false;
-    CommitReplyWaitStatus status = TryReadCommitReplyFromServerPipe(8818, /*blockingWaitMs=*/0, &reply);
-    CHECK(status == CommitReplyWaitStatus::NotReady);
-    CHECK(reply == nullptr);
-    CHECK(readCalls == 0);
+    // A healthy pipe with nothing in it is NotReady without entering the read path.
+    Source idle;
+    CHECK(ReadSessionCommitReply(idle, 8818, 0, &reply) == CommitReplyWaitStatus::NotReady);
+    CHECK(reply == nullptr && idle.reads == 0);
 
-    // Readable, but the read path yields nothing at its cooperative boundary (only another
-    // request's frames were consumed): still NotReady, and it asked for a zero-length wait.
-    replyAvailable = true;
-    readYieldsFrame = false;
-    status = TryReadCommitReplyFromServerPipe(8818, /*blockingWaitMs=*/0, &reply);
-    CHECK(status == CommitReplyWaitStatus::NotReady);
-    CHECK(reply == nullptr);
-    CHECK(readCalls == 1);
-    CHECK(lastReadTimeoutMs == 0);
+    // Readable, but only other requests' frames were there: still NotReady, on a zero-length wait.
+    idle.readable = true;
+    CHECK(ReadSessionCommitReply(idle, 8818, 0, &reply) == CommitReplyWaitStatus::NotReady);
+    CHECK(reply == nullptr && idle.reads == 1 && idle.timeoutMs == 0);
 
-    // A real transfer failure still comes back as the transport frame, so a broken pipe keeps
-    // its full reset: only the timeout stopped being a transport failure.
-    resetDoubles();
-    replyAvailable = true;
-    readYieldsFrame = true;
-    frame.msg_type = FanyImeReplyType::TransportUnavailable;
-    status = TryReadCommitReplyFromServerPipe(8818, /*blockingWaitMs=*/0, &reply);
-    CHECK(status == CommitReplyWaitStatus::Transport);
-    CHECK(reply == &frame);
+    // A real transfer failure keeps its reset; an authoritative reply is handed over unchanged.
+    Source source;
+    source.readable = source.yieldsFrame = true;
+    source.frame.msg_type = FanyImeReplyType::TransportUnavailable;
+    CHECK(ReadSessionCommitReply(source, 8818, 0, &reply) == CommitReplyWaitStatus::Transport);
+    CHECK(reply == &source.frame);
+    source.frame.msg_type = FanyImeReplyType::Normal;
+    CHECK(ReadSessionCommitReply(source, 8818, 0, &reply) == CommitReplyWaitStatus::Ready);
+    CHECK(reply == &source.frame);
 
-    // An authoritative reply is handed to the caller unchanged.
-    resetDoubles();
-    replyAvailable = true;
-    readYieldsFrame = true;
-    frame.msg_type = FanyImeReplyType::Normal;
-    status = TryReadCommitReplyFromServerPipe(8818, /*blockingWaitMs=*/0, &reply);
-    CHECK(status == CommitReplyWaitStatus::Ready);
-    CHECK(reply == &frame);
-
-    // A session nothing can re-run keeps the bounded single-shot wait: it reads even when the
-    // probe sees nothing yet, and a timeout comes back as the transport frame, never NotReady.
-    resetDoubles();
-    replyAvailable = false;
-    readYieldsFrame = true;
-    frame.msg_type = FanyImeReplyType::TransportUnavailable;
-    status = TryReadCommitReplyFromServerPipe(8818, FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS, &reply);
-    CHECK(status == CommitReplyWaitStatus::Transport);
-    CHECK(reply == &frame);
-    CHECK(readCalls == 1);
-    CHECK(lastReadTimeoutMs == FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS);
-
+    // A session nothing can re-run reads even when the probe sees nothing, on the bounded wait.
+    Source blocking;
+    blocking.yieldsFrame = true;
+    blocking.frame.msg_type = FanyImeReplyType::TransportUnavailable;
+    CHECK(ReadSessionCommitReply(blocking, 8818, FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS, &reply) ==
+          CommitReplyWaitStatus::Transport);
+    CHECK(reply == &blocking.frame && blocking.reads == 1);
+    CHECK(blocking.timeoutMs == FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS);
     return 0;
 }
 
-// Which sessions may read without waiting: only one whose request a poll owns and can be handed
-// back through a live message window.
+// Only a session whose request a poll owns, with a live message window, may read without waiting.
 int checkSessionWaitContract()
 {
-    resetDoubles();
-    CMetasequoiaIME service;
-    service._sessionCommitReplyMessage = WM_AsyncFinalizeCandidate;
-    CHECK(service._SessionCommitReplyWaitMs() == 0);
-
-    // A key that reached its session without the message window has nothing to hand back to.
-    service._sessionCommitReplyMessage = 0;
-    CHECK(service._SessionCommitReplyWaitMs() == FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS);
-
-    service._sessionCommitReplyMessage = WM_AsyncFinalizeCandidate;
-    service._msgWndHandle = 0;
-    CHECK(service._SessionCommitReplyWaitMs() == FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS);
+    Host host;
+    CHECK(host.poller.ExchangeSessionMessage(WM_AsyncFinalizeCandidate) == 0);
+    CHECK(host.poller.SessionWaitMs() == 0);
+    CHECK(host.poller.ExchangeSessionMessage(0) == WM_AsyncFinalizeCandidate);
+    CHECK(host.poller.SessionWaitMs() == FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS);
+    host.poller.ExchangeSessionMessage(WM_AsyncFinalizeCandidate);
+    host.usable = false;
+    CHECK(host.poller.SessionWaitMs() == FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS);
     return 0;
 }
 
-// The poll timer pass must keep running while any request still waits, including one an edit
-// session handed back under a fresh token during the very dispatch that pass made.
+// The timer pass keeps running while any request still waits, including one a session handed
+// back under a fresh token during the very dispatch that pass made.
 int checkDispatchContract()
 {
-    resetDoubles();
-    CMetasequoiaIME service;
-    AsyncKeyRequest waiting;
-    waiting.message = WM_AsyncFinalizeCandidate;
-    waiting.requestId = 8818;
-    waiting.commitReplyDeadlineTick = clockMs + 700;
-    service._pendingAsyncKeyMessages[300] = waiting;
-
-    // The handler takes its request off the table and its session hands it back.
-    onSendMessage = [&](UINT, UINT token) {
-        AsyncKeyRequest request = service._pendingAsyncKeyMessages[token];
-        service._pendingAsyncKeyMessages.erase(token);
-        service._HandOffUnreadyCommitReply(request.requestId, 77, request.message, request.commitReplyDeadlineTick,
-                                           0x20, L' ', FUNCTION_FINALIZE_CANDIDATELIST, L"", 5, 6);
+    Host host;
+    // A key still in the posted queue has no window yet and is not the timer's to run.
+    CHECK(host.Submit(8800));
+    host.HandOff(8818, 77, host.clockMs + 700);
+    host.HandOff(8819, 78, host.clockMs + 700);
+    std::vector<uint64_t> dispatched;
+    host.onSend = [&](UINT token) {
+        AsyncKeyRequest request;
+        host.Take(token, request);
+        dispatched.push_back(request.requestId);
+        host.HandOff(request.requestId, request.deferredReplayToken, request.commitReplyDeadlineTick);
     };
-    nextToken = 400;
-    service._DispatchPendingCommitReplyPolls();
-    CHECK(service._pendingAsyncKeyMessages.size() == 1);
-    CHECK(service._pendingAsyncKeyMessages.count(300) == 0);
-    CHECK(!timerKilled);
-    CHECK(service.unansweredRequestIds.empty());
+    host.poller.Dispatch();
+    // The newer commit stays behind the one that is still waiting.
+    CHECK(dispatched == std::vector<uint64_t>{8818});
+    CHECK(!host.timerStopped && host.failed.empty());
 
-    // Once the handler settles the request, the timer stops.
-    onSendMessage = [&](UINT, UINT token) { service._pendingAsyncKeyMessages.erase(token); };
-    service._DispatchPendingCommitReplyPolls();
-    CHECK(service._pendingAsyncKeyMessages.empty());
-    CHECK(timerKilled);
+    dispatched.clear();
+    host.onSend = [&](UINT token) {
+        AsyncKeyRequest request;
+        host.Take(token, request);
+        dispatched.push_back(request.requestId);
+    };
+    host.poller.Dispatch();
+    CHECK((dispatched == std::vector<uint64_t>{8818, 8819}));
+    CHECK(host.timerStopped);
     return 0;
 }
 
-// The hand-off that keeps a not-ready commit alive: it must not extend the window, must not
-// lose the key, and must never leave a request that nothing will ever poll.
 int checkHandOffContract()
 {
-    resetDoubles();
-    CMetasequoiaIME service;
-    clockMs = 20000;
-    const ULONGLONG windowEnd = clockMs + 700; // a window the first slice already started
+    // Back in the poll on exactly the window it had, with everything the re-run needs.
+    Host host;
+    host.clockMs = 20000;
+    const ULONGLONG windowEnd = host.clockMs + 700;
+    host.HandOff(8818, 77, windowEnd);
+    CHECK(host.timerStarts == 1 && host.posts == 0);
+    CHECK((host.notReady == std::vector<std::pair<uint64_t, double>>{{8818, 800.0}}));
+    AsyncKeyRequest queued;
+    CHECK(host.Take(100, queued));
+    CHECK(queued.requestId == 8818 && queued.deferredReplayToken == 77 && queued.focusToken == 5);
+    CHECK(queued.compositionEpoch == 6 && queued.keystrokeFunction == FUNCTION_FINALIZE_CANDIDATELIST);
+    CHECK(queued.prefetchedText == L"一致" && queued.commitReplyDeadlineTick == windowEnd);
+    CHECK(host.failed.empty());
 
-    service._HandOffUnreadyCommitReply(8818, /*deferredReplayToken=*/77, WM_AsyncFinalizeCandidate, windowEnd,
-                                       /*code=*/0x20, /*wch=*/L' ', FUNCTION_FINALIZE_CANDIDATELIST,
-                                       /*prefetchedText=*/L"一致", /*focusToken=*/5, /*compositionEpoch=*/6);
+    // A request that never started a window opens one now, and never stays at 0.
+    host.HandOff(9000, 78, 0, WM_AsyncPunctuationCommit);
+    CHECK(host.Take(101, queued, WM_AsyncPunctuationCommit));
+    CHECK(queued.commitReplyDeadlineTick == host.clockMs + FANY_IME_COMMIT_REPLY_TIMEOUT_MS);
 
-    // The server is still answering the request the key was sent with; it is back in the poll on
-    // exactly the window it already had, with everything the re-run needs.
-    CHECK(service._pendingAsyncKeyMessages.size() == 1);
-    const AsyncKeyRequest &queued = service._pendingAsyncKeyMessages.begin()->second;
-    CHECK(queued.message == WM_AsyncFinalizeCandidate);
-    CHECK(queued.requestId == 8818);
-    CHECK(queued.deferredReplayToken == 77);
-    CHECK(queued.focusToken == 5);
-    CHECK(queued.compositionEpoch == 6);
-    CHECK(queued.keystrokeFunction == FUNCTION_FINALIZE_CANDIDATELIST);
-    CHECK(queued.prefetchedText == L"一致");
-    CHECK(queued.commitReplyDeadlineTick == windowEnd);
-    CHECK(service.unansweredRequestIds.empty());
-    CHECK(service.failedTokens.empty());
+    // A hand-off takes a free slot instead of overwriting a key that is already waiting.
+    Host occupied;
+    CHECK(occupied.Submit(41));
+    occupied.nextToken = 100;
+    occupied.HandOff(9100, 79, windowEnd);
+    CHECK(occupied.Take(100, queued) && queued.requestId == 41);
+    CHECK(occupied.Take(101, queued) && queued.requestId == 9100);
 
-    // A request that never started a window opens one now, and never stays at 0: the poll only
-    // re-dispatches requests whose wait has started, so a 0 here would hang the key forever.
-    service._pendingAsyncKeyMessages.clear();
-    service._HandOffUnreadyCommitReply(9000, 78, WM_AsyncPunctuationCommit, /*commitReplyDeadlineTick=*/0,
-                                       /*code=*/0xBE, /*wch=*/L'.', FUNCTION_PUNCTUATION, /*prefetchedText=*/L"",
-                                       /*focusToken=*/5, /*compositionEpoch=*/7);
-    CHECK(service._pendingAsyncKeyMessages.size() == 1);
-    CHECK(service._pendingAsyncKeyMessages.begin()->second.commitReplyDeadlineTick ==
-          clockMs + FANY_IME_COMMIT_REPLY_TIMEOUT_MS);
+    // Nothing can keep the request alive: dropped as unanswered, never left unpolled.
+    Host noWindow;
+    noWindow.usable = false;
+    noWindow.HandOff(9200, 80, 0);
+    CHECK((noWindow.failed == Failures{{80, kAmbiguous}}));
 
-    // A session never held a poll slot of its own, so the hand-off must take a free one instead
-    // of overwriting a key that is already waiting.
-    service._pendingAsyncKeyMessages.clear();
-    service._pendingAsyncKeyMessages[300].requestId = 41;
-    nextToken = 400;
-    service._HandOffUnreadyCommitReply(9100, 79, WM_AsyncNumberCandidateCommit, windowEnd, /*code=*/'9',
-                                       /*wch=*/L'9', FUNCTION_SELECT_BY_NUMBER, /*prefetchedText=*/L"", 5, 8);
-    CHECK(service._pendingAsyncKeyMessages.size() == 2);
-    CHECK(service._pendingAsyncKeyMessages[300].requestId == 41);
-    bool foundHandedOff = false;
-    for (const auto &entry : service._pendingAsyncKeyMessages)
-    {
-        if (entry.second.requestId == 9100)
-        {
-            foundHandedOff = true;
-        }
-    }
-    CHECK(foundHandedOff);
-    CHECK(service.unansweredRequestIds.empty());
+    // Without a timer the posted message keeps it; only losing both drops the key.
+    Host posted;
+    posted.timerAvailable = false;
+    posted.HandOff(9300, 81, 0);
+    CHECK(posted.failed.empty() && posted.Take(100, queued));
+    Host dead;
+    dead.timerAvailable = dead.postAvailable = false;
+    dead.HandOff(9400, 82, 0);
+    CHECK((dead.failed == Failures{{82, kAmbiguous}}) && !dead.Take(100, queued));
 
-    // No window handle at all: the request cannot be kept alive, so the key is dropped as
-    // unanswered (never left in a table nothing will poll, never sent again).
-    resetDoubles();
-    CMetasequoiaIME stuck;
-    stuck._msgWndHandle = 0;
-    stuck._HandOffUnreadyCommitReply(9200, 80, WM_AsyncFinalizeCandidate, 0, /*code=*/0x20, /*wch=*/L' ',
-                                     FUNCTION_FINALIZE_CANDIDATELIST, L"", 5, 9);
-    CHECK(stuck.unansweredRequestIds.size() == 1);
-    CHECK(stuck.unansweredRequestIds.front() == 9200);
-    CHECK(stuck.unansweredTokens.front() == 80);
+    // Only a committing message owns a poll.
+    Host foreign;
+    foreign.HandOff(9500, 83, windowEnd, WM_USER + 9);
+    CHECK((foreign.failed == Failures{{83, kAmbiguous}}) && !foreign.Take(100, queued, WM_USER + 9));
 
-    // The timer may be gone while the message window still works; the posted-message fallback
-    // keeps the request, and only losing both drops the key.
-    resetDoubles();
-    CMetasequoiaIME posted;
-    timerAvailable = false;
-    posted._HandOffUnreadyCommitReply(9300, 81, WM_AsyncFinalizeCandidate, 0, /*code=*/0x20, /*wch=*/L' ',
-                                      FUNCTION_FINALIZE_CANDIDATELIST, L"", 5, 10);
-    CHECK(posted.unansweredRequestIds.empty());
-    CHECK(posted._pendingAsyncKeyMessages.size() == 1);
-
-    resetDoubles();
-    CMetasequoiaIME dead;
-    timerAvailable = false;
-    postAvailable = false;
-    dead._HandOffUnreadyCommitReply(9400, 82, WM_AsyncFinalizeCandidate, 0, /*code=*/0x20, /*wch=*/L' ',
-                                    FUNCTION_FINALIZE_CANDIDATELIST, L"", 5, 11);
-    CHECK(dead._pendingAsyncKeyMessages.empty());
-    CHECK(dead.unansweredRequestIds.size() == 1);
-    CHECK(dead.unansweredRequestIds.front() == 9400);
-
-    // Only a committing message owns a poll; anything else is not handed back at all.
-    resetDoubles();
-    CMetasequoiaIME foreign;
-    foreign._HandOffUnreadyCommitReply(9500, 83, WM_USER + 9, windowEnd, 0, L'\0', FUNCTION_FINALIZE_CANDIDATELIST, L"",
-                                       5, 12);
-    CHECK(foreign._pendingAsyncKeyMessages.empty());
-    CHECK(foreign.unansweredRequestIds.size() == 1);
-
-    // A hand-off takes a fresh slot, so it is bounded like a freshly posted key: a full table
-    // drops the key as unanswered instead of growing past its bound.
-    resetDoubles();
-    CMetasequoiaIME full;
-    for (UINT token = 1; token <= kMaxPendingAsyncKeys; ++token)
-    {
-        full._pendingAsyncKeyMessages[token].requestId = token;
-    }
-    nextToken = 1000;
-    full._HandOffUnreadyCommitReply(9600, 84, WM_AsyncFinalizeCandidate, windowEnd, /*code=*/0x20, /*wch=*/L' ',
-                                    FUNCTION_FINALIZE_CANDIDATELIST, L"", 5, 13);
-    CHECK(full._pendingAsyncKeyMessages.size() == kMaxPendingAsyncKeys);
-    CHECK(full.unansweredRequestIds.size() == 1);
-    CHECK(full.unansweredRequestIds.front() == 9600);
-
+    // The table is bounded for hand-offs and freshly posted keys alike.
+    Host full;
+    for (uint64_t id = 1; id <= CommitReplyPoller::kMaxPending; ++id)
+        CHECK(full.Submit(id));
+    full.HandOff(9600, 84, windowEnd);
+    CHECK((full.failed == Failures{{84, kAmbiguous}}));
+    CHECK(!full.Submit(9700, 85));
+    CHECK(full.failed.back() == std::make_pair(uint64_t{85}, DeferredKeyFailureReason::AsyncPostFailed));
     return 0;
 }
 
-// Both session completion hooks decide whether the key the session was applying is finished,
-// failed, or still in flight. A not-ready reply must be the third: neither completing it (it was
-// not applied) nor failing it (that is the drop this whole change removes).
+int checkPollContract()
+{
+    Host host;
+    CHECK(host.Submit(10, 1) && host.Submit(11, 2));
+    AsyncKeyRequest older;
+    AsyncKeyRequest newer;
+    FanyImeNamedpipeDataToTsf *reply = nullptr;
+    CHECK(host.Take(100, older));
+    CHECK(!host.poller.Poll(WM_AsyncFinalizeCandidate, 100, older, &reply));
+
+    // Behind an older waiting commit nothing is read until this key's own window is over.
+    host.reads.clear();
+    CHECK(host.Take(101, newer));
+    CHECK(!host.poller.Poll(WM_AsyncFinalizeCandidate, 101, newer, &reply));
+    CHECK(host.reads.empty());
+    host.sliceStatus = CommitReplyWaitStatus::Transport;
+    host.frame.msg_type = FanyImeReplyType::TransportUnavailable;
+    CHECK(host.Take(101, newer));
+    host.clockMs += FANY_IME_COMMIT_REPLY_TIMEOUT_MS;
+    CHECK(!host.poller.FetchForSession(WM_AsyncFinalizeCandidate, 101, newer));
+    CHECK((host.failed == Failures{{2, kAmbiguous}}) && host.cached.empty());
+
+    host.sliceStatus = CommitReplyWaitStatus::Ready;
+    host.frame.msg_type = FanyImeReplyType::Normal;
+    CHECK(host.Take(100, older));
+    CHECK(host.poller.FetchForSession(WM_AsyncFinalizeCandidate, 100, older));
+    CHECK(host.cached == std::vector<uint64_t>{10});
+
+    // Superseded: a key that already waited was delivered, unless its focus is gone too.
+    host.failed.clear();
+    host.poller.FailSuperseded(older);
+    host.focusCurrent = false;
+    host.poller.FailSuperseded(older);
+    CHECK((host.failed == Failures{{1, kAmbiguous}, {1, kSuperseded}}));
+
+    host.failed.clear();
+    CHECK(host.Submit(12, 3));
+    host.poller.Clear();
+    CHECK((host.failed == Failures{{3, kSuperseded}}));
+    return 0;
+}
+
+// A key that cannot be queued is reported, and a key without a replay token resets as much as its message needs.
+int checkSubmitFailureContract()
+{
+    AsyncKeyRequest queued;
+    Host unposted;
+    unposted.postAvailable = false;
+    CHECK(!unposted.Submit(20, 7));
+    CHECK((unposted.failed == Failures{{7, DeferredKeyFailureReason::AsyncPostFailed}}));
+    CHECK(!unposted.Take(100, queued));
+    CHECK(!unposted.Submit(21));
+    CHECK(!unposted.Submit(22, 0, WM_AsyncLanguageSwitchMode));
+
+    Host noWindow;
+    noWindow.usable = false;
+    CHECK(!noWindow.Submit(23));
+    CHECK(!noWindow.Submit(24, 0, WM_AsyncLanguageSwitchMode));
+
+    Host full;
+    for (uint64_t id = 1; id <= CommitReplyPoller::kMaxPending; ++id)
+        CHECK(full.Submit(id));
+    CHECK(!full.Submit(25));
+    CHECK(!full.Submit(26, 0, WM_AsyncLanguageSwitchMode));
+
+    const std::vector<DeferredKeyFailureKind> byMessage = {DeferredKeyFailureKind::Resync,
+                                                           DeferredKeyFailureKind::Transport};
+    CHECK(unposted.resets == byMessage && noWindow.resets == byMessage && full.resets == byMessage);
+
+    // A posted key that has not started waiting does not hold a later one back.
+    Host unstarted;
+    CHECK(unstarted.Submit(5) && unstarted.Submit(11));
+    AsyncKeyRequest later;
+    FanyImeNamedpipeDataToTsf *reply = nullptr;
+    CHECK(unstarted.Take(101, later));
+    CHECK(!unstarted.poller.Poll(WM_AsyncFinalizeCandidate, 101, later, &reply));
+    CHECK(unstarted.reads == std::vector<uint64_t>{11});
+    return 0;
+}
+
+struct Service
+{
+    std::vector<uint64_t> completed;
+    Failures failed;
+    void _CompleteDeferredKeyReplay(uint64_t token)
+    {
+        completed.push_back(token);
+    }
+    void _FailDeferredKey(uint64_t token, DeferredKeyFailureReason reason)
+    {
+        failed.emplace_back(token, reason);
+    }
+};
+
+// A not-ready reply is neither completing the key (not applied) nor failing it (it is in flight).
 int checkSessionCompletionContract()
 {
-    // KeyHandlerEditSession: a key that applied nothing because its reply has not arrived stays
-    // in flight for the hand-off the session itself performs.
-    {
-        CMetasequoiaIME service;
-        {
-            DeferredReplayCompletion completion{&service, /*token=*/77, false};
-            completion.applied = false;
-            completion.superseded = false;
-            completion.commitReplyNotReady = true;
-        }
-        CHECK(service.completedTokens.empty());
-        CHECK(service.failedTokens.empty());
-    }
-
-    // The same session hook still retires a real transfer failure with the classified reason.
-    {
-        CMetasequoiaIME service;
-        {
-            DeferredReplayCompletion completion{&service, /*token=*/78, false};
-            completion.applied = false;
-            completion.superseded = false;
-            completion.transportBroken = true;
-        }
-        CHECK(service.completedTokens.empty());
-        CHECK(service.failedTokens.size() == 1);
-        CHECK(service.failureReasons.front() == DeferredKeyFailureReason::TransportBroken);
-    }
-
-    // And still completes a key that was applied.
-    {
-        CMetasequoiaIME service;
-        {
-            DeferredReplayCompletion completion{&service, /*token=*/79, false};
-            completion.applied = true;
-        }
-        CHECK(service.completedTokens.size() == 1);
-        CHECK(service.failedTokens.empty());
-    }
-
-    // A session without a deferred key behind it has nothing to retire either way.
-    {
-        CMetasequoiaIME service;
-        {
-            DeferredReplayCompletion completion{&service, /*token=*/0, false};
-            completion.superseded = false;
-        }
-        CHECK(service.completedTokens.empty());
-        CHECK(service.failedTokens.empty());
-    }
-
-    // CPunctuationCommitEditSession: the same rule on the other committing session.
-    {
-        CMetasequoiaIME service;
-        {
-            Completion completion{&service, /*token=*/80, false};
-            completion.superseded = false;
-            completion.result = FANY_S_COMMIT_REPLY_NOT_READY;
-        }
-        CHECK(service.completedTokens.empty());
-        CHECK(service.failedTokens.empty());
-    }
-
-    // A punctuation commit that was applied completes, and one that really failed is dropped as
-    // ambiguous rather than being mistaken for a missing reply.
-    {
-        CMetasequoiaIME service;
-        {
-            Completion completion{&service, /*token=*/81, false};
-            completion.applied = true;
-            completion.result = S_OK;
-        }
-        CHECK(service.completedTokens.size() == 1);
-        CHECK(service.failedTokens.empty());
-    }
-    {
-        CMetasequoiaIME service;
-        {
-            Completion completion{&service, /*token=*/82, false};
-            completion.superseded = false;
-            completion.result = FANY_E_COMMIT_REPLY_AMBIGUOUS;
-        }
-        CHECK(service.completedTokens.empty());
-        CHECK(service.failedTokens.size() == 1);
-        CHECK(service.failureReasons.front() == DeferredKeyFailureReason::DeliveryAmbiguous);
-    }
-
+    Service service;
+    const auto settle = [&](uint64_t token, HRESULT result) {
+        DeferredReplayCompletion<Service> completion{&service, token};
+        completion.superseded = false;
+        completion.Record(result);
+    };
+    settle(77, FANY_S_COMMIT_REPLY_NOT_READY);
+    settle(0, E_FAIL);
+    CHECK(service.completed.empty() && service.failed.empty());
+    settle(78, HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));
+    settle(79, S_OK);
+    settle(82, FANY_E_COMMIT_REPLY_AMBIGUOUS);
+    settle(83, FANY_S_PROJECTION_INVALIDATED);
+    CHECK(service.completed == std::vector<uint64_t>{79});
+    CHECK((service.failed == Failures{{78, DeferredKeyFailureReason::TransportBroken},
+                                      {82, kAmbiguous},
+                                      {83, DeferredKeyFailureReason::ProjectionInvalidated}}));
     return 0;
 }
 } // namespace
 
 int main()
 {
-    if (const int failed = checkReplyReadContract())
+    for (const auto check :
+         {checkReplyReadContract, checkSessionWaitContract, checkDispatchContract, checkHandOffContract,
+          checkPollContract, checkSubmitFailureContract, checkSessionCompletionContract})
     {
-        return failed;
+        if (const int failed = check())
+            return failed;
     }
-    if (const int failed = checkSessionWaitContract())
-    {
-        return failed;
-    }
-    if (const int failed = checkHandOffContract())
-    {
-        return failed;
-    }
-    if (const int failed = checkDispatchContract())
-    {
-        return failed;
-    }
-    if (const int failed = checkSessionCompletionContract())
-    {
-        return failed;
-    }
-
-    std::cout << "The session-side commit reply never resets the session and never loses the key\n";
     return 0;
 }

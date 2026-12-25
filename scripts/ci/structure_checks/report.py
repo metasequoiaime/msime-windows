@@ -10,6 +10,7 @@ class Violation:
     line: int
     message: str
     fix: str
+    value: str = ""
 
     def render(self):
         return f"{self.path}:{self.line}: [{self.rule}] {self.message}\n    改法：{self.fix}"
@@ -29,7 +30,8 @@ def source_line(root, violation):
 def group(root, violations):
     groups = {}
     for violation in violations:
-        groups.setdefault((violation.rule, violation.path), []).append((source_line(root, violation), violation))
+        entry = violation.value or source_line(root, violation)
+        groups.setdefault((violation.rule, violation.path), []).append((entry, violation))
     return groups
 
 
@@ -64,10 +66,19 @@ def not_in_baseline(found, baseline, rule):
             yield f"同样内容有 {present[text]} 处，其中 {present[text] - stock[text]} 处是新增", violation
 
 
-def lowered_baseline(groups, baseline, rules, hint_only):
+def not_in_file_baseline(groups, baseline, rule):
+    for (found_rule, path), entries in sorted(groups.items()):
+        if found_rule == rule:
+            yield from not_in_baseline(entries, {rule: {path: baseline.get(rule, {}).get(path, [])}}, rule)
+
+
+def lowered_baseline(groups, baseline, rules, hint_only, per_file=()):
     result = {}
     for rule in rules:
-        if rule not in hint_only and rule in baseline and len(found_in(groups, rule)) > totals(baseline, rule):
+        grown = len(found_in(groups, rule)) > totals(baseline, rule)
+        if rule in per_file:
+            grown = any(not_in_file_baseline(groups, baseline, rule))
+        if rule not in hint_only and rule in baseline and grown:
             result[rule] = baseline[rule]
             continue
         result[rule] = {

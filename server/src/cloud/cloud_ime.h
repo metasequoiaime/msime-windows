@@ -10,6 +10,5 @@ using ApplyCallback = std::function<void(const std::string &candidate, const std
 
 void Start(ApplyCallback apply_callback);
 void Stop();
-void OnInputChanged(const std::string &input, bool japanese = false);
-void Clear();
+void OnInputChanged(const std::string &input, bool japanese, std::uint64_t generation);
 } // namespace CloudIme

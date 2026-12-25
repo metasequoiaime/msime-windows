@@ -5,6 +5,7 @@
 #include "CompositionProcessorEngine.h"
 #include "Globals.h"
 #include "Compartment.h"
+#include "LangBarSinkSlot.h"
 
 class CCompartment;
 class CCompartmentEventSink;
@@ -56,7 +57,7 @@ class CLangBarItemButton : public ITfLangBarItemButton, public ITfSource
     void RefreshIcon();
 
   private:
-    ITfLangBarItemSink *_pLangBarItemSink;
+    LangBarSinkSlot _sink;
 
     TF_LANGBARITEMINFO _tfLangBarItemInfo;
     LPCWSTR _pTooltipText;
@@ -70,9 +71,6 @@ class CLangBarItemButton : public ITfLangBarItemButton, public ITfSource
     CCompartment *_pCompartment;
     CCompartmentEventSink *_pCompartmentEventSink;
     static HRESULT _CompartmentCallback(_In_ void *pv, REFGUID guidCompartment);
-
-    // The cookie for the sink to CLangBarItemButton.
-    static const DWORD _cookie = 0;
 
     LONG _refCount;
 };

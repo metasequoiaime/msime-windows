@@ -17,6 +17,8 @@
 
 namespace
 {
+// Stop 与 Start 之间代次也要继续往上走。
+std::uint64_t g_ai_generation = 0;
 using namespace std::chrono_literals;
 
 class LocalChatServer
@@ -251,11 +253,11 @@ TEST_CASE(ai_assistant_discards_stale_transfer_and_retries_same_request)
     request.config.endpoint = server.Endpoint();
     request.config.model = "test-model";
     request.config.prompt = "test";
-    AiAssistant::OnInputChanged(request);
+    AiAssistant::OnInputChanged(request, ++g_ai_generation);
     const bool first_started = server.WaitForRequests(1);
-    AiAssistant::Clear();
+    AiAssistant::OnInputChanged({}, ++g_ai_generation);
     const auto next_input_at = std::chrono::steady_clock::now();
-    AiAssistant::OnInputChanged(request);
+    AiAssistant::OnInputChanged(request, ++g_ai_generation);
     const bool second_started = server.WaitForRequests(2);
     server.ReleaseFirst();
     std::unique_lock lock(mutex);
@@ -305,7 +307,7 @@ TEST_CASE(ai_assistant_discards_completed_reply_after_generation_changes)
     request.config.endpoint = server.Endpoint();
     request.config.model = "test-model";
     request.config.prompt = "test";
-    AiAssistant::OnInputChanged(request);
+    AiAssistant::OnInputChanged(request, ++g_ai_generation);
     const bool first_started = server.WaitForRequests(1);
     server.ReleaseFirst();
     bool old_completed;
@@ -314,7 +316,7 @@ TEST_CASE(ai_assistant_discards_completed_reply_after_generation_changes)
         old_completed = gate_cv.wait_for(lock, 5s, [&] { return old_fetched; });
     }
     // The old HTTP result is complete. Change the generation before cache insertion.
-    AiAssistant::OnInputChanged(request);
+    AiAssistant::OnInputChanged(request, ++g_ai_generation);
     {
         std::lock_guard lock(gate_mutex);
         resume_worker = true;
@@ -346,7 +348,7 @@ TEST_CASE(ai_assistant_restart_ignores_input_from_before_stop)
     request.config.model = "test-model";
     // Stop while the worker is still inside the idle debounce, so the request never reaches the network.
     AiAssistant::Start([&](const std::string &, const std::string &, uint64_t) { ++callbacks; });
-    AiAssistant::OnInputChanged(request);
+    AiAssistant::OnInputChanged(request, ++g_ai_generation);
     AiAssistant::Stop();
     // A restarted worker must not pick up the input that belonged to the previous run.
     AiAssistant::Start([&](const std::string &, const std::string &, uint64_t) { ++callbacks; });
@@ -369,7 +371,7 @@ TEST_CASE(ai_assistant_stop_cancels_active_transfer)
     request.config.token = "test-token";
     request.config.endpoint = server.Endpoint();
     request.config.model = "test-model";
-    AiAssistant::OnInputChanged(request);
+    AiAssistant::OnInputChanged(request, ++g_ai_generation);
     const bool started = server.WaitForRequests(1);
     auto stopping = std::async(std::launch::async, [] { AiAssistant::Stop(); });
     const bool stopped = stopping.wait_for(3s) == std::future_status::ready;

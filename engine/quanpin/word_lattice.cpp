@@ -1,4 +1,5 @@
 #include "word_lattice.h"
+#include "../core/candidate_traits.h"
 #include "latin_words.h"
 #include "collocation_scoring.h"
 
@@ -295,7 +296,7 @@ size_t generated_sentence_insert_position(const std::vector<WordItem> &candidate
     // 它们后面。模糊音展开出来的行同理，键与输入不同，也不该挡住整句。
     const std::string typed_key = join_span(syllables);
     const auto is_exact_full_key_hit = [&](const WordItem &item) {
-        if (item.source != CandidateSource::Database && item.source != CandidateSource::UserDatabase)
+        if (!is_dictionary_row_source(item.source))
             return false;
         if (!item.canonical_pinyin.empty())
             return item.canonical_pinyin == typed_key;

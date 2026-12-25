@@ -5,6 +5,7 @@
 #include "CompositionProcessorEngine.h"
 #include "KeyStateCategory.h"
 #include "Ipc.h"
+#include "DeferredReplayCompletion.h"
 #include "fmt/xchar.h"
 #include "../Utils/PerfTimer.h"
 
@@ -24,37 +25,7 @@
 
 STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
 {
-    struct DeferredReplayCompletion
-    {
-        CMetasequoiaIME *textService;
-        uint64_t token;
-        bool applied = false;
-        // Until the key handler runs, a return means the session was rejected
-        // as belonging to an older focus token, composition epoch or reset.
-        bool superseded = true;
-        bool deliveryAmbiguous = false;
-        bool transportBroken = false;
-        bool projectionInvalidated = false;
-        // The committing reply had not arrived: the session applied nothing and
-        // hands the request (and this token) back to the poll below.
-        bool commitReplyNotReady = false;
-        ~DeferredReplayCompletion()
-        {
-            if (textService && token != 0)
-            {
-                if (applied)
-                {
-                    textService->_CompleteDeferredKeyReplay(token);
-                }
-                else if (!commitReplyNotReady)
-                {
-                    textService->_FailDeferredKey(token,
-                                                  ClassifyEditSessionFailure(superseded, deliveryAmbiguous,
-                                                                             transportBroken, projectionInvalidated));
-                }
-            }
-        }
-    } deferredReplayCompletion{_pTextService, _deferredReplayToken, false};
+    DeferredReplayCompletion<CMetasequoiaIME> deferredReplayCompletion{_pTextService, _deferredReplayToken};
 
     const bool isLocalReset = _localResetToken != 0;
     if (isLocalReset)
@@ -105,14 +76,11 @@ STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
     {
         KeyHandlerEditSessionDTO keyHandlerEditSessioDTO(ec, _pContext, _uCode, _wch, _KeyState.Function, _requestId,
                                                          _prefetchedText);
-        const UINT outerCommitReplyMessage = _pTextService->_ExchangeSessionCommitReplyMessage(_commitReplyMessage);
+        const UINT outerCommitReplyMessage =
+            _pTextService->_CommitReplyPoller().ExchangeSessionMessage(_commitReplyMessage);
         hResult = pKeyStateCategory->KeyStateHandler(_KeyState.Function, keyHandlerEditSessioDTO);
-        _pTextService->_ExchangeSessionCommitReplyMessage(outerCommitReplyMessage);
-        deferredReplayCompletion.applied = hResult == S_OK;
-        deferredReplayCompletion.deliveryAmbiguous = hResult == FANY_E_COMMIT_REPLY_AMBIGUOUS;
-        deferredReplayCompletion.transportBroken = hResult == HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);
-        deferredReplayCompletion.projectionInvalidated = hResult == FANY_S_PROJECTION_INVALIDATED;
-        deferredReplayCompletion.commitReplyNotReady = hResult == FANY_S_COMMIT_REPLY_NOT_READY;
+        _pTextService->_CommitReplyPoller().ExchangeSessionMessage(outerCommitReplyMessage);
+        deferredReplayCompletion.Record(hResult);
 
         pKeyStateCategory->Release();
     }
@@ -134,9 +102,9 @@ STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
         // DoEditSession runs. Hand the request back to the cooperative poll
         // here, so the same window keeps running and this session is re-run once
         // the reply is in. The deferred token stays in flight until then.
-        _pTextService->_HandOffUnreadyCommitReply(_requestId, _deferredReplayToken, _commitReplyMessage,
-                                                  _commitReplyDeadlineTick, _uCode, _wch, _KeyState.Function,
-                                                  _prefetchedText, _focusToken, _expectedCompositionEpoch);
+        _pTextService->_CommitReplyPoller().HandOff(_requestId, _deferredReplayToken, _commitReplyMessage,
+                                                    _commitReplyDeadlineTick, _uCode, _wch, _KeyState.Function,
+                                                    _prefetchedText, _focusToken, _expectedCompositionEpoch);
     }
     DebugTsfKeyLatency(L"edit-session-body", _requestId, doEditSessionTimer.ElapsedMs(), hResult);
     DebugTsfIssue47(L"edit-session-complete", _requestId, _uCode, _wch, _KeyState.Category, _KeyState.Function, 1,

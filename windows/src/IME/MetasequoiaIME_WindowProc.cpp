@@ -21,12 +21,14 @@
 #include <vector>
 #include "FanyLog.h"
 #include "Ipc.h"
+#include "../IPC/FocusRecovery.h"
 #include "../../../engine/contracts/voice_insert_receipt.h"
 #include "../../../engine/contracts/temporary_japanese_input.h"
 #include "../../../engine/contracts/zhuyin_key_policy.h"
 #include "CommonUtils.h"
 #include "Global/FanyDefines.h"
 #include "Utils/FanyUtils.h"
+#include "Config/HostSettings.h"
 #include "../Utils/PerfTimer.h"
 #include "MetasequoiaIMEInternal.h"
 #include "KeyEventSinkInternal.h"
@@ -37,6 +39,8 @@ namespace
 {
 constexpr UINT REFRESH_LANG_BAR_THEME_DELAY_MS = 150;
 constexpr UINT CONNECT_NAMEDPIPE_MAX_RETRY_INTERVAL_MS = 2000;
+constexpr FanyImeFocusRecovery::RetryDelays kReconnectRetryDelays{CONNECT_NAMEDPIPE_RETRY_INTERVAL_MS,
+                                                                  CONNECT_NAMEDPIPE_MAX_RETRY_INTERVAL_MS};
 
 void SendCurrentImeStatusSnapshot(CMetasequoiaIME *pIME, bool assertsFocusOwnership = false)
 {
@@ -315,6 +319,109 @@ void CMetasequoiaIME::_StopThemeRegistryWatcher()
     _stopThemeWatcher.store(false, std::memory_order_release);
 }
 
+struct CMetasequoiaIME::FocusRecoveryHost
+{
+    CMetasequoiaIME &ime;
+    HWND window;
+
+    bool IsConnected()
+    {
+        return Global::g_connected;
+    }
+    void MarkConnected()
+    {
+        Global::g_connected = true;
+    }
+    bool IsThreadFocused()
+    {
+        return IsNamedpipeThreadFocused();
+    }
+    bool IsFocusStateOwner()
+    {
+        return IsNamedpipeFocusStateOwner(&ime);
+    }
+    bool HasFocusedDocument()
+    {
+        ITfDocumentMgr *document = nullptr;
+        const bool focused = SUCCEEDED(ime._GetThreadMgr()->GetFocus(&document)) && document;
+        if (focused)
+            document->Release();
+        return focused;
+    }
+    bool WasFocusLostToTextInputHost()
+    {
+        return ime._focusLostToWindowsTextInputHost;
+    }
+    void ForgetTextInputHostFocusLoss()
+    {
+        ime._focusLostToWindowsTextInputHost = false;
+    }
+    void RequireFocusActivation()
+    {
+        RequireNamedpipeFocusActivation();
+    }
+    bool ActivateFocusSession()
+    {
+        return EnsureNamedpipeFocusSessionActivated();
+    }
+    bool IsLocalSessionResetPending()
+    {
+        return ime._focus.IsLocalResetPending();
+    }
+    UINT LocalSessionResetToken()
+    {
+        return ime._focus.LocalResetToken();
+    }
+    void RequestLocalSessionReset(UINT resetToken)
+    {
+        ime._RequestLocalSessionReset(nullptr, resetToken);
+    }
+    uint32_t RetryDelayMs()
+    {
+        return ime._ipcReconnectDelayMs;
+    }
+    void SetRetryDelayMs(uint32_t delayMs)
+    {
+        ime._ipcReconnectDelayMs = delayMs;
+    }
+    void ArmRetryTimer()
+    {
+        SetTimer(window, TIMER_CONNECT_ALL_NAMEDPIPE, ime._ipcReconnectDelayMs, nullptr);
+    }
+    void StopRetryTimer()
+    {
+        KillTimer(window, TIMER_CONNECT_ALL_NAMEDPIPE);
+    }
+    void ForgetFailures()
+    {
+        ime._ipcConsecutiveFailures = 0;
+    }
+    void LeaveServerUnavailableFallback()
+    {
+        ime._TryLeaveServerUnavailableFallback();
+    }
+    void DrainDeferredKeys()
+    {
+        ime._ScheduleDeferredKeyDownDrain();
+    }
+    void SendStatusSnapshot()
+    {
+        SendCurrentImeStatusSnapshot(&ime);
+    }
+    void PostReconnect()
+    {
+        PostMessage(window, WM_IpcReconnect, 0, 0);
+    }
+    void ClearSmartPunctuationAction()
+    {
+        ime._ClearSmartPunctuationAction();
+    }
+    void RefreshLanguageBarThemeIcons()
+    {
+        ime._RefreshLanguageBarThemeIcons();
+    }
+};
+
 //+---------------------------------------------------------------------------
 //
 // CMetasequoiaIME_WindowProc
@@ -442,7 +549,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             // down handles opened by a newer reconnect attempt.
             break;
         }
-        pIME->_workerCommitReady.store(false, std::memory_order_release);
+        pIME->_focus.ForgetAcknowledgement();
         // The Server side of this composition is gone. Cancel the local one
         // and swallow the keys queued against it; the user starts from empty.
         pIME->_ResetSessionAfterFailure(DeferredKeyFailureKind::Transport);
@@ -471,31 +578,8 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_IpcReconnect: {
-        // Main and reply-pipe failures invalidate only their own TLS handle.
-        // Preserve a healthy worker read and let ConnectToAllNamedpipe reopen
-        // just the missing channel(s).
-        if (!IsNamedpipeThreadFocused())
-        {
-            KillTimer(hWnd, TIMER_CONNECT_ALL_NAMEDPIPE);
-            break;
-        }
-        if (Global::g_connected)
-        {
-            const bool resetPending = pIME->_localSessionResetPending.load(std::memory_order_acquire);
-            const bool activated = !resetPending && EnsureNamedpipeFocusSessionActivated();
-            if (activated)
-            {
-                KillTimer(hWnd, TIMER_CONNECT_ALL_NAMEDPIPE);
-                pIME->_ipcReconnectDelayMs = CONNECT_NAMEDPIPE_RETRY_INTERVAL_MS;
-                pIME->_ipcConsecutiveFailures = 0;
-                pIME->_TryLeaveServerUnavailableFallback();
-                SendCurrentImeStatusSnapshot(pIME);
-                pIME->_ScheduleDeferredKeyDownDrain();
-                break;
-            }
-            pIME->_ipcReconnectDelayMs = CONNECT_NAMEDPIPE_RETRY_INTERVAL_MS;
-            SetTimer(hWnd, TIMER_CONNECT_ALL_NAMEDPIPE, pIME->_ipcReconnectDelayMs, nullptr);
-        }
+        CMetasequoiaIME::FocusRecoveryHost host{*pIME, hWnd};
+        FanyImeFocusRecovery::HandleReconnectMessage(host, kReconnectRetryDelays);
         break;
     }
     case WM_TIMER: {
@@ -505,7 +589,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             // the poll re-armed here. WM_TIMER is lower priority than WM_PAINT,
             // which is exactly the point: the host repaints while this key
             // waits, instead of after it.
-            pIME->_DispatchPendingCommitReplyPolls();
+            pIME->_commitReplyPoller.Dispatch();
             break;
         }
         if (wParam == TIMER_DEFERRED_FOCUS_LOSS)
@@ -544,42 +628,8 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         }
         if (wParam == TIMER_CONNECT_ALL_NAMEDPIPE)
         {
-            // A document can retain focus after its thread moves to the
-            // background. A timer must recheck actual focus when it runs.
-            if (!Global::g_connected || !IsNamedpipeThreadFocused())
-            {
-                KillTimer(hWnd, TIMER_CONNECT_ALL_NAMEDPIPE);
-                pIME->_ipcConsecutiveFailures = 0;
-                break;
-            }
-
-            if (pIME->_localSessionResetPending.load(std::memory_order_acquire))
-            {
-                const UINT resetToken = pIME->_localSessionResetToken.load(std::memory_order_acquire);
-                pIME->_RequestLocalSessionReset(nullptr, resetToken);
-                if (pIME->_localSessionResetPending.load(std::memory_order_acquire))
-                {
-                    pIME->_ipcReconnectDelayMs =
-                        min(pIME->_ipcReconnectDelayMs * 2, CONNECT_NAMEDPIPE_MAX_RETRY_INTERVAL_MS);
-                    SetTimer(hWnd, TIMER_CONNECT_ALL_NAMEDPIPE, pIME->_ipcReconnectDelayMs, nullptr);
-                    break;
-                }
-            }
-
-            if (EnsureNamedpipeFocusSessionActivated())
-            {
-                KillTimer(hWnd, TIMER_CONNECT_ALL_NAMEDPIPE);
-                pIME->_ipcReconnectDelayMs = CONNECT_NAMEDPIPE_RETRY_INTERVAL_MS;
-                pIME->_ipcConsecutiveFailures = 0;
-                pIME->_TryLeaveServerUnavailableFallback();
-                SendCurrentImeStatusSnapshot(pIME);
-                pIME->_ScheduleDeferredKeyDownDrain();
-                break;
-            }
-            // Keep retrying while this TSF thread owns UI focus. The server
-            // can be restarted independently of the host application.
-            pIME->_ipcReconnectDelayMs = min(pIME->_ipcReconnectDelayMs * 2, CONNECT_NAMEDPIPE_MAX_RETRY_INTERVAL_MS);
-            SetTimer(hWnd, TIMER_CONNECT_ALL_NAMEDPIPE, pIME->_ipcReconnectDelayMs, nullptr);
+            CMetasequoiaIME::FocusRecoveryHost host{*pIME, hWnd};
+            FanyImeFocusRecovery::HandleRetryTimer(host, kReconnectRetryDelays);
             break;
         }
 
@@ -607,30 +657,8 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_ThreadFocus: {
-        // Some Chromium/Electron window switches surface only as thread-focus
-        // changes. Refresh this thread's cached TSF language-bar item even when
-        // there was no document-focus transition.
-        pIME->_RefreshLanguageBarThemeIcons();
-        if (!IsNamedpipeFocusStateOwner(pIME) || !IsNamedpipeThreadFocused())
-        {
-            break;
-        }
-        ITfDocumentMgr *document = nullptr;
-        if (SUCCEEDED(pIME->_GetThreadMgr()->GetFocus(&document)) && document)
-        {
-            document->Release();
-            // A background document notification may precede thread focus,
-            // and no second document notification is guaranteed on return.
-            if (!Global::g_connected || pIME->_focusLostToWindowsTextInputHost)
-            {
-                pIME->_ClearSmartPunctuationAction();
-                Global::g_connected = true;
-                RequireNamedpipeFocusActivation();
-                pIME->_focusLostToWindowsTextInputHost = false;
-            }
-            PostMessage(hWnd, WM_IpcReconnect, 0, 0);
-        }
-        SendCurrentImeStatusSnapshot(pIME);
+        CMetasequoiaIME::FocusRecoveryHost host{*pIME, hWnd};
+        FanyImeFocusRecovery::HandleThreadFocusReturn(host);
         break;
     }
     case WM_DrainDeferredKeyDown: {
@@ -823,21 +851,21 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_AsyncFinalizeCandidate: {
-        CMetasequoiaIME::AsyncKeyRequest request;
-        if (!pIME->_TakeAsyncKeyRequest(WM_AsyncFinalizeCandidate, static_cast<UINT>(wParam), request))
+        AsyncKeyRequest request;
+        if (!pIME->_commitReplyPoller.Take(WM_AsyncFinalizeCandidate, static_cast<UINT>(wParam), request))
         {
             break;
         }
         if (!pIME->_IsFocusSessionCurrent(request.focusToken) ||
             !pIME->_IsCompositionEpochCurrent(request.compositionEpoch))
         {
-            pIME->_FailSupersededAsyncKeyRequest(request);
+            pIME->_commitReplyPoller.FailSuperseded(request);
             break;
         }
         // Fetch the committing reply here, where the message pump can be
         // yielded, and leave it for the edit session below. Otherwise the
         // session would block the host UI thread waiting for the same reply.
-        if (!pIME->_FetchCommitReplyForEditSession(WM_AsyncFinalizeCandidate, static_cast<UINT>(wParam), request))
+        if (!pIME->_commitReplyPoller.FetchForSession(WM_AsyncFinalizeCandidate, static_cast<UINT>(wParam), request))
         {
             break;
         }
@@ -854,7 +882,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 KeystrokeState.Category = CATEGORY_CANDIDATE;
                 KeystrokeState.Function = request.keystrokeFunction;
                 // A session that finds its committing reply missing hands the
-                // request back to _PollCommitReply from its own completion hook,
+                // request back to CommitReplyPoller::Poll from its own completion hook,
                 // which is also the only code that runs when the TSF manager
                 // grants the session asynchronously (this call then cannot see
                 // the session's result at all). Either way the key is neither
@@ -874,15 +902,15 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_AsyncPunctuationCommit: {
-        CMetasequoiaIME::AsyncKeyRequest request;
-        if (!pIME->_TakeAsyncKeyRequest(WM_AsyncPunctuationCommit, static_cast<UINT>(wParam), request))
+        AsyncKeyRequest request;
+        if (!pIME->_commitReplyPoller.Take(WM_AsyncPunctuationCommit, static_cast<UINT>(wParam), request))
         {
             break;
         }
         if (!pIME->_IsFocusSessionCurrent(request.focusToken) ||
             !pIME->_IsCompositionEpochCurrent(request.compositionEpoch))
         {
-            pIME->_FailSupersededAsyncKeyRequest(request);
+            pIME->_commitReplyPoller.FailSuperseded(request);
             break;
         }
         // With no prefetched text, punctuation that commits the highlighted
@@ -894,7 +922,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             request.prefetchedText.empty() && pIME->_candidateMode != CANDIDATE_NONE &&
             pIME->_pCandidateListUIPresenter && Global::CommitWithHighlightedCandPunc.count(request.wch) > 0;
         if ((request.commitReplyDeadlineTick != 0 || commitsHighlightedCandidate) &&
-            !pIME->_FetchCommitReplyForEditSession(WM_AsyncPunctuationCommit, static_cast<UINT>(wParam), request))
+            !pIME->_commitReplyPoller.FetchForSession(WM_AsyncPunctuationCommit, static_cast<UINT>(wParam), request))
         {
             break;
         }
@@ -961,19 +989,20 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_AsyncLanguageSwitchMode: {
-        CMetasequoiaIME::AsyncKeyRequest request;
-        if (!pIME->_TakeAsyncKeyRequest(WM_AsyncLanguageSwitchMode, static_cast<UINT>(wParam), request))
+        AsyncKeyRequest request;
+        if (!pIME->_commitReplyPoller.Take(WM_AsyncLanguageSwitchMode, static_cast<UINT>(wParam), request))
         {
             break;
         }
         if (!pIME->_IsFocusSessionCurrent(request.focusToken) ||
             !pIME->_IsCompositionEpochCurrent(request.compositionEpoch))
         {
-            pIME->_FailSupersededAsyncKeyRequest(request);
+            pIME->_commitReplyPoller.FailSuperseded(request);
             break;
         }
         FanyImeNamedpipeDataToTsf *receivedData = nullptr;
-        if (!pIME->_PollCommitReply(WM_AsyncLanguageSwitchMode, static_cast<UINT>(wParam), request, &receivedData))
+        if (!pIME->_commitReplyPoller.Poll(WM_AsyncLanguageSwitchMode, static_cast<UINT>(wParam), request,
+                                           &receivedData))
         {
             // The request was re-queued and re-posted (or already failed): the
             // handler yields the message pump without settling.
@@ -1022,15 +1051,15 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_AsyncServerCandidateKey: {
-        CMetasequoiaIME::AsyncKeyRequest request;
-        if (!pIME->_TakeAsyncKeyRequest(WM_AsyncServerCandidateKey, static_cast<UINT>(wParam), request))
+        AsyncKeyRequest request;
+        if (!pIME->_commitReplyPoller.Take(WM_AsyncServerCandidateKey, static_cast<UINT>(wParam), request))
         {
             break;
         }
         if (!pIME->_IsFocusSessionCurrent(request.focusToken) ||
             !pIME->_IsCompositionEpochCurrent(request.compositionEpoch))
         {
-            pIME->_FailSupersededAsyncKeyRequest(request);
+            pIME->_commitReplyPoller.FailSuperseded(request);
             break;
         }
         const UINT code = request.code;
@@ -1052,7 +1081,8 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         {
             receivedData = TryReadDataFromServerPipeWithTimeout(request.requestId, /*abortTransportOnTimeout=*/false);
         }
-        else if (!pIME->_PollCommitReply(WM_AsyncServerCandidateKey, static_cast<UINT>(wParam), request, &receivedData))
+        else if (!pIME->_commitReplyPoller.Poll(WM_AsyncServerCandidateKey, static_cast<UINT>(wParam), request,
+                                                &receivedData))
         {
             // The request was re-queued and re-posted (or already failed): the
             // handler yields the message pump without settling.
@@ -1181,20 +1211,21 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     }
     case WM_AsyncNumberCandidateCommit: {
-        CMetasequoiaIME::AsyncKeyRequest request;
-        if (!pIME->_TakeAsyncKeyRequest(WM_AsyncNumberCandidateCommit, static_cast<UINT>(wParam), request))
+        AsyncKeyRequest request;
+        if (!pIME->_commitReplyPoller.Take(WM_AsyncNumberCandidateCommit, static_cast<UINT>(wParam), request))
         {
             break;
         }
         if (!pIME->_IsFocusSessionCurrent(request.focusToken) ||
             !pIME->_IsCompositionEpochCurrent(request.compositionEpoch))
         {
-            pIME->_FailSupersededAsyncKeyRequest(request);
+            pIME->_commitReplyPoller.FailSuperseded(request);
             break;
         }
         // Fetch the committing reply here, where the message pump can be
         // yielded; the edit session below then consumes it without blocking.
-        if (!pIME->_FetchCommitReplyForEditSession(WM_AsyncNumberCandidateCommit, static_cast<UINT>(wParam), request))
+        if (!pIME->_commitReplyPoller.FetchForSession(WM_AsyncNumberCandidateCommit, static_cast<UINT>(wParam),
+                                                      request))
         {
             break;
         }
@@ -1211,7 +1242,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 KeystrokeState.Category = CATEGORY_CANDIDATE;
                 KeystrokeState.Function = FUNCTION_SELECT_BY_NUMBER;
                 // Same as the other committing keys: a reply that has not
-                // arrived is handed back to _PollCommitReply by the session's own
+                // arrived is handed back to CommitReplyPoller::Poll by the session's own
                 // completion hook, so nothing is applied or dropped here.
                 pIME->_InvokeKeyHandler(pContext, request.code, request.wch, 0, KeystrokeState, request.requestId, {},
                                         0, request.compositionEpoch, request.focusToken, request.deferredReplayToken,
@@ -1266,6 +1297,19 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
     case WM_ApplyCapsLockEdge:
         pIME->_ApplyCapsLockKeyDownSideEffects((GetKeyState(VK_CAPITAL) & 0x0001) != 0);
         break;
+    case WM_ApplyHostSettings: {
+        CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
+        ITfThreadMgr *threadMgr = pIME->_GetThreadMgr();
+        if (HostSettings::Apply(pIME->_hostSettings) && engine && threadMgr)
+        {
+            pIME->AddRef();
+            threadMgr->AddRef();
+            engine->ApplyHostSettings(threadMgr, pIME->_GetClientId());
+            threadMgr->Release();
+            pIME->Release();
+        }
+        break;
+    }
     case WM_SyncEnglishCandidatesPunctuation: {
         CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
         if (engine && pIME->_GetThreadMgr())

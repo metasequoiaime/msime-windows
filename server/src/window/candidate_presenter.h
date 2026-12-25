@@ -2,7 +2,9 @@
 
 #include "global/globals.h"
 #include "utils/window_utils.h"
+#include "window/candidate_frame.h"
 #include "window/candidate_layout_limits.h"
+#include "window/sticky_card_size.h"
 
 #include <cstdint>
 #include <memory>
@@ -22,9 +24,8 @@ class CandidatePresenter
 
     bool Bind(HWND hwnd);
     bool IsBound() const;
-    // 返回这一次有没有画出来并露出候选窗。
-    bool ShowFromGlobalState();
-    bool ShowFromGlobalState(POINT caret);
+    [[nodiscard]] FanyImeUi::CandidateFrameResult ShowFromGlobalState(POINT caret);
+    bool ToggleExpanded();
     void Hide();
     void Present();
     // 收到隐藏时停掉绘制失败后排着的重试。
@@ -43,19 +44,20 @@ class CandidatePresenter
     CandidatePresenter(const CandidatePresenter &) = delete;
     CandidatePresenter &operator=(const CandidatePresenter &) = delete;
 
+    struct SkinSelection;
+    struct FrameInput;
+    static SkinSelection ReadSkinSelection();
+    static FrameInput CollectFrameInput(POINT caret, SkinSelection skin);
     void RebuildScene();
-    void ApplySkin();
-    // Returns the generation of the snapshot that was actually rendered, so the caller can echo it
-    // back to Global::rendered_candidate_page_generation once the paint is on screen.
-    std::uint64_t FillItemsFromUi();
-    // `scale` and `limits` are resolved once per show in ShowFromGlobalState so
-    // measure, truncation, clamping, sizing and rendering all share one source;
-    // an unset (scale == 0) scale makes PlaceAndShow resolve it itself. The size
-    // is clamped with the same limits it was measured against, never re-derived:
-    // a re-derived half-screen cap would re-lay the card smaller at paint time
+    void ApplySkin(const SkinSelection &skin);
+    void FillItemsFromUi(const Global::CandidatePageSnapshotPtr &page);
+    // `scale` and `limits` are resolved once per show so measure, truncation,
+    // clamping, sizing and rendering all share one source. The size is clamped
+    // with the same limits it was measured against, never re-derived: a
+    // re-derived half-screen cap would re-lay the card smaller at paint time
     // than the rows it was truncated for.
     bool PlaceAndShow(POINT caret, float widthDip, float heightDip, float cardLeftDip, float cardTopDip,
-                      const ResolvedCandidateScale &scale, const CandidateLayoutLimits &limits);
+                      const ResolvedCandidateScale &scale, const CandidateLayoutLimits &limits, bool verticalLayout);
     // 画一帧并呈现；revealing 表示画成功后才会让候选窗露出来。失败时返回 false，并已撤下候选窗、排好重试。
     bool DrawFrame(bool revealing);
     // Hide leaves the host cloaked; clearing it keeps the next uncloak from
@@ -67,7 +69,6 @@ class CandidatePresenter
     // 卷轴展开面板：点选网格里的候选、切换展开、滚到底部时再要一批、滚轮。
     void CommitExpandedItem(size_t gridIndex);
     void SetExpanded(bool expanded);
-    void ToggleExpanded();
     void RequestMoreExpandedIfNearEnd();
     void ScrollExpanded(short delta);
     void ShowItemContextMenu(size_t pageIndex, POINT clientPoint);
@@ -115,14 +116,10 @@ class CandidatePresenter
     int lastHostHeightPx_ = 0;
     float lastLayoutWidthDip_ = 0.0f;
     float lastLayoutHeightDip_ = 0.0f;
-    // Largest card size kept for the current input (preedit + caret + page,
-    // stickyCardKey_); a new key or Hide() starts from the natural size.
-    std::wstring stickyCardKey_;
     // 这一页要停靠在候选窗旁的 DR Dict 弹窗显示的词（页面快照的 dr_dict_dock_word）。PlaceAndShow
     // 放好卡片之后连同卡片的屏幕矩形交给 DrDictDock。
     std::wstring drDictDockWord_;
-    float stickyCardWidthDip_ = 0.0f;
-    float stickyCardHeightDip_ = 0.0f;
+    FanyImeUi::StickyCardSize stickyCard_;
     int wheelDeltaAccumulator_ = 0;
     // 卷轴展开面板的界面状态。展开与收起只认展开按钮，继续输入时保持；候选窗关闭时收起。
     bool expanded_ = false;
@@ -135,7 +132,5 @@ class CandidatePresenter
     float expandRowStepDip_ = 30.0f;
     // 画在屏上的那一页的快照，右键菜单的词取自它。
     Global::CandidatePageSnapshotPtr paintedPage_;
-    // 最近一次画的候选页第一个候选的绝对下标，横排固定宽度回报「这一页放得下几个」时带上。
-    int renderedPageStart_ = 0;
     int lastShownCount_ = -1;
 };

@@ -276,21 +276,16 @@ bool IsRunning()
     return g_running;
 }
 
-void OnInputChanged(const std::string &input, bool dedicated_mode, size_t mixed_min_prefix)
+void OnInputChanged(const std::string &input, bool dedicated_mode, size_t mixed_min_prefix, std::uint64_t generation)
 {
     {
         std::lock_guard lock(g_mutex);
         g_latest_input = input;
         g_dedicated_mode = dedicated_mode;
         g_mixed_min_prefix = mixed_min_prefix == 0 ? kDefaultMixedMinPrefix : mixed_min_prefix;
-        g_generation.fetch_add(1);
+        g_generation.store(generation);
     }
     g_cv.notify_one();
-}
-
-void Clear()
-{
-    OnInputChanged("");
 }
 
 bool IsCurrent(const std::string &input, uint64_t generation, bool dedicated_mode)

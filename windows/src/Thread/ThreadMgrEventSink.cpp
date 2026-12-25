@@ -104,7 +104,7 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
     // leaves for a desktop/button with no document. Preserve transient-NULL
     // behavior for ordinary IME compositions and the existing Win+. exception.
     if ((pDocMgrFocus || (_inlinePreview == InlinePreview::Voice && !windowsTextInputHostTransition)) && _pContext &&
-        _IsComposing() && !_localSessionResetPending.load(std::memory_order_acquire))
+        _IsComposing() && !_focus.IsLocalResetPending())
     {
         ITfDocumentMgr *compositionDocumentMgr = nullptr;
         const HRESULT ownerHr = _pContext->GetDocumentMgr(&compositionDocumentMgr);
@@ -179,7 +179,6 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
         // leave the action alone.
         _ClearSmartPunctuationAction();
         Global::g_connected = true;
-        _workerCommitReady.store(false, std::memory_order_release);
         RequireNamedpipeFocusActivation();
         PostMessage(_msgWndHandle, WM_ConnectNamedpipe, 0, 0);
         _focusLostToWindowsTextInputHost = false;
@@ -350,7 +349,7 @@ void CMetasequoiaIME::_HandleFocusedContextStackChange(_In_opt_ ITfContext *chan
     // the edit session that would consume it is about to be invalidated too.
     _ClearSmartPunctuationAction();
     MarkNamedpipeSessionDirtyForOwner(this);
-    const UINT resetToken = _localSessionResetToken.load(std::memory_order_acquire);
+    const UINT resetToken = _focus.LocalResetToken();
     _RequestLocalSessionReset(resetContext, resetToken);
     _InitTextEditSink(focusedDocument);
     // A pushed or popped context is another editor inside the same document.

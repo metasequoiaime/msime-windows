@@ -17,7 +17,6 @@ using FanyImeIpc::ZhuyinSelectionIndex;
 
 struct Surface : CandidatePages::SurfacePort
 {
-    bool is_visible = false;
     bool is_uiless = false;
     void publish(const CandidatePage &) override
     {
@@ -27,11 +26,9 @@ struct Surface : CandidatePages::SurfacePort
     }
     void hide() override
     {
-        is_visible = false;
     }
-    bool visible() const override
+    void dismiss_window(bool) override
     {
-        return is_visible;
     }
     bool uiless() const override
     {
@@ -103,8 +100,8 @@ struct Screen
     {
         pages.Publish(Page(input, ui));
         const auto generation = pages.PublishedGeneration();
-        surface.is_visible = true;
-        pages.Painted(generation, true, shown);
+        pages.SetPhase(FanyImeIpc::WindowPhase::Shown);
+        pages.Painted(generation, shown);
         return generation;
     }
 };
@@ -188,7 +185,7 @@ TEST_CASE(CandidateChoiceKeyActionsWaitForThePageBeingPainted)
     const auto generation = screen.pages.PublishedGeneration();
     std::thread painter([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds{50});
-        screen.pages.Painted(generation, true);
+        screen.pages.Painted(generation);
     });
     const auto acting = ActOnSeenPage(screen.pages, ui);
     painter.join();

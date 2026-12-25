@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/contracts/windows_ipc.h"
+
 #include <cstdint>
 
 namespace FanyImeIpc
@@ -9,7 +11,7 @@ namespace FanyImeIpc
 // a selection that runs ahead of the painted frame commits a candidate the user never saw.
 //
 // The wait bound is load-bearing: the TSF side waits for a committing reply within
-// FANY_IME_COMMIT_REPLY_TIMEOUT_MS (1500ms, windows/src/IPC/Ipc.h) and at the end of that window
+// FANY_IME_COMMIT_REPLY_TIMEOUT_MS (1500ms, engine/contracts/windows_ipc.h) and at the end of that window
 // tears the pipe down and makes the user choose again. The wait is woken by the render echo, so a
 // condition variable timeout (rounded up to one timer tick, ~16ms) is the only slack on top of
 // this bound; together with candidate resolution it must stay well inside that budget. The
@@ -19,6 +21,7 @@ namespace FanyImeIpc
 // paint. On timeout the caller continues with the current data and the diagnostic log records the
 // miss. Do not raise this without re-deriving the TSF budget.
 constexpr int kCandidateSelectionRenderWaitMaxMs = 80;
+static_assert(kCandidateSelectionRenderWaitMaxMs < FANY_IME_COMMIT_REPLY_TIMEOUT_MS);
 
 // Header-only pure policy so tests can pin it without linking the Windows/server stack.
 // Generation 0 means "never published/rendered". A host-drawn (UI-less) or invisible candidate

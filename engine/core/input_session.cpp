@@ -1,4 +1,5 @@
 #include "input_session.h"
+#include "candidate_traits.h"
 
 #include "../common/helpcode_utils.h"
 #include "../contracts/date_time_input.h"
@@ -773,7 +774,7 @@ std::optional<OnlineQuery> InputSession::online_query() const
 
 bool InputSession::apply_online_candidate(const OnlineQuery &query, std::string candidate, CandidateSource source)
 {
-    if (candidate.empty() || (source != CandidateSource::CloudSuggestion && source != CandidateSource::AiSuggestion))
+    if (candidate.empty() || !is_online_suggestion_source(source))
     {
         return false;
     }
@@ -936,7 +937,7 @@ KeyResult InputSession::commit(std::size_t index)
     if (selected &&
         (local_input_mode_ == LocalInputMode::None || local_input_mode_ == LocalInputMode::TemporaryChinese) &&
         !dedicated_english_mode_ && !is_japanese() && !is_wubi_native_candidate(*selected) &&
-        (selected->source == CandidateSource::Database || selected->source == CandidateSource::UserDatabase))
+        is_dictionary_row_source(selected->source))
     {
         // Selecting a pinyin answer out of a wubi mixed composition hands its rest to pinyin: the tail
         // may be a code the wubi table knows, but committing a spelling the user is still in the
@@ -1353,7 +1354,7 @@ std::optional<std::string> InputSession::learn_candidate(std::size_t index)
     }
     // 自动新词首次以低权重临时保留。第二次选用时无论它是否已排第一、调频是否关闭，都先转正；
     // 这次确认不再叠加普通调频，后续选择才进入常规调频路径。
-    if ((selected.source == CandidateSource::Database || selected.source == CandidateSource::UserDatabase) &&
+    if (is_dictionary_row_source(selected.source) &&
         (selected.scheme == SchemeType::Quanpin || selected.scheme == SchemeType::Shuangpin))
     {
         const std::string &canonical = selected.canonical_pinyin.empty() ? selected.pinyin : selected.canonical_pinyin;
@@ -1378,15 +1379,13 @@ std::optional<std::string> InputSession::learn_candidate(std::size_t index)
     // 整句候选走造词，不走调频：它在词库里没有行可改。不受 frequency_adjustment_
     // 约束（那是候选词频策略），也不跳过 index == 0——首位整句同样没有落库，
     // 下次仍要靠猜，存下来才稳定。
-    if (selected.source == CandidateSource::Generated || selected.source == CandidateSource::Fallback ||
-        selected.source == CandidateSource::NeuralDesktop || selected.source == CandidateSource::NeuralKeyboard ||
-        selected.source == CandidateSource::Collocation)
+    if (is_guessed_sentence_source(selected.source))
     {
         return learn_sentence_candidate(selected);
     }
     if (!frequency_adjustment_configured_)
     {
-        if (selected.source == CandidateSource::Database || selected.source == CandidateSource::UserDatabase)
+        if (is_dictionary_row_source(selected.source))
         {
             const std::string &pinyin = selected.canonical_pinyin.empty() ? selected.pinyin : selected.canonical_pinyin;
             (void)engine_.update_weight_by_pinyin_and_word(selected.scheme, pinyin, selected.word);
@@ -1396,7 +1395,7 @@ std::optional<std::string> InputSession::learn_candidate(std::size_t index)
     // 句中辅助码筛过的列表里排第一的词，不敲辅助码时未必排第一：排位参照换成不带约束的候选，
     // 选的是第一个也照样调。
     if (frequency_adjustment_.mode != FrequencyAdjustmentMode::Disabled && has_mid_sentence_helpcode() &&
-        (selected.source == CandidateSource::Database || selected.source == CandidateSource::UserDatabase))
+        is_dictionary_row_source(selected.source))
     {
         return adjust_pinyin_candidate_frequency(selected, candidates_without_mid_sentence_helpcode(),
                                                  frequency_adjustment_, false);
@@ -1405,8 +1404,7 @@ std::optional<std::string> InputSession::learn_candidate(std::size_t index)
     {
         return std::nullopt;
     }
-    if ((selected.source != CandidateSource::Database && selected.source != CandidateSource::UserDatabase) ||
-        engine_.current_scheme_type() == SchemeType::JapaneseRomaji ||
+    if (!is_dictionary_row_source(selected.source) || engine_.current_scheme_type() == SchemeType::JapaneseRomaji ||
         engine_.current_scheme_type() == SchemeType::Zhuyin)
     {
         return std::nullopt;
@@ -1424,8 +1422,7 @@ KeyResult InputSession::pin_candidate(std::size_t index)
     if (candidates()[index].latin_word || candidates()[index].prefix_completion)
         return {};
     if (candidates()[index].scheme != SchemeType::JapaneseRomaji && source != CandidateSource::EnglishDictionary &&
-        ((source != CandidateSource::Database && source != CandidateSource::UserDatabase) ||
-         scheme() == SchemeType::JapaneseRomaji || scheme() == SchemeType::Zhuyin))
+        (!is_dictionary_row_source(source) || scheme() == SchemeType::JapaneseRomaji || scheme() == SchemeType::Zhuyin))
         return {};
 
     // Manual pinning is independent of automatic learning preferences and never selects text.

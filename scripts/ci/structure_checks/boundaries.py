@@ -1,26 +1,33 @@
 import re
+from pathlib import Path
 
 from .config_keys import CONFIG_MODULE, TEMPLATE, template_keys
-from .globals_scan import file_scope_variables
 from .report import RuleErrors, Violation
-from .sources import code_files, function_body, line_of, read_code
+from .sources import closing_brace, code_files, function_body, line_of, read_code
 
 HOST_READS_CONFIG = "host-reads-config"
 CONFIG_PARSED_OUTSIDE = "config-parsed-outside-module"
 OUTBOUND_BYPASSES_PROXY = "outbound-bypasses-proxy"
-CANDIDATE_SHOWN_WRITE = "candidate-shown-write"
-IPC_MUTABLE_GLOBAL = "ipc-mutable-global"
+CANDIDATE_PHASE_WRITE = "candidate-phase-write"
+CANDIDATE_HIDE_POST = "candidate-hide-post"
+UI_READS_ENGINE_SESSION = "ui-reads-engine-session"
 TIP_GUID_COPY = "tip-guid-copy"
+TAB_FORMAT_OUTSIDE = "tab-format-outside-contract"
+CANDIDATE_SOURCE_LIST = "candidate-source-list"
 RULES = (
     HOST_READS_CONFIG,
     CONFIG_PARSED_OUTSIDE,
     OUTBOUND_BYPASSES_PROXY,
-    CANDIDATE_SHOWN_WRITE,
-    IPC_MUTABLE_GLOBAL,
+    CANDIDATE_PHASE_WRITE,
+    CANDIDATE_HIDE_POST,
+    UI_READS_ENGINE_SESSION,
     TIP_GUID_COPY,
+    TAB_FORMAT_OUTSIDE,
+    CANDIDATE_SOURCE_LIST,
 )
 
-HINT_ONLY = (IPC_MUTABLE_GLOBAL,)
+HINT_ONLY = ()
+PER_FILE = (CANDIDATE_PHASE_WRITE,)
 
 SKIN_MODULE = "server/src/skin/"
 PANEL_CONFIG_READER = "server/src/utils/surface_theme_config.cpp"
@@ -28,9 +35,14 @@ OTHER_TOML = {}
 PROXY_SOURCE = "server/src/utils/network_proxy.cpp"
 PROXY_HEADER = "server/src/utils/network_proxy.h"
 PRESENTER = "server/src/window/candidate_presenter.cpp"
+TAB_FORMAT_HOMES = ("server/src/ipc/", "windows/src/")
+PHASE_HOME = "server/src/ipc/candidate_pages.h"
+UI_DIRECTORIES = ("server/src/window/", "server/src/utils/")
 TSF_GUID_HOME = "windows/src/Global/Globals.cpp"
 SHARED_GUID_HEADER = "engine/contracts/tip_identity.h"
 THIS_FILE = "scripts/ci/structure_checks/boundaries.py"
+SOURCE_TRAITS_HOME = "engine/core/candidate_traits.h"
+LISTED_SOURCES = 3
 
 _HOST_PATH_CALL = re.compile(r"(?<!path )(?<!auto )\bSharedConfigPath\s*\(\s*\)")
 _CONFIG_NAME = re.compile(r'"config\.toml"')
@@ -40,9 +52,17 @@ _BARE_HTTP = re.compile(r"\b(?:InternetOpen[AW]?|URLDownloadTo(?:Cache)?File[AW]
 _WINHTTP_OPEN = re.compile(r"\bWinHttpOpen\s*\(")
 _CURL_INIT = re.compile(r"\bcurl_easy_init\s*\(")
 _CURL_PROXY = re.compile(r"\bApplyToCurl\s*\(")
-_SHOWN_ASSIGNMENT = re.compile(r"(?<!bool )\bis_global_wnd_cand_shown\s*[|&^]?=(?!=)")
-_SHOWN_ADDRESS = re.compile(r"(?<!&)&(?:::)?is_global_wnd_cand_shown\b")
+_PHASE_WRITE = re.compile(r"(?<!void )\b(?:SetCandidateWindowPhase|SetPhase)\s*\(([^;)]*)")
+_PHASE_NAME = re.compile(r"WindowPhase::(\w+)")
+_HIDE_POST = re.compile(r"\b(?:Post|PostThread|PostWindow|Send|SendNotify)Message[AW]?\s*\([^;]*?\bWM_HIDE_MAIN_WINDOW\b")
+_ENGINE_SESSION = re.compile(r"\b(?:GlobalIme|g_inputSession|candidate_ui|typing::Session)\b")
 _TIP_GUID = re.compile(r"e3062e9a|4d59b1b4", re.I)
+_WIDE_LITERAL = re.compile(r"""\bL(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')""")
+_TAB_ESCAPE = re.compile(r"(?<!\\)(?:\\\\)*\\(?:t|x0*9(?![0-9a-fA-F])|u0009|U00000009|011)")
+_SWITCH = re.compile(r"\bswitch\s*\(")
+_SOURCE_CASE = re.compile(r"\bcase\s+CandidateSource::(\w+)")
+_SOURCE_USE = re.compile(r"(?<!case )\bCandidateSource::(\w+)")
+_STATEMENT = re.compile(r"[^;{}]+")
 
 
 def _host_config_reads(path, code):
@@ -108,28 +128,42 @@ def _outbound(path, code):
         )
 
 
-def _candidate_shown(path, code):
-    offsets = [match.start() for pattern in (_SHOWN_ASSIGNMENT, _SHOWN_ADDRESS) for match in pattern.finditer(code)]
-    for offset in sorted(offsets):
+def _candidate_phase(path, code):
+    for match in _PHASE_WRITE.finditer(code):
+        named = _PHASE_NAME.search(match.group(1))
         yield Violation(
-            CANDIDATE_SHOWN_WRITE,
+            CANDIDATE_PHASE_WRITE,
             path,
-            line_of(code, offset),
-            f"在 {PRESENTER} 以外改写了 is_global_wnd_cand_shown；写方一多，可见标志就会和屏幕上的窗口对不上",
-            f"不要直接写这个标志。窗口线程里（server/src/window/）经 {PRESENTER} 的 ShowFromGlobalState() / Hide()；"
-            "server/src/ipc/ 不在窗口线程，不要直接调它们，用 PostMessage 给 ::global_hwnd 发 "
-            "WM_SHOW_MAIN_WINDOW / WM_HIDE_MAIN_WINDOW",
+            line_of(code, match.start()),
+            f"在 {PRESENTER} 以外新增了写候选窗阶段的地方；写方一多，阶段就会和屏幕上的窗口对不上",
+            f"窗口线程里（server/src/window/）重画调 FineTuneWindow()（它画完会回报工作线程），隐藏经 {PRESENTER} 的 Hide()；"
+            "server/src/ipc/ 不在窗口线程，不要直接调它们：要丢页用 HideCandidatePages()，宿主接管绘制用 "
+            "WithdrawCandidateWindow()",
+            value=named.group(1) if named else match.group(1).strip(),
         )
 
 
-def _ipc_globals(path, code):
-    for name, offset in file_scope_variables(code):
+def _candidate_hide(path, code):
+    for match in _HIDE_POST.finditer(code):
         yield Violation(
-            IPC_MUTABLE_GLOBAL,
+            CANDIDATE_HIDE_POST,
             path,
-            line_of(code, offset),
-            f"文件级可变全局 {name}；多条线程和多个文件都能改它，清理和先后顺序只能靠人记",
-            "新增的状态尽量做某个类型的成员或经参数传入，本身不变的声明为 const / constexpr；会话状态还没有统一的归属类型，这一条只提示",
+            line_of(code, match.start()),
+            "又直接投了一条隐藏候选窗的消息；隐藏只经候选页模块投递，才看得全哪些路径会藏窗",
+            "丢页并隐藏用 HideCandidatePages()；只藏窗口、页保留用 DismissCandidateWindow()；"
+            "宿主接管绘制用 WithdrawCandidateWindow()（都声明在 server/src/ipc/event_listener_internal.h）",
+        )
+
+
+def _ui_engine_session(path, code):
+    for match in _ENGINE_SESSION.finditer(code):
+        yield Violation(
+            UI_READS_ENGINE_SESSION,
+            path,
+            line_of(code, match.start()),
+            f"界面线程的代码引用了 {match.group(0)}；组合、候选列表与引擎会话只归任务线程，在这里读是数据竞争",
+            "要组合里的内容，读 server/src/typing/published_composition.h 发布的视图，要候选页读发布的页快照；缺字段就加进 "
+            "server/src/typing/composition_view.h；要引擎会话做事，在 server/src/ipc/event_listener_worker.cpp 里加任务",
         )
 
 
@@ -146,6 +180,49 @@ def _tip_guids(path, code):
         )
 
 
+def _tab_formats(path, code):
+    for match in _WIDE_LITERAL.finditer(code):
+        if _TAB_ESCAPE.search(match.group()):
+            yield Violation(
+                TAB_FORMAT_OUTSIDE,
+                path,
+                line_of(code, match.start()),
+                "手写了制表符分隔的宽字符串；两端各拼各的，加一个字段漏改一处就是预编辑或光标错位，编译和测试都不报",
+                "组字回复串（余下原串、已选词、预编辑、光标）用 engine/contracts/creating_word_payload.h 的 "
+                "FanyImeCreatingWord::Format 拼、Parse 解，加字段改那里的 Payload；"
+                "别的消息格式也在 engine/contracts/ 下定义拼解函数，两端从同一份头引用",
+            )
+
+
+def _source_lists(path, code):
+    groups = []
+    for match in _SWITCH.finditer(code):
+        opening = code.find("{", match.end())
+        if opening >= 0:
+            groups.append(list(_SOURCE_CASE.finditer(code, opening, closing_brace(code, opening))))
+    for statement in _STATEMENT.finditer(code):
+        groups.append(list(_SOURCE_USE.finditer(code, statement.start(), statement.end())))
+    for group in groups:
+        names = sorted({found.group(1) for found in group})
+        if len(names) >= LISTED_SOURCES:
+            yield Violation(
+                CANDIDATE_SOURCE_LIST,
+                path,
+                line_of(code, group[0].start()),
+                f"手列了 {len(names)} 种候选来源做分类；加一个来源时这里漏掉不会报错",
+                f"改问 {SOURCE_TRAITS_HOME} 里的函数，要排除个别来源就在调用处写明；没有合适的问且不止一处要问时，"
+                "在那里加一个逐个列出来源的函数",
+                value=" ".join(names),
+            )
+
+
+def _source_files(root):
+    yield from code_files(root, "server/src")
+    for child in sorted((Path(root) / "engine").iterdir()):
+        if child.is_dir() and not child.name.startswith(("build", "vcpkg", "tests")):
+            yield from code_files(root, child.relative_to(root).as_posix())
+
+
 def _rules_for(path, sections):
     if path.startswith("windows/src/"):
         yield HOST_READS_CONFIG, lambda code: _host_config_reads(path, code)
@@ -153,10 +230,14 @@ def _rules_for(path, sections):
         yield CONFIG_PARSED_OUTSIDE, lambda code: _config_parsing(path, code, sections)
     if not path.startswith("engine/"):
         yield OUTBOUND_BYPASSES_PROXY, lambda code: _outbound(path, code)
-    if path.startswith("server/src/") and path != PRESENTER:
-        yield CANDIDATE_SHOWN_WRITE, lambda code: _candidate_shown(path, code)
+    if path.startswith("server/src/") and path not in (PRESENTER, PHASE_HOME):
+        yield CANDIDATE_PHASE_WRITE, lambda code: _candidate_phase(path, code)
+    if path.startswith(UI_DIRECTORIES):
+        yield UI_READS_ENGINE_SESSION, lambda code: _ui_engine_session(path, code)
     if path.startswith("server/src/ipc/"):
-        yield IPC_MUTABLE_GLOBAL, lambda code: _ipc_globals(path, code)
+        yield CANDIDATE_HIDE_POST, lambda code: _candidate_hide(path, code)
+    if path.startswith(TAB_FORMAT_HOMES):
+        yield TAB_FORMAT_OUTSIDE, lambda code: _tab_formats(path, code)
     if path not in (TSF_GUID_HOME, SHARED_GUID_HEADER):
         yield TIP_GUID_COPY, lambda code: _tip_guids(path, code)
 
@@ -171,6 +252,13 @@ def check(root):
                 violations += find(code)
             except Exception as error:
                 errors.append(f"{rule} 在 {path} 上出错：{type(error).__name__}: {error}")
+    for path in _source_files(root):
+        if path == SOURCE_TRAITS_HOME:
+            continue
+        try:
+            violations += _source_lists(path, read_code(root, path))
+        except Exception as error:
+            errors.append(f"{CANDIDATE_SOURCE_LIST} 在 {path} 上出错：{type(error).__name__}: {error}")
     if errors:
         raise RuleErrors(errors, violations)
     return violations, []

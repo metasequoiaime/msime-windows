@@ -1,11 +1,43 @@
 {
-  "candidate-shown-write": {
+  "candidate-hide-post": {
     "server/src/ipc/event_listener.cpp": [
-      "::is_global_wnd_cand_shown = false;",
-      "::is_global_wnd_cand_shown = false;"
+      "SessionOutlets().window.PostWindowMessage(SessionOutlets().window.CandidateWindow(), WM_HIDE_MAIN_WINDOW,"
+    ]
+  },
+  "candidate-phase-write": {
+    "server/src/ipc/event_listener.cpp": [
+      "phase"
     ],
     "server/src/window/ime_windows_candidate.cpp": [
-      "::is_global_wnd_cand_shown = false;"
+      "Hidden",
+      "Hidden"
+    ]
+  },
+  "candidate-source-list": {
+    "engine/shuangpin/shuangpin_dictionary.cpp": [
+      "AiSuggestion CloudSuggestion Database Fallback Generated NeuralDesktop NeuralKeyboard UserDatabase"
+    ],
+    "server/src/ai/jev_candidate_policy.h": [
+      "Collocation NeuralDesktop NeuralKeyboard"
+    ],
+    "server/src/ipc/candidate_selection_policy.h": [
+      "AiSuggestion CloudSuggestion DateTime Emoji EnglishDictionary Kaomoji Symbol",
+      "Emoji EnglishDictionary Kaomoji Symbol"
+    ],
+    "server/src/ipc/candidate_translation_query.h": [
+      "DateTime Emoji Kaomoji Symbol"
+    ],
+    "server/src/ipc/chinese_ascii_spacing_policy.h": [
+      "AiSuggestion CloudSuggestion Collocation Database DateTime Emoji EnglishDictionary Fallback Generated Kaomoji NeuralDesktop NeuralKeyboard QuickPhrase Symbol UserDatabase"
+    ],
+    "server/src/ipc/event_listener_candidates.cpp": [
+      "DateTime Emoji Kaomoji Symbol"
+    ],
+    "server/src/ipc/traditional_variant_expansion_policy.h": [
+      "AiSuggestion CloudSuggestion DateTime Emoji EnglishDictionary Kaomoji Symbol"
+    ],
+    "server/src/statistics/stats_candidate_capture.h": [
+      "AiSuggestion CloudSuggestion Collocation Database DateTime Emoji EnglishDictionary Fallback Generated Kaomoji NeuralDesktop NeuralKeyboard QuickPhrase Symbol UserDatabase"
     ]
   },
   "config-key-not-in-template": {},
@@ -15,6 +47,7 @@
       "in_utility = trimmed == \"[utility]\";"
     ]
   },
+  "config-table-enum-name": {},
   "config-template-dev-drift": {
     "installer/default_config/config.default.toml": [
       "candidate_window_diagnostic_log = false"
@@ -23,143 +56,34 @@
       "enable_emoji = true"
     ]
   },
-  "host-reads-config": {
-    "windows/src/Utils/FanyUtils.cpp": [
-      "const std::filesystem::path configPath = SharedConfigPath();",
-      "const std::filesystem::path configPath = SharedConfigPath();",
-      "const std::filesystem::path configPath = SharedConfigPath();",
-      "const std::filesystem::path configPath = SharedConfigPath();",
-      "const std::filesystem::path configPath = SharedConfigPath();",
-      "const std::filesystem::path path = SharedConfigPath();",
-      "const std::filesystem::path path = SharedConfigPath();"
+  "global-pending-removal": {
+    "scripts/ci/structure_checks/globals.toml": [
+      "PinyinString",
+      "namedpipeData"
     ]
   },
-  "ipc-mutable-global": {
-    "server/src/ipc/event_listener.cpp": [
-      "AsyncRequestOrigin g_ai_request_origin;",
-      "AsyncRequestOrigin g_cloud_request_origin;",
-      "AsyncRequestOrigin g_english_request_origin;",
-      "AsyncRequestOrigin g_mixed_request_origin;",
-      "FanyImeIpc::CandidateUiOwnerState g_candidate_ui_owner;",
-      "HWND g_status_snapshot_window = nullptr;",
-      "bool g_activate_uiless = false;",
-      "bool g_ai_sensitive_field = false;",
-      "bool g_date_time_mode_triggered = false;",
-      "bool g_date_time_page_active = false;",
-      "bool g_dedicated_english_answer_pending = false;",
-      "bool g_emoji_mode_triggered = false;",
-      "bool g_english_input_mode = false;",
-      "bool g_jianpin_mode_triggered = false;",
-      "bool g_kaomoji_mode_triggered = false;",
-      "bool g_latest_english_input_mode = false;",
-      "bool g_r_mode_triggered = false;",
-      "bool g_radical_mode_triggered = false;",
-      "bool g_session_uiless = false;",
-      "bool g_symbol_mode_triggered = false;",
-      "bool g_translation_candidates_active = false;",
-      "bool g_translation_saved_selection_started = false;",
-      "bool g_y_mode_triggered = false;",
-      "int g_authoritative_cn_mode = -1;",
-      "int g_latest_status_snapshot = -1;",
-      "int g_translation_saved_page_index = 0;",
-      "int g_translation_saved_selected_index = 0;",
-      "std::atomic<std::uint64_t> g_candidate_ui_interaction_generation{0};",
-      "std::shared_ptr<IInputSession> g_language_switch_parked_session;",
-      "std::shared_ptr<IInputSession> g_r_mode_original_session;",
-      "std::string g_ai_context;",
-      "std::string g_candidate_phonetics_request;",
-      "std::string g_candidate_translation_signature;",
-      "std::string g_date_time_page_keyword;",
-      "std::unordered_map<std::string, CandidateTranslationGloss> g_candidate_translation_glosses;",
-      "std::unordered_map<std::string, std::string> g_candidate_phonetics;",
-      "std::unordered_map<uint64_t, int> g_client_status_snapshots;",
-      "std::vector<WordItem> g_translation_saved_items;",
-      "uint64_t g_ai_context_activation_epoch = 0;",
-      "uint64_t g_ai_context_client_id = 0;",
-      "uint64_t g_ai_generation = 0;",
-      "uint64_t g_cloud_generation = 0;",
-      "uint64_t g_english_generation = 0;",
-      "uint64_t g_mixed_generation = 0;"
-    ],
-    "server/src/ipc/event_listener.h": [
-      "inline std::atomic<bool> g_candidate_move_msg_pending{false};",
-      "inline std::atomic<bool> g_candidate_show_msg_pending{false};",
-      "inline std::atomic_bool pipe_running = true;",
-      "inline std::shared_ptr<IInputSession> g_inputSession;"
-    ],
-    "server/src/ipc/event_listener_async_candidates.cpp": [
-      "FanyImeIpc::RescoreRequeryBudget g_rescore_requery_budget;",
-      "std::string g_jev_identity;",
-      "std::string g_jev_word;",
-      "std::string g_mixed_rows_input;",
-      "uint64_t g_jev_generation = 0;"
-    ],
-    "server/src/ipc/event_listener_candidates.cpp": [
-      "bool g_candidate_list_spelled_by_character_set = false;",
-      "std::optional<FanyImeIpc::CarriedHighlightSpelling> g_carried_highlight_spelling;",
-      "std::string g_candidate_list_character_set;",
-      "std::string g_candidate_translation_scope;"
-    ],
-    "server/src/ipc/event_listener_keys.cpp": [
-      "FanyImeTemporaryJapanese::Policy g_key_temporary_japanese_policy = 0;",
-      "bool g_key_direct_end_trigger_request = false;",
-      "bool g_key_paging_helpcode_request = false;",
-      "bool g_route_japanese_candidate_key = false;"
-    ],
-    "server/src/ipc/event_listener_worker.cpp": [
-      "ULONGLONG g_topCommitLastPushMs = 0;",
-      "bool g_force_global_ime_sync = false;",
-      "bool refreshEnrichmentQueued = false;",
-      "bool rescoreApplyQueued = false;",
-      "std::array<std::queue<Task>, kTaskClassCount> taskQueues;",
-      "std::atomic_bool g_deferred_client_activation{false};",
-      "uint32_t g_topCommitPendingHides = 0;",
-      "uint64_t g_last_status_snapshot_client_id = 0;",
-      "uint64_t g_topCommitRemainderClient = 0;",
-      "uint64_t g_topCommitRemainderEpoch = 0;",
-      "uint64_t lastTaskSequence = 0;"
-    ],
-    "server/src/ipc/ipc.cpp": [
-      "FanyImeIpc::ActiveClientState g_active_client_state;",
-      "bool g_pipe_handlers_shutting_down = false;",
-      "size_t g_active_pipe_handler_count = 0;",
-      "static FanyImeSharedMemoryData *sharedData;",
-      "static HANDLE hMapFile = nullptr;",
-      "static bool canUseNamedPipe = true;",
-      "static bool canUseSharedMemory = true;",
-      "static void *pBuf;",
-      "std::unordered_map<uint64_t, PipeClientSession> g_pipe_clients;",
-      "std::unordered_map<uint64_t, std::shared_ptr<PipeControlHandle>> g_pipe_handlers;",
-      "uint64_t g_next_pipe_handler_id = 0;",
-      "uint64_t g_next_pipe_registration_id = 0;"
-    ],
-    "server/src/ipc/ipc.h": [
-      "inline FanyImeNamedpipeData namedpipeData;",
-      "inline HANDLE hAuxPipe = INVALID_HANDLE_VALUE;",
-      "inline HANDLE hPipe = INVALID_HANDLE_VALUE;",
-      "inline HANDLE hToTsfPipe = INVALID_HANDLE_VALUE;",
-      "inline HANDLE hToTsfWorkerThreadPipe = INVALID_HANDLE_VALUE;",
-      "inline HANDLE hTsfDiagnosticPipe = INVALID_HANDLE_VALUE;",
-      "inline HANDLE hVoiceControlPipe = INVALID_HANDLE_VALUE;",
-      "inline HANDLE mainPipeThread = NULL;",
-      "inline HANDLE toTsfPipeThread = NULL;",
-      "inline HANDLE toTsfWorkerThreadPipeThread = NULL;",
-      "inline UINT Keycode = 0;",
-      "inline UINT ModifiersDown = 0;",
-      "inline UINT MsgTypeToTsf = DataFromServerMsgType::Normal; // \u9ed8\u8ba4\u4e3a Normal",
-      "inline WCHAR Wch = 0;",
-      "inline bool mainConnected = false;",
-      "inline bool toTsfConnected = false;",
-      "inline bool toTsfWorkerThreadConnected = false;",
-      "inline int PinyinLength = 0;",
-      "inline int Point[2] = {100, 100};",
-      "inline std::wstring CandidateString = L\"\";",
-      "inline std::wstring PinyinString = L\"\";"
+  "host-reads-config": {
+    "windows/src/Config/HostConfigFile.cpp": [
+      "const std::filesystem::path configPath = SharedConfigPath();",
+      "const std::filesystem::path configPath = SharedConfigPath();",
+      "std::filesystem::path path = SharedConfigPath();"
     ]
   },
   "outbound-bypasses-proxy": {},
   "settings-dispatch-without-snapshot": {},
+  "settings-table-key-handwritten": {},
   "settings-snapshot-without-dispatch": {},
+  "tab-format-outside-contract": {
+    "server/src/ipc/event_listener_keys.cpp": [
+      "Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidateAndContinue, L\"1\\t\" + bracket))",
+      "Global::candidate_ui.selected_text = L\"\\t\";",
+      "return std::to_wstring(kWubiCompleteCodeLength) + L\"\\t\" + text;",
+      "std::to_wstring(consumed_chars) + L\"\\t\" + string_to_wstring(auto_committed));"
+    ],
+    "windows/src/IPC/CommitCandidateAndContinuePayload.h": [
+      "const std::size_t tab = payload.find(L'\\t');"
+    ]
+  },
   "tip-guid-copy": {
     "server/src/settings/default_input_method.cpp": [
       "L\"\\\\LanguageProfile\\\\0x00000804\\\\{4D59B1B4-D503-44AE-9259-BAD9BB2778AB}\";",
@@ -185,5 +109,6 @@
       "0x4d59b1b4, 0xd503, 0x44ae, {0x92, 0x59, 0xba, 0xd9, 0xbb, 0x27, 0x78, 0xab}};",
       "constexpr CLSID kMetasequoiaImeClsid = {0xe3062e9a, 0xd834, 0x4637, {0x89, 0x58, 0xed, 0x8c, 0xfa, 0x42, 0x7d, 0x01}};"
     ]
-  }
+  },
+  "ui-reads-engine-session": {}
 }
