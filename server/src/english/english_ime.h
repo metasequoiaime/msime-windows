@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace EnglishIme
@@ -21,6 +22,7 @@ struct TranslationQuery
 {
     std::string key;
     TranslationDirection direction = TranslationDirection::ChineseToEnglish;
+    bool online_allowed = false;
 };
 
 struct TranslationResult
@@ -28,7 +30,13 @@ struct TranslationResult
     std::string key;
     TranslationDirection direction = TranslationDirection::ChineseToEnglish;
     std::string gloss;
+    bool online_allowed = false;
 };
+
+inline TranslationResult LocalTranslationResult(const TranslationQuery &query, std::string gloss)
+{
+    return {query.key, query.direction, std::move(gloss), query.online_allowed};
+}
 
 using ApplyCallback =
     std::function<void(std::vector<WordItem> candidates, const std::string &input, uint64_t generation)>;

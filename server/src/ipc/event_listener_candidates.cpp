@@ -414,7 +414,8 @@ std::string BuildCurrentCandidatePage()
         if (has_query && CandidateTranslationsEnabledFor(translation_query.direction))
         {
             const auto gloss = g_candidate_translation_glosses.find(TranslationIdentity(translation_query));
-            if (gloss != g_candidate_translation_glosses.end())
+            if (gloss != g_candidate_translation_glosses.end() &&
+                FanyImeIpc::MayShowGloss(translation_query, gloss->second.from_dictionary))
             {
                 raw_translation = gloss->second.text;
                 dictionary_translation = gloss->second.from_dictionary;
@@ -522,11 +523,8 @@ void PrepareCandidateTranslationRequest()
         if (!BuildTranslationQuery(ui.items[start + i], query))
             continue;
         const std::string identity = TranslationIdentity(query);
-        signature += std::to_string(identity.size()) + ":" + identity;
-        if (std::none_of(queries.begin(), queries.end(), [&](const auto &existing) {
-                return existing.key == query.key && existing.direction == query.direction;
-            }))
-            queries.push_back(std::move(query));
+        signature += std::to_string(identity.size()) + ":" + identity + (query.online_allowed ? '+' : '-');
+        FanyImeIpc::AddPageTranslationQuery(queries, std::move(query));
     }
 
     if (signature == g_candidate_translation_signature)

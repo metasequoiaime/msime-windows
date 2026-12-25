@@ -193,7 +193,7 @@ void WorkerLoop()
                 {
                     gloss = dictionary.query_english_gloss(query.key);
                 }
-                results.push_back({query.key, query.direction, std::move(gloss)});
+                results.push_back(LocalTranslationResult(query, std::move(gloss)));
             }
             if (g_running && g_translation_generation.load() == observed_translation_generation &&
                 g_translation_callback)
