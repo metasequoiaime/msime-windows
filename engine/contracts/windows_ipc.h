@@ -41,6 +41,21 @@ inline constexpr size_t FANY_IME_STATS_MAX_FRAME_BYTES = 16 * 1024;
 inline constexpr uint64_t FANY_IME_UNSOLICITED_REQUEST_ID = 0;
 inline constexpr uint64_t FANY_IME_NO_REQUEST_ID = UINT64_MAX;
 
+// Replies that commit text (candidate selection, candidate + punctuation) are
+// authoritative: the request has already been written, so a miss is
+// DeliveryAmbiguous and the Server may have committed the selection. Waiting
+// for the same request_id is the only way to learn which candidate it chose; a
+// slow key-handling thread (measured at 984ms) routinely needs far more than
+// the ordinary 50ms. That wait runs on the host UI thread, so this is the *total*
+// window a committing key may spend waiting, not a single blocking read:
+// callers poll it with nonblocking TryReadCommitReplySlice calls and yield the
+// message pump between them. Only a real transfer failure, or the end of this
+// window, tears the transport down; the selection is never sent a second time.
+inline constexpr uint32_t FANY_IME_COMMIT_REPLY_TIMEOUT_MS = 1500;
+// Bound of that single-shot wait. It must stay small enough that a miss cannot
+// visibly freeze the host.
+inline constexpr uint32_t FANY_IME_COMMIT_REPLY_SESSION_WAIT_MS = 300;
+
 inline const std::vector<std::wstring> FANY_IME_EVENT_ARRAY = {
     L"FanyImeKeyEvent",           // Event sent to UI process to notify time to update UI by new pinyin_string
     L"FanyHideCandidateWndEvent", // Event sent to UI process to notify time to hide candidate window
@@ -391,7 +406,7 @@ constexpr std::uint32_t ProtocolMismatch = 13;
 //   remaining_raw \t committed_word \t display_preedit [\t caret]
 // caret is an optional decimal offset into remaining_raw; a 3-field payload
 // means "caret at the end". NeedToCreateWord and CompositionRestored share the
-// payload parser on the TSF side.
+// format, defined in creating_word_payload.h.
 constexpr std::uint32_t CompositionRestored = 14;
 // Commit the already selected word prefix and remaining raw input before switching languages.
 // candidate_string = destination ("0" Chinese, "1" Japanese, "2" English) + \t + exact commit text.
@@ -613,7 +628,10 @@ constexpr std::uint32_t LanguageSwitchTargetChanged = 52;
 // Older DLLs drop frames above their MaxKnown and keep their manual width.
 constexpr std::uint32_t FullwidthFollowsLanguageChanged = 53;
 constexpr std::uint32_t ManualPunctuationChanged = 54;
-constexpr std::uint32_t MaxKnown = ManualPunctuationChanged;
+// One frame of the settings the DLL would otherwise read from config.toml, layout in host_settings.h. Sent only to
+// clients that negotiated FanyImeProtocol::HostSettingsSnapshot.
+constexpr std::uint32_t HostSettingsSnapshot = 55;
+constexpr std::uint32_t MaxKnown = HostSettingsSnapshot;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

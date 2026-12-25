@@ -1,4 +1,5 @@
 #include "../contracts/assets/assets.h"
+#include "../core/candidate_traits.h"
 #include "quick_phrase_query.h"
 #include "local_database.h"
 
@@ -104,24 +105,7 @@ QuickPhraseQueryResult query_quick_phrases_by_code(const std::string &code, cons
 
 bool counts_toward_quick_phrase_slot(const WordItem &item)
 {
-    if (item.fixed_position > 0 || item.variant_rank > 0)
-    {
-        return false;
-    }
-    switch (item.source)
-    {
-    case CandidateSource::QuickPhrase:
-    case CandidateSource::CloudSuggestion:
-    case CandidateSource::AiSuggestion:
-    case CandidateSource::EnglishDictionary:
-    case CandidateSource::Emoji:
-    case CandidateSource::Kaomoji:
-    case CandidateSource::Symbol:
-    case CandidateSource::DateTime:
-        return false;
-    default:
-        return true;
-    }
+    return item.fixed_position <= 0 && item.variant_rank <= 0 && takes_ordinary_slot_source(item.source);
 }
 
 void place_quick_phrases(std::vector<WordItem> &candidates, std::vector<WordItem> phrases, std::size_t slot)

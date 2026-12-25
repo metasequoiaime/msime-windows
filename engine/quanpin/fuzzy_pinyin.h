@@ -1,4 +1,5 @@
 #pragma once
+#include "../core/candidate_traits.h"
 #include "../core/fuzzy_pinyin_options.h"
 #include "../core/word_item.h"
 #include "quanpin_utils.h"
@@ -228,16 +229,13 @@ inline Segments fuzzy_resegment(const std::string &typed, metasequoia::FuzzyPiny
 
 inline bool is_exact_dictionary_row(const WordItem &item)
 {
-    return !item.fuzzy && (item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase);
+    return !item.fuzzy && is_dictionary_row_source(item.source);
 }
 
 // 词格、Google 整句、搭配和神经网络猜出来的整句：权重是路径分，不是词频。
 inline bool is_guessed_sentence(const WordItem &item)
 {
-    return item.sentence_association && !item.fuzzy &&
-           (item.source == CandidateSource::Fallback || item.source == CandidateSource::Generated ||
-            item.source == CandidateSource::Collocation || item.source == CandidateSource::NeuralKeyboard ||
-            item.source == CandidateSource::NeuralDesktop);
+    return item.sentence_association && !item.fuzzy && is_guessed_sentence_source(item.source);
 }
 
 template <typename Group>
@@ -307,7 +305,7 @@ std::vector<WordItem> merge_fuzzy_candidates(std::vector<WordItem> exact, std::v
     std::unordered_set<std::string> fuzzy_dictionary_words;
     for (const auto &item : fuzzy)
     {
-        if (item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase)
+        if (is_dictionary_row_source(item.source))
         {
             fuzzy_dictionary_words.insert(item.word);
         }

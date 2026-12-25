@@ -1,4 +1,5 @@
 #include "../contracts/assets/assets.h"
+#include "../core/candidate_traits.h"
 #include "../contracts/dictionary/format.h"
 #include "user_dictionary_journal.h"
 #include <metasequoia/personal_dictionary.h>
@@ -2177,8 +2178,7 @@ void apply_fixed_positions(
     {
         candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
                                         [&](const WordItem &item) {
-                                            if (item.source != CandidateSource::CloudSuggestion &&
-                                                item.source != CandidateSource::AiSuggestion)
+                                            if (!is_online_suggestion_source(item.source))
                                                 return false;
                                             dynamic_candidates.push_back(item);
                                             return true;
@@ -2306,7 +2306,7 @@ bool adjust_candidate_ranking(const std::string &main_db_path, const std::string
             if (item.scheme != SchemeType::JapaneseRomaji || item.canonical_pinyin != entry_key)
                 continue;
         }
-        else if (item.source != CandidateSource::Database && item.source != CandidateSource::UserDatabase)
+        else if (!is_dictionary_row_source(item.source))
             continue;
         if (kind == DictionaryKind::Pinyin && item.scheme == SchemeType::Wubi)
             continue;

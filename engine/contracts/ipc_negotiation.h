@@ -70,6 +70,9 @@ constexpr std::uint32_t JapaneseBracketCandidates = 1u << 22;
 // target (follow default-language/English, or chinese_japanese) instead of the
 // legacy binary behavior. Without it the Server keeps the old default toggle.
 constexpr std::uint32_t LanguageSwitchTarget = 1u << 23;
+// Optional: the client assembles the Worker HostSettingsSnapshot frames (host_settings.h) and keeps the settings it
+// would otherwise read from config.toml.
+constexpr std::uint32_t HostSettingsSnapshot = 1u << 24;
 constexpr bool IsJapaneseModeShortcut(std::uint32_t key, std::uint32_t modifiers)
 {
     return key == 'R' && (modifiers & 7u) == 3u;

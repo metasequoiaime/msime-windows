@@ -1,4 +1,5 @@
 #include "prefix_completion.h"
+#include "../core/candidate_traits.h"
 
 #include "../contracts/dictionary/format.h"
 #include "../neural/sentence_model.h"
@@ -125,9 +126,7 @@ bool looks_like_fragment(std::size_t prefix_chars, std::size_t value_chars, bool
 
 bool is_sentence_guess(const WordItem &item)
 {
-    return item.source == CandidateSource::Generated || item.source == CandidateSource::Fallback ||
-           item.source == CandidateSource::NeuralDesktop || item.source == CandidateSource::NeuralKeyboard ||
-           item.source == CandidateSource::Collocation;
+    return is_guessed_sentence_source(item.source);
 }
 } // namespace
 
@@ -360,8 +359,7 @@ std::string prefix_completion_head_key(const std::vector<WordItem> &result, cons
     if (!options.enabled || result.empty() || full_code.empty())
         return {};
     const WordItem &head = result.front();
-    if (head.source != CandidateSource::Database && head.source != CandidateSource::UserDatabase &&
-        !is_sentence_guess(head))
+    if (!is_dictionary_row_source(head.source) && !is_sentence_guess(head))
         return {};
     if (head.latin_word || head.canonical_pinyin.empty() || normalized_code(head.pinyin) != normalized_code(full_code))
         return {};
@@ -384,8 +382,7 @@ void insert_prefix_completion(std::vector<WordItem> &result, const std::string &
         return;
     const WordItem &head = result.front();
     // 首选是词库里的行，前缀本身就是一个词；整句猜出来的首选（马克思主、计算机科）往往只是半个词。
-    const bool prefix_is_word =
-        head.source == CandidateSource::Database || head.source == CandidateSource::UserDatabase;
+    const bool prefix_is_word = is_dictionary_row_source(head.source);
     // 同一个读音可能对应不同的首选（打了辅助码、换了整句来源），缓存键带上字、它是不是词库词，以及这次
     // 是哪个模型在打分（下载或删掉模型之后不能拿旧排序）。
     const std::string cache_key = prefix_key + '\t' + head.word + (prefix_is_word ? "\tw" : "\ts") +

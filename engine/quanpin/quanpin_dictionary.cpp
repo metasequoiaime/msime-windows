@@ -1,4 +1,5 @@
 #include "fuzzy_pinyin.h"
+#include "../core/candidate_traits.h"
 #include "quanpin_dictionary.h"
 #include "../user_dictionary/user_dictionary_journal.h"
 
@@ -354,8 +355,8 @@ std::vector<WordItem>::iterator find_literal_whole_word(std::vector<WordItem> &c
 {
     const std::string typed = fold_autocorrect_letters(raw_input);
     return std::find_if(candidates.begin(), candidates.end(), [&](const WordItem &item) {
-        return (item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase) &&
-               candidate_letters(item) == typed && fold_autocorrect_letters(item.pinyin) == typed;
+        return is_dictionary_row_source(item.source) && candidate_letters(item) == typed &&
+               fold_autocorrect_letters(item.pinyin) == typed;
     });
 }
 
@@ -374,14 +375,14 @@ void keep_literal_whole_word_first(std::vector<WordItem> &candidates, const std:
 
 unsigned literal_mixed_match(const WordItem &item, const std::string &raw_input)
 {
-    return item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase
+    return is_dictionary_row_source(item.source)
                ? quanpin::literal_mixed_pinyin_match(raw_input, item.pinyin, item.canonical_pinyin)
                : 0;
 }
 
 bool literal_jianpin_match(const WordItem &item, const std::string &raw_input)
 {
-    return (item.source == CandidateSource::Database || item.source == CandidateSource::UserDatabase) &&
+    return is_dictionary_row_source(item.source) &&
            quanpin::literal_jianpin_pinyin_match(raw_input, item.pinyin, item.canonical_pinyin);
 }
 
@@ -2577,7 +2578,7 @@ int QuanpinDictionary::insert_word_to_series_cache_key(const std::string &cache_
     auto list = series_cache_.get(cache_key).value_or(std::vector<WordItem>{});
 
     // Keep at most one cloud/AI suggestion in the series cache for this key.
-    if (source == CandidateSource::AiSuggestion || source == CandidateSource::CloudSuggestion)
+    if (is_online_suggestion_source(source))
     {
         list.erase(
             std::remove_if(list.begin(), list.end(), [source](const WordItem &item) { return item.source == source; }),

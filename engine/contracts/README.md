@@ -2,7 +2,7 @@
 
 These headers are independently consumable C++17 contracts. Including them does not link the input engine, start threads, access dictionaries, or require any third-party code. The TSF text service consumes only these headers; the server consumes the same source by linking the engine. Both live in this repository — `windows/` and `server/` — and so does the engine, so one commit covers all three and there is no pin to keep in step.
 
-`windows_ipc.h` owns the wire layouts, pipe names and opcodes. `voice_composition_pipe.h` owns voice framing. `uiless_page.h` owns the candidate-page payload for UI-less (host-drawn) clients. Consumers may wrap these headers but must not duplicate their definitions.
+`windows_ipc.h` owns the wire layouts, pipe names, opcodes and the two commit-reply wait bounds that both the TSF DLL and the server budget against. `voice_composition_pipe.h` owns voice framing. `uiless_page.h` owns the candidate-page payload for UI-less (host-drawn) clients. `creating_word_payload.h` owns the tab-separated text of the `NeedToCreateWord` and `CompositionRestored` replies. Consumers may wrap these headers but must not duplicate their definitions.
 
 `punctuation/policy.json` is the source of truth for the ASCII punctuation keys and their Chinese
 translations. Its generated `policy.h` is consumed by the engine and included directly by the hosts
@@ -158,3 +158,18 @@ usual candidate selection path commits the chosen bracket. Only a client that
 can start a Roman Japanese composition from an empty state (an old DLL would
 swallow the reply) advertises the bit. Other clients keep the existing direct
 `CommitExactText` behavior.
+
+### Host settings snapshot
+
+`HostSettingsSnapshot` (bit 24) is optional. Only clients that negotiate it receive Worker `HostSettingsSnapshot`
+(opcode 55): the settings the TSF DLL otherwise reads from `config.toml`, as the Server holds them. `host_settings.h`
+owns the fields, the encoding and the assembler. The Server sends the whole set after negotiating a Main connection,
+on activation, and when a loaded configuration change alters it. A set spans several frames written back to back;
+the assembler yields it only when every frame of one revision arrived in order, ignores an unknown format version and
+skips unknown fields. A known field the set does not carry is marked absent, and the client answers that one field the
+way it does without a snapshot. Revisions only grow while one Server process runs; the client starts over with each new
+Worker connection, so a restarted Server is heard from revision 1.
+A set too large for the frame limit is sent as an empty one, which withdraws the earlier snapshot so
+the client reads the file again.
+
+`vim_mode_apps.h` holds the one reader of `input.vim_mode_apps`, used by both sides.
