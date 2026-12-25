@@ -454,6 +454,13 @@ int ImeSession::cache_dynamic_candidate_for_current_request(const std::string &w
 
 int ImeSession::apply_dynamic_candidate(const std::string &word, CandidateSource source)
 {
+    if (state_.request.scheme == SchemeType::Quanpin || state_.request.scheme == SchemeType::Shuangpin)
+    {
+        // Checks the dictionary version before the insert, so the insert is not cleared with the old rows. A first
+        // refresh that misses the cache can end with it cleared again; the second one fills it.
+        refresh_candidates();
+        refresh_candidates();
+    }
     const int result = cache_dynamic_candidate_for_current_request(word, source);
     if (result == 0)
     {
