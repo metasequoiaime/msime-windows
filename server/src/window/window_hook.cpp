@@ -1,3 +1,4 @@
+#include "global/globals.h"
 #include "window_hook.h"
 #include "config/ime_config.h"
 #include "ime_windows.h"
@@ -155,7 +156,10 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 #ifdef FANY_DEBUG
                 (void)0;
 #endif
-                PostMessage(::global_hwnd, WM_DELETE_CANDIDATE, idx + 1, 0);
+                // 代次在按下这一刻取：等界面线程处理到消息时再取，中间的重画会让删除落到别的词上，而删除收不回。
+                PostMessage(
+                    ::global_hwnd, WM_DELETE_CANDIDATE, idx + 1,
+                    static_cast<LPARAM>(Global::rendered_candidate_page_generation.load(std::memory_order_acquire)));
                 // This is an IME command, not text intended for the foreground
                 // application.  Consuming it also prevents an Alt+number side
                 // effect in the application.

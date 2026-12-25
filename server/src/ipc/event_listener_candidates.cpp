@@ -545,6 +545,7 @@ FanyImeIpc::CandidatePage BuildCandidatePageValue(const std::wstring &candidate_
     auto snapshot = std::make_shared<Global::CandidatePageSnapshot>();
     snapshot->page_views = ui.page_views;
     snapshot->page_words = ui.page_words;
+    snapshot->page_glosses = ui.page_glosses;
     snapshot->candidate_string = candidate_string;
     snapshot->page_index = ui.page_index;
     snapshot->page_start = ui.current_page_start();

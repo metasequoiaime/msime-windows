@@ -11,6 +11,7 @@
 #include "skin/candidate_skin_catalog.h"
 #include "window/candidate_skin_layers.h"
 #include "window/candidate_menu_placement.h"
+#include "window/candidate_present.h"
 #include "window/candidate_skin_overlay.h"
 #include "utils/common_utils.h"
 #include "utils/dr_dict_dock.h"
@@ -118,11 +119,59 @@ float StickyCardExtent(float kept, float natural)
 
 // 候选窗 HWND 上的动图帧定时器。宿主自己的定时器编号见 ime_windows_internal.h（2–14），这里避开它们。
 constexpr UINT_PTR kCandidateAnimationTimerId = 0x0A11;
+constexpr UINT_PTR kCandidatePresentRetryTimerId = 0x0A12;
+
+void LogPresentFailure(const FanyImeUi::CandidatePresentFailure &failure)
+{
+    // since_show_request_ms：离最近一次投出显示请求多久，用来区分「界面线程来不及画」和「画失败」。
+    CAND_DIAG_LOGF(L"candidate-d2d present failed step={} hr={:#010x} since_show_request_ms={}", failure.step,
+                   static_cast<std::uint32_t>(failure.error), GetTickCount64() - g_candidate_show_posted_tick.load());
+}
 
 } // namespace
 
+struct CandidatePresenter::PresentHost : FanyImeUi::CandidatePresentRecovery::Host
+{
+    explicit PresentHost(CandidatePresenter &presenter) : owner(presenter)
+    {
+    }
+    bool shown() const override
+    {
+        return ::is_global_wnd_cand_shown;
+    }
+    void withdraw() override
+    {
+        DrDictDock::Hide();
+        owner.StopAnimationFrames();
+        SetCandidateHostCloaked(true);
+        ::is_global_wnd_cand_shown = false;
+        FanyNamedPipe::NoteCandidatePageVisibility(false);
+    }
+    void schedule_retry(UINT delayMs) override
+    {
+        SetTimer(owner.hwnd_, kCandidatePresentRetryTimerId, delayMs, nullptr);
+    }
+    void cancel_retry() override
+    {
+        KillTimer(owner.hwnd_, kCandidatePresentRetryTimerId);
+    }
+    // 重试走正常的显示路径，画的是那时最新的页面和光标位置。
+    void request_show() override
+    {
+        PostMessageW(owner.hwnd_, WM_SHOW_MAIN_WINDOW, 0, 0);
+    }
+
+    CandidatePresenter &owner;
+};
+
 struct CandidatePresenter::Impl
 {
+    explicit Impl(CandidatePresenter &presenter) : presentHost(presenter)
+    {
+    }
+
+    PresentHost presentHost;
+    FanyImeUi::CandidatePresentRecovery recovery{presentHost};
     msimeui::DeviceResources resources;
     std::unique_ptr<msimeui::Window> window;
     // 整棵候选框场景与套皮肤的逻辑（与设置页的皮肤预览共用）。下面几个是它里面的控件，候选窗要直接摆弄；
@@ -182,7 +231,7 @@ bool CandidatePresenter::Bind(HWND hwnd)
         impl_.reset();
         return false;
     }
-    impl_ = std::make_unique<Impl>();
+    impl_ = std::make_unique<Impl>(*this);
     // 场景里的点击都投递回候选窗的窗口过程，由宿主转给工作线程，不在鼠标分发途中改动状态。
     CandidateSkinScene::Callbacks callbacks;
     callbacks.itemActivated = [this](size_t index) { CommitItem(index); };
@@ -206,10 +255,18 @@ bool CandidatePresenter::Bind(HWND hwnd)
     impl_->window = std::make_unique<msimeui::Window>(L"metasequoiaime_windows", L"cand", 1, 1);
     impl_->window->AdoptExistingHwnd(hwnd);
     impl_->window->SetStealFocusOnClick(false);
-    bound_ = impl_->resources.EnsureForComposition(hwnd);
+    bound_ = true;
+    // 绘制设备此刻建不起来（开机时磁盘或显卡正忙）不算绑定失败：每一帧都会先确保设备，之后的显示请求能建起来。
+    const bool composition = impl_->resources.EnsureForComposition(hwnd);
+    if (!composition)
+    {
+        LogPresentFailure({L"bind", impl_->resources.LastError()});
+        impl_->resources.DiscardTarget();
+    }
     // 先按当前皮肤搭好场景，第一次显示之前窗口就有内容可画。
     ApplySkin();
-    CAND_DIAG_LOGF(L"candidate-d2d bind hwnd={:#x} composition={}", reinterpret_cast<uintptr_t>(hwnd), bound_ ? 1 : 0);
+    CAND_DIAG_LOGF(L"candidate-d2d bind hwnd={:#x} composition={}", reinterpret_cast<uintptr_t>(hwnd),
+                   composition ? 1 : 0);
     return bound_;
 }
 
@@ -352,6 +409,7 @@ void CandidatePresenter::ApplySkin()
 std::uint64_t CandidatePresenter::FillItemsFromUi()
 {
     const Global::CandidatePageSnapshotPtr page = Global::LoadCandidatePageSnapshot();
+    paintedPage_ = page;
     drDictDockWord_ = page->dr_dict_dock_word;
     std::vector<msimeui::CandidateList::Item> items;
     items.reserve(page->page_views.size());
@@ -574,10 +632,14 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     impl_->contextMenuPageIndex = pageIndex;
 
     // A mouse callback has no posted-message handoff at all, so it must not walk the worker's live page either.
-    const Global::CandidatePageSnapshotPtr page = Global::LoadCandidatePageSnapshot();
-    // 冻结的是用户右键时看见的那一页：已发布但还没画出来的一页不算。
-    FanyNamedPipe::NoteCandidateUiInteraction(
-        Global::rendered_candidate_page_generation.load(std::memory_order_acquire));
+    // 菜单的词和随动作发回的代次都取屏上那一页：已发布但还没画出来的一页不算。
+    const Global::CandidatePageSnapshotPtr page = paintedPage_;
+    const std::uint64_t paintedGeneration = Global::rendered_candidate_page_generation.load(std::memory_order_acquire);
+    if (!page)
+    {
+        return;
+    }
+    FanyNamedPipe::NoteCandidateUiInteraction(paintedGeneration);
     std::wstring word;
     if (pageIndex < page->page_words.size())
     {
@@ -594,6 +656,7 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     }
     const bool showDelete = codePoints != 1;
     const WPARAM oneBased = static_cast<WPARAM>(pageIndex + 1);
+    const LPARAM painted = static_cast<LPARAM>(paintedGeneration);
 
     auto makeItem = [this](const std::wstring &text, bool hasSubmenu, std::function<void()> onClick) {
         auto item = std::make_shared<msimeui::MenuFlyoutItem>(text, hasSubmenu);
@@ -606,9 +669,9 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     };
 
     auto stack = std::make_shared<msimeui::StackPanel>(0.0f);
-    auto pin = makeItem(L"置顶", false, [this, oneBased]() {
+    auto pin = makeItem(L"置顶", false, [this, oneBased, painted]() {
         CloseContextMenu(true);
-        PostMessageW(hwnd_, WM_PIN_TO_TOP_CANDIDATE, oneBased, 0);
+        PostMessageW(hwnd_, WM_PIN_TO_TOP_CANDIDATE, oneBased, painted);
     });
     pin->SetOnHover([this](bool hovered) {
         if (hovered)
@@ -627,9 +690,9 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     stack->AddChild(impl_->fixPositionItem);
     if (showDelete)
     {
-        auto del = makeItem(L"删除", false, [this, oneBased]() {
+        auto del = makeItem(L"删除", false, [this, oneBased, painted]() {
             CloseContextMenu(true);
-            PostMessageW(hwnd_, WM_DELETE_CANDIDATE, oneBased, 0);
+            PostMessageW(hwnd_, WM_DELETE_CANDIDATE, oneBased, painted);
         });
         del->SetOnHover([this](bool hovered) {
             if (hovered)
@@ -663,17 +726,17 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     for (int position = 1; position <= 5; ++position)
     {
         const std::wstring label = L"第 " + std::to_wstring(position) + L" 位";
-        subStack->AddChild(makeItem(label, false, [this, oneBased, position]() {
+        subStack->AddChild(makeItem(label, false, [this, oneBased, position, painted]() {
             CloseContextMenu(true);
-            PostMessageW(hwnd_, WM_FIX_CANDIDATE_POSITION, oneBased, position);
+            PostMessageW(hwnd_, WM_FIX_CANDIDATE_POSITION, MAKEWPARAM(oneBased, position), painted);
         }));
     }
     auto separator = std::make_shared<msimeui::MenuSeparator>();
     separator->SetColor(D2D1::ColorF(impl_->menuText.r, impl_->menuText.g, impl_->menuText.b, 0.125f));
     subStack->AddChild(separator);
-    subStack->AddChild(makeItem(L"取消固定", false, [this, oneBased]() {
+    subStack->AddChild(makeItem(L"取消固定", false, [this, oneBased, painted]() {
         CloseContextMenu(true);
-        PostMessageW(hwnd_, WM_CLEAR_CANDIDATE_POSITION, oneBased, 0);
+        PostMessageW(hwnd_, WM_CLEAR_CANDIDATE_POSITION, oneBased, painted);
     }));
 
     impl_->contextMenu = std::make_shared<msimeui::Popup>(stack);
@@ -881,7 +944,7 @@ bool CandidatePresenter::RestoreHostAfterMenu()
     return true;
 }
 
-void CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightDip, float cardLeftDip, float cardTopDip,
+bool CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightDip, float cardLeftDip, float cardTopDip,
                                       const ResolvedCandidateScale &resolved, const CandidateLayoutLimits &layoutLimits)
 {
     FLOAT scale = resolved.scale;
@@ -998,8 +1061,7 @@ void CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightD
     placingHost_ = true;
     SetWindowPos(hwnd_, HWND_TOPMOST, firstX, firstY, hostWidthPx, hostHeightPx, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     placingHost_ = false;
-    impl_->resources.EnsureForComposition(hwnd_);
-    Present();
+    const bool drawn = DrawFrame(true);
     // Every setter above invalidated the window, which queued a WM_PAINT that
     // would render the whole card (shadow blur included) a second time. The
     // frame just presented is already current.
@@ -1007,6 +1069,10 @@ void CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightD
     if (firstX != x || firstY != y)
     {
         SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+    }
+    if (!drawn)
+    {
+        return false;
     }
     SetCandidateHostCloaked(false);
     // 英文候选模式：DR Dict 弹窗贴着卡片（不是带阴影留白的宿主窗口）的左右边停靠。
@@ -1029,18 +1095,19 @@ void CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightD
         GetDpiForWindow(hwnd_), GetDpiForSystem(), GetSystemMetrics(SM_REMOTESESSION) ? 1 : 0, caret.x, caret.y,
         hostWidthPx, hostHeightPx, x, y, firstX, firstY, onScreen, x + cardLeftPx, y + cardTopPx, cardWidthPx,
         monitor.left, monitor.top, monitor.right, monitor.bottom);
+    return true;
 }
 
-void CandidatePresenter::ShowFromGlobalState()
+bool CandidatePresenter::ShowFromGlobalState()
 {
-    ShowFromGlobalState(POINT{Global::Point[0], Global::Point[1]});
+    return ShowFromGlobalState(POINT{Global::Point[0], Global::Point[1]});
 }
 
-void CandidatePresenter::ShowFromGlobalState(POINT caret)
+bool CandidatePresenter::ShowFromGlobalState(POINT caret)
 {
     if (!bound_ || !hwnd_ || !impl_ || !impl_->root)
     {
-        return;
+        return false;
     }
     // A composition can start before the host reports a usable text extent
     // (first focus, or resuming after a long idle). The caret then arrives as
@@ -1056,7 +1123,7 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         ::is_global_wnd_cand_shown = true;
         FanyNamedPipe::NoteCandidatePageVisibility(true);
         CAND_DIAG_LOGF(L"candidate-d2d show deferred: no usable caret anchor ({},{})", caret.x, caret.y);
-        return;
+        return false;
     }
     CloseContextMenu(false);
     ApplySkin();
@@ -1232,7 +1299,10 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         cardLeftDip = card.x;
         cardTopDip = card.y;
     }
-    PlaceAndShow(caret, widthDip, heightDip, cardLeftDip, cardTopDip, scale, layoutLimits);
+    if (!PlaceAndShow(caret, widthDip, heightDip, cardLeftDip, cardTopDip, scale, layoutLimits))
+    {
+        return false;
+    }
     ::is_global_wnd_cand_shown = true;
     FanyNamedPipe::NoteCandidatePageVisibility(true);
     // 后续候选不够填满一屏时，不用等滚动就再要一批。
@@ -1248,6 +1318,7 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
     {
         FanyNamedPipe::EnqueueCandidatePageFitted(renderedGeneration, renderedPageStart_, shownCount);
     }
+    return true;
 }
 
 int CandidatePresenter::LastShownCount() const
@@ -1305,88 +1376,99 @@ void CandidatePresenter::Hide()
     stickyCardHeightDip_ = 0.0f;
     SetWindowPos(hwnd_, nullptr, 0, Global::INVALID_Y, 0, 0,
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    CancelPresentRetry();
+}
+
+void CandidatePresenter::CancelPresentRetry()
+{
+    if (impl_)
+    {
+        impl_->recovery.Reset();
+    }
 }
 
 void CandidatePresenter::Present()
 {
+    DrawFrame(false);
+}
+
+bool CandidatePresenter::DrawFrame(bool revealing)
+{
     if (!bound_ || !hwnd_ || !impl_ || !impl_->window)
     {
-        return;
+        return false;
     }
     RECT rc{};
     GetClientRect(hwnd_, &rc);
     const UINT width = static_cast<UINT>((std::max)(1L, rc.right));
     const UINT height = static_cast<UINT>((std::max)(1L, rc.bottom));
-    if (!impl_->resources.EnsureForComposition(hwnd_))
+    if (impl_->resources.UsesBackdropComposition() && !impl_->resources.EnsureForComposition(hwnd_))
     {
-        if (!impl_->resources.UsesBackdropComposition())
-        {
-            return;
-        }
         // 建不起 Windows.UI.Composition：本次运行退回交换链，并让下一次 ApplySkin 换回不透明底色。
-        CAND_DIAG_LOGF(L"candidate-d2d backdrop composition unavailable, falling back to swap chain");
+        CAND_DIAG_LOGF(L"candidate-d2d backdrop composition unavailable, falling back to swap chain hr={:#010x}",
+                       static_cast<std::uint32_t>(impl_->resources.LastError()));
         backdropUnavailable_ = true;
         backdropActive_ = false;
         lastSkinFingerprint_.clear();
         impl_->resources.SetBackdropComposition(false);
-        if (!impl_->resources.EnsureForComposition(hwnd_))
+    }
+    // BeginFrame inside samples the animation clock and starts the next-frame deadline over.
+    const auto paint = [this, width, height]() {
+        ID2D1RenderTarget *target = impl_->resources.GetRenderTarget();
+        target->Clear(D2D1::ColorF(0, 0.0f));
+        if (msimeui::Scene *scene = impl_->window->GetScene())
         {
-            return;
+            const float dpi = impl_->window->GetDpi();
+            float layoutW = msimeui::PixelsToDips(static_cast<float>(width), dpi);
+            float layoutH = msimeui::PixelsToDips(static_cast<float>(height), dpi);
+            // Host HWND is larger than the card (shadow padding, 64px buckets, and a
+            // grow-only size while typing). Stretching the scene to that HWND fills
+            // the rounded card with empty space. Keep layout at the measured DIP size.
+            if (lastLayoutWidthDip_ > 0.0f && lastLayoutHeightDip_ > 0.0f)
+            {
+                if (!impl_->hostExpandedForMenu)
+                {
+                    layoutW = lastLayoutWidthDip_;
+                    layoutH = lastLayoutHeightDip_;
+                }
+                else
+                {
+                    // The grown host gives the popup its room, but it must never give
+                    // the card less than it was measured with: next to the right or
+                    // bottom screen edge PlaceAndShow trims the host below the
+                    // measured size, and the plan cannot grow it past the work area,
+                    // so the client alone would re-measure the card narrower and wrap
+                    // the candidate row. The scene shifts the root by the offset, so
+                    // the card needs its measured size past that offset.
+                    layoutW = (std::max)(layoutW, lastLayoutWidthDip_ + impl_->menuContentOffsetDip.x);
+                    layoutH = (std::max)(layoutH, lastLayoutHeightDip_ + impl_->menuContentOffsetDip.y);
+                }
+            }
+            scene->EnsureLayout({layoutW, layoutH});
+            scene->Render(impl_->resources);
         }
-    }
-    impl_->resources.Resize(width, height);
-    // Samples the animation clock for this frame and starts the next-frame deadline over.
-    impl_->resources.BeginFrame();
-    if (!impl_->resources.BeginDraw())
-    {
-        return;
-    }
-    ID2D1RenderTarget *target = impl_->resources.GetRenderTarget();
-    target->Clear(D2D1::ColorF(0, 0.0f));
-    if (msimeui::Scene *scene = impl_->window->GetScene())
-    {
-        const float dpi = impl_->window->GetDpi();
-        float layoutW = msimeui::PixelsToDips(static_cast<float>(width), dpi);
-        float layoutH = msimeui::PixelsToDips(static_cast<float>(height), dpi);
-        // Host HWND is larger than the card (shadow padding, 64px buckets, and a
-        // grow-only size while typing). Stretching the scene to that HWND fills
-        // the rounded card with empty space. Keep layout at the measured DIP size.
-        if (lastLayoutWidthDip_ > 0.0f && lastLayoutHeightDip_ > 0.0f)
+        if (backdropActive_ && impl_->card)
         {
-            if (!impl_->hostExpandedForMenu)
-            {
-                layoutW = lastLayoutWidthDip_;
-                layoutH = lastLayoutHeightDip_;
-            }
-            else
-            {
-                // The grown host gives the popup its room, but it must never give
-                // the card less than it was measured with: next to the right or
-                // bottom screen edge PlaceAndShow trims the host below the
-                // measured size, and the plan cannot grow it past the work area,
-                // so the client alone would re-measure the card narrower and wrap
-                // the candidate row. The scene shifts the root by the offset, so
-                // the card needs its measured size past that offset.
-                layoutW = (std::max)(layoutW, lastLayoutWidthDip_ + impl_->menuContentOffsetDip.x);
-                layoutH = (std::max)(layoutH, lastLayoutHeightDip_ + impl_->menuContentOffsetDip.y);
-            }
+            // 和这一帧的内容同一次提交，卡片怎么伸缩毛玻璃都贴着它。
+            impl_->resources.SetBackdrop(impl_->card->GetBounds(), backdropRadiusDip_);
         }
-        scene->EnsureLayout({layoutW, layoutH});
-        scene->Render(impl_->resources);
-    }
-    if (backdropActive_ && impl_->card)
+    };
+    FanyImeUi::CandidatePresentFailure incomplete{};
+    if (const auto failure = FanyImeUi::DrawCandidateFrame(impl_->resources, hwnd_, width, height, paint,
+                                                           impl_->recovery.ShowIncomplete() ? &incomplete : nullptr))
     {
-        // 和这一帧的内容同一次提交，卡片怎么伸缩毛玻璃都贴着它。
-        impl_->resources.SetBackdrop(impl_->card->GetBounds(), backdropRadiusDip_);
+        LogPresentFailure(*failure);
+        impl_->recovery.Failed(revealing, failure->drawError);
+        return false;
     }
-    const HRESULT hr = impl_->resources.EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET)
+    if (incomplete.step)
     {
-        impl_->resources.DiscardTarget();
-        return;
+        // 这一帧照样呈现并算作显示了，内容可能不完整。
+        LogPresentFailure(incomplete);
     }
-    impl_->resources.Present();
+    impl_->recovery.Succeeded(revealing, !incomplete.step);
     ScheduleAnimationFrame();
+    return true;
 }
 
 void CandidatePresenter::ScheduleAnimationFrame()
@@ -1423,22 +1505,34 @@ void CandidatePresenter::StopAnimationFrames()
 
 void CandidatePresenter::PresentEmptyFrame()
 {
-    if (!bound_ || !impl_)
+    // 目标已经因为绘制失败丢掉时，屏上没有可清的旧帧。
+    if (!bound_ || !impl_ || !impl_->resources.GetRenderTarget())
     {
         return;
     }
+    std::optional<FanyImeUi::CandidatePresentFailure> failure;
     if (!impl_->resources.BeginDraw())
     {
-        return;
+        failure = {L"empty-begin-draw", impl_->resources.LastError()};
     }
-    impl_->resources.GetRenderTarget()->Clear(D2D1::ColorF(0, 0.0f));
-    impl_->resources.SetBackdrop({}, 0.0f);
-    if (impl_->resources.EndDraw() == D2DERR_RECREATE_TARGET)
+    else
     {
-        impl_->resources.DiscardTarget();
-        return;
+        impl_->resources.GetRenderTarget()->Clear(D2D1::ColorF(0, 0.0f));
+        impl_->resources.SetBackdrop({}, 0.0f);
+        if (const HRESULT hr = impl_->resources.EndDraw(); FAILED(hr))
+        {
+            failure = {L"empty-end-draw", hr};
+        }
+        else if (const HRESULT presented = impl_->resources.Present(); FAILED(presented))
+        {
+            failure = {L"empty-present", presented};
+        }
     }
-    impl_->resources.Present();
+    if (failure)
+    {
+        LogPresentFailure(*failure);
+        impl_->resources.DiscardTarget();
+    }
 }
 
 void CandidatePresenter::ArmHoverIfPointerMoved()
@@ -1503,6 +1597,13 @@ bool CandidatePresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
     case WM_ERASEBKGND:
         return true;
     case WM_TIMER:
+        if (wParam == kCandidatePresentRetryTimerId)
+        {
+            // SetTimer 是周期定时器，一次重试只跑一次。
+            KillTimer(hwnd_, kCandidatePresentRetryTimerId);
+            impl_->recovery.RetryDue();
+            return true;
+        }
         if (wParam != kCandidateAnimationTimerId)
         {
             return false;

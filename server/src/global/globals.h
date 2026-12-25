@@ -613,6 +613,7 @@ struct CandidatePageSnapshot
 {
     std::vector<CandidateViewItem> page_views;
     std::vector<std::wstring> page_words;
+    std::vector<std::wstring> page_glosses;
     std::wstring candidate_string;
     int page_index = 0;
     // 这一页第一个候选的绝对下标。横排固定宽度时各页个数不等，不能再用 page_index * page_size 推。

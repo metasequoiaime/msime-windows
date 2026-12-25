@@ -39,6 +39,13 @@ struct CandidateChoice
     bool timed_out = false;
 };
 
+// 用户正看着的那一页，shown 是界面实际画出的个数。
+struct SeenPage
+{
+    std::shared_ptr<const CandidatePage> page;
+    int shown = 0;
+};
+
 // Worker-affine publish/show/latch/selection state machine. The only UI-thread entries are Painted() and
 // Gesture(); everything else runs on the task thread and is serialized by the task queue.
 class CandidatePages
@@ -181,6 +188,36 @@ class CandidatePages
         return Commit(index_in_page, false);
     }
 
+    // 按键动作依据的页：当前输入画出来的那一页，落后时像选词一样最多等 wait_。没画过、已隐藏、自绘候选的宿主
+    // 返回空。
+    std::optional<SeenPage> Seen()
+    {
+        std::unique_lock lock(mutex_);
+        if (surface_.uiless())
+            return std::nullopt;
+        WaitForPaint(lock);
+        if (!rendered_ || rendered_->input != input_ || !rendered_->snapshot || !rendered_->items)
+            return std::nullopt;
+        return SeenPage{rendered_, ShownCount(*rendered_)};
+    }
+
+    // 界面发起的动作（右键菜单、删除快捷键）依据的页：界面报上它画出那一页的代次。那一页已经不在、输入串对不上
+    // 或那一格没画出来时返回空，调用方什么也不做。
+    std::optional<WordItem> ItemOnPage(std::uint64_t generation, int index_in_page) const
+    {
+        std::lock_guard lock(mutex_);
+        const auto found = std::find_if(published_pages_.begin(), published_pages_.end(),
+                                        [generation](const auto &page) { return page->generation == generation; });
+        if (found == published_pages_.end() || (*found)->input != input_ || !(*found)->snapshot || !(*found)->items)
+            return std::nullopt;
+        const CandidatePage &page = **found;
+        const int absolute = page.snapshot->page_start + index_in_page;
+        if (index_in_page < 0 || index_in_page >= ShownCount(page) || absolute < 0 ||
+            absolute >= static_cast<int>(page.items->size()))
+            return std::nullopt;
+        return (*page.items)[static_cast<std::size_t>(absolute)];
+    }
+
     // UI thread: the presenter echoes the generation it actually painted (including the dedup path). Returns true
     // when this echo belongs to a page the module still knows; a stale or foreign echo must not advance the mirror.
     // shown_count >= 0 says the presenter drew only that many leading items of the page (a fixed-width horizontal
@@ -254,25 +291,42 @@ class CandidatePages
         return stored;
     }
 
+    struct PaintWait
+    {
+        bool waited = false;
+        bool timed_out = false;
+    };
+
+    PaintWait WaitForPaint(std::unique_lock<std::mutex> &lock)
+    {
+        const bool rendered_is_current = rendered_ && rendered_->input == input_;
+        if (wait_.count() <= 0 || !surface_.visible() || surface_.uiless() ||
+            (rendered_is_current && rendered_generation_ >= published_generation_))
+            return {};
+        // A silently published page has no frame on the way. Ask for one before waiting, or the timeout
+        // would always expire; the presenter dedups when the page is already on screen.
+        surface_.request_show();
+        const bool painted =
+            cv_.wait_for(lock, wait_, [this] { return rendered_generation_ >= published_generation_ || !published_; });
+        return {true, !painted};
+    }
+
+    // 这一页用户能看到几格：界面回报过只画出前几个时以它为准。
+    int ShownCount(const CandidatePage &page) const
+    {
+        const int count = page.snapshot ? static_cast<int>(page.snapshot->page_words.size()) : 0;
+        if (rendered_ && page.generation == rendered_generation_ && rendered_shown_count_ >= 0)
+            return (std::min)(count, rendered_shown_count_);
+        return count;
+    }
+
     std::optional<CandidateChoice> Commit(int index_in_page, bool allow_wait)
     {
         std::unique_lock lock(mutex_);
         if (!published_ && !rendered_)
             return std::nullopt;
 
-        bool waited = false;
-        bool timed_out = false;
-        const bool rendered_is_current = rendered_ && rendered_->input == input_;
-        if (allow_wait && wait_.count() > 0 && surface_.visible() && !surface_.uiless() &&
-            (!rendered_is_current || rendered_generation_ < published_generation_))
-        {
-            // A silently published page has no frame on the way. Ask for one before waiting, or the timeout
-            // would always expire; the presenter dedups when the page is already on screen.
-            surface_.request_show();
-            waited = true;
-            timed_out = !cv_.wait_for(lock, wait_,
-                                      [this] { return rendered_generation_ >= published_generation_ || !published_; });
-        }
+        const PaintWait wait = allow_wait ? WaitForPaint(lock) : PaintWait{};
 
         const auto page = (rendered_ && rendered_->input == input_) ? rendered_ : published_;
         if (!page || !page->snapshot || !page->items)
@@ -281,9 +335,7 @@ class CandidatePages
         // page rather than dropping the key. This is the first-frame/timeout path; every other path prefers the
         // page the user actually saw.
 
-        int count = static_cast<int>(page->snapshot->page_words.size());
-        if (page == rendered_ && rendered_shown_count_ >= 0)
-            count = (std::min)(count, rendered_shown_count_);
+        const int count = ShownCount(*page);
         if (index_in_page < 0 || index_in_page >= count || index_in_page >= page->page_size || page->page_size <= 0)
             return std::nullopt;
         const int start = page->snapshot->page_start;
@@ -296,8 +348,8 @@ class CandidatePages
         choice.item = (*page->items)[static_cast<std::size_t>(absolute)];
         choice.index_in_page = index_in_page;
         choice.absolute_index = absolute;
-        choice.waited = waited;
-        choice.timed_out = timed_out;
+        choice.waited = wait.waited;
+        choice.timed_out = wait.timed_out;
         return choice;
     }
 

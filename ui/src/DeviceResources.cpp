@@ -3,6 +3,7 @@
 #include "msimeui/Fonts.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <d2d1_3.h>
 #include <functional>
@@ -158,6 +159,9 @@ RectF IntersectRect(const RectF &lhs, const RectF &rhs)
     return {left, top, (std::max)(right - left, 0.0f), (std::max)(bottom - top, 0.0f)};
 }
 
+// 最近一次建 Direct3D 设备失败的错误码，供 LastError 报真实原因；预热线程也会写。
+std::atomic<HRESULT> g_lastDeviceError{E_FAIL};
+
 Microsoft::WRL::ComPtr<ID3D11Device> CreateD3DDevice()
 {
     const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
@@ -166,9 +170,11 @@ Microsoft::WRL::ComPtr<ID3D11Device> CreateD3DDevice()
                                  device.GetAddressOf(), nullptr, nullptr)))
     {
         device.Reset();
-        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION,
-                                     device.GetAddressOf(), nullptr, nullptr)))
+        const HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0,
+                                             D3D11_SDK_VERSION, device.GetAddressOf(), nullptr, nullptr);
+        if (FAILED(hr))
         {
+            g_lastDeviceError.store(hr);
             device.Reset();
         }
     }
@@ -568,6 +574,26 @@ bool DeviceResources::EnsureForWindow(HWND hwnd)
     return true;
 }
 
+bool DeviceResources::Failed(HRESULT hr)
+{
+    if (FAILED(hr))
+    {
+        lastError_ = hr;
+        return true;
+    }
+    return false;
+}
+
+HRESULT DeviceResources::LastError() const
+{
+    return lastError_;
+}
+
+bool DeviceResources::LastFailureWasResize() const
+{
+    return resizeFailed_;
+}
+
 bool DeviceResources::BindCompositionSurface()
 {
     if (!swapChain_ || !deviceContext_)
@@ -579,7 +605,7 @@ bool DeviceResources::BindCompositionSurface()
     dxgiBitmap_.Reset();
 
     Microsoft::WRL::ComPtr<IDXGISurface> surface;
-    if (FAILED(swapChain_->GetBuffer(0, IID_PPV_ARGS(surface.GetAddressOf()))))
+    if (Failed(swapChain_->GetBuffer(0, IID_PPV_ARGS(surface.GetAddressOf()))))
     {
         return false;
     }
@@ -590,7 +616,7 @@ bool DeviceResources::BindCompositionSurface()
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
                           compositionOpaque_ ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED),
         dpi, dpi);
-    if (FAILED(deviceContext_->CreateBitmapFromDxgiSurface(surface.Get(), &props, dxgiBitmap_.GetAddressOf())))
+    if (Failed(deviceContext_->CreateBitmapFromDxgiSurface(surface.Get(), &props, dxgiBitmap_.GetAddressOf())))
     {
         return false;
     }
@@ -615,9 +641,13 @@ void DeviceResources::SetCompositionOpaque(bool opaque)
 bool DeviceResources::CreateCompositionDevice()
 {
     d3dDevice_ = AcquireThreadDevice();
-    return d3dDevice_ && SUCCEEDED(d3dDevice_.As(&dxgiDevice_)) &&
-           SUCCEEDED(d2dFactory1_->CreateDevice(dxgiDevice_.Get(), d2dDevice_.GetAddressOf())) &&
-           SUCCEEDED(d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, deviceContext_.GetAddressOf()));
+    if (!d3dDevice_)
+    {
+        lastError_ = g_lastDeviceError.load();
+    }
+    return d3dDevice_ && !Failed(d3dDevice_.As(&dxgiDevice_)) &&
+           !Failed(d2dFactory1_->CreateDevice(dxgiDevice_.Get(), d2dDevice_.GetAddressOf())) &&
+           !Failed(d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, deviceContext_.GetAddressOf()));
 }
 
 void DeviceResources::SetBackdropComposition(bool enabled)
@@ -665,12 +695,12 @@ bool DeviceResources::EnsureSurfaceComposition(UINT width, UINT height)
     ComPtr<abi_comp::ICompositor6> compositor6;
     ComPtr<abi_comp::Desktop::ICompositorDesktopInterop> desktopInterop;
     ComPtr<abi_comp::ICompositorInterop> interop;
-    if (FAILED(::Windows::Foundation::ActivateInstance(
+    if (Failed(::Windows::Foundation::ActivateInstance(
             Microsoft::WRL::Wrappers::HStringReference(RuntimeClass_Windows_UI_Composition_Compositor).Get(),
             instance.GetAddressOf())) ||
-        FAILED(instance.As(&composition->compositor)) || FAILED(instance.As(&compositor3)) ||
-        FAILED(instance.As(&compositor5)) || FAILED(instance.As(&compositor6)) ||
-        FAILED(instance.As(&desktopInterop)) || FAILED(instance.As(&interop)))
+        Failed(instance.As(&composition->compositor)) || Failed(instance.As(&compositor3)) ||
+        Failed(instance.As(&compositor5)) || Failed(instance.As(&compositor6)) ||
+        Failed(instance.As(&desktopInterop)) || Failed(instance.As(&interop)))
     {
         DiscardTarget();
         return false;
@@ -678,8 +708,8 @@ bool DeviceResources::EnsureSurfaceComposition(UINT width, UINT height)
 
     // The DirectComposition target this window may have had is gone with DiscardTarget above,
     // which leaves the topmost slot free; fall back to the other slot if it is not free yet.
-    if (FAILED(desktopInterop->CreateDesktopWindowTarget(hwnd_, TRUE, composition->target.GetAddressOf())) &&
-        FAILED(desktopInterop->CreateDesktopWindowTarget(hwnd_, FALSE, composition->target.GetAddressOf())))
+    if (Failed(desktopInterop->CreateDesktopWindowTarget(hwnd_, TRUE, composition->target.GetAddressOf())) &&
+        Failed(desktopInterop->CreateDesktopWindowTarget(hwnd_, FALSE, composition->target.GetAddressOf())))
     {
         DiscardTarget();
         return false;
@@ -700,34 +730,34 @@ bool DeviceResources::EnsureSurfaceComposition(UINT width, UINT height)
     ComPtr<abi_comp::ISpriteVisual> contentSprite;
     abi_comp::ICompositor *compositor = composition->compositor.Get();
     const ABI::Windows::Foundation::Size sizePixels{static_cast<FLOAT>(width), static_cast<FLOAT>(height)};
-    if (FAILED(compositor->CreateContainerVisual(root.GetAddressOf())) || FAILED(root.As(&rootVisual)) ||
-        FAILED(composition->target.As(&target)) || FAILED(target->put_Root(rootVisual.Get())) ||
-        FAILED(root->get_Children(children.GetAddressOf())) ||
+    if (Failed(compositor->CreateContainerVisual(root.GetAddressOf())) || Failed(root.As(&rootVisual)) ||
+        Failed(composition->target.As(&target)) || Failed(target->put_Root(rootVisual.Get())) ||
+        Failed(root->get_Children(children.GetAddressOf())) ||
         // Backdrop: the blurred desktop behind the window, clipped to a rounded rectangle.
-        FAILED(compositor3->CreateHostBackdropBrush(backdropBrush.GetAddressOf())) ||
-        FAILED(backdropBrush.As(&composition->windowsBehind)) ||
-        FAILED(compositor->CreateSpriteVisual(composition->backdropSprite.GetAddressOf())) ||
-        FAILED(composition->backdropSprite.As(&composition->backdrop)) ||
-        FAILED(compositor5->CreateRoundedRectangleGeometry(composition->backdropShape.GetAddressOf())) ||
-        FAILED(composition->backdropShape.As(&shapeGeometry)) ||
-        FAILED(compositor6->CreateGeometricClipWithGeometry(shapeGeometry.Get(), geometricClip.GetAddressOf())) ||
-        FAILED(geometricClip.As(&clip)) || FAILED(composition->backdrop->put_Clip(clip.Get())) ||
-        FAILED(composition->backdrop->put_IsVisible(false)) ||
-        FAILED(children->InsertAtBottom(composition->backdrop.Get())) ||
+        Failed(compositor3->CreateHostBackdropBrush(backdropBrush.GetAddressOf())) ||
+        Failed(backdropBrush.As(&composition->windowsBehind)) ||
+        Failed(compositor->CreateSpriteVisual(composition->backdropSprite.GetAddressOf())) ||
+        Failed(composition->backdropSprite.As(&composition->backdrop)) ||
+        Failed(compositor5->CreateRoundedRectangleGeometry(composition->backdropShape.GetAddressOf())) ||
+        Failed(composition->backdropShape.As(&shapeGeometry)) ||
+        Failed(compositor6->CreateGeometricClipWithGeometry(shapeGeometry.Get(), geometricClip.GetAddressOf())) ||
+        Failed(geometricClip.As(&clip)) || Failed(composition->backdrop->put_Clip(clip.Get())) ||
+        Failed(composition->backdrop->put_IsVisible(false)) ||
+        Failed(children->InsertAtBottom(composition->backdrop.Get())) ||
         // Content: Direct2D draws into a drawing surface shown at its pixel size, top-left aligned.
-        FAILED(interop->CreateGraphicsDevice(d2dDevice_.Get(), composition->graphicsDevice.GetAddressOf())) ||
-        FAILED(composition->graphicsDevice->CreateDrawingSurface(
+        Failed(interop->CreateGraphicsDevice(d2dDevice_.Get(), composition->graphicsDevice.GetAddressOf())) ||
+        Failed(composition->graphicsDevice->CreateDrawingSurface(
             sizePixels, abi_dx::DirectXPixelFormat_B8G8R8A8UIntNormalized, abi_dx::DirectXAlphaMode_Premultiplied,
             drawingSurface.GetAddressOf())) ||
-        FAILED(drawingSurface.As(&surface)) || FAILED(drawingSurface.As(&composition->surface)) ||
-        FAILED(compositor->CreateSurfaceBrushWithSurface(surface.Get(), surfaceBrush.GetAddressOf())) ||
-        FAILED(surfaceBrush->put_Stretch(abi_comp::CompositionStretch_None)) ||
-        FAILED(surfaceBrush->put_HorizontalAlignmentRatio(0.0f)) ||
-        FAILED(surfaceBrush->put_VerticalAlignmentRatio(0.0f)) || FAILED(surfaceBrush.As(&surfaceBrushBase)) ||
-        FAILED(compositor->CreateSpriteVisual(contentSprite.GetAddressOf())) ||
-        FAILED(contentSprite->put_Brush(surfaceBrushBase.Get())) || FAILED(contentSprite.As(&composition->content)) ||
-        FAILED(composition->content->put_Size({sizePixels.Width, sizePixels.Height})) ||
-        FAILED(children->InsertAtTop(composition->content.Get())))
+        Failed(drawingSurface.As(&surface)) || Failed(drawingSurface.As(&composition->surface)) ||
+        Failed(compositor->CreateSurfaceBrushWithSurface(surface.Get(), surfaceBrush.GetAddressOf())) ||
+        Failed(surfaceBrush->put_Stretch(abi_comp::CompositionStretch_None)) ||
+        Failed(surfaceBrush->put_HorizontalAlignmentRatio(0.0f)) ||
+        Failed(surfaceBrush->put_VerticalAlignmentRatio(0.0f)) || Failed(surfaceBrush.As(&surfaceBrushBase)) ||
+        Failed(compositor->CreateSpriteVisual(contentSprite.GetAddressOf())) ||
+        Failed(contentSprite->put_Brush(surfaceBrushBase.Get())) || Failed(contentSprite.As(&composition->content)) ||
+        Failed(composition->content->put_Size({sizePixels.Width, sizePixels.Height})) ||
+        Failed(children->InsertAtTop(composition->content.Get())))
     {
         DiscardTarget();
         return false;
@@ -767,8 +797,10 @@ bool DeviceResources::GrowDrawingSurface(UINT width, UINT height)
     }
     pixelWidth_ = (std::max)(pixelWidth_, width);
     pixelHeight_ = (std::max)(pixelHeight_, height);
-    return SUCCEEDED(surface_->surface->Resize({static_cast<LONG>(pixelWidth_), static_cast<LONG>(pixelHeight_)})) &&
-           SUCCEEDED(surface_->content->put_Size({static_cast<FLOAT>(pixelWidth_), static_cast<FLOAT>(pixelHeight_)}));
+    resizeFailed_ =
+        Failed(surface_->surface->Resize({static_cast<LONG>(pixelWidth_), static_cast<LONG>(pixelHeight_)})) ||
+        Failed(surface_->content->put_Size({static_cast<FLOAT>(pixelWidth_), static_cast<FLOAT>(pixelHeight_)}));
+    return !resizeFailed_;
 }
 
 void DeviceResources::SetBackdropMaterial(const BackdropMaterial &material)
@@ -894,6 +926,7 @@ bool DeviceResources::BeginDraw()
         ID2D1RenderTarget *target = GetRenderTarget();
         if (!target)
         {
+            lastError_ = E_FAIL;
             return false;
         }
         target->BeginDraw();
@@ -905,7 +938,7 @@ bool DeviceResources::BeginDraw()
     POINT offset = {};
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> context;
     const HRESULT hr = surface_->surface->BeginDraw(&update, IID_PPV_ARGS(context.GetAddressOf()), &offset);
-    if (FAILED(hr))
+    if (Failed(hr))
     {
         if (IsDeviceLost(hr))
         {
@@ -947,6 +980,8 @@ HRESULT DeviceResources::EndDraw()
 bool DeviceResources::EnsureForComposition(HWND hwnd)
 {
     hwnd_ = hwnd;
+    lastError_ = E_FAIL;
+    resizeFailed_ = false;
     if (!EnsureFactories() || !d2dFactory1_ || !hwnd)
     {
         return false;
@@ -981,8 +1016,8 @@ bool DeviceResources::EnsureForComposition(HWND hwnd)
 
         Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
         Microsoft::WRL::ComPtr<IDXGIFactory2> factory;
-        if (FAILED(dxgiDevice_->GetAdapter(adapter.GetAddressOf())) ||
-            FAILED(adapter->GetParent(IID_PPV_ARGS(factory.GetAddressOf()))))
+        if (Failed(dxgiDevice_->GetAdapter(adapter.GetAddressOf())) ||
+            Failed(adapter->GetParent(IID_PPV_ARGS(factory.GetAddressOf()))))
         {
             composition_ = false;
             return false;
@@ -998,16 +1033,16 @@ bool DeviceResources::EnsureForComposition(HWND hwnd)
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         desc.AlphaMode = compositionOpaque_ ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
         desc.Scaling = DXGI_SCALING_STRETCH;
-        if (FAILED(factory->CreateSwapChainForComposition(d3dDevice_.Get(), &desc, nullptr, swapChain_.GetAddressOf())))
+        if (Failed(factory->CreateSwapChainForComposition(d3dDevice_.Get(), &desc, nullptr, swapChain_.GetAddressOf())))
         {
             composition_ = false;
             return false;
         }
 
-        if (FAILED(DCompositionCreateDevice(dxgiDevice_.Get(), IID_PPV_ARGS(dcompDevice_.GetAddressOf()))) ||
-            FAILED(dcompDevice_->CreateTargetForHwnd(hwnd, TRUE, dcompTarget_.GetAddressOf())) ||
-            FAILED(dcompDevice_->CreateVisual(dcompVisual_.GetAddressOf())) ||
-            FAILED(dcompVisual_->SetContent(swapChain_.Get())) || FAILED(dcompTarget_->SetRoot(dcompVisual_.Get())))
+        if (Failed(DCompositionCreateDevice(dxgiDevice_.Get(), IID_PPV_ARGS(dcompDevice_.GetAddressOf()))) ||
+            Failed(dcompDevice_->CreateTargetForHwnd(hwnd, TRUE, dcompTarget_.GetAddressOf())) ||
+            Failed(dcompDevice_->CreateVisual(dcompVisual_.GetAddressOf())) ||
+            Failed(dcompVisual_->SetContent(swapChain_.Get())) || Failed(dcompTarget_->SetRoot(dcompVisual_.Get())))
         {
             composition_ = false;
             return false;
@@ -1025,32 +1060,36 @@ bool DeviceResources::EnsureForComposition(HWND hwnd)
 
     const UINT newWidth = (std::max)(pixelWidth_, width);
     const UINT newHeight = (std::max)(pixelHeight_, height);
-    pixelWidth_ = newWidth;
-    pixelHeight_ = newHeight;
     deviceContext_->SetTarget(nullptr);
     dxgiBitmap_.Reset();
-    if (FAILED(swapChain_->ResizeBuffers(0, newWidth, newHeight, DXGI_FORMAT_B8G8R8A8_UNORM, 0)))
+    if (Failed(swapChain_->ResizeBuffers(0, newWidth, newHeight, DXGI_FORMAT_B8G8R8A8_UNORM, 0)) ||
+        !BindCompositionSurface())
     {
+        pixelWidth_ = 0;
+        pixelHeight_ = 0;
+        resizeFailed_ = true;
         return false;
     }
-    return BindCompositionSurface();
+    pixelWidth_ = newWidth;
+    pixelHeight_ = newHeight;
+    return true;
 }
 
-void DeviceResources::Resize(UINT width, UINT height)
+bool DeviceResources::Resize(UINT width, UINT height)
 {
     width = (std::max)(width, 1U);
     height = (std::max)(height, 1U);
+    resizeFailed_ = false;
     if (hwndRenderTarget_)
     {
         hwndRenderTarget_->Resize(D2D1::SizeU(width, height));
         pixelWidth_ = width;
         pixelHeight_ = height;
-        return;
+        return true;
     }
     if (composition_ && surface_)
     {
-        GrowDrawingSurface(AlignSwapExtent(width), AlignSwapExtent(height));
-        return;
+        return GrowDrawingSurface(AlignSwapExtent(width), AlignSwapExtent(height));
     }
     if (composition_ && swapChain_ && deviceContext_)
     {
@@ -1058,17 +1097,27 @@ void DeviceResources::Resize(UINT width, UINT height)
         const UINT neededH = AlignSwapExtent(height);
         if (pixelWidth_ >= neededW && pixelHeight_ >= neededH)
         {
-            return;
+            return true;
         }
-        pixelWidth_ = (std::max)(pixelWidth_, neededW);
-        pixelHeight_ = (std::max)(pixelHeight_, neededH);
+        const UINT newWidth = (std::max)(pixelWidth_, neededW);
+        const UINT newHeight = (std::max)(pixelHeight_, neededH);
         deviceContext_->SetTarget(nullptr);
         dxgiBitmap_.Reset();
-        if (SUCCEEDED(swapChain_->ResizeBuffers(0, pixelWidth_, pixelHeight_, DXGI_FORMAT_B8G8R8A8_UNORM, 0)))
+        if (!Failed(swapChain_->ResizeBuffers(0, newWidth, newHeight, DXGI_FORMAT_B8G8R8A8_UNORM, 0)) &&
+            BindCompositionSurface())
         {
-            BindCompositionSurface();
+            pixelWidth_ = newWidth;
+            pixelHeight_ = newHeight;
+        }
+        else
+        {
+            pixelWidth_ = 0;
+            pixelHeight_ = 0;
+            resizeFailed_ = true;
+            return false;
         }
     }
+    return true;
 }
 
 void DeviceResources::DiscardTarget()

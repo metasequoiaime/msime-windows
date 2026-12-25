@@ -1,5 +1,6 @@
 #pragma once
 
+#include "global/globals.h"
 #include "utils/window_utils.h"
 #include "window/candidate_layout_limits.h"
 
@@ -21,10 +22,13 @@ class CandidatePresenter
 
     bool Bind(HWND hwnd);
     bool IsBound() const;
-    void ShowFromGlobalState();
-    void ShowFromGlobalState(POINT caret);
+    // 返回这一次有没有画出来并露出候选窗。
+    bool ShowFromGlobalState();
+    bool ShowFromGlobalState(POINT caret);
     void Hide();
     void Present();
+    // 收到隐藏时停掉绘制失败后排着的重试。
+    void CancelPresentRetry();
     bool HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
     // Puts the opaque card's top-left exactly on this physical point instead of
     // deriving it from the caret, for when no caret position is known at all.
@@ -50,8 +54,10 @@ class CandidatePresenter
     // is clamped with the same limits it was measured against, never re-derived:
     // a re-derived half-screen cap would re-lay the card smaller at paint time
     // than the rows it was truncated for.
-    void PlaceAndShow(POINT caret, float widthDip, float heightDip, float cardLeftDip, float cardTopDip,
+    bool PlaceAndShow(POINT caret, float widthDip, float heightDip, float cardLeftDip, float cardTopDip,
                       const ResolvedCandidateScale &scale, const CandidateLayoutLimits &limits);
+    // 画一帧并呈现；revealing 表示画成功后才会让候选窗露出来。失败时返回 false，并已撤下候选窗、排好重试。
+    bool DrawFrame(bool revealing);
     // Hide leaves the host cloaked; clearing it keeps the next uncloak from
     // briefly showing the previous card.
     void PresentEmptyFrame();
@@ -77,6 +83,7 @@ class CandidatePresenter
     void StopAnimationFrames();
 
     struct Impl;
+    struct PresentHost;
     std::unique_ptr<Impl> impl_;
     HWND hwnd_ = nullptr;
     bool bound_ = false;
@@ -126,6 +133,8 @@ class CandidatePresenter
     size_t expandRequestedCount_ = 0;
     int expandRows_ = 4;
     float expandRowStepDip_ = 30.0f;
+    // 画在屏上的那一页的快照，右键菜单的词取自它。
+    Global::CandidatePageSnapshotPtr paintedPage_;
     // 最近一次画的候选页第一个候选的绝对下标，横排固定宽度回报「这一页放得下几个」时带上。
     int renderedPageStart_ = 0;
     int lastShownCount_ = -1;

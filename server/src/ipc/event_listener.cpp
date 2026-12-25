@@ -250,6 +250,7 @@ class CandidatePageSurface : public FanyImeIpc::CandidatePages::SurfacePort
         }
         CAND_DIAG_LOGF(L"show request posted raw_units={} candidate_count={}",
                        GlobalIme::composition.raw_input_with_cases.size(), Global::candidate_ui.items.size());
+        g_candidate_show_posted_tick.store(GetTickCount64());
         if (!PostMessage(::global_hwnd, WM_SHOW_MAIN_WINDOW, 0, 0))
             g_candidate_show_msg_pending.store(false);
     }
@@ -385,6 +386,16 @@ std::optional<FanyImeIpc::CandidateChoice> CommitCandidateAt(int index_in_page)
 bool HasCandidatePage()
 {
     return Pages().pages.HasPage();
+}
+
+FanyImeIpc::ActingPage ActingCandidatePage()
+{
+    return FanyImeIpc::ActOnSeenPage(Pages().pages, Global::candidate_ui);
+}
+
+std::optional<WordItem> UiActionCandidate(std::uint64_t painted_generation, int one_based_index)
+{
+    return FanyImeIpc::UiActionTarget(Pages().pages, Global::candidate_ui, painted_generation, one_based_index);
 }
 
 void NoteCandidatePagePainted(std::uint64_t generation, bool visible, int shown_count)

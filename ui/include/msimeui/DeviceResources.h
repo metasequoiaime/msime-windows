@@ -78,6 +78,10 @@ class DeviceResources
     bool EnsureFactories();
     bool EnsureForWindow(HWND hwnd);
     bool EnsureForComposition(HWND hwnd);
+    // 最近一次 EnsureForComposition 或 BeginDraw 返回 false 时的错误码。
+    HRESULT LastError() const;
+    // 最近一次失败是不是换缓冲（改尺寸）引起的。
+    bool LastFailureWasResize() const;
     // Starts creating the Direct3D device on a background thread; the next composition
     // target created in the process takes it instead of creating its own. Bringing up
     // the GPU driver takes a few hundred milliseconds, so a window that calls this early
@@ -110,7 +114,7 @@ class DeviceResources
     // EndDraw returns D2DERR_RECREATE_TARGET when the device has to be recreated.
     bool BeginDraw();
     HRESULT EndDraw();
-    void Resize(UINT width, UINT height);
+    bool Resize(UINT width, UINT height);
     void DiscardTarget();
     HRESULT Present();
 
@@ -232,6 +236,9 @@ class DeviceResources
     UINT pixelHeight_ = 1;
     bool composition_ = false;
     bool compositionOpaque_ = false;
+    bool Failed(HRESULT hr);
+    HRESULT lastError_ = S_OK;
+    bool resizeFailed_ = false;
     bool backdropComposition_ = false;
     BackdropMaterial backdropMaterial_;
 
