@@ -363,14 +363,14 @@ constexpr uint64_t kEpoch = 1;
 
 void Press(uint64_t client, UINT keycode, WCHAR wch, UINT modifiers = 0)
 {
-    namedpipeData = {};
-    namedpipeData.event_type = FanyImePipeEventType::KeyEvent;
-    namedpipeData.client_id = client;
-    namedpipeData.keycode = keycode;
-    namedpipeData.wch = wch;
-    namedpipeData.modifiers_down = modifiers;
+    FanyImeNamedpipeData packet{};
+    packet.event_type = FanyImePipeEventType::KeyEvent;
+    packet.client_id = client;
+    packet.keycode = keycode;
+    packet.wch = wch;
+    packet.modifiers_down = modifiers;
     FanyImeIpc::TopCommitHideLedger top_commit_hides;
-    FanyNamedPipe::HandleImeKey(client, kEpoch, 1, top_commit_hides);
+    FanyNamedPipe::HandleImeKey(packet, client, kEpoch, 1, top_commit_hides);
 }
 
 void TypeNi(uint64_t client, UINT modifiers = 0)

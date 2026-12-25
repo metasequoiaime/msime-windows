@@ -2,6 +2,8 @@
 
 #include "engine/contracts/windows_ipc.h"
 
+#include <utility>
+
 namespace typing
 {
 TypingSession &Session()
@@ -119,5 +121,15 @@ bool TypingSession::paging_helpcode_request() const
 void TypingSession::set_paging_helpcode_request(bool requested)
 {
     paging_helpcode_request_ = requested;
+}
+
+const std::wstring &TypingSession::show_request_pinyin() const
+{
+    return show_request_pinyin_;
+}
+
+void TypingSession::set_show_request_pinyin(std::wstring pinyin)
+{
+    show_request_pinyin_ = std::move(pinyin);
 }
 } // namespace typing

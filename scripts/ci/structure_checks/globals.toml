@@ -34,33 +34,13 @@ hEvents = ["server/src/ipc/ipc.cpp"]
 
 [[group]]
 file = "server/src/ipc/ipc.h"
-what = "当前按键包。任务线程正在处理的那个管道请求"
-owner = "任务线程"
-writers = "WorkerThread 取到按键、显示类任务时整个覆盖"
-remove = "待消除：把 task.pipe_data 当参数传给 HandleImeKey、ReadDataFromNamedPipe 和语言栏菜单分支，随按键处理函数拆分一起做"
-names = ["namedpipeData"]
-[group.users]
-namedpipeData = ["server/src/ipc/event_listener_keys.cpp", "server/src/ipc/event_listener_worker.cpp", "server/src/ipc/ipc.cpp"]
-
-[[group]]
-file = "server/src/ipc/ipc.h"
 what = "光标锚点。候选窗定位用的最新光标坐标（原子打包）"
 owner = "任务线程写，界面线程读"
-writers = "ReadDataFromNamedPipe"
+writers = "StoreCaretAnchor"
 keep = "跨线程传最新值，界面线程收到消息后现读，合并掉的消息不能带旧坐标"
 names = ["caret_anchor"]
 [group.users]
 caret_anchor = ["server/src/ipc/event_listener_worker.cpp", "server/src/ipc/ipc.cpp", "server/src/window/ime_windows_candidate.cpp"]
-
-[[group]]
-file = "server/src/ipc/ipc.h"
-what = "拼音串。显示请求带来的拼音串，候选重排时读"
-owner = "任务线程"
-writers = "ReadDataFromNamedPipe"
-remove = "待消除：由读它的重排路径经参数拿到，或移进 typing::TypingSession；按键包不带它，挪的时候要保留这个时序"
-names = ["PinyinString"]
-[group.users]
-PinyinString = ["server/src/ipc/event_listener_candidates.cpp", "server/src/ipc/ipc.cpp"]
 
 [[group]]
 file = "server/src/ipc/ipc.cpp"

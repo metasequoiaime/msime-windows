@@ -289,8 +289,8 @@ bool EnsureCandidatePageForComposition(uint64_t client_id, uint64_t activation_e
 // 属主已失效时什么都不做，返回 false。
 // 只在任务线程上调用。
 bool RespellCandidatesForCharacterSetChange();
-void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id,
-                  FanyImeIpc::TopCommitHideLedger &top_commit_hides);
+void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64_t activation_epoch,
+                  uint64_t request_id, FanyImeIpc::TopCommitHideLedger &top_commit_hides);
 // DR Dict 查预编辑（Ctrl+Alt+Enter），由键盘钩子经 EnqueueDictionaryPreeditLookup 投递，在工作线程上执行。
 void HandleDictionaryPreeditLookupFromHook(uint64_t client_id, uint64_t activation_epoch);
 void ClearState();

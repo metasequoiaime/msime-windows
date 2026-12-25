@@ -1431,13 +1431,12 @@ void StartJapaneseBracketCandidateComposition(const std::string &raw, uint64_t c
  * 调频、造词也都在这里处理。
  *
  */
-void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id,
-                  FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64_t activation_epoch,
+                  uint64_t request_id, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
 {
     const ScopedServerKeyLatency latency{client_id, activation_epoch, request_id};
     typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
-    typing::KeyEvent key{namedpipeData.keycode, namedpipeData.wch,
-                         namedpipeData.modifiers_down & ~FanyImePipeFlags::UiLess};
+    typing::KeyEvent key{packet.keycode, packet.wch, packet.modifiers_down & ~FanyImePipeFlags::UiLess};
 
     // Preserve the raw VK before numpad normalization so Zhuyin can distinguish main-keyboard
     // 0-9 (Dachen phonetic/tone keys) from numpad VK_NUMPAD0..9.
@@ -1510,7 +1509,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     key.modifiers &= ~FanyImePipeFlags::PagingHelpcodeRewrite;
 
     // MainPipeClientThread only enqueues this from a negotiated client with a known action.
-    if (namedpipeData.event_type == FanyImePipeEventType::InputStateAction)
+    if (packet.event_type == FanyImePipeEventType::InputStateAction)
     {
         SetEnglishInputMode(!typing::Session().english_input_mode());
         ClearState();
@@ -1553,7 +1552,7 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
             {
                 PostCaretStateBadge(FanyImeUi::SingleStateBadge(FanyImeUi::CaretStateKind::CharacterSet,
                                                                 GetConfiguredCharacterSet() == "traditional"),
-                                    namedpipeData.point[0], namedpipeData.point[1]);
+                                    packet.point[0], packet.point[1]);
             }
             if (changed)
                 RespellCandidatesForCharacterSetChange();

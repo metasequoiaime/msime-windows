@@ -55,12 +55,7 @@
       "enable_emoji = true"
     ]
   },
-  "global-pending-removal": {
-    "scripts/ci/structure_checks/globals.toml": [
-      "PinyinString",
-      "namedpipeData"
-    ]
-  },
+  "global-pending-removal": {},
   "host-reads-config": {
     "windows/src/Config/HostConfigFile.cpp": [
       "const std::filesystem::path configPath = SharedConfigPath();",
@@ -70,14 +65,14 @@
   },
   "outbound-bypasses-proxy": {},
   "settings-dispatch-without-snapshot": {},
-  "settings-table-key-handwritten": {},
   "settings-snapshot-without-dispatch": {},
+  "settings-table-key-handwritten": {},
   "tab-format-outside-contract": {
     "server/src/ipc/event_listener_keys.cpp": [
       "Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidateAndContinue, L\"1\\t\" + bracket))",
-      "Global::candidate_ui.selected_text = L\"\\t\";",
       "return std::to_wstring(kWubiCompleteCodeLength) + L\"\\t\" + text;",
-      "std::to_wstring(consumed_chars) + L\"\\t\" + string_to_wstring(auto_committed));"
+      "std::to_wstring(consumed_chars) + L\"\\t\" + string_to_wstring(auto_committed));",
+      "typing::Session().candidate_list().ui.selected_text = L\"\\t\";"
     ],
     "windows/src/IPC/CommitCandidateAndContinuePayload.h": [
       "const std::size_t tab = payload.find(L'\\t');"

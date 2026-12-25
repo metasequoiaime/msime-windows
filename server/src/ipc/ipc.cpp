@@ -1549,21 +1549,15 @@ int WriteDataToSharedMemory(              //
     return 0;
 }
 
-int ReadDataFromNamedPipe(UINT read_flag)
+void StoreCaretAnchor(const FanyImeNamedpipeData &packet)
 {
-    if (read_flag >> 3 & 1u)
-    {
-        Global::caret_anchor.Store(namedpipeData.point[0], namedpipeData.point[1]);
-    }
+    Global::caret_anchor.Store(packet.point[0], packet.point[1]);
+}
 
-    if (read_flag >> 5 & 1u)
-    {
-        const int length =
-            std::clamp(namedpipeData.pinyin_length, 0, static_cast<int>(std::size(namedpipeData.pinyin_string)) - 1);
-        Global::PinyinString.assign(namedpipeData.pinyin_string, static_cast<size_t>(length));
-    }
-
-    return 0;
+std::wstring PacketPinyin(const FanyImeNamedpipeData &packet)
+{
+    const int length = std::clamp(packet.pinyin_length, 0, static_cast<int>(std::size(packet.pinyin_string)) - 1);
+    return std::wstring(packet.pinyin_string, static_cast<size_t>(length));
 }
 
 namespace
