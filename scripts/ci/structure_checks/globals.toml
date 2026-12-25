@@ -1,0 +1,188 @@
+[[group]]
+file = "server/src/ipc/ipc.h"
+what = "管道句柄。各条命名管道的首个监听实例：InitNamedPipe 建好，对应的监听线程取走后把这里置回 INVALID_HANDLE_VALUE"
+owner = "ipc 的管道层"
+writers = "InitNamedPipe、各监听线程入口（event_listener_pipes.cpp）、ipc.cpp 里的 Open*/Close* 函数"
+keep = "进程级句柄，启动时在监听线程起来前建好再交接；以后收成一组对象"
+names = ["hPipe", "hToTsfPipe", "hToTsfWorkerThreadPipe", "hAuxPipe", "hTsfDiagnosticPipe"]
+[group.users]
+hPipe = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/ipc.cpp"]
+hToTsfPipe = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/ipc.cpp"]
+hToTsfWorkerThreadPipe = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/ipc.cpp"]
+hAuxPipe = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/ipc.cpp"]
+hTsfDiagnosticPipe = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/ipc.cpp"]
+
+[[group]]
+file = "server/src/ipc/ipc.h"
+what = "语音控制管道句柄。InitNamedPipe 建出的语音控制管道实例"
+owner = "ipc 的管道层"
+writers = "InitNamedPipe、CloseNamedPipe"
+keep = "预留的对外管道名（提交 30a22e6f），engine/contracts/windows_ipc.h 写它给 Tauri 到 Server 的语音控制用；本仓目前没有读方，撤不撤由维护者定"
+names = ["hVoiceControlPipe"]
+[group.users]
+hVoiceControlPipe = ["server/src/ipc/ipc.cpp"]
+
+[[group]]
+file = "server/src/ipc/ipc.h"
+what = "事件句柄。FANY_IME_EVENT_ARRAY 里四个命名事件的句柄"
+owner = "ipc.cpp"
+writers = "InitIpc 创建，CloseIpc 关闭"
+keep = "别的进程按名字打开：TSF DLL（当前版与 v0.15.0、v0.16.0）在 CloseIpc 里用 OpenEventW 打开后立即关闭（windows/src/IPC/Ipc.cpp）；旧 DLL 会和新 Server 混用"
+names = ["hEvents"]
+[group.users]
+hEvents = ["server/src/ipc/ipc.cpp"]
+
+[[group]]
+file = "server/src/ipc/ipc.h"
+what = "当前按键包。任务线程正在处理的那个管道请求"
+owner = "任务线程"
+writers = "WorkerThread 取到按键、显示类任务时整个覆盖"
+remove = "待消除：把 task.pipe_data 当参数传给 HandleImeKey、ReadDataFromNamedPipe 和语言栏菜单分支，随按键处理函数拆分一起做"
+names = ["namedpipeData"]
+[group.users]
+namedpipeData = ["server/src/ipc/event_listener_keys.cpp", "server/src/ipc/event_listener_worker.cpp", "server/src/ipc/ipc.cpp"]
+
+[[group]]
+file = "server/src/ipc/ipc.h"
+what = "光标锚点。候选窗定位用的最新光标坐标（原子打包）"
+owner = "任务线程写，界面线程读"
+writers = "ReadDataFromNamedPipe"
+keep = "跨线程传最新值，界面线程收到消息后现读，合并掉的消息不能带旧坐标"
+names = ["caret_anchor"]
+[group.users]
+caret_anchor = ["server/src/ipc/event_listener_worker.cpp", "server/src/ipc/ipc.cpp", "server/src/window/ime_windows_candidate.cpp"]
+
+[[group]]
+file = "server/src/ipc/ipc.h"
+what = "拼音串。显示请求带来的拼音串，候选重排时读"
+owner = "任务线程"
+writers = "ReadDataFromNamedPipe"
+remove = "待消除：由读它的重排路径经参数拿到，或移进 typing::TypingSession；按键包不带它，挪的时候要保留这个时序"
+names = ["PinyinString"]
+[group.users]
+PinyinString = ["server/src/ipc/event_listener_candidates.cpp", "server/src/ipc/ipc.cpp"]
+
+[[group]]
+file = "server/src/ipc/ipc.cpp"
+what = "共享内存映射。跨进程共享内存的句柄、视图、类型化指针和是否可用"
+owner = "ipc.cpp"
+writers = "InitIpc、CloseIpc"
+keep = "进程级的操作系统资源，建一次用到退出；可收成一个持有对象"
+names = ["hMapFile", "pBuf", "sharedData", "canUseSharedMemory"]
+
+[[group]]
+file = "server/src/ipc/ipc.cpp"
+what = "客户端登记表。每个 TSF 客户端的管道与焦点状态、当前活动客户端、登记序号（g_pipe_clients_mutex 保护）"
+owner = "ipc.cpp"
+writers = "ipc.cpp 里持锁的登记、焦点、断开函数"
+keep = "多条管道线程和任务线程共用的进程级登记表"
+names = ["g_pipe_clients", "g_active_client_state", "g_next_pipe_registration_id"]
+
+[[group]]
+file = "server/src/ipc/ipc.cpp"
+what = "管道处理线程登记。在跑的客户端处理线程、编号、个数和收尾标志（g_pipe_handlers_mutex 保护）"
+owner = "ipc.cpp"
+writers = "BeginPipeClientHandler、EndPipeClientHandler 和关停函数"
+keep = "退出时要让所有处理线程停下并等完，只能有一份进程级名单"
+names = ["g_pipe_handlers", "g_next_pipe_handler_id", "g_active_pipe_handler_count", "g_pipe_handlers_shutting_down"]
+
+[[group]]
+file = "server/src/ipc/event_listener.h"
+what = "服务运行标志。服务是否还在运行，所有监听与工作循环靠它退出"
+owner = "main.cpp"
+writers = "只有 main.cpp 在退出时写"
+keep = "跨线程的关停标志"
+names = ["pipe_running"]
+[group.users]
+pipe_running = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/event_listener_worker.cpp", "server/src/main.cpp", "server/src/statistics/stats_pipe.cpp"]
+
+[[group]]
+file = "server/src/ipc/event_listener.h"
+what = "候选窗消息合并标志。显示、移动消息是否已投出还没处理，用来合并连发"
+owner = "投递方（任务线程）与窗口过程共用"
+writers = "投递方置位、投递失败时清；窗口过程处理时清"
+keep = "两条线程之间的合并标志"
+names = ["g_candidate_show_msg_pending", "g_candidate_move_msg_pending"]
+[group.users]
+g_candidate_show_msg_pending = ["server/src/ipc/event_listener.cpp", "server/src/window/ime_windows_candidate.cpp"]
+g_candidate_move_msg_pending = ["server/src/ipc/event_listener_worker.cpp", "server/src/window/ime_windows_candidate.cpp"]
+
+[[group]]
+file = "server/src/ipc/event_listener.h"
+what = "显示请求时刻。最近一次投出显示请求的时刻，只用于诊断日志"
+owner = "任务线程"
+writers = "投出显示请求时"
+keep = "任务线程写、界面线程读的诊断值"
+names = ["g_candidate_show_posted_tick"]
+[group.users]
+g_candidate_show_posted_tick = ["server/src/ipc/event_listener.cpp", "server/src/window/candidate_presenter.cpp", "server/src/window/ime_windows_candidate.cpp"]
+
+[[group]]
+file = "server/src/ipc/event_listener.cpp"
+what = "中英与状态快照（界面侧）。最新状态快照、英文候选模式、要通知的工具栏窗口（g_status_snapshot_mutex 保护）"
+owner = "event_listener.cpp"
+writers = "PublishStatusSnapshotValue、PublishEnglishInputModeValue、RegisterStatusSnapshotWindow"
+keep = "工具栏窗口晚于快照出现时要补发；几份中英状态以后归到一处"
+names = ["g_latest_status_snapshot", "g_latest_english_input_mode", "g_status_snapshot_window"]
+
+[[group]]
+file = "server/src/ipc/event_listener.cpp"
+what = "各客户端记住的状态。每个客户端最后一次状态快照（g_status_snapshot_mutex 保护）"
+owner = "event_listener.cpp"
+writers = "RememberClientStatusSnapshot、ForgetClientStatusSnapshot"
+keep = "中英模式按客户端记，切换焦点时要取回；以后与其他中英状态归到一处"
+names = ["g_client_status_snapshots"]
+
+[[group]]
+file = "server/src/ipc/event_listener.cpp"
+what = "全局中英权威值。input.ime_mode_scope = global 时统一的中英模式，-1 表示还没定"
+owner = "任务线程"
+writers = "WorkerThread 的状态快照与停用分支、EnsureAuthoritativeCnMode、语言切换键处理"
+keep = "跨按键、跨客户端保持；经 event_listener_internal.h 的 extern 暴露，以后与其他中英状态归到一处"
+names = ["g_authoritative_cn_mode"]
+[group.users]
+g_authoritative_cn_mode = ["server/src/ipc/event_listener_keys.cpp", "server/src/ipc/event_listener_worker.cpp"]
+
+[[group]]
+file = "server/src/ipc/event_listener.cpp"
+what = "候选窗归属。当前候选页属于哪个客户端的哪次激活（g_candidate_ui_owner_mutex 保护）"
+owner = "event_listener.cpp"
+writers = "PublishCandidateUiOwner、ClearCandidateUiOwner"
+keep = "任务线程发布，界面侧的点选要在别的线程核对"
+names = ["g_candidate_ui_owner"]
+
+[[group]]
+file = "server/src/ipc/event_listener_worker.cpp"
+what = "推迟的激活。候选窗还没建好时到达的激活，窗口建好后补发"
+owner = "任务线程与界面线程"
+writers = "任务线程置位和撤销，ReplayDeferredClientActivation 取走"
+keep = "两条线程交接的标志"
+names = ["g_deferred_client_activation"]
+
+[[group]]
+file = "server/src/ipc/event_listener_worker.cpp"
+what = "任务队列。按类别的任务队列、入队序号、两个去重标志（queueMutex 保护）"
+owner = "工作线程的队列"
+writers = "各 Enqueue 函数入队，WorkerThread 取走"
+keep = "管道、后台线程都要往里投任务；以后可收成一个队列对象"
+names = ["taskQueues", "lastTaskSequence", "rescoreApplyQueued", "refreshEnrichmentQueued"]
+
+[[group]]
+file = "server/src/typing/published_composition.h"
+what = "组合串发布点。任务线程发布给界面线程的组合快照"
+owner = "任务线程写，界面线程读"
+writers = "event_listener_detail::PublishComposition"
+keep = "跨线程发布点，界面线程在消息里现读"
+names = ["published_composition"]
+[group.users]
+published_composition = ["server/src/ipc/event_listener.cpp", "server/src/window/candidate_presenter.cpp", "server/src/window/ime_windows_candidate.cpp"]
+
+[[group]]
+file = "server/src/global/globals.h"
+what = "卷轴展开标志。候选窗展开面板是否打开"
+owner = "界面线程"
+writers = "CandidatePresenter"
+keep = "界面线程写、任务线程发布候选页时读"
+names = ["candidate_expand_panel_open"]
+[group.users]
+candidate_expand_panel_open = ["server/src/ipc/event_listener_candidates.cpp", "server/src/window/candidate_presenter.cpp"]

@@ -1,11 +1,18 @@
 from structure_checks import settings_bridge
 from structure_checks.sandbox import SandboxTest
 
-APP = "server/src/settings/settings_app.cpp"
+APP = "server/src/settings/settings_config_bridge.cpp"
 PAGE = "server/src/settings/native/native_page_input.cpp"
 SETTERS = "server/src/config/ime_config_services.cpp"
+BOOL_TABLE = "server/src/config/bool_config_items.h"
+VALUE_TABLES = "server/src/config/value_config_items.h"
+VALUE_SAMPLE = """inline constexpr std::array<ChoiceConfigItem, 1> kChoiceConfigItems = {{
+    {ChoiceConfig::Theme, "%s", "%s", kSurfaceTheme},
+}};
+"""
 WITHOUT_DISPATCH = "settings-snapshot-without-dispatch"
 WITHOUT_SNAPSHOT = "settings-dispatch-without-snapshot"
+TABLE_KEY_BY_HAND = "settings-table-key-handwritten"
 
 
 class SettingsBridge(SandboxTest):
@@ -22,12 +29,16 @@ std::wstring BuildConfigMessage()
           {"voice_input", {{"language", voice.language}, {"commit_mode", voice.commit_mode}}},
           {"language_bar", {{"enabled", GetEnabled()}}}}}};
     payload["data"]["input"]["custom"] = Custom();
+    for (const BoolConfigItem &item : kBoolConfigItems)
+        payload["data"][std::string(item.section)][std::string(item.key)] = GetConfiguredBool(item.id);
     return payload.dump();
 }
 
 bool ApplyConfigUpdate(const json::object &data)
 {
     const std::string path = json::value_to<std::string>(data.at("path"));
+    if (const BoolConfigItem *item = FindBoolConfigItem(path))
+        return SetConfiguredBool(item->id, json::value_to<bool>(data.at("value")));
     if (path == "input.mode")
         return SetConfiguredInputMode(data.at("value"));
     if (path == "input.schema")
@@ -58,6 +69,15 @@ bool ApplyConfigUpdate(const json::object &data)
     {"fuzzy_z_zh", Z_ZH},
 };
 """,
+        BOOL_TABLE: """inline constexpr std::array<BoolConfigItem, 1> kBoolConfigItems = {{
+    {BoolConfig::Emoji, "utility", "emoji_mode", false},
+}};
+""",
+        VALUE_TABLES: VALUE_SAMPLE % ("input", "schema"),
+        "engine/contracts/host_settings.h": """#define FANY_IME_HOST_SWITCHES(X) \\
+    X(Toolbar, toolbar, "toolbar", "general", "floating_toolbar", true, Flag)
+
+""",
         "engine/contracts/input_state_shortcuts.h": """inline constexpr std::array<Definition, 1> Definitions = {
     {{Action::FullWidth, "toggle_full_width", "label"}}};
 """,
@@ -70,6 +90,34 @@ bool ApplyConfigUpdate(const json::object &data)
         ):
             with self.subTest(path), self.edited(APP, old, new):
                 self.assert_red(WITHOUT_DISPATCH, APP, '"probe"', fix=(APP, "ApplyConfigUpdate"), message=(path,))
+
+    def test_table_rows_need_both_the_snapshot_loop_and_the_lookup(self):
+        lookup = (
+            "if (const BoolConfigItem *item = FindBoolConfigItem(path))\n"
+            '        return SetConfiguredBool(item->id, json::value_to<bool>(data.at("value")));\n    '
+        )
+        with self.edited(APP, lookup, ""):
+            self.assert_red(
+                WITHOUT_DISPATCH, APP, "for (const BoolConfigItem", fix=("_TABLE_DISPATCH",), message=("utility.emoji_mode",)
+            )
+        with self.edited(APP, "= GetConfiguredBool(item.id);", "= false;"):
+            self.assertIn("认不全快照", self.assert_green())
+        loop = (
+            "for (const BoolConfigItem &item : kBoolConfigItems)\n"
+            '        payload["data"][std::string(item.section)][std::string(item.key)] = GetConfiguredBool(item.id);\n'
+        )
+        with self.edited(APP, loop, ""):
+            self.assert_red(
+                WITHOUT_SNAPSHOT, APP, "FindBoolConfigItem(path)", fix=("_TABLE_SNAPSHOT",), message=("utility.emoji_mode",)
+            )
+
+    def test_table_key_handled_by_hand_as_well(self):
+        branch = 'if (path == "utility.emoji_mode")\n        return Apply(data.at("value"));\n    if (path == "input.mode")'
+        with self.edited(APP, 'if (path == "input.mode")', branch):
+            self.assert_red(TABLE_KEY_BY_HAND, APP, '"utility.emoji_mode"', message=("utility.emoji_mode", "分发"))
+        field = '{"utility", {{"emoji_mode", GetEmoji()}}},\n          {"language_bar",'
+        with self.edited(APP, '{"language_bar",', field):
+            self.assert_red(TABLE_KEY_BY_HAND, APP, '{"emoji_mode",', message=("utility.emoji_mode", "快照"))
 
     def test_assigned_snapshot_field_without_dispatch(self):
         with self.edited(APP, '["input"]["custom"] =', '["input"]["probe"] ='):

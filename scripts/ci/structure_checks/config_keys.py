@@ -1,5 +1,6 @@
 import re
 import tomllib
+from collections import Counter
 
 from .report import Violation
 from .sources import closing_brace, code_files, line_of, read, read_code
@@ -9,9 +10,19 @@ DEVELOPMENT = "server/assets/config/config.toml"
 CONFIG_MODULE = "server/src/config/"
 MISSING_FROM_TEMPLATE = "config-key-not-in-template"
 TEMPLATE_DRIFT = "config-template-dev-drift"
-RULES = (MISSING_FROM_TEMPLATE, TEMPLATE_DRIFT)
+ENUM_NAME = "config-table-enum-name"
+RULES = (MISSING_FROM_TEMPLATE, TEMPLATE_DRIFT, ENUM_NAME)
+ENUM_TABLES = ("kBoolConfigItems", "kChoiceConfigItems")
+_ENUM_ROW = re.compile(r'(?:Bool|Choice)Config::(\w+)\s*,\s*"(\w+)"\s*,\s*"(\w+)"')
 
 KEY_TABLES = (
+    (
+        None,
+        "engine/contracts/host_settings.h",
+        "FANY_IME_HOST_SWITCHES",
+        r"#define FANY_IME_HOST_SWITCHES\(X\)(.*?)\n\n",
+        r'X\(\w+,[\s\\]*\w+,[\s\\]*"\w+",[\s\\]*"(?P<section>\w+)",[\s\\]*"(?P<key>\w+)"',
+    ),
     (
         "input",
         "server/src/config/ime_config_internal.h",
@@ -25,6 +36,20 @@ KEY_TABLES = (
         "Definitions",
         r"Definitions\s*=\s*\{(.*?)\}\};",
         r'Action::\w+\s*,\s*"(\w+)"',
+    ),
+    (
+        None,
+        "server/src/config/bool_config_items.h",
+        "kBoolConfigItems",
+        r"kBoolConfigItems\s*=\s*\{\{(.*?)\}\};",
+        r'BoolConfig::\w+\s*,\s*"(?P<section>\w+)"\s*,\s*"(?P<key>\w+)"',
+    ),
+    (
+        None,
+        "server/src/config/value_config_items.h",
+        "kChoiceConfigItems",
+        r"kChoiceConfigItems\s*=\s*\{\{(.*?)\n\}\};",
+        r'ChoiceConfig::\w+\s*,\s*"(?P<section>\w+)"\s*,\s*"(?P<key>\w+)"',
     ),
 )
 
@@ -95,9 +120,41 @@ def key_table(root, name):
             f"{path} 里找不到键表 {name}；表改名或搬走后，请同步改 scripts/ci/structure_checks/config_keys.py 的 KEY_TABLES"
         )
     return [
-        (section, match.group(1), path, line_of(code, found.start(1) + match.start()))
+        (
+            section or match["section"],
+            match[1] if section else match["key"],
+            path,
+            line_of(code, found.start(1) + match.start()),
+        )
         for match in re.finditer(item, found.group(1))
     ]
+
+
+def _camel(name):
+    return "".join(part[:1].upper() + part[1:] for part in name.split("_"))
+
+
+def misnamed_rows(root, template):
+    shared = {key for key, count in Counter(key for _, key in template).items() if count > 1}
+    for _, path, name, block, _ in KEY_TABLES:
+        if name not in ENUM_TABLES:
+            continue
+        code = read_code(root, path)
+        found = re.search(block, code, re.S)
+        for match in _ENUM_ROW.finditer(found.group(1)):
+            written, section, key = match.groups()
+            expected = (_camel(section) if key in shared else "") + _camel(key)
+            if written != expected:
+                line = line_of(code, found.start(1) + match.start())
+                yield Violation(
+                    ENUM_NAME,
+                    path,
+                    line,
+                    f"[{section}].{key} 这一行的枚举项叫 {written}，按键名应叫 {expected}：名字和键对不上时，"
+                    "两行键名写反了也看不出来",
+                    f"键名没写错就把枚举项改名为 {expected}（连同引用处）；是键名写错了就改回来。"
+                    "出厂模板里同一个键名出现在多个分节时，名字前面加分节名",
+                )
 
 
 def used_keys(root, sections):
@@ -156,7 +213,7 @@ def check(root):
     for table in KEY_TABLES:
         used += [((section,), key, path, line) for section, key, path, line in key_table(root, table[2])]
 
-    violations, reported = [], set()
+    violations, reported = list(misnamed_rows(root, template)), set()
     for candidates, key, path, line in used:
         if any((section, key) in template or (section, key) in LEGACY_KEYS for section in candidates):
             continue

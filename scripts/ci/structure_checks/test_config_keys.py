@@ -8,6 +8,13 @@ SOURCE = "server/src/config/ime_config.cpp"
 HOST = "windows/src/Utils/FanyUtils.cpp"
 FUZZY = "server/src/config/ime_config_internal.h"
 SHORTCUTS = "engine/contracts/input_state_shortcuts.h"
+BOOL_TABLE = "server/src/config/bool_config_items.h"
+HOST_SWITCHES = "engine/contracts/host_settings.h"
+VALUE_TABLES = "server/src/config/value_config_items.h"
+VALUE_SAMPLE = """inline constexpr std::array<ChoiceConfigItem, 1> kChoiceConfigItems = {{
+    {ChoiceConfig::FloatingToolbar, "%s", "%s", kSurfaceTheme},
+}};
+"""
 
 KEYS = """[general]
 floating_toolbar = true
@@ -48,10 +55,19 @@ int ReadColor()
     return 1;
 }
 """,
+        HOST_SWITCHES: """#define FANY_IME_HOST_SWITCHES(X) \\
+    X(Toolbar, toolbar, "toolbar", "general", "floating_toolbar", true, Flag)
+
+""",
         FUZZY: """constexpr Rule kFuzzyPinyinRuleKeys[] = {
     {"fuzzy_z_zh", Z_ZH},
 };
 """,
+        BOOL_TABLE: """inline constexpr std::array<BoolConfigItem, 1> kBoolConfigItems = {{
+    {BoolConfig::FloatingToolbar, "general", "floating_toolbar", true},
+}};
+""",
+        VALUE_TABLES: VALUE_SAMPLE % ("general", "floating_toolbar"),
         SHORTCUTS: """inline constexpr std::array<Definition, 1> Definitions = {
     {{Action::FullWidth, "toggle_full_width", "label"}}};
 """,
@@ -102,11 +118,36 @@ int ReadColor()
         with self.edited(HOST, "return 1;", 'return key == "accent_color";'):
             self.assert_green()
 
+    def test_table_enum_name_follows_the_key(self):
+        rows = (
+            '    {BoolConfig::FloatingToolbar, "general", "floating_toolbar", true},\n'
+            '    {BoolConfig::DefaultImeMode, "input", "default_ime_mode", true},\n'
+        )
+        swapped = (
+            '    {BoolConfig::FloatingToolbar, "input", "default_ime_mode", true},\n'
+            '    {BoolConfig::DefaultImeMode, "general", "floating_toolbar", true},\n'
+        )
+        one = '    {BoolConfig::FloatingToolbar, "general", "floating_toolbar", true},\n'
+        with self.edited(BOOL_TABLE, one, rows):
+            self.assert_green()
+        with self.edited(BOOL_TABLE, one, swapped):
+            self.assert_red("config-table-enum-name", BOOL_TABLE, '"default_ime_mode"', message=("DefaultImeMode",))
+
+    def test_shared_key_takes_the_section_in_its_enum_name(self):
+        shared = "[language_bar]\nfloating_toolbar = true\n\n[general]\n"
+        with self.edited(TEMPLATE, "[general]\n", shared), self.edited(DEVELOPMENT, "[general]\n", shared):
+            self.assert_red(
+                "config-table-enum-name", BOOL_TABLE, "BoolConfig::FloatingToolbar", message=("GeneralFloatingToolbar",)
+            )
+
     def test_new_key_table_entry(self):
         with self.edited(FUZZY, "};", '    {"fuzzy_probe", Z_ZH},\n};'):
             self.assert_missing(FUZZY, "fuzzy_probe", "[input].fuzzy_probe")
         with self.edited(SHORTCUTS, "}}};", '},\n     {Action::Probe, "toggle_probe", "label"}}};'):
             self.assert_missing(SHORTCUTS, "toggle_probe", "[keybindings].toggle_probe")
+        row = 'Flag) \\\n    X(Probe, probe, "probe", "general", "probe_switch", false, Flag)'
+        with self.edited(HOST_SWITCHES, "Flag)", row):
+            self.assert_missing(HOST_SWITCHES, "probe_switch", "[general].probe_switch")
 
     def test_comments_raw_strings_dynamic_keys_and_tests_are_ignored(self):
         addition = (
