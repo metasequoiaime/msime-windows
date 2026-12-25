@@ -524,7 +524,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE oleaut32)
 # every network call and the skin loader -- was still at the default /W3.
 if(MSVC)
     target_compile_options(${MY_EXECUTABLE_NAME} PRIVATE /W4)
-    target_compile_options(${PROJECT_NAME} PRIVATE /we4834)
+    target_compile_options(${PROJECT_NAME} PRIVATE /we4834 /we4715)
 endif()
 
 add_executable(${DICTIONARY_REPLAY_EXECUTABLE_NAME}

@@ -413,7 +413,7 @@ target_link_libraries(gram_model_holder PRIVATE MetasequoiaIme::Engine)
 
 add_executable(${TEST_EXECUTABLE_NAME} ${TEST_SOURCE_FILES})
 if(MSVC)
-    target_compile_options(${TEST_EXECUTABLE_NAME} PRIVATE /we4834)
+    target_compile_options(${TEST_EXECUTABLE_NAME} PRIVATE /we4834 /we4715)
 endif()
 
 target_include_directories(${TEST_EXECUTABLE_NAME}

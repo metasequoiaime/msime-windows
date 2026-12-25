@@ -13,6 +13,7 @@
 #include "ipc/candidate_translation_policy.h"
 #include "ipc/candidate_commit_guard_policy.h"
 #include "ipc/input_key_policy.h"
+#include "ipc/key_behaviors.h"
 #include "ipc/date_time_input_key.h"
 #include "ipc/original_input_candidate_policy.h"
 #include "engine/contracts/candidate_select_keys.h"
@@ -764,17 +765,16 @@ bool ApplyCompositionEditKey(const typing::KeyEvent &key, UINT keycode, WCHAR wc
 // Only hosts that negotiated composition restore can apply the frame. Callers
 // decide which keys qualify; this helper only checks that the append itself is
 // meaningful.
-bool AppendLiteralToComposition(const typing::KeyEvent &key, WCHAR literal, uint64_t client_id,
-                                uint64_t activation_epoch, uint64_t request_id)
+std::optional<FanyNamedPipe::KeyOutcome> AppendLiteralToComposition(const typing::KeyEvent &key, WCHAR literal,
+                                                                    uint64_t client_id, uint64_t activation_epoch)
 {
-    typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
     const std::string raw = typing::Session().Engine()->get_pinyin_sequence_with_cases();
     if (raw.empty() || typing::Session().composition().caret_position < raw.size() ||
         typing::Session().english_input_mode() || IsUiLessMode() || IsJapaneseInputMode() ||
         IsSpecialModeCompositionActive(raw) || IsCandidateSubPageActive() ||
         !SessionOutlets().reply.ClientNegotiatedCompositionRestore(client_id))
     {
-        return false;
+        return std::nullopt;
     }
 
     // Reuse the ordinary edit-key path so the engine sequence, the literal-input
@@ -783,11 +783,11 @@ bool AppendLiteralToComposition(const typing::KeyEvent &key, WCHAR literal, uint
     bool composition_restored = false;
     if (!ApplyCompositionEditKey(key, keycode, literal, key.modifiers, true, composition_restored))
     {
-        return false;
+        return std::nullopt;
     }
     if (composition_restored)
     {
-        return false;
+        return std::nullopt;
     }
 
     // PrepareCandidateList emits the same single fallback for an unsplittable
@@ -795,12 +795,9 @@ bool AppendLiteralToComposition(const typing::KeyEvent &key, WCHAR literal, uint
     // before Space.
     FanyNamedPipe::PrepareCandidateList(client_id, activation_epoch);
 
-    reply.type = Global::DataFromServerMsgType::CompositionRestored;
-    typing::Session().candidate_list().ui.selected_text =
-        BuildCreateWordPipePayload(typing::Session().Engine()->get_pinyin_sequence_with_cases(),
-                                   typing::Session().composition().creating_word.word);
-    FanyNamedPipe::SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-    return true;
+    return FanyNamedPipe::Reply{Global::DataFromServerMsgType::CompositionRestored,
+                                BuildCreateWordPipePayload(typing::Session().Engine()->get_pinyin_sequence_with_cases(),
+                                                           typing::Session().composition().creating_word.word)};
 }
 
 // 按键延迟必须用高精度单调时钟。GetTickCount64 每个系统 tick 才前进一次（约 15.6 ms），
@@ -924,49 +921,41 @@ void RebuildDateTimeCandidatePage()
 // Ctrl+Enter：上屏高亮候选右边的那条译文（副候选）。Ctrl+数字：上屏指定序号候选的那条译文
 // （forced_index_in_page，0 起）。只有一条译义就直接上屏；有多条时把候选框整个换成这几条
 // 译义，空格/数字键照常选一条上屏（见 ProcessSelectionKey 的译文分支）。
-void HandleTranslationCommitKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id,
-                                int forced_index_in_page)
+KeyOutcome HandleTranslationCommitKey(int forced_index_in_page)
 {
-    typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
     // 拿不到译文时回 NavigationIgnored：这颗键已经被 TSF 吃掉了，必须给一条回复，
     // 而且这条回复既不上屏也不给 wch 补标点。
-    reply.type = Global::DataFromServerMsgType::NavigationIgnored;
+    const Reply ignored{Global::DataFromServerMsgType::NavigationIgnored};
     const bool japanese =
         typing::Session().Engine() && typing::Session().Engine()->current_scheme_type() == SchemeType::JapaneseRomaji;
     if (IsCandidateSubPageActive() || IsUiLessMode() || japanese || !AnyCandidateTranslationsEnabled() ||
         typing::Session().candidate_list().ui.items.empty())
     {
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        return;
+        return ignored;
     }
 
     EnsureCandidatePageReady();
     // 取用户看着的那一页上的译文。
     const auto acting = ActingCandidatePage();
 
-    auto &ui = typing::Session().candidate_list().ui;
     const int highlighted_position = (std::max)(0, acting.selected);
     const int page_position = forced_index_in_page >= 0 ? forced_index_in_page : highlighted_position;
     const size_t index = static_cast<size_t>(page_position);
     if (index >= acting.glosses.size() || index >= acting.words.size())
     {
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        return;
+        return ignored;
     }
     const auto senses = FanyImeIpc::SplitTranslationGloss(wstring_to_string(acting.glosses[index]));
     if (senses.empty())
     {
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        return;
+        return ignored;
     }
 
     if (senses.size() == 1)
     {
-        reply.type = Global::DataFromServerMsgType::CommitExactText;
-        ui.selected_text = string_to_wstring(CandidateTextForOutput(senses.front()));
         // Normal/CommitExactText/NormalVerbatim 的回复由 SendCurrentDataToClient 负责收尾（ClearState）。
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        return;
+        return Reply{Global::DataFromServerMsgType::CommitExactText,
+                     string_to_wstring(CandidateTextForOutput(senses.front()))};
     }
 
     std::vector<WordItem> translation_items;
@@ -977,7 +966,7 @@ void HandleTranslationCommitKey(uint64_t client_id, uint64_t activation_epoch, u
     }
     typing::Session().candidate_list().EnterTranslationPage(std::move(translation_items));
     RefreshCandidatePageUi(true);
-    SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+    return ignored;
 }
 
 namespace
@@ -1011,10 +1000,8 @@ bool PostDictionaryLookup(std::wstring word)
 // 没有可查的词（开关关着时 TSF 读到的配置比这里新或旧的那一瞬、没有候选）就什么也不动，回 NavigationIgnored：
 // TSF 已经吃了这颗键，必须给一条既不上屏也不补标点的回复，不能落进下面的普通回车分支把预编辑上屏。
 // 查预编辑（Ctrl+Alt+Enter）不走这里，见 HandleDictionaryPreeditLookupFromHook。
-void HandleDictionaryLookupKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id)
+KeyOutcome HandleDictionaryLookupKey(uint64_t client_id)
 {
-    typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
-    reply.type = Global::DataFromServerMsgType::NavigationIgnored;
     std::wstring word;
     if (GetConfiguredDrDictLookupCandidateHotkey() && !typing::Session().candidate_list().ui.items.empty())
     {
@@ -1029,17 +1016,15 @@ void HandleDictionaryLookupKey(uint64_t client_id, uint64_t activation_epoch, ui
     }
     if (!PostDictionaryLookup(std::move(word)))
     {
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        return;
+        return Reply{Global::DataFromServerMsgType::NavigationIgnored};
     }
     // 不认 CompositionRestored 的旧 TSF 没法让它取消组合，只能保留组合、回空。
     if (SessionOutlets().reply.ClientNegotiatedCompositionRestore(client_id))
     {
         ClearState();
-        reply.type = Global::DataFromServerMsgType::CompositionRestored;
-        typing::Session().candidate_list().ui.selected_text = FanyImeCreatingWord::Format({{}, {}, {}, 0});
+        return Reply{Global::DataFromServerMsgType::CompositionRestored, FanyImeCreatingWord::Format({{}, {}, {}, 0})};
     }
-    SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+    return Reply{Global::DataFromServerMsgType::NavigationIgnored};
 }
 
 // Ctrl+Alt+Enter：在 DR Dict 里查当前预编辑。按键由 Server 的低级键盘钩子在候选窗显示时截下（Edge / Chrome
@@ -1144,10 +1129,8 @@ void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activatio
 //     later Backspace can still retract the word;
 //   - otherwise reset everything like any other Esc; the empty payload makes
 //     TSF cancel its composition.
-void HandleCreatingWordEscape(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id,
-                              const std::string &input_before_key)
+KeyOutcome HandleCreatingWordEscape(const std::string &input_before_key)
 {
-    typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
     if (FanyImeIpc::ShouldEscapeKeepSelectedWord(
             GetConfiguredEscapeKeepsSelectedWord(), input_before_key.size(),
             typing::Session().composition().InMode(typing::SpecialMode::TemporaryJapanese)))
@@ -1163,28 +1146,24 @@ void HandleCreatingWordEscape(uint64_t client_id, uint64_t activation_epoch, uin
         typing::Session().late_results().ExpectEnglishAnswer(false);
         auto &composition = typing::Session().composition();
         composition.KeepWordOnly();
-        reply.type = Global::DataFromServerMsgType::CompositionRestored;
-        typing::Session().candidate_list().ui.selected_text =
-            BuildCreateWordPipePayload(std::string{}, composition.creating_word.prefix_text, 0);
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        if (GetConfiguredCandidateWindowPreeditStyle() == "empty")
-        {
-            // The window draws no preedit, so an empty page would be a blank card.
-            HideCandidateWindowAndDropItems();
-            return;
-        }
-        // Keep the window up with the word alone as its preedit (Weasel style): an
-        // empty page, so the stale candidates of the dropped spelling go away.
-        typing::Session().candidate_list().ui.set_items({});
-        RefreshCandidatePageUi(true);
-        return;
+        return Reply{Global::DataFromServerMsgType::CompositionRestored,
+                     BuildCreateWordPipePayload(std::string{}, composition.creating_word.prefix_text, 0), [] {
+                         if (GetConfiguredCandidateWindowPreeditStyle() == "empty")
+                         {
+                             // The window draws no preedit, so an empty page would be a blank card.
+                             HideCandidateWindowAndDropItems();
+                             return;
+                         }
+                         // Keep the window up with the word alone as its preedit (Weasel style): an
+                         // empty page, so the stale candidates of the dropped spelling go away.
+                         typing::Session().candidate_list().ui.set_items({});
+                         RefreshCandidatePageUi(true);
+                     }};
     }
 
     DismissCandidateWindow();
     ClearState();
-    reply.type = Global::DataFromServerMsgType::CompositionRestored;
-    typing::Session().candidate_list().ui.selected_text = FanyImeCreatingWord::Format({{}, {}, {}, 0});
-    SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+    return Reply{Global::DataFromServerMsgType::CompositionRestored, FanyImeCreatingWord::Format({{}, {}, {}, 0})};
 }
 
 // Switches typing::Session().Engine() to the active language's scheme. The outgoing session
@@ -1196,10 +1175,9 @@ void SwitchSessionForLanguageSwitch()
     typing::Session().engine_sessions().SwitchTo(wanted, CreateInputSessionFromConfig);
 }
 
-void HandleLanguageSwitchKey(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id,
-                             bool requester_ime_enabled, bool requester_japanese, bool direct = false)
+KeyOutcome HandleLanguageSwitchKey(uint64_t client_id, bool requester_ime_enabled, bool requester_japanese,
+                                   bool direct = false)
 {
-    typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
     using FanyImeMultilingualInput::Mode;
     // Switch from the requester's own state. With ime_mode_scope=app the
     // Server's global CN/EN mode can describe another host.
@@ -1271,10 +1249,8 @@ void HandleLanguageSwitchKey(uint64_t client_id, uint64_t activation_epoch, uint
     // The exact commit and destination share one correlated reply. TSF applies
     // them in one edit session before it drains the next key, so a fast Shift then
     // letter cannot be classified using the old language/compartment.
-    reply.type = Global::DataFromServerMsgType::LanguageSwitchDestination;
-    typing::Session().candidate_list().ui.selected_text =
-        FanyImeMultilingualInput::BuildPayload(destination, commit_text);
-    SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+    return Reply{Global::DataFromServerMsgType::LanguageSwitchDestination,
+                 FanyImeMultilingualInput::BuildPayload(destination, commit_text)};
 }
 
 // The toolbar has no requester state bits, so the clicked icon says whether the
@@ -1313,23 +1289,16 @@ void HandleToolbarLanguageToggle(bool from_ime_enabled)
 
 // A physical key may replace the previous kana. Return the resulting composition and
 // raw caret together so editing and selection use the same spelling on both ends.
-static void HandleJapaneseKanaEdit(const typing::KeyEvent &key, uint64_t client_id, uint64_t activation_epoch,
-                                   uint64_t request_id, bool jis)
+static KeyOutcome HandleJapaneseKanaEdit(const typing::KeyEvent &key, uint64_t client_id, uint64_t activation_epoch,
+                                         bool jis)
 {
-    typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
     auto &state = typing::Session().composition();
     auto raw = typing::Session().Engine()->get_pinyin_sequence_with_cases();
     const size_t marker = typing::Session().composition().InMode(typing::SpecialMode::TemporaryJapanese) ? 1 : 0;
     size_t caret = (std::min)(raw.size(), state.caret_position > marker ? state.caret_position - marker : 0);
-    const auto respond = [&](auto type) {
-        reply.type = type;
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-    };
     if (key.keycode == VK_RETURN)
     {
-        typing::Session().candidate_list().ui.selected_text = JapaneseScriptText(raw, VK_F6);
-        respond(Global::DataFromServerMsgType::CommitExactText);
-        return;
+        return Reply{Global::DataFromServerMsgType::CommitExactText, JapaneseScriptText(raw, VK_F6)};
     }
 
     if (key.keycode == VK_BACK && !state.selection_history.empty())
@@ -1347,14 +1316,11 @@ static void HandleJapaneseKanaEdit(const typing::KeyEvent &key, uint64_t client_
         else if (const auto literal = japanese::EditJisKana(raw, caret, key.keycode, key.wch))
         {
             // A voicing mark without a compatible preceding kana is literal.
-            typing::Session().candidate_list().ui.selected_text = JapaneseScriptText(raw, VK_F6) + literal;
-            respond(Global::DataFromServerMsgType::CommitExactText);
-            return;
+            return Reply{Global::DataFromServerMsgType::CommitExactText, JapaneseScriptText(raw, VK_F6) + literal};
         }
         if (raw.size() + marker > japanese::JapaneseRawCapacity)
         {
-            respond(Global::DataFromServerMsgType::NavigationIgnored);
-            return;
+            return Reply{Global::DataFromServerMsgType::NavigationIgnored};
         }
         const bool edited = raw != typing::Session().Engine()->get_pinyin_sequence_with_cases();
         if (edited)
@@ -1379,21 +1345,19 @@ static void HandleJapaneseKanaEdit(const typing::KeyEvent &key, uint64_t client_
     state.caret_position = marker + caret;
     // The negotiated romaji editor reconstructs the preview and its caret map
     // from the original spelling. Sending that map as well can overflow the frame.
-    typing::Session().candidate_list().ui.selected_text =
-        jis ? BuildCreateWordPipePayload(state.raw_input_with_cases, state.creating_word.prefix_text,
-                                         state.caret_position)
-            : FanyImeCreatingWord::Format({string_to_wstring(state.raw_input_with_cases),
-                                           string_to_wstring(state.creating_word.prefix_text),
-                                           {},
-                                           state.caret_position});
-    respond(Global::DataFromServerMsgType::CompositionRestored);
-    PublishRestoredCompositionCandidates(client_id, activation_epoch);
+    return Reply{Global::DataFromServerMsgType::CompositionRestored,
+                 jis ? BuildCreateWordPipePayload(state.raw_input_with_cases, state.creating_word.prefix_text,
+                                                  state.caret_position)
+                     : FanyImeCreatingWord::Format({string_to_wstring(state.raw_input_with_cases),
+                                                    string_to_wstring(state.creating_word.prefix_text),
+                                                    {},
+                                                    state.caret_position}),
+                 [client_id, activation_epoch] { PublishRestoredCompositionCandidates(client_id, activation_epoch); }};
 }
 
-void StartJapaneseBracketCandidateComposition(const std::string &raw, uint64_t client_id, uint64_t activation_epoch,
-                                              uint64_t request_id)
+KeyOutcome StartJapaneseBracketCandidateComposition(const std::string &raw, uint64_t client_id,
+                                                    uint64_t activation_epoch)
 {
-    typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
     typing::Session().composition().EnterJapaneseBracket(raw.front());
     if (typing::Session().Engine())
     {
@@ -1418,11 +1382,11 @@ void StartJapaneseBracketCandidateComposition(const std::string &raw, uint64_t c
     composition.caret_position = raw.size();
     // Keep the same payload shape as a Roman Japanese key: the DLL derives its
     // local preedit from the buffer, and the Server owns the candidate page.
-    typing::Session().candidate_list().ui.selected_text = FanyImeCreatingWord::Format(
-        {string_to_wstring(raw), string_to_wstring(composition.creating_word.prefix_text), {}, std::nullopt});
-    reply.type = Global::DataFromServerMsgType::CompositionRestored;
-    SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-    PublishRestoredCompositionCandidates(client_id, activation_epoch);
+    return Reply{
+        Global::DataFromServerMsgType::CompositionRestored,
+        FanyImeCreatingWord::Format(
+            {string_to_wstring(raw), string_to_wstring(composition.creating_word.prefix_text), {}, std::nullopt}),
+        [client_id, activation_epoch] { PublishRestoredCompositionCandidates(client_id, activation_epoch); }};
 }
 
 /**
@@ -1431,11 +1395,9 @@ void StartJapaneseBracketCandidateComposition(const std::string &raw, uint64_t c
  * 调频、造词也都在这里处理。
  *
  */
-void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64_t activation_epoch,
-                  uint64_t request_id, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+static KeyOutcome ProcessImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64_t activation_epoch,
+                                uint64_t request_id, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
 {
-    const ScopedServerKeyLatency latency{client_id, activation_epoch, request_id};
-    typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
     typing::KeyEvent key{packet.keycode, packet.wch, packet.modifiers_down & ~FanyImePipeFlags::UiLess};
 
     // Preserve the raw VK before numpad normalization so Zhuyin can distinguish main-keyboard
@@ -1513,7 +1475,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
     {
         SetEnglishInputMode(!typing::Session().english_input_mode());
         ClearState();
-        return;
+        return NoReply{"输入状态动作不是按键"};
     }
 
     // Only the explicit request bit carries a target destination: a plain
@@ -1523,17 +1485,15 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
     if (language_switch_request && FanyImeProtocol::IsJapaneseModeShortcut(key.keycode, key.modifiers) &&
         SessionOutlets().reply.ClientNegotiatedJapaneseModeShortcut(client_id))
     {
-        HandleLanguageSwitchKey(client_id, activation_epoch, request_id, true,
-                                FanyImeMultilingualInput::LanguageSwitchRequestJapanese(language_switch_request), true);
-        return;
+        return HandleLanguageSwitchKey(
+            client_id, true, FanyImeMultilingualInput::LanguageSwitchRequestJapanese(language_switch_request), true);
     }
     if (FanyImeMultilingualInput::IsLanguageSwitchRequest(key.keycode, key.modifiers | language_switch_request) &&
         SessionOutlets().reply.ClientNegotiatedLanguageSwitchRequest(client_id))
     {
-        HandleLanguageSwitchKey(client_id, activation_epoch, request_id,
-                                FanyImeMultilingualInput::LanguageSwitchRequestImeEnabled(language_switch_request),
-                                FanyImeMultilingualInput::LanguageSwitchRequestJapanese(language_switch_request));
-        return;
+        return HandleLanguageSwitchKey(
+            client_id, FanyImeMultilingualInput::LanguageSwitchRequestImeEnabled(language_switch_request),
+            FanyImeMultilingualInput::LanguageSwitchRequestJapanese(language_switch_request));
     }
 
     if (FanyImeProtocol::IsCharacterSetShortcut(key.keycode, key.modifiers))
@@ -1557,7 +1517,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             if (changed)
                 RespellCandidatesForCharacterSetChange();
         }
-        return;
+        return NoReply{"简繁切换不改组合"};
     }
 
     if (FanyImeIpc::IsEnglishModeToggleKey(key.keycode, key.modifiers) &&
@@ -1565,20 +1525,18 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
     {
         SetEnglishInputMode(!typing::Session().english_input_mode());
         ClearState();
-        return;
+        return NoReply{"旧客户端的英文模式快捷键不等回复"};
     }
 
     // DR Dict 查高亮候选（Ctrl+Shift+Enter）。放在子页退出之前。查预编辑的 Ctrl+Alt+Enter 由键盘钩子
     // 截下，TSF 不会发来，见 HandleDictionaryPreeditLookupFromHook。
     if (FanyImeDictionaryLookupKeys::IsCandidateLookupKey(key.keycode, key.modifiers))
     {
-        HandleDictionaryLookupKey(client_id, activation_epoch, request_id);
-        return;
+        return HandleDictionaryLookupKey(client_id);
     }
     if (FanyImeIpc::IsTranslationCommitKey(key.keycode, key.modifiers))
     {
-        HandleTranslationCommitKey(client_id, activation_epoch, request_id, -1);
-        return;
+        return HandleTranslationCommitKey(-1);
     }
     // Ctrl+数字：上屏指定序号候选的译文（Ctrl+Enter 上屏当前高亮那条），两条 chord 落到同一个
     // 处理 branch。译文总开关（general.candidate_translations）关掉时 TSF 直接不吃它们，这里仍进
@@ -1587,8 +1545,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
     if (FanyImeIpc::IsTranslationDigitKey(key.keycode, key.modifiers))
     {
         const uint32_t digit_position = FanyImeIpc::TranslationDigitPosition(key.keycode, key.modifiers);
-        HandleTranslationCommitKey(client_id, activation_epoch, request_id, static_cast<int>(digit_position) - 1);
-        return;
+        return HandleTranslationCommitKey(static_cast<int>(digit_position) - 1);
     }
     // 横排候选的左右键在这里决定是移高亮还是移光标（规则见 ShouldArrowMoveCandidateSelection）。要在下面 R 模式
     // 把光标换回引擎坐标之前判断：此刻光标和 raw_input_with_cases 都还是含 R 前缀的显示坐标，串尾的含义一致。
@@ -1626,19 +1583,16 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                               previous_raw.data(), previous_raw.size(), typing::Session().composition().caret_position,
                               key.keycode, key.wch, key.modifiers))))
     {
-        reply.type = Global::DataFromServerMsgType::NavigationIgnored;
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        return;
+        return Reply{Global::DataFromServerMsgType::NavigationIgnored};
     }
     if (unit_request || (jis_request && !japanese::JisMark(key.wch)))
     {
-        HandleJapaneseKanaEdit(key, client_id, activation_epoch, request_id, jis_request);
-        return;
+        return HandleJapaneseKanaEdit(key, client_id, activation_epoch, jis_request);
     }
     if (FanyImeTemporaryJapanese::IsScriptKey(key.keycode) &&
         SessionOutlets().reply.ClientNegotiatedJapaneseScriptKeys(client_id))
     {
-        reply.type = Global::DataFromServerMsgType::OutofRange;
+        Reply script{Global::DataFromServerMsgType::OutofRange};
         const auto &display = typing::Session().composition().raw_input_with_cases;
         if (!typing::Session().english_input_mode() && typing::Session().Engine() &&
             FanyImeTemporaryJapanese::RouteScriptKey(true, GetActiveInputMode() == "japanese",
@@ -1649,13 +1603,11 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                 JapaneseScriptText(typing::Session().Engine()->get_pinyin_sequence_with_cases(), key.keycode);
             if (!suffix.empty())
             {
-                typing::Session().candidate_list().ui.selected_text =
-                    string_to_wstring(typing::Session().composition().creating_word.prefix_text) + suffix;
-                reply.type = Global::DataFromServerMsgType::CommitExactText;
+                script = {Global::DataFromServerMsgType::CommitExactText,
+                          string_to_wstring(typing::Session().composition().creating_word.prefix_text) + suffix};
             }
         }
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        return;
+        return script;
     }
     if (standalone_mark)
     {
@@ -1666,15 +1618,11 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                 SessionOutlets().reply.ClientNegotiatedJapaneseBracketCandidates(client_id), ascii_punctuation,
                 key.wch))
         {
-            StartJapaneseBracketCandidateComposition(std::string(1, static_cast<char>(key.wch)), client_id,
-                                                     activation_epoch, request_id);
-            return;
+            return StartJapaneseBracketCandidateComposition(std::string(1, static_cast<char>(key.wch)), client_id,
+                                                            activation_epoch);
         }
-        typing::Session().candidate_list().ui.selected_text.assign(
-            1, ascii_punctuation ? key.wch : FanyImeTemporaryJapanese::JapaneseMark(key.wch));
-        reply.type = Global::DataFromServerMsgType::CommitExactText;
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        return;
+        return Reply{Global::DataFromServerMsgType::CommitExactText,
+                     std::wstring(1, ascii_punctuation ? key.wch : FanyImeTemporaryJapanese::JapaneseMark(key.wch))};
     }
     // Navigation, including PageDown/Tab, can overtake the host's ShowCandidate
     // notification. Resolve this key against the page for the current spelling.
@@ -1688,9 +1636,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             typing::Session().composition().japanese_minus_guard)
         {
             typing::Session().composition().japanese_minus_guard = false;
-            reply.type = Global::DataFromServerMsgType::NavigationIgnored;
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-            return;
+            return Reply{Global::DataFromServerMsgType::NavigationIgnored};
         }
         WCHAR punctuation = FanyImeTemporaryJapanese::CandidatePunctuation(key.keycode, key.wch);
         // ASCII punctuation keeps the typed character, as in Chinese mode.
@@ -1701,13 +1647,12 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                                                       JapaneseCommaPeriodPagingActive(), key.keycode))
         {
             const auto acting = ActingCandidatePage();
-            auto &ui = typing::Session().candidate_list().ui;
             // Like Chinese punctuation, commit the highlighted candidate, not the first one.
             const int highlighted = acting.selected >= 0 && static_cast<size_t>(acting.selected) < acting.words.size()
                                         ? acting.selected
                                         : 0;
             const auto candidate = FanyImeIpc::HighlightedCandidateText(acting.words, highlighted);
-            reply.type = Global::DataFromServerMsgType::OutofRange;
+            Reply committed{Global::DataFromServerMsgType::OutofRange};
             if (typing::Session().Engine())
             {
                 // Preserve unfinished keys when a separator or incomplete spelling has no candidate.
@@ -1719,11 +1664,9 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                 else if (selected && !selected->pinyin.empty() && selected->pinyin.size() < raw.size() &&
                          raw.compare(0, selected->pinyin.size(), selected->pinyin) == 0)
                     body += JapaneseScriptText(std::string_view(raw).substr(selected->pinyin.size()), VK_F6);
-                reply.type = Global::DataFromServerMsgType::CommitExactText;
-                ui.selected_text = body + punctuation;
+                committed = {Global::DataFromServerMsgType::CommitExactText, body + punctuation};
             }
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-            return;
+            return committed;
         }
     }
 
@@ -1743,16 +1686,16 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             {
                 ScopedKeyStage commit_bracket{client_id, activation_epoch, request_id, L"handle-selection"};
                 EnsureCandidatePageForComposition(client_id, activation_epoch);
-                reply = ProcessSelectionKey(VK_SPACE, client_id, activation_epoch, /*forced_index_in_page=*/-1,
-                                            /*count_first_word=*/false, /*resolve_live_page=*/true);
+                const typing::KeyReply selected =
+                    ProcessSelectionKey(VK_SPACE, client_id, activation_epoch, /*forced_index_in_page=*/-1,
+                                        /*count_first_word=*/false, /*resolve_live_page=*/true);
                 commit_bracket.Stop();
-                if (reply.type == Global::DataFromServerMsgType::Normal)
+                if (selected.type == Global::DataFromServerMsgType::Normal)
                     bracket = typing::Session().candidate_list().ui.selected_text;
             }
             // Every other key drops the one-key list. A letter continues below exactly like one typed with no
             // composition, so mode prefixes such as the temporary-pinyin R are recognized as usual.
             ClearState();
-            reply.type = Global::DataFromServerMsgType::Normal;
             typing::Session().candidate_list().ui.selected_text.clear();
             if (!bracket.empty())
             {
@@ -1815,20 +1758,16 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             static_cast<uint32_t>(key.modifiers),
         };
         const auto action = FanyImeZhuyin::ClassifyKey(raw_keycode, static_cast<uint32_t>(key.wch), zhuyin_ctx);
-        const auto send_zhuyin_composition_restored = [&](bool now_open) {
+        const auto zhuyin_composition_restored = [](bool now_open) {
             if (typing::Session().composition().raw_input_with_cases.empty())
             {
-                reply.type = Global::DataFromServerMsgType::CompositionRestored;
-                typing::Session().candidate_list().ui.selected_text = FanyImeCreatingWord::Format({});
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-                return;
+                return Reply{Global::DataFromServerMsgType::CompositionRestored, FanyImeCreatingWord::Format({})};
             }
             const std::wstring remaining = string_to_wstring(typing::Session().composition().raw_input_with_cases);
             const std::wstring preedit = FanyImeZhuyin::EncodePreeditListOpen(GetTsfPreedit(), now_open);
-            reply.type = Global::DataFromServerMsgType::CompositionRestored;
-            typing::Session().candidate_list().ui.selected_text =
-                FanyImeCreatingWord::Format({remaining, {}, preedit, typing::Session().composition().caret_position});
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+            return Reply{
+                Global::DataFromServerMsgType::CompositionRestored,
+                FanyImeCreatingWord::Format({remaining, {}, preedit, typing::Session().composition().caret_position})};
         };
 
         if (action == FanyImeZhuyin::KeyAction::CommitEnter)
@@ -1838,19 +1777,12 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             DismissCandidateWindow();
             if (!committed.empty())
             {
-                typing::Session().candidate_list().ui.selected_text = string_to_wstring(committed);
-                reply.type = Global::DataFromServerMsgType::CommitExactText;
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+                return Reply{Global::DataFromServerMsgType::CommitExactText, string_to_wstring(committed),
+                             [] { ClearState(); }};
             }
-            else
-            {
-                // Incomplete pending bopomofo with no converted text: cancel composition cleanly.
-                typing::Session().candidate_list().ui.selected_text = FanyImeCreatingWord::Format({});
-                reply.type = Global::DataFromServerMsgType::CompositionRestored;
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-            }
-            ClearState();
-            return;
+            // Incomplete pending bopomofo with no converted text: cancel composition cleanly.
+            return Reply{Global::DataFromServerMsgType::CompositionRestored, FanyImeCreatingWord::Format({}),
+                         [] { ClearState(); }};
         }
         if (action == FanyImeZhuyin::KeyAction::ShiftPunctuation)
         {
@@ -1859,12 +1791,11 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             if (was_composing)
             {
                 DismissCandidateWindow();
-                typing::Session().candidate_list().ui.selected_text = string_to_wstring(committed);
-                reply.type = Global::DataFromServerMsgType::CommitExactText;
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+                return Reply{Global::DataFromServerMsgType::CommitExactText, string_to_wstring(committed),
+                             [] { ClearState(); }};
             }
             ClearState();
-            return;
+            return NoReply{"空闲时的注音 Shift 标点不回帧"};
         }
         if (action == FanyImeZhuyin::KeyAction::NavigateList && was_list_open)
         {
@@ -1916,18 +1847,14 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                     ui.selected_index_in_page =
                         std::clamp(ui.selected_index_in_page, 0, static_cast<int>(ui.page_words.size()) - 1);
                 }
-                SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
+                return UiLessPage{};
             }
-            else
-            {
-                reply.type = result;
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-                if (refresh)
-                {
-                    RefreshCandidatePageUi(true);
-                }
-            }
-            return;
+            return Reply{result, std::nullopt, [refresh] {
+                             if (refresh)
+                             {
+                                 RefreshCandidatePageUi(true);
+                             }
+                         }};
         }
         if (action == FanyImeZhuyin::KeyAction::SelectByNumber && was_list_open)
         {
@@ -1955,12 +1882,14 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             {
                 DismissCandidateWindow();
             }
-            send_zhuyin_composition_restored(now_list_open);
-            if (IsUiLessMode() && now_list_open)
-            {
-                PushUiLessCandidatesToOwner();
-            }
-            return;
+            Reply restored = zhuyin_composition_restored(now_list_open);
+            restored.then = [now_list_open] {
+                if (IsUiLessMode() && now_list_open)
+                {
+                    PushUiLessCandidatesToOwner();
+                }
+            };
+            return restored;
         }
         if (action == FanyImeZhuyin::KeyAction::Input || action == FanyImeZhuyin::KeyAction::ToneOrSpace ||
             action == FanyImeZhuyin::KeyAction::OpenList || action == FanyImeZhuyin::KeyAction::Backspace ||
@@ -2009,35 +1938,28 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                 if (IsUiLessMode())
                 {
                     PrepareCandidateList(client_id, activation_epoch);
-                    SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
+                    return UiLessPage{};
                 }
-                else
-                {
-                    reply.type = Global::DataFromServerMsgType::Preedit;
-                    typing::Session().candidate_list().ui.selected_text =
-                        FanyImeZhuyin::EncodePreeditListOpen(GetTsfPreedit(), now_list_open);
-                    SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-                }
+                return Reply{Global::DataFromServerMsgType::Preedit,
+                             FanyImeZhuyin::EncodePreeditListOpen(GetTsfPreedit(), now_list_open)};
             }
-            else
-            {
-                // ToneOrSpace, OpenList, Backspace, Escape all use FUNCTION_SERVER_CANDIDATE_KEY on TSF
-                // and consume CompositionRestored (carrying both rebuilt buffer/preedit and list state).
-                send_zhuyin_composition_restored(now_list_open);
+            // ToneOrSpace, OpenList, Backspace, Escape all use FUNCTION_SERVER_CANDIDATE_KEY on TSF
+            // and consume CompositionRestored (carrying both rebuilt buffer/preedit and list state).
+            Reply restored = zhuyin_composition_restored(now_list_open);
+            restored.then = [now_list_open] {
                 if (IsUiLessMode() && now_list_open)
                 {
                     PushUiLessCandidatesToOwner();
                 }
-            }
-            return;
+            };
+            return restored;
         }
         // Hold, PassThrough, and a select/navigate key that arrived after the list already closed: the
         // composition does not change. TSF only sends keys it claimed, and it may be waiting for this
         // reply (its view of the list can lag by one key), so always answer with the unchanged state --
         // that also resyncs TSF if it thought a composition or list was open. Never fall through to
         // the Pinyin key path.
-        send_zhuyin_composition_restored(was_list_open);
-        return;
+        return zhuyin_composition_restored(was_list_open);
     }
     // V 模式（V + 数字 / 算式）：候选是现算的，不进词库也不调频，顺序固定。字母选词，a 是第一个；
     // ￥ 把当前数字或算式上屏成金额；回车（含小键盘回车）上屏第一个候选，也就是算式结果。
@@ -2059,11 +1981,10 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             static_cast<std::size_t>(selection_index) < typing::Session().candidate_list().ui.items.size())
         {
             ScopedKeyStage select_v_mode{client_id, activation_epoch, request_id, L"handle-selection"};
-            reply =
+            const typing::KeyReply selected =
                 ProcessSelectionKey(static_cast<UINT>(selection_char), client_id, activation_epoch, selection_index);
             select_v_mode.Stop();
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-            return;
+            return Reply{selected};
         }
         // 中文标点下 Shift+4 打的是 '$'，PunctuationTable 把它映射成 ￥；直接按出全角 ￥ / 半角 ¥ 的键盘也认。
         // TSF 那边两条都走「上屏高亮候选 + 标点」，等的是这里的 CommitExactText。
@@ -2075,19 +1996,15 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             const std::string money = metasequoia::local_modes::v_mode_money_text(input_before_key.substr(1));
             if (!money.empty())
             {
-                typing::Session().candidate_list().ui.selected_text = string_to_wstring(money);
-                reply.type = Global::DataFromServerMsgType::CommitExactText;
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-                return;
+                return Reply{Global::DataFromServerMsgType::CommitExactText, string_to_wstring(money)};
             }
         }
         if (!command_modifier_down && key.keycode == VK_RETURN && has_v_mode_candidates)
         {
             ScopedKeyStage select_v_mode_result{client_id, activation_epoch, request_id, L"handle-selection"};
-            reply = ProcessSelectionKey(key.keycode, client_id, activation_epoch, 0);
+            const typing::KeyReply selected = ProcessSelectionKey(key.keycode, client_id, activation_epoch, 0);
             select_v_mode_result.Stop();
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-            return;
+            return Reply{selected};
         }
     }
     const bool pinyin_commit = FanyImeIpc::IsPinyinCommitKey(key.keycode, key.modifiers) && !input_before_key.empty();
@@ -2118,11 +2035,8 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                                     : input_before_key;
         const std::string text = FanyImeIpc::EnteredPinyinText(
             raw, convert_shuangpin ? typing::Session().Engine()->get_quanpin() : std::string{}, convert_shuangpin);
-        typing::Session().candidate_list().ui.selected_text =
-            string_to_wstring(typing::Session().composition().creating_word.prefix_text + text);
-        reply.type = Global::DataFromServerMsgType::CommitExactText;
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        return;
+        return Reply{Global::DataFromServerMsgType::CommitExactText,
+                     string_to_wstring(typing::Session().composition().creating_word.prefix_text + text)};
     }
     if (chinese_scheme && !typing::Session().english_input_mode() && GetConfiguredRadicalModeEnabled() &&
         input_before_key.empty() && key.keycode == 'U' && key.wch == L'U' && shift_only)
@@ -2164,8 +2078,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                                                IsUiLessMode(),
                                                SessionOutlets().reply.ClientNegotiatedCompositionRestore(client_id)))
     {
-        HandleCreatingWordEscape(client_id, activation_epoch, request_id, input_before_key);
-        return;
+        return HandleCreatingWordEscape(input_before_key);
     }
 
     if (FanyImeIpc::IsBackendIndependentCompositionResetKey(key.keycode))
@@ -2175,7 +2088,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
         // reply for this locally consumed key.
         DismissCandidateWindow();
         ClearState();
-        return;
+        return NoReply{"复位键由 TSF 在本地处理"};
     }
 
     const bool is_paging_key = IsPagingKey(key, key.keycode);
@@ -2223,7 +2136,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
     // timeout sentinel keeps its original meaning instead of masking latency here.
     if (is_commit_with_highlighted_candidate_punctuation)
     {
-        reply.type = Global::DataFromServerMsgType::Normal;
+        typing::KeyReply reply{Global::DataFromServerMsgType::Normal};
         const bool has_active_composition =
             typing::Session().Engine() != nullptr && !typing::Session().Engine()->get_pinyin_sequence().empty();
         if (has_active_composition)
@@ -2244,18 +2157,15 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                 // TSF would replace the preedit with the punctuation if we sent
                 // Normal with an empty candidate string. Leave the composition
                 // intact and answer like an out-of-range selection instead. The
-                // reply must still go out: HandleImeKey has no common send step,
-                // and a missing reply is read as a transport failure.
+                // reply must still go out: a missing reply is read as a transport
+                // failure.
                 CAND_DIAG_LOGF(L"punctuation-page-missing key={} input_units={} page_units={}",
                                FanyImeDiagnosticKey::Label(key.keycode, L'\0'),
                                typing::Session().Engine()
                                    ? typing::Session().Engine()->get_pinyin_sequence_with_cases().size()
                                    : 0,
                                acting.words.size());
-                ui.selected_text = L"OutofRange";
-                reply.type = Global::DataFromServerMsgType::OutofRange;
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-                return;
+                return Reply{Global::DataFromServerMsgType::OutofRange, L"OutofRange"};
             }
             ui.selected_text = highlighted;
 
@@ -2323,7 +2233,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                     prior_segments_first && FanyImeIpc::IsFirstPageFirstBehindOriginalRow(
                                                 original_row_first, acting.page_index, committed_index_in_page));
             }
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+            return Reply{reply};
         }
         else
         {
@@ -2333,9 +2243,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                 // with no candidate text: TSF prepends its own
                 // word_for_creating_word mirror and commits the word plus the
                 // punctuation, then this reply's ClearState closes both sides.
-                typing::Session().candidate_list().ui.selected_text.clear();
-                reply.type = Global::DataFromServerMsgType::Normal;
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+                return Reply{Global::DataFromServerMsgType::Normal, std::wstring{}};
             }
             else
             {
@@ -2345,7 +2253,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                 ClearState();
             }
         }
-        return;
+        return NoReply{"没有组合的纯标点由 TSF 在本地处理"};
     }
 
     /* 先处理一下通用的按键，包括所有可能的按键，如普通的拼音字符按键、空格、Tab
@@ -2410,11 +2318,12 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
         prepare_auto_commit.Stop();
         typing::Session().candidate_list().ui.select_first_on_page();
         ScopedKeyStage select_auto_commit{client_id, activation_epoch, request_id, L"handle-selection"};
-        reply = ProcessSelectionKey(VK_SPACE, client_id, activation_epoch, /*forced_index_in_page=*/0,
-                                    /*count_first_word=*/false, /*resolve_live_page=*/true);
+        const typing::KeyReply selected =
+            ProcessSelectionKey(VK_SPACE, client_id, activation_epoch, /*forced_index_in_page=*/0,
+                                /*count_first_word=*/false, /*resolve_live_page=*/true);
         select_auto_commit.Stop();
         ScopedKeyStage push_auto_commit{client_id, activation_epoch, request_id, L"handle-worker-push"};
-        if (reply.type == Global::DataFromServerMsgType::Normal)
+        if (selected.type == Global::DataFromServerMsgType::Normal)
         {
             // 真上屏只能靠 worker 管道推送：字母键在默认 raw 预编辑样式下不读请求-回复管道，
             // 回一帧 Normal 既不会上屏，还会被 TSF 当成「不属于本次请求」的帧缓存起来，
@@ -2436,9 +2345,9 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
         // raw 样式不读回复，塞一帧反而变成死帧。
         if (IsUiLessMode() || GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
         {
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+            return Reply{selected};
         }
-        return;
+        return NoReply{"raw 预编辑样式不读字母键的回复"};
     }
 
     // 真顶字：完整四码（不论是否唯一）之后再敲一个字母时，先上屏该码的首选候选，再把这个字母
@@ -2459,8 +2368,9 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
         prepare_top_commit.Stop();
         typing::Session().candidate_list().ui.select_first_on_page();
         ScopedKeyStage select_top_commit{client_id, activation_epoch, request_id, L"handle-selection"};
-        reply = ProcessSelectionKey(VK_SPACE, client_id, activation_epoch, /*forced_index_in_page=*/0,
-                                    /*count_first_word=*/true, /*resolve_live_page=*/true);
+        const typing::KeyReply selected =
+            ProcessSelectionKey(VK_SPACE, client_id, activation_epoch, /*forced_index_in_page=*/0,
+                                /*count_first_word=*/true, /*resolve_live_page=*/true);
         select_top_commit.Stop();
         const std::wstring committed_text = typing::Session().candidate_list().ui.selected_text;
 
@@ -2493,7 +2403,7 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
         // 是同一批多出来的字母，两边都从同一条按键流派生，不会错位。不要 ClearState：重建的
         // 组合正是下一次按键要用的状态。
         ScopedKeyStage push_top_commit{client_id, activation_epoch, request_id, L"handle-worker-push"};
-        if (reply.type == Global::DataFromServerMsgType::Normal)
+        if (selected.type == Global::DataFromServerMsgType::Normal)
         {
             // 推送会让 DLL 结束旧组合，TSF 随之发来 HideCandidateWnd；标记本客户端的余码
             // 组合仍然存活，HideCandidate 处理器据此跳过 ClearState。推送失败就不会有这次 Hide，
@@ -2511,15 +2421,13 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
         // （SendCurrentDataToClient 会 ClearState，把刚重建的组合再清掉），只能回渲染帧。
         if (IsUiLessMode())
         {
-            SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
+            return UiLessPage{};
         }
-        else if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
+        if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
         {
-            reply.type = Global::DataFromServerMsgType::Preedit;
-            typing::Session().candidate_list().ui.selected_text = GetTsfPreedit();
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+            return Reply{Global::DataFromServerMsgType::Preedit, GetTsfPreedit()};
         }
-        return;
+        return NoReply{"raw 预编辑样式不读字母键的回复"};
     }
 
     //
@@ -2569,45 +2477,65 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                                        !IsUiLessMode() &&
                                        ((key.keycode >= 'A' && key.keycode <= 'Z') || key.keycode == VK_BACK);
 
+    const auto publish_caret_move = [client_id, activation_epoch, request_id, client_supports_restore] {
+        // R2/R4：前缀重算生效时光标移动会改变候选内容——前缀为空则收起候选窗，
+        // 其余（含移回串尾）一律从引擎重读重建页面。移回串尾时引擎已按整串重算，
+        // 但页面 items 还是旧前缀候选，只刷新页面会让那批旧候选参与结算（真机回归：
+        // ni'hao'ya 右移回串尾后空格只上屏「你好」+「ya」）。整串解码（未启用或未协商）
+        // 维持只刷新页面的现状（R7/AC8 零差异）。
+        const std::string caret_raw = typing::Session().Engine()->get_pinyin_sequence_with_cases();
+        const std::size_t prefix_end = typing::Session().Engine()->prefix_end();
+        const bool caret_resegmentation = FanyImeIpc::ShouldResegmentCompositionByCaret(
+            client_supports_restore, IsUiLessMode(), typing::Session().english_input_mode(),
+            IsSpecialModeCompositionActive(caret_raw));
+        switch (FanyImeIpc::ResolveCaretArrowCandidatePublish(caret_resegmentation, prefix_end, caret_raw.size()))
+        {
+        case FanyImeIpc::CaretArrowCandidatePublish::Hide:
+            HideCandidateWindowAndDropItems();
+            break;
+        case FanyImeIpc::CaretArrowCandidatePublish::RebuildFromEngine:
+            // 窗口可能因之前的前缀为空状态被收起（单音节后缀从 caret=0 右移两次），
+            // 必须显式请求显示；PrepareCandidateList 末尾自带 RefreshCandidatePageUi(false)。
+            {
+                ScopedKeyStage prepare_arrow_rebuild{client_id, activation_epoch, request_id, L"handle-candidates"};
+                PrepareCandidateList(client_id, activation_epoch);
+            }
+            RequestShowCandidateWindow();
+            break;
+        case FanyImeIpc::CaretArrowCandidatePublish::RefreshPageOnly: {
+            ScopedKeyStage refresh_arrow_page{client_id, activation_epoch, request_id, L"handle-candidates"};
+            RefreshCandidatePageUi(true);
+        }
+        break;
+        }
+    };
+    std::optional<KeyOutcome> edit_frame;
+
     //
     // 普通的拼音字符，发送 preedit 到 TSF 端
     //
     if (paging_helpcode_reply ||
         (typing::Session().japanese_candidate_key() && is_japanese_long_vowel && client_supports_restore))
     {
-        reply.type = Global::DataFromServerMsgType::CompositionRestored;
-        typing::Session().candidate_list().ui.selected_text = BuildCreateWordPipePayload(
-            typing::Session().composition().raw_input_with_cases,
-            typing::Session().composition().creating_word.prefix_text, typing::Session().composition().caret_position);
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-        ScopedKeyStage publish_paging_helpcode{client_id, activation_epoch, request_id, L"handle-candidates"};
-        PublishRestoredCompositionCandidates(client_id, activation_epoch);
+        edit_frame = Reply{Global::DataFromServerMsgType::CompositionRestored,
+                           BuildCreateWordPipePayload(typing::Session().composition().raw_input_with_cases,
+                                                      typing::Session().composition().creating_word.prefix_text,
+                                                      typing::Session().composition().caret_position),
+                           [client_id, activation_epoch, request_id] {
+                               ScopedKeyStage publish_paging_helpcode{client_id, activation_epoch, request_id,
+                                                                      L"handle-candidates"};
+                               PublishRestoredCompositionCandidates(client_id, activation_epoch);
+                           }};
     }
     else if (FanyImeIpc::ShouldSendCompositionReply(
                  key.keycode >= 'A' && key.keycode <= 'Z', is_manual_pinyin_separator, is_microsoft_shuangpin_ing_key,
                  is_japanese_long_vowel, is_date_time_input_key || is_v_mode_input_key))
     {
-        if (IsUiLessMode())
-        {
-            ScopedKeyStage prepare_reply_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
-            PrepareCandidateList(client_id, activation_epoch);
-            prepare_reply_uiless.Stop();
-            SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
-        }
-        else
-        {
-            if (typing::CarriesPreedit(GlobalSettings::getTsfPreeditStyle(),
-                                       typing::Session().composition().InMode(typing::SpecialMode::TemporaryJapanese),
-                                       typing::Session().Engine()->current_scheme_type() == SchemeType::Quanpin))
+        const auto show_window_after_bracket = [client_id, activation_epoch, request_id, letter_committed_bracket] {
+            if (!letter_committed_bracket)
             {
-                std::wstring preedit = GetTsfPreedit();
-                reply.type = Global::DataFromServerMsgType::Preedit;
-                typing::Session().candidate_list().ui.selected_text = preedit;
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+                return;
             }
-        }
-        if (letter_committed_bracket)
-        {
             // TSF ends the bracket's composition and hides the window; the new composition needs it back.
             if (!IsUiLessMode())
             {
@@ -2615,6 +2543,23 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                 PrepareCandidateList(client_id, activation_epoch);
             }
             RequestShowCandidateWindow();
+        };
+        if (IsUiLessMode())
+        {
+            ScopedKeyStage prepare_reply_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
+            PrepareCandidateList(client_id, activation_epoch);
+            prepare_reply_uiless.Stop();
+            edit_frame = UiLessPage{show_window_after_bracket};
+        }
+        else if (typing::CarriesPreedit(GlobalSettings::getTsfPreeditStyle(),
+                                        typing::Session().composition().InMode(typing::SpecialMode::TemporaryJapanese),
+                                        typing::Session().Engine()->current_scheme_type() == SchemeType::Quanpin))
+        {
+            edit_frame = Reply{Global::DataFromServerMsgType::Preedit, GetTsfPreedit(), show_window_after_bracket};
+        }
+        else
+        {
+            show_window_after_bracket();
         }
     }
     else if (key.keycode == VK_BACK || key.keycode == VK_DELETE || composition_restored)
@@ -2624,16 +2569,14 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             if (typing::Session().Engine()->get_pinyin_sequence().empty())
             {
                 ClearState();
-                reply.type = Global::DataFromServerMsgType::UiLessComposition;
-                typing::Session().candidate_list().ui.selected_text = L"\t";
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+                edit_frame = Reply{Global::DataFromServerMsgType::UiLessComposition, L"\t"};
             }
             else
             {
                 ScopedKeyStage prepare_backspace_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
                 PrepareCandidateList(client_id, activation_epoch);
                 prepare_backspace_uiless.Stop();
-                SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
+                edit_frame = UiLessPage{};
             }
         }
         else if (FanyImeIpc::ShouldAnswerRetreatBackspace(composition_restored, retreat_backspace_shape_before_key,
@@ -2659,23 +2602,27 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             // one character shorter when the caret deletion in
             // ApplyCompositionEditKey ran -- which is what the hold applies in
             // every outcome. The candidate page follows it below.
-            reply.type = Global::DataFromServerMsgType::CompositionRestored;
-            typing::Session().candidate_list().ui.selected_text =
-                BuildCreateWordPipePayload(typing::Session().composition().raw_input_with_cases,
-                                           typing::Session().composition().creating_word.prefix_text,
-                                           typing::Session().composition().caret_position);
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-            ScopedKeyStage publish_restored{client_id, activation_epoch, request_id, L"handle-candidates"};
-            PublishRestoredCompositionCandidates(client_id, activation_epoch);
+            edit_frame = Reply{Global::DataFromServerMsgType::CompositionRestored,
+                               BuildCreateWordPipePayload(typing::Session().composition().raw_input_with_cases,
+                                                          typing::Session().composition().creating_word.prefix_text,
+                                                          typing::Session().composition().caret_position),
+                               [client_id, activation_epoch, request_id, is_caret_move_key, publish_caret_move] {
+                                   {
+                                       ScopedKeyStage publish_restored{client_id, activation_epoch, request_id,
+                                                                       L"handle-candidates"};
+                                       PublishRestoredCompositionCandidates(client_id, activation_epoch);
+                                   }
+                                   if (is_caret_move_key)
+                                   {
+                                       publish_caret_move();
+                                   }
+                               }};
         }
         else if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
         {
             if (!typing::Session().Engine()->get_pinyin_sequence().empty())
             {
-                std::wstring preedit = GetTsfPreedit();
-                reply.type = Global::DataFromServerMsgType::Preedit;
-                typing::Session().candidate_list().ui.selected_text = preedit;
-                SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+                edit_frame = Reply{Global::DataFromServerMsgType::Preedit, GetTsfPreedit()};
             }
         }
     }
@@ -2684,7 +2631,11 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
         ScopedKeyStage prepare_edit_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
         PrepareCandidateList(client_id, activation_epoch);
         prepare_edit_uiless.Stop();
-        SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
+        edit_frame = UiLessPage{};
+    }
+    if (edit_frame)
+    {
+        return std::move(*edit_frame);
     }
 
     //
@@ -2700,9 +2651,9 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
         (!is_date_time_input_key && !is_v_mode_input_key && FanyImeIpc::IsCandidateDigitKey(key.keycode)))
     {
         ScopedKeyStage select_space_digit{client_id, activation_epoch, request_id, L"handle-selection"};
-        reply = ProcessSelectionKey(key.keycode, client_id, activation_epoch);
+        const typing::KeyReply selected = ProcessSelectionKey(key.keycode, client_id, activation_epoch);
         select_space_digit.Stop();
-        SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
+        return Reply{selected};
     }
     else if (is_caret_move_key)
     {
@@ -2711,41 +2662,10 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
             ScopedKeyStage prepare_arrow_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
             PrepareCandidateList(client_id, activation_epoch);
             prepare_arrow_uiless.Stop();
-            SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
+            return UiLessPage{};
         }
-        else
-        {
-            // R2/R4：前缀重算生效时光标移动会改变候选内容——前缀为空则收起候选窗，
-            // 其余（含移回串尾）一律从引擎重读重建页面。移回串尾时引擎已按整串重算，
-            // 但页面 items 还是旧前缀候选，只刷新页面会让那批旧候选参与结算（真机回归：
-            // ni'hao'ya 右移回串尾后空格只上屏「你好」+「ya」）。整串解码（未启用或未协商）
-            // 维持只刷新页面的现状（R7/AC8 零差异）。
-            const std::string caret_raw = typing::Session().Engine()->get_pinyin_sequence_with_cases();
-            const std::size_t prefix_end = typing::Session().Engine()->prefix_end();
-            const bool caret_resegmentation = FanyImeIpc::ShouldResegmentCompositionByCaret(
-                client_supports_restore, IsUiLessMode(), typing::Session().english_input_mode(),
-                IsSpecialModeCompositionActive(caret_raw));
-            switch (FanyImeIpc::ResolveCaretArrowCandidatePublish(caret_resegmentation, prefix_end, caret_raw.size()))
-            {
-            case FanyImeIpc::CaretArrowCandidatePublish::Hide:
-                HideCandidateWindowAndDropItems();
-                break;
-            case FanyImeIpc::CaretArrowCandidatePublish::RebuildFromEngine:
-                // 窗口可能因之前的前缀为空状态被收起（单音节后缀从 caret=0 右移两次），
-                // 必须显式请求显示；PrepareCandidateList 末尾自带 RefreshCandidatePageUi(false)。
-                {
-                    ScopedKeyStage prepare_arrow_rebuild{client_id, activation_epoch, request_id, L"handle-candidates"};
-                    PrepareCandidateList(client_id, activation_epoch);
-                }
-                RequestShowCandidateWindow();
-                break;
-            case FanyImeIpc::CaretArrowCandidatePublish::RefreshPageOnly: {
-                ScopedKeyStage refresh_arrow_page{client_id, activation_epoch, request_id, L"handle-candidates"};
-                RefreshCandidatePageUi(true);
-            }
-            break;
-            }
-        }
+        publish_caret_move();
+        return NoReply{"移光标由 TSF 自己完成"};
     }
     else if ((IsCandidateNavigationKey(key, key.keycode) || arrow_moves_selection) && !is_v_mode_input_key)
     {
@@ -2787,10 +2707,12 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
         // MoveCandidatePage would otherwise swallow it as a page turn. Hosts that
         // cannot apply the frame fall through to the ordinary paging path.
         if (GetConfiguredPagingMinusEqualEnabled() &&
-            FanyImeIpc::IsShiftedPagingSymbolKey(key.keycode, key.wch, key.modifiers) &&
-            AppendLiteralToComposition(key, key.wch, client_id, activation_epoch, request_id))
+            FanyImeIpc::IsShiftedPagingSymbolKey(key.keycode, key.wch, key.modifiers))
         {
-            return;
+            if (auto appended = AppendLiteralToComposition(key, key.wch, client_id, activation_epoch))
+            {
+                return std::move(*appended);
+            }
         }
         if (key.keycode == VK_OEM_MINUS && GetConfiguredPagingMinusEqualEnabled())
         {
@@ -2881,18 +2803,48 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                 ui.selected_index_in_page =
                     std::clamp(ui.selected_index_in_page, 0, static_cast<int>(ui.page_words.size()) - 1);
             }
-            SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
+            return UiLessPage{};
         }
-        else
+        return Reply{result, std::nullopt, [client_id, activation_epoch, request_id, refresh] {
+                         if (refresh)
+                         {
+                             ScopedKeyStage refresh_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
+                             RefreshCandidatePageUi(true);
+                         }
+                     }};
+    }
+    return NoReply{"其余的键 TSF 不等回复"};
+}
+
+static void Answer(const KeyOutcome &outcome, uint64_t client_id, uint64_t activation_epoch, uint64_t request_id)
+{
+    if (const auto *frame = std::get_if<Reply>(&outcome))
+    {
+        if (frame->text)
         {
-            reply.type = result;
-            SendCurrentDataToClient(client_id, activation_epoch, request_id, reply);
-            if (refresh)
-            {
-                ScopedKeyStage refresh_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
-                RefreshCandidatePageUi(true);
-            }
+            typing::Session().candidate_list().ui.selected_text = *frame->text;
+        }
+        SendCurrentDataToClient(client_id, activation_epoch, request_id, frame->reply);
+        if (frame->then)
+        {
+            frame->then();
         }
     }
+    else if (const auto *page = std::get_if<UiLessPage>(&outcome))
+    {
+        SendUiLessCompositionToClient(client_id, activation_epoch, request_id);
+        if (page->then)
+        {
+            page->then();
+        }
+    }
+}
+
+void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64_t activation_epoch,
+                  uint64_t request_id, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+{
+    const ScopedServerKeyLatency latency{client_id, activation_epoch, request_id};
+    Answer(ProcessImeKey(packet, client_id, activation_epoch, request_id, top_commit_hides), client_id,
+           activation_epoch, request_id);
 }
 } // namespace FanyNamedPipe
