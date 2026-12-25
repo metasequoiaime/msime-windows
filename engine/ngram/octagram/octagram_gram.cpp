@@ -236,7 +236,8 @@ bool GramDb::open(const std::filesystem::path &file)
     error_.clear();
 
     // std::filesystem::path 在 Windows 上是宽字符，直接喂 Create*W，不经窄化。
-    file_handle_ = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+    // FILE_SHARE_DELETE：别的进程要能在映射着的时候换掉或删掉这个文件。
+    file_handle_ = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                                FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file_handle_ == INVALID_HANDLE_VALUE)
     {
@@ -393,12 +394,37 @@ std::mutex &shared_cache_mutex()
     return mutex;
 }
 
-std::unordered_map<std::string, std::shared_ptr<GramDb>> &shared_cache()
+struct CachedGram
 {
-    static std::unordered_map<std::string, std::shared_ptr<GramDb>> cache;
+    std::uint64_t revision = 0;
+    std::shared_ptr<GramDb> db;
+};
+
+std::unordered_map<std::string, CachedGram> &shared_cache()
+{
+    static std::unordered_map<std::string, CachedGram> cache;
     return cache;
 }
 } // namespace
+
+std::uint64_t gram_file_revision(const std::filesystem::path &file)
+{
+    const HANDLE handle =
+        CreateFileW(file.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return 0;
+    BY_HANDLE_FILE_INFORMATION info{};
+    const BOOL read = GetFileInformationByHandle(handle, &info);
+    CloseHandle(handle);
+    if (!read)
+        return 0;
+    std::uint64_t revision = 14695981039346656037ULL;
+    for (const DWORD part : {info.nFileIndexHigh, info.nFileIndexLow, info.nFileSizeHigh, info.nFileSizeLow,
+                             info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime})
+        revision = (revision ^ part) * 1099511628211ULL;
+    return revision;
+}
 
 std::shared_ptr<const GramDb> shared_gram_db(const std::filesystem::path &file)
 {
@@ -408,15 +434,15 @@ std::shared_ptr<const GramDb> shared_gram_db(const std::filesystem::path &file)
     // 析构时机由引用计数兜底——没有「永不析构」，也就没有删不掉的文件。
     const std::string key = file.u8string();
     std::lock_guard lock(shared_cache_mutex());
-    auto &cache = shared_cache();
-    auto &slot = cache[key];
-    if (!slot)
+    auto &slot = shared_cache()[key];
+    const std::uint64_t revision = gram_file_revision(file);
+    if (!slot.db || slot.revision != revision)
     {
         auto db = std::make_shared<GramDb>();
         db->open(file);
-        slot = std::move(db);
+        slot = {revision, std::move(db)};
     }
-    return slot;
+    return slot.db;
 }
 
 void shared_gram_db_evict(const std::filesystem::path &file)

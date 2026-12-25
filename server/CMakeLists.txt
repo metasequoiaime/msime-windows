@@ -338,6 +338,8 @@ set(SRC_FILES
     "./src/settings/api_credential_test_request.h"
     "./src/settings/collocation_model.cpp"
     "./src/settings/collocation_model.h"
+    "./src/settings/model_file_placement.cpp"
+    "./src/settings/model_file_placement.h"
     # 后台检查更新与自动下载：轮询跑在常驻的 Server 上，关掉设置窗口也不中断。
     "./src/settings/update_channel.cpp"
     "./src/settings/update_channel.h"
@@ -615,6 +617,8 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/api_credential_test_request.h"
     "./src/settings/collocation_model.cpp"
     "./src/settings/collocation_model.h"
+    "./src/settings/model_file_placement.cpp"
+    "./src/settings/model_file_placement.h"
     "./src/settings/neural_model.cpp"
     "./src/settings/neural_model.h"
     "./src/settings/lattice_model.cpp"

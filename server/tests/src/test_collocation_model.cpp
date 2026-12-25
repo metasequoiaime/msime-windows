@@ -3,6 +3,7 @@
 // Download/Delete 带 modelId）由 webview_contract 的 fixtures 覆盖，这里钉 Server 侧行为。
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
+#include "engine/ngram/octagram/octagram_gram.h"
 #include "src/config/ime_config.h"
 #include "src/session/engine_input_session.h"
 #include "src/session/model_path_cache.h"
@@ -139,6 +140,84 @@ void WriteMinimalGramFile(const std::filesystem::path &file)
     bytes.replace(0, magic.size(), magic);
     WriteTextFile(file, bytes);
 }
+
+class GramHolderProcess
+{
+  public:
+    GramHolderProcess(const std::filesystem::path &file, const wchar_t *mode)
+    {
+        SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+        HANDLE child_input = nullptr;
+        HANDLE child_output = nullptr;
+        REQUIRE(CreatePipe(&child_input, &input_, &inherit, 0));
+        REQUIRE(CreatePipe(&output_, &child_output, &inherit, 0));
+        SetHandleInformation(input_, HANDLE_FLAG_INHERIT, 0);
+        SetHandleInformation(output_, HANDLE_FLAG_INHERIT, 0);
+        STARTUPINFOW startup{sizeof(startup)};
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdInput = child_input;
+        startup.hStdOutput = child_output;
+        startup.hStdError = child_output;
+        const std::wstring executable = std::filesystem::u8path(MSIME_GRAM_MODEL_HOLDER_EXE).wstring();
+        std::wstring command = L"\"" + executable + L"\" \"" + file.wstring() + L"\" " + mode;
+        const BOOL started = CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
+                                            CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process_);
+        CloseHandle(child_input);
+        CloseHandle(child_output);
+        REQUIRE(started);
+        REQUIRE_EQ(ReadLine(), std::string("held"));
+    }
+    ~GramHolderProcess()
+    {
+        CloseHandle(input_);
+        if (WaitForSingleObject(process_.hProcess, 10000) != WAIT_OBJECT_0)
+            TerminateProcess(process_.hProcess, 1);
+        CloseHandle(process_.hThread);
+        CloseHandle(process_.hProcess);
+        CloseHandle(output_);
+    }
+    GramHolderProcess(const GramHolderProcess &) = delete;
+    GramHolderProcess &operator=(const GramHolderProcess &) = delete;
+
+    std::string Reload()
+    {
+        DWORD written = 0;
+        REQUIRE(WriteFile(input_, "reload\n", 7, &written, nullptr));
+        return ReadLine();
+    }
+
+  private:
+    std::string ReadLine()
+    {
+        std::string line;
+        char character = 0;
+        DWORD read = 0;
+        while (ReadFile(output_, &character, 1, &read, nullptr) && read == 1 && character != '\n')
+        {
+            if (character != '\r')
+                line += character;
+        }
+        return line;
+    }
+
+    HANDLE input_ = nullptr;
+    HANDLE output_ = nullptr;
+    PROCESS_INFORMATION process_{};
+};
+
+collocation::ModelStatus ImportAndWait(const std::filesystem::path &source)
+{
+    REQUIRE(collocation::ImportModel(collocation::kRecommendedModelId, source));
+    collocation::ModelStatus status;
+    for (int attempt = 0; attempt < 400; ++attempt)
+    {
+        status = collocation::GetModelStatuses()[collocation::kRecommendedModelId];
+        if (status.state != "importing")
+            break;
+        Sleep(25);
+    }
+    return status;
+}
 } // namespace
 
 TEST_CASE(collocation_catalog_lists_four_builtin_models)
@@ -262,7 +341,7 @@ TEST_CASE(model_path_cache_sees_every_change_on_the_next_apply)
     std::error_code ec;
     {
         ModelPathCache cache;
-        // models 目录还不存在：监视建不起来，照旧逐次解析。
+        // models 目录还不存在：盯着上一级目录，等它出现。
         REQUIRE(!std::filesystem::exists(models));
         cache.Revalidate();
         REQUIRE(cache.Collocation("zh-moqi").empty());
@@ -313,6 +392,46 @@ TEST_CASE(model_path_cache_sees_every_change_on_the_next_apply)
         REQUIRE(cache.Collocation("missing").empty());
         REQUIRE(!cache.Collocation("zh-moqi").empty());
     }
+}
+
+// 没下载过任何模型时 models 目录不存在。这个状态也要能缓存，否则每次按键都重新查找。
+TEST_CASE(model_directory_watch_stays_quiet_while_models_is_absent)
+{
+    ScopedCollocationEnvironment env;
+    const std::filesystem::path models = env.models_dir();
+    std::error_code ec;
+    ModelDirectoryWatch watch;
+    REQUIRE(!std::filesystem::exists(models));
+    REQUIRE(!watch.Unchanged(models));
+    REQUIRE(watch.Unchanged(models));
+    SeedModelFile(models.parent_path(), L"unrelated");
+    REQUIRE(!watch.Unchanged(models));
+    {
+        std::ofstream file(models.parent_path() / L"config.toml", std::ios::binary);
+        REQUIRE(static_cast<bool>(file));
+    }
+    REQUIRE(watch.Unchanged(models));
+
+    std::filesystem::create_directory(models, ec);
+    REQUIRE(!ec);
+    REQUIRE(!watch.Unchanged(models));
+    REQUIRE(watch.Unchanged(models));
+    SeedModelFile(models, L"zh-moqi");
+    REQUIRE(!watch.Unchanged(models));
+
+    std::filesystem::remove_all(models, ec);
+    REQUIRE(!ec);
+    REQUIRE(!watch.Unchanged(models));
+    // 删除会连续置位几次通知，读完之后回到安静状态。
+    bool quiet = false;
+    for (int attempt = 0; attempt < 5 && !quiet; ++attempt)
+    {
+        quiet = watch.Unchanged(models);
+    }
+    REQUIRE(quiet);
+    std::filesystem::create_directory(models, ec);
+    REQUIRE(!ec);
+    REQUIRE(!watch.Unchanged(models));
 }
 
 TEST_CASE(collocation_download_sources_prefer_mirror_with_primary_fallback)
@@ -860,4 +979,85 @@ TEST_CASE(collocation_import_does_not_fabricate_remote_identity)
     REQUIRE_EQ(state, std::string("ready"));
     // 导入没有响应头：落位后删掉旧记录，下一次探测按「旧安装」口径用长度补记录或提示更新。
     REQUIRE(!std::filesystem::exists(directory / L".remote"));
+}
+
+TEST_CASE(collocation_reimport_after_delete_succeeds_while_another_process_maps_the_model)
+{
+    ScopedCollocationEnvironment env;
+    const std::filesystem::path directory = env.models_dir() / L"wanxiang-lts-zh-hans";
+    const std::filesystem::path target = directory / L"wanxiang-lts-zh-hans.gram";
+    std::filesystem::create_directories(directory);
+    WriteMinimalGramFile(target);
+    const std::filesystem::path source = env.models_dir().parent_path() / L"downloaded.gram";
+    WriteMinimalGramFile(source);
+    std::ofstream(source, std::ios::binary | std::ios::app) << "newer";
+
+    GramHolderProcess server(target, L"engine");
+    REQUIRE(collocation::DeleteModel(collocation::kRecommendedModelId));
+    const collocation::ModelStatus status = ImportAndWait(source);
+
+    REQUIRE_EQ(status.error, std::string());
+    REQUIRE_EQ(status.state, std::string("ready"));
+    REQUIRE_EQ(std::filesystem::file_size(target), static_cast<std::uintmax_t>(49));
+    REQUIRE_EQ(server.Reload(), std::string("new"));
+    const collocation::ModelStatus after = collocation::GetModelStatuses()[collocation::kRecommendedModelId];
+    REQUIRE_EQ(after.state, std::string("ready"));
+}
+
+TEST_CASE(collocation_import_blocked_by_another_program_names_it_and_keeps_the_old_file)
+{
+    ScopedCollocationEnvironment env;
+    const std::filesystem::path directory = env.models_dir() / L"wanxiang-lts-zh-hans";
+    const std::filesystem::path target = directory / L"wanxiang-lts-zh-hans.gram";
+    std::filesystem::create_directories(directory);
+    WriteMinimalGramFile(target);
+    WriteTextFile(directory / L".trash", "");
+    const std::filesystem::path source = env.models_dir().parent_path() / L"downloaded.gram";
+    WriteMinimalGramFile(source);
+    std::ofstream(source, std::ios::binary | std::ios::app) << "newer";
+
+    GramHolderProcess other(target, L"exclusive");
+    const collocation::ModelStatus status = ImportAndWait(source);
+
+    REQUIRE_EQ(status.state, std::string("error"));
+    REQUIRE(status.error.find("gram_model_holder.exe") != std::string::npos);
+    REQUIRE_EQ(std::filesystem::file_size(target), static_cast<std::uintmax_t>(44));
+    REQUIRE(!std::filesystem::exists(directory / L"wanxiang-lts-zh-hans.gram.part"));
+}
+
+TEST_CASE(input_session_lets_go_of_the_replaced_model_on_its_next_configuration_apply)
+{
+    ScopedCollocationEnvironment env;
+    const std::filesystem::path directory = env.models_dir() / L"wanxiang-lts-zh-hans";
+    const std::filesystem::path target = directory / L"wanxiang-lts-zh-hans.gram";
+    std::filesystem::create_directories(directory);
+    WriteMinimalGramFile(target);
+    REQUIRE(SetConfiguredAssocSentenceCollocationModel(collocation::kRecommendedModelId));
+    REQUIRE(SetConfiguredAssocSentenceCollocationEnabled(true));
+
+    for (const SchemeType scheme : {SchemeType::Quanpin, SchemeType::Shuangpin})
+    {
+        EngineInputSession session(scheme);
+        const auto type = [&session] {
+            session.reset_state();
+            for (const char key : std::string("nihao"))
+                session.handle_key(static_cast<UINT>(key - 'a' + 'A'), 0, static_cast<WCHAR>(key));
+        };
+        type();
+        const std::weak_ptr<const gram::GramDb> old = gram::shared_gram_db(target);
+        REQUIRE(old.use_count() > 1);
+
+        WriteMinimalGramFile(directory / L"wanxiang-lts-zh-hans.gram.new");
+        std::ofstream(directory / L"wanxiang-lts-zh-hans.gram.new", std::ios::binary | std::ios::app) << "newer";
+        collocation::ApplyPendingUpdates();
+        REQUIRE(!std::filesystem::exists(directory / L"wanxiang-lts-zh-hans.gram.new"));
+        REQUIRE(!old.expired());
+        type();
+
+        const std::shared_ptr<const gram::GramDb> current = gram::shared_gram_db(target);
+        REQUIRE(current->valid());
+        REQUIRE(old.expired());
+        std::filesystem::remove(target);
+        WriteMinimalGramFile(target);
+    }
 }

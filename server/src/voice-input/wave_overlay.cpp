@@ -7,6 +7,7 @@
 #include <dwrite.h>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <dwmapi.h>
 #include <windowsx.h>
 
@@ -184,6 +185,8 @@ void WaveOverlay::apply_visibility()
         if (!visibility_requested_.load())
         {
             ShowWindow(hwnd_, SW_HIDE);
+            KillTimer(hwnd_, kTimerId);
+            std::fill(std::begin(levels_), std::end(levels_), 0.0f);
             return;
         }
         ReloadImeConfigIfChanged();
@@ -197,6 +200,7 @@ void WaveOverlay::apply_visibility()
         update_window_bounds();
 
         ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+        SetTimer(hwnd_, kTimerId, kTimerMs, nullptr);
         UpdateWindow(hwnd_);
     }
 }
@@ -289,9 +293,6 @@ LRESULT WaveOverlay::handle_message(HWND hwnd, UINT message, WPARAM wParam, LPAR
 {
     switch (message)
     {
-    case WM_CREATE:
-        SetTimer(hwnd, kTimerId, kTimerMs, nullptr);
-        return 0;
     case WM_TIMER:
         if (wParam == kTimerId)
         {

@@ -43,6 +43,14 @@ void dispatch_pending(HWND hwnd)
     while (PeekMessageW(&message, hwnd, 0, 0, PM_REMOVE))
         DispatchMessageW(&message);
 }
+
+bool animating(HWND hwnd)
+{
+    dispatch_pending(hwnd);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    MSG message{};
+    return PeekMessageW(&message, hwnd, WM_TIMER, WM_TIMER, PM_NOREMOVE) != FALSE;
+}
 } // namespace
 
 // Fixed theme isolates window dispatch from configuration files and the installed IME.
@@ -88,6 +96,7 @@ int main()
     SetParent(hwnd, HWND_MESSAGE);
     require(FindWindowExW(HWND_MESSAGE, nullptr, L"MviWaveOverlayWindow", nullptr) == hwnd,
             "overlay was not converted to a message-only window");
+    require(!animating(hwnd), "a hidden overlay kept its animation timer running");
 
     while_ui_blocked([&] { overlay.show(); });
     require(theme_reads.load() == 0, "show touched UI-owned state before message dispatch");
@@ -114,8 +123,9 @@ int main()
     });
     dispatch_pending(hwnd);
     require(theme_reads.load() > reads_before, "queued hide suppressed a newer show request");
+    require(animating(hwnd), "overlay shown after a queued hide does not animate");
     overlay.hide();
-    dispatch_pending(hwnd);
+    require(!animating(hwnd), "hide did not stop the animation");
     overlay.shutdown();
     std::cout << "overlay dispatch is nonblocking and applies the latest visibility on the UI thread\n";
     return 0;

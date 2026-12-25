@@ -98,9 +98,14 @@ string ShuangpinUtil::cvt_single_sp_to_pinyin(string sp_str, const ShuangpinProf
     for (const auto &ym : ym_list)
     {
         std::string normalized_ym = ym;
-        if (ym == "v" && (sm == "j" || sm == "q" || sm == "x" || sm == "y"))
+        const bool jqxy = sm == "j" || sm == "q" || sm == "x" || sm == "y";
+        if (ym == "v" && jqxy)
         {
             normalized_ym = "u";
+        }
+        else if (ym == "ve" && jqxy && profile.jqxy_ve_reads_ue)
+        {
+            normalized_ym = "ue";
         }
         if (shuangpin_pinyin_set().count(sm + normalized_ym) > 0)
         {

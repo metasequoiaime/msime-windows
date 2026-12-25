@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 namespace metasequoia
@@ -14,11 +15,12 @@ struct PrefixCompletionOptions
     // 给补全打分的 octagram 语法模型（万象等，.gram 路径，UTF-8）。设置页激活了哪个模型就用哪个，
     // 与整句加成开没开无关；空表示没有，打分退到 sc.lm、再退到随包的神经模型。
     std::string collocation_model;
+    std::uint64_t collocation_revision = 0;
 
     bool operator==(const PrefixCompletionOptions &other) const
     {
         return enabled == other.enabled && minimum_chars == other.minimum_chars &&
-               collocation_model == other.collocation_model;
+               collocation_model == other.collocation_model && collocation_revision == other.collocation_revision;
     }
 };
 
