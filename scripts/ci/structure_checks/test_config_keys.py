@@ -76,6 +76,24 @@ int ReadColor()
             with self.subTest(addition), self.appended(SOURCE, addition):
                 self.assert_missing(SOURCE, "probe_key", "[general].probe_key")
 
+    def test_key_passed_through_a_helper(self):
+        for helper, call in (
+            (
+                "void More()\n{\n    const auto format = [&tbl](const char *key) {\n"
+                '        return tbl["general"][key].value_or(std::string());\n    };\n',
+                'format("%s");\n}\n',
+            ),
+            (
+                "bool WriteFormat(const char *key, const std::string &value)\n{\n"
+                '    return WriteConfiguredValue("general", key, value);\n}\n',
+                'bool Set() { return WriteFormat("%s", "a"); }\n',
+            ),
+        ):
+            with self.subTest(helper), self.appended(SOURCE, helper + call % "probe_key"):
+                self.assert_missing(SOURCE, "probe_key", "[general].probe_key")
+            with self.subTest(helper), self.appended(SOURCE, helper + call % "floating_toolbar"):
+                self.assert_green()
+
     def test_hand_parsed_key_must_be_in_its_own_section(self):
         with self.edited(HOST, '"default_ime_mode"', '"floating_toolbar"'):
             self.assert_missing(HOST, "floating_toolbar", "[input].floating_toolbar")

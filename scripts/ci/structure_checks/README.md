@@ -44,10 +44,11 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 
 - `tbl["节"]["键"]`；`server/src/config/` 下换别的变量名时，只认节名已在模板里的写法。
 - `WriteConfiguredValue("节", "键", …)`，以及 `server/src/config/` 下 `WriteConfiguredValues`、`updates.push_back`、`writes.push_back` 里的 `{"节", "键", …}`。
+- `server/src/config/` 下节名写死、键名由首个 `const char *` 形参传入的函数或 lambda：认同一文件里传字面量键名的调用，例如 `WriteDateTimeFormat("date_time_date_format", …)`。
 - 手写的行扫描：文件里出现 `"[节]"` 字面量时，`key == "键"`、`substr(0, eq)) != "键"`、`values.find("键")`。键要在同一个函数里出现的某个节下；函数里没有节字面量时放过。
 - 两张键表：`kFuzzyPinyinRuleKeys`、`FanyImeInputStateShortcuts::Definitions`。
 
-放过：节名或键名是变量、拼接出来的（例如 `"token_" + id`）；`tests`、`third_party` 目录；注释与原始字符串。
+放过：节名或键名是其他变量、拼接出来的（例如 `"token_" + id`）；`tests`、`third_party` 目录；注释与原始字符串。
 
 设置桥只在认全时判红。认得的写法：
 

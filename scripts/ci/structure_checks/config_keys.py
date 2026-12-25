@@ -2,7 +2,7 @@ import re
 import tomllib
 
 from .report import Violation
-from .sources import code_files, line_of, read, read_code
+from .sources import closing_brace, code_files, line_of, read, read_code
 
 TEMPLATE = "installer/default_config/config.default.toml"
 DEVELOPMENT = "server/assets/config/config.toml"
@@ -45,6 +45,9 @@ _TOML_ACCESS = re.compile(r'\b([A-Za-z_]\w*)\s*\[\s*"(\w+)"\s*\]\s*\[\s*"(\w+)"\
 _WRITE_ONE = re.compile(r'\bWriteConfiguredValue\s*\(\s*"(\w+)"\s*,\s*"(\w+)"\s*,')
 _WRITE_STATEMENT = re.compile(r"WriteConfiguredValues\s*\(|ConfigValueUpdate\b|\b(?:updates|writes)\.push_back\s*\(")
 _WRITE_TRIPLE = re.compile(r'\{\s*"(\w+)"\s*,\s*"(\w+)"\s*,')
+_KEYED_HELPER = re.compile(
+    r"(?:\bauto\s+(\w+)\s*=\s*\[[^\]]*\]|\b(?:bool|std::string|int)\s+(\w+))\s*\(\s*const char\s*\*\s*(\w+)\b[^;{]*\{"
+)
 _SECTION_LITERAL = re.compile(r'"\[(\w+)\]"')
 _FUNCTION_END = re.compile(r"^\}", re.M)
 _HAND_PARSED_KEY = re.compile(r'(?:\bkey\s*[!=]=|\bsubstr\(0,\s*\w+\)\s*\)\s*[!=]=|\bvalues\.find\()\s*"(\w+)"')
@@ -108,6 +111,8 @@ def used_keys(root, sections):
         for match in _WRITE_ONE.finditer(code):
             yield (match.group(1),), match.group(2), path, line_of(code, match.start())
         if in_config_module:
+            for section, key, offset in helper_keys(code):
+                yield (section,), key, path, line_of(code, offset)
             for statement in re.finditer(r"[^;]+", code):
                 if not _WRITE_STATEMENT.search(statement.group()):
                     continue
@@ -116,6 +121,17 @@ def used_keys(root, sections):
                     yield (match.group(1),), match.group(2), path, line_of(code, offset)
         for candidates, key, offset in hand_parsed_keys(code, sections):
             yield candidates, key, path, line_of(code, offset)
+
+
+def helper_keys(code):
+    """节名写死、键名由首个形参传入的读写函数：键名在调用处。"""
+    for helper in _KEYED_HELPER.finditer(code):
+        name, parameter = helper.group(1) or helper.group(2), helper.group(3)
+        body = code[helper.end() - 1 : closing_brace(code, helper.end() - 1)]
+        uses = rf'\w+\s*\[\s*"(\w+)"\s*\]\s*\[\s*{parameter}\s*\]|\bWriteConfiguredValue\s*\(\s*"(\w+)"\s*,\s*{parameter}\s*,'
+        for section in {read or written for read, written in re.findall(uses, body)}:
+            for call in re.finditer(rf'\b{name}\s*\(\s*"(\w+)"', code):
+                yield section, call.group(1), call.start()
 
 
 def hand_parsed_keys(code, sections):
