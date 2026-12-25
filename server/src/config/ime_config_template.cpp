@@ -202,7 +202,6 @@ std::filesystem::path AcpDecodedUtf8Path(const std::filesystem::path &wide_path)
     }
 }
 
-// 旧编辑器存成 GBK 之类时，注释里的字节会连累整个跨行数组；注释内容本来就不抢救。
 void BlankUndecodableComments(std::string &text)
 {
     for (size_t begin = 0, end = 0; begin < text.size(); begin = end + 1)
@@ -229,32 +228,123 @@ void BlankUndecodableComments(std::string &text)
     }
 }
 
-std::map<std::string, std::string> SalvageTomlValues(const std::string &user_text,
-                                                     const std::map<std::string, std::string> &template_values,
-                                                     const std::map<std::string, std::string> &baseline_values)
+bool IsDestinationSetting(const std::string &section, const std::string &key)
 {
-    std::string text = user_text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? user_text.substr(3) : user_text;
-    BlankUndecodableComments(text);
+    if (section == "translation")
+        return key == "provider" || key == "english_provider";
+    if (section == "voice_input")
+        return key == "asr_endpoint" || key == "polish_provider" || key == "polish_endpoint";
+    return section == "ai_assistant" &&
+           (key == "provider" || key == "generate_provider" || key == "endpoint" || key.rfind("endpoint_", 0) == 0);
+}
+
+bool IsSendingSwitchShippedOn(const std::string &section, const std::string &key)
+{
+    return (section == "voice_input" && key == "polish_text") || (section == "general" && key == "cloud_candidates");
+}
+
+struct SalvagedConfig
+{
     std::map<std::string, std::string> values;
     std::set<std::string> lost;
+};
+
+SalvagedConfig SalvageTomlValues(const std::string &user_text,
+                                 const std::map<std::string, std::string> &template_values,
+                                 const std::map<std::string, std::string> &baseline_values)
+{
+    const std::string original = user_text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? user_text.substr(3) : user_text;
+    std::string text = original;
+    BlankUndecodableComments(text);
+    SalvagedConfig salvaged;
+    std::set<std::string> candidates;
     ForEachTomlAssignment(
         text, [&](const std::string &section, const std::string &key, size_t value_begin, size_t value_end) {
             const std::string id = MakeTomlAssignmentId(section, key);
-            const std::string literal = text.substr(value_begin, value_end - value_begin);
-            if (TomlTextIsParseable("[" + section + "]\n" + key + " = " + literal + "\n"))
-                values[id] = literal;
+            const bool quoted = text[value_begin] == '"' || text[value_begin] == '\'';
+            const std::string literal = (quoted ? original : text).substr(value_begin, value_end - value_begin);
+            const size_t rest = text.find_first_not_of(" \t\r", value_end);
+            const bool alone = rest == std::string::npos || text[rest] == '\n' || text[rest] == '#';
+            if (alone && TomlTextIsParseable("[" + section + "]\n" + key + " = " + literal + "\n"))
+                salvaged.values[id] = literal;
             else
-                lost.insert(id);
+                candidates.insert(id);
         });
-    for (const auto &entry : baseline_values)
-        lost.insert(entry.first);
-    for (const std::string &id : lost)
+    for (const auto &entry : baseline_values.empty() ? template_values : baseline_values)
+    {
+        const size_t separator = entry.first.find('\x01');
+        const std::string section = entry.first.substr(0, separator);
+        const std::string key = entry.first.substr(separator + 1);
+        if (!baseline_values.empty() || IsDestinationSetting(section, key) || IsSendingSwitchShippedOn(section, key))
+            candidates.insert(entry.first);
+    }
+    for (const std::string &id : candidates)
     {
         const auto stock = template_values.find(id);
-        if (stock != template_values.end())
-            values.emplace(id, stock->second);
+        if (stock == template_values.end() || salvaged.values.count(id))
+            continue;
+        const size_t separator = id.find('\x01');
+        const std::string section = id.substr(0, separator);
+        const std::string key = id.substr(separator + 1);
+        salvaged.values[id] = IsDestinationSetting(section, key)       ? "\"\""
+                              : IsSendingSwitchShippedOn(section, key) ? "false"
+                                                                       : stock->second;
+        salvaged.lost.insert(id);
     }
-    return values;
+    return salvaged;
+}
+
+void CloseWhatLostItsSetting(std::string &text, const std::set<std::string> &lost)
+{
+    const std::map<std::string, std::string> merged = ParseTomlAssignments(text);
+    const auto value = [&](const std::string &section, const std::string &key) {
+        const auto found = merged.find(MakeTomlAssignmentId(section, key));
+        return found == merged.end() ? std::string() : UnquoteTomlScalar(found->second);
+    };
+    const auto set = [&](const std::string &section, const std::string &key, const std::string &literal) {
+        ReplaceTomlValuePreservingFormatting(text, section, key, literal);
+    };
+    const auto any_lost = [&](const std::string &section, std::initializer_list<std::string> keys) {
+        return std::any_of(keys.begin(), keys.end(),
+                           [&](const std::string &key) { return lost.count(MakeTomlAssignmentId(section, key)) != 0; });
+    };
+
+    for (const std::string &id : lost)
+    {
+        const size_t separator = id.find('\x01');
+        const std::string section = id.substr(0, separator);
+        const std::string key = id.substr(separator + 1);
+        if (IsDestinationSetting(section, key))
+            set(section, key, "\"\"");
+        else if (IsSendingSwitchShippedOn(section, key))
+            set(section, key, "false");
+    }
+
+    const std::string ai_provider = value("ai_assistant", "provider");
+    const std::string ai_translator = ai_provider == "jev" ? value("ai_assistant", "generate_provider") : ai_provider;
+    if (any_lost("ai_assistant", {"endpoint_" + ai_provider}))
+        set("ai_assistant", "endpoint", "\"\"");
+    if (any_lost("ai_assistant", {"provider", "generate_provider", "endpoint", "endpoint_" + ai_provider}))
+        set("ai_assistant", "enabled", "false");
+
+    const std::string chinese_provider = value("translation", "provider");
+    std::string english_provider = value("translation", "english_provider");
+    const bool english_follows = !IsValidTranslationProvider(english_provider);
+    if (english_follows)
+        english_provider = chinese_provider;
+    const bool ai_translator_lost =
+        any_lost("ai_assistant", {"provider", "generate_provider", "endpoint", "endpoint_" + ai_translator});
+    if (any_lost("translation", {"provider"}) || (chinese_provider == "ai" && ai_translator_lost))
+        set("general", "candidate_translations", "false");
+    if (any_lost("translation", {"english_provider"}) || (english_follows && any_lost("translation", {"provider"})) ||
+        (english_provider == "ai" && ai_translator_lost))
+        set("general", "english_candidate_translations", "false");
+
+    if (any_lost("voice_input", {"asr_endpoint"}) &&
+        !VoiceInput::IsLocalAsrProvider(value("voice_input", "asr_provider")))
+        set("voice_input", "voice_input", "false");
+    if (any_lost("voice_input", {"polish_provider", "polish_endpoint"}))
+        set("voice_input", "polish_text", "false");
 }
 
 // 把一份解析不过的 config.toml 原样留证到 config.toml.corrupt-<时间戳>，方便事后排查到底是什么
@@ -357,16 +447,17 @@ void SyncConfigWithInstalledTemplate()
         // 走到这里：config.toml 存在、非空，但解析不过（上次写入被打断留下半截文件，或某个值里混入了
         // 破坏 TOML 的字符）。旧逻辑直接拿模板覆盖，等于把用户全部配置——尤其是 API token——清零，
         // 这正是「更新后 token 又要重填」的根因。改为：先备份坏文件留证，再逐行抢救出可识别的赋值重放
-        // 到新模板上；只丢解析不了的那几个赋值；万一整体结果仍解析不过，也只回退到「模板 + 重放凭证」，保住最难重填的
-        // token。
+        // 到新模板上；只丢解析不了的那几个赋值；万一整体结果仍解析不过，
+        // 也只回退到「模板 + 重放凭证」，保住最难重填的 token。
         if (config_exists && config_size > 0)
         {
             BackupCorruptConfig(user_text);
             const std::map<std::string, std::string> baseline_values =
                 ParseTomlAssignments(ReadFileText(baseline_path));
-            const std::map<std::string, std::string> salvaged_values =
+            const auto [salvaged_values, lost] =
                 SalvageTomlValues(user_text, ParseTomlAssignments(template_text), baseline_values);
-            const std::string salvaged = MergeTomlIntoTemplate(template_text, salvaged_values, baseline_values);
+            std::string salvaged = MergeTomlIntoTemplate(template_text, salvaged_values, baseline_values);
+            CloseWhatLostItsSetting(salvaged, lost);
             if (TomlTextIsParseable(salvaged))
             {
                 if (WriteFileTextAtomically(g_config_path, salvaged))

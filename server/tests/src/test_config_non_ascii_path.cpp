@@ -12,6 +12,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -95,6 +96,23 @@ std::string ReadText(const std::filesystem::path &path)
 {
     std::ifstream input(path, std::ios::binary);
     return std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+}
+
+toml::table Salvage(const std::filesystem::path &data_dir, const std::string &baseline, const std::string &user)
+{
+    WriteText(data_dir / L"config.base.toml", baseline);
+    WriteText(data_dir / L"config.toml", user);
+    ime_config_detail::SyncConfigWithInstalledTemplate();
+    bool backed_up = false;
+    for (const auto &entry : std::filesystem::directory_iterator(data_dir))
+    {
+        if (entry.path().filename().wstring().rfind(L"config.toml.corrupt-", 0) != 0)
+            continue;
+        backed_up = backed_up || ReadText(entry.path()) == user;
+        std::filesystem::remove(entry.path());
+    }
+    REQUIRE(backed_up);
+    return toml::parse(ReadText(data_dir / L"config.toml"));
 }
 } // namespace
 
@@ -1159,13 +1177,10 @@ TEST_CASE(config_salvage_drops_only_what_does_not_parse)
         return text;
     };
     const std::string baseline = with(shipped, "appearance", "page_size", "5");
-    const std::string chosen = with(baseline, "keybindings", "switch_language_ctrl", "true");
-    const auto upgraded = [&](const std::string &user) {
-        WriteText(data_dir / L"config.base.toml", baseline);
-        WriteText(data_dir / L"config.toml", user);
-        ime_config_detail::SyncConfigWithInstalledTemplate();
-        return toml::parse(ReadText(data_dir / L"config.toml"));
-    };
+    const std::string early = with(with(baseline, "tencent_tmt", "secret_key", "\"real-key\""), "general",
+                                   "candidate_translation_show_pos", "false");
+    const std::string chosen = with(early, "keybindings", "switch_language_ctrl", "true");
+    const auto upgraded = [&](const std::string &user) { return Salvage(data_dir, baseline, user); };
     InitImeConfig();
 
     const auto fixed = toml::parse(MergeConfigIntoTemplate(shipped, chosen, baseline));
@@ -1173,17 +1188,78 @@ TEST_CASE(config_salvage_drops_only_what_does_not_parse)
     REQUIRE(upgraded(with(chosen, "input", "default_ime_mode", "english")) == fixed);
     REQUIRE(upgraded(with(chosen, "input", "vim_mode_apps", "[\"code.exe\",")) == fixed);
 
-    std::string cut = with(chosen, "aliyun_mt", "secret_key", "\"half-real-key\"");
-    cut.resize(cut.find("half-real-key") + 4);
-    REQUIRE(upgraded(cut) == toml::parse(MergeConfigIntoTemplate(shipped, baseline, baseline)));
+    REQUIRE(upgraded(with(chosen, "input", "vim_mode_apps", "[\"code.exe\",") + "\n]\n") == fixed);
+    REQUIRE(upgraded(with(chosen, "voice_input", "asr_token_openai", "\"sk-re\"al\"")) == fixed);
 
-    // Saved as GBK by an old editor. The last byte of 乗 there is a backslash.
+    std::string cut =
+        with(with(chosen, "general", "candidate_translations", "true"), "aliyun_mt", "secret_key", "\"half-real-key\"");
+    cut.resize(cut.find("half-real-key") + 4);
+    struct Destination
+    {
+        const char *section, *key, *flag_section, *flag;
+    };
+    const Destination destinations[] = {
+        {"translation", "provider", "general", "candidate_translations"},
+        {"translation", "english_provider", "general", "english_candidate_translations"},
+        {"voice_input", "asr_endpoint", "voice_input", "voice_input"},
+        {"voice_input", "polish_provider", "voice_input", "polish_text"},
+        {"voice_input", "polish_endpoint", "voice_input", "polish_text"},
+        {"ai_assistant", "provider", "ai_assistant", "enabled"},
+        {"ai_assistant", "generate_provider", "ai_assistant", "enabled"},
+        {"ai_assistant", "endpoint", "ai_assistant", "enabled"}};
+    std::string expected = MergeConfigIntoTemplate(shipped, early, baseline);
+    for (const Destination &lost : destinations)
+        expected = with(expected, lost.section, lost.key, "\"\"");
+    REQUIRE(upgraded(cut) == toml::parse(with(expected, "voice_input", "polish_text", "false")));
+
     const std::string listed = with(chosen, "input", "vim_mode_apps", "[ # 记事本\n \"a.exe\",\n]");
-    const std::wstring wide = string_to_wstring(with(listed, "tencent_tmt", "target_language", "\"记事本乗\""));
+    const std::wstring wide =
+        string_to_wstring(with(with(listed, "voice_input", "doubao_boosting_table_id", "\"a \\\"# 记\\\" b\""),
+                               "tencent_tmt", "target_language", "\"记事本乗\""));
     std::string gbk(wide.size() * 2, '\0');
     gbk.resize(WideCharToMultiByte(936, 0, wide.data(), static_cast<int>(wide.size()), gbk.data(),
                                    static_cast<int>(gbk.size()), nullptr, nullptr));
     REQUIRE(upgraded(gbk) == toml::parse(MergeConfigIntoTemplate(shipped, listed, baseline)));
+
+    using Edits = std::vector<std::array<const char *, 3>>;
+    const auto edited = [&](std::string text, const Edits &edits) {
+        for (const auto &[section, key, literal] : edits)
+            text = with(text, section, key, literal);
+        return text;
+    };
+    const std::string on = edited(shipped, {{"general", "candidate_translations", "true"},
+                                            {"general", "english_candidate_translations", "true"},
+                                            {"translation", "provider", "\"niutrans\""},
+                                            {"translation", "english_provider", "\"aliyun\""},
+                                            {"voice_input", "voice_input", "true"},
+                                            {"voice_input", "asr_provider", "\"openai\""},
+                                            {"ai_assistant", "enabled", "true"},
+                                            {"ai_assistant", "provider", "\"custom\""}});
+    const auto check = [&](const std::string &user, const char *section, const char *key, const Edits &outcome) {
+        REQUIRE(Salvage(data_dir, shipped, with(user, section, key, "broken")) ==
+                toml::parse(edited(MergeConfigIntoTemplate(shipped, user, shipped), outcome)));
+    };
+    for (const Destination &lost : destinations)
+        check(on, lost.section, lost.key, {{lost.section, lost.key, "\"\""}, {lost.flag_section, lost.flag, "false"}});
+    check(on, "ai_assistant", "endpoint_custom",
+          {{"ai_assistant", "endpoint_custom", "\"\""},
+           {"ai_assistant", "endpoint", "\"\""},
+           {"ai_assistant", "enabled", "false"}});
+    check(on, "voice_input", "asr_provider", {{"voice_input", "asr_provider", "\"local\""}});
+    check(on, "voice_input", "polish_text", {{"voice_input", "polish_text", "false"}});
+    check(on, "general", "cloud_candidates", {{"general", "cloud_candidates", "false"}});
+    check(shipped, "ai_assistant", "endpoint", {{"ai_assistant", "endpoint", "\"\""}});
+    check(with(on, "voice_input", "asr_provider", "\"local\""), "voice_input", "asr_endpoint",
+          {{"voice_input", "asr_endpoint", "\"\""}});
+
+    const std::string by_ai = edited(on, {{"ai_assistant", "enabled", "false"},
+                                          {"translation", "provider", "\"ai\""},
+                                          {"translation", "english_provider", "\"\""}});
+    check(by_ai, "ai_assistant", "endpoint_custom",
+          {{"ai_assistant", "endpoint_custom", "\"\""},
+           {"ai_assistant", "endpoint", "\"\""},
+           {"general", "candidate_translations", "false"},
+           {"general", "english_candidate_translations", "false"}});
 }
 
 TEST_CASE(config_overwrites_readonly_file)

@@ -1,6 +1,7 @@
 // config.toml 的文本级原语：保留格式的键值替换与插入、跨行值定位、赋值遍历，以及读文件、原子写文件与解析校验。
 #include "config/ime_config_internal.h"
 #include <Windows.h>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -72,6 +73,12 @@ void ClearReadOnlyAttribute(const std::filesystem::path &path)
         return;
     }
     SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+}
+
+bool IsWellFormedValue(std::string literal)
+{
+    std::replace_if(literal.begin(), literal.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; }, '?');
+    return ime_config_detail::TomlTextIsParseable("v = " + literal);
 }
 
 // 与 FindTomlValueEnd 相同，但值可以跨行（ai_assistant.prompt 用的是 """ 多行字符串）。
@@ -366,10 +373,7 @@ void ForEachTomlAssignment(const std::string &text, const TomlAssignmentVisitor 
                 const size_t value_begin = line_begin + value_offset;
                 const size_t value_end = FindTomlValueEndInText(text, value_begin);
                 visit(section, key, value_begin, value_end);
-                const bool runs_off_the_end =
-                    value_end >= text.size() &&
-                    !TomlTextIsParseable("v = " + text.substr(value_begin, value_end - value_begin));
-                if (value_end > line_end && !runs_off_the_end)
+                if (value_end > line_end && IsWellFormedValue(text.substr(value_begin, value_end - value_begin)))
                 {
                     // 多行值：跳过它占用的所有行，避免把字符串内容当成新的键。
                     const size_t after = text.find('\n', value_end);
