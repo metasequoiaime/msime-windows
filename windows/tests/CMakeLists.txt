@@ -39,6 +39,16 @@ target_compile_features(test_lang_bar_sink PRIVATE cxx_std_17)
 target_link_libraries(test_lang_bar_sink PRIVATE uuid)
 add_test(NAME lang_bar_sink COMMAND test_lang_bar_sink)
 
+add_executable(test_client_fallback client_fallback.cpp)
+target_include_directories(test_client_fallback PRIVATE ../src)
+target_compile_features(test_client_fallback PRIVATE cxx_std_17)
+add_test(NAME client_fallback COMMAND test_client_fallback)
+
+add_executable(test_key_repeat_guard key_repeat_guard.cpp)
+target_include_directories(test_key_repeat_guard PRIVATE ../src)
+target_compile_features(test_key_repeat_guard PRIVATE cxx_std_17)
+add_test(NAME key_repeat_guard COMMAND test_key_repeat_guard)
+
 if(WIN32)
     add_executable(test_sensitive_input_scope sensitive_input_scope.cpp)
     target_include_directories(test_sensitive_input_scope PRIVATE ../src)
@@ -50,16 +60,6 @@ endif()
 add_executable(test_diagnostic_key_label diagnostic_key_label.cpp)
 target_compile_features(test_diagnostic_key_label PRIVATE cxx_std_17)
 add_test(NAME diagnostic_key_label COMMAND test_diagnostic_key_label)
-
-add_executable(test_client_fallback client_fallback.cpp)
-target_include_directories(test_client_fallback PRIVATE ../src)
-target_compile_features(test_client_fallback PRIVATE cxx_std_17)
-add_test(NAME client_fallback COMMAND test_client_fallback)
-
-add_executable(test_key_repeat_guard key_repeat_guard.cpp)
-target_include_directories(test_key_repeat_guard PRIVATE ../src)
-target_compile_features(test_key_repeat_guard PRIVATE cxx_std_17)
-add_test(NAME key_repeat_guard COMMAND test_key_repeat_guard)
 
 add_executable(test_modifier_click_watch modifier_click_watch.cpp)
 target_include_directories(test_modifier_click_watch PRIVATE ../src)
