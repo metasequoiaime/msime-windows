@@ -73,6 +73,7 @@ const DWORD WM_SyncCharacterWidthFollowsLanguage = WM_USER + 37;
 // A genuine user width toggle was observed; notify the Server so it can update
 // the remembered per-language preference (wParam: fullwidth, lParam: Japanese).
 const DWORD WM_NotifyFullwidthPreference = WM_USER + 38;
+const DWORD WM_ApplyManualPunctuation = WM_USER + 39;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -1078,6 +1079,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     std::atomic<FanyImeTemporaryJapanese::Policy> _temporaryJapanesePolicy{0};
     FanyImeTemporaryJapanese::Policy _deferredProjectedTemporaryJapanesePolicy = 0;
     bool _deferredProjectedPunctuationOpen;
+    bool _deferredProjectedPrefersChinesePunctuation = true;
     bool _deferredProjectedDoubleSingleByteOpen;
     size_t _deferredProjectedInputLength;
     std::wstring _deferredProjectedRawInput;

@@ -19,6 +19,7 @@
 #include "../../../engine/contracts/v_mode_input.h"
 #include "../../../engine/contracts/temporary_japanese_input.h"
 #include "../../../engine/contracts/multilingual_input.h"
+#include "../../../engine/contracts/manual_punctuation.h"
 
 class CMetasequoiaIME;
 
@@ -383,6 +384,21 @@ inline std::atomic_bool ChineseAsciiSpacingEnabled{false};
 // Shift / Ctrl 照旧。规则见 engine/contracts/candidate_select_keys.h。
 inline std::atomic<unsigned> CandidateSelectKeys{0};
 inline std::atomic_bool JapaneseInputModeEnabled{false};
+
+// The compartment only decides whether an idle key is claimed; a key that commits a candidate is
+// converted regardless, so the English lock has to be applied to the text as well.
+inline bool LockKeepsAsciiPunctuation()
+{
+    return PunctuationLockMode.load(std::memory_order_relaxed) == PunctuationLock::AlwaysEnglish;
+}
+
+// The Server has no translation to commit for a Japanese composition or in a UI-less host, whatever the switches say.
+template <typename Char>
+inline bool ServerTakesTranslationKeys(bool japaneseMode, FanyImeTemporaryJapanese::Policy policy, const Char *raw,
+                                       std::size_t length)
+{
+    return !FanyImeTemporaryJapanese::IsMode(japaneseMode, policy, raw, length) && !IsUiLessMode();
+}
 inline std::atomic_bool ZhuyinSchemeEnabled{false};
 inline std::atomic_bool ZhuyinCandidateListOpen{false};
 // Destination policy for language-switch hotkeys, received from the Server
@@ -396,14 +412,29 @@ inline bool EnglishCandidatesActive()
     return (::GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::EnglishCandidates) != 0;
 }
 
+inline FanyImeManualPunctuation::Memory ManualPunctuation;
+
+inline BOOL PreferredPunctuationOpen(BOOL imeOpen, bool capsLockEnabled, bool englishCandidates, bool japanese,
+                                     bool prefersChinese)
+{
+    return FollowedPunctuationOpen(imeOpen != FALSE, capsLockEnabled, englishCandidates) && (japanese || prefersChinese)
+               ? TRUE
+               : FALSE;
+}
+
+inline BOOL PreferredPunctuationOpen(BOOL imeOpen, bool capsLockEnabled, bool englishCandidates)
+{
+    return PreferredPunctuationOpen(imeOpen, capsLockEnabled, englishCandidates,
+                                    JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+                                    ManualPunctuation.PrefersChinese());
+}
+
 // The punctuation the mode-following paths select; a configured lock still wins. englishCandidates is
 // passed explicitly where the caller knows a newer value than the one last received from the Server.
 inline BOOL ResolveFollowedPunctuationOpen(BOOL imeOpen, bool englishCandidates)
 {
     return ResolvePunctuationOpen(
-        FollowedPunctuationOpen(imeOpen != FALSE, CapsLockEnabled.load(std::memory_order_relaxed), englishCandidates)
-            ? TRUE
-            : FALSE);
+        PreferredPunctuationOpen(imeOpen, CapsLockEnabled.load(std::memory_order_relaxed), englishCandidates));
 }
 
 inline BOOL ResolveFollowedPunctuationOpen(BOOL imeOpen)

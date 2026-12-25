@@ -205,18 +205,18 @@ BOOL ReadConfiguredDefaultImeModeChinese()
     return TRUE;
 }
 
-int ReadConfiguredPunctuationLock()
+std::optional<int> ReadConfiguredPunctuationLock()
 {
     const std::filesystem::path configPath = SharedConfigPath();
     if (configPath.empty())
     {
-        return Global::PunctuationLock::Follow;
+        return std::nullopt;
     }
 
     std::ifstream input(configPath);
     if (!input)
     {
-        return Global::PunctuationLock::Follow;
+        return std::nullopt;
     }
 
     bool inInputSection = false;
@@ -263,12 +263,19 @@ int ReadConfiguredPunctuationLock()
         }
         return Global::PunctuationLock::Follow;
     }
+    if (input.bad())
+    {
+        return std::nullopt;
+    }
     return Global::PunctuationLock::Follow;
 }
 
 void RefreshPunctuationLockFromConfig()
 {
-    Global::PunctuationLockMode.store(ReadConfiguredPunctuationLock(), std::memory_order_relaxed);
+    if (const std::optional<int> lock = ReadConfiguredPunctuationLock())
+    {
+        Global::PunctuationLockMode.store(*lock, std::memory_order_relaxed);
+    }
 }
 
 BOOL ReadConfiguredJapaneseInputMode()
@@ -659,9 +666,9 @@ bool ReadConfiguredCandidateTranslationsEnabled()
                         }
                         const std::string key = TrimAscii(line.substr(0, eq));
                         const std::string raw = line.substr(eq + 1);
-                        if (key == "candidate_translations")
+                        if (key == "candidate_translations" || key == "english_candidate_translations")
                         {
-                            parsed = ParseTomlBool(raw, false);
+                            parsed = ParseTomlBool(raw, false) || parsed;
                         }
                     }
                     cache.value = parsed;

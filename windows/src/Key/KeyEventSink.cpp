@@ -276,26 +276,31 @@ static bool CanQueueHotkeyBehindBarrier(REFGUID hotkeyGuid)
            IsEqualGUID(hotkeyGuid, Global::MetasequoiaIMEGuidDoubleSingleBytePreserveKey);
 }
 
+bool TranslationKeysAreOurs(bool serverTakesThem)
+{
+    return serverTakesThem && FanyUtils::ReadConfiguredCandidateTranslationsEnabled();
+}
+
 // Ctrl+Enter, without Shift/Alt/Windows: commit the translation shown to the right of the
 // highlighted candidate. The Server decides what that is (one translation commits directly,
 // several open a second candidate list), so this only has to reach it as a candidate key.
-// Both translation chords are always on; only the glosses' own switch can turn them off. With
+// Both translation chords are always on; only the glosses' own switches can turn them off. With
 // the glosses off there is nothing to commit, and eating the chord would take Ctrl+Enter away
 // from a chat box's "send" -- or Ctrl+1 from a tab switch -- for nothing in exchange.
-bool IsTranslationCommitShortcut(UINT code, UINT modifiers)
+bool IsTranslationCommitShortcut(UINT code, UINT modifiers, bool serverTakesThem)
 {
     return code == VK_RETURN && (modifiers & 0b00000111u) == 0b00000010u && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 &&
-           (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 && FanyUtils::ReadConfiguredCandidateTranslationsEnabled();
+           (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 && TranslationKeysAreOurs(serverTakesThem);
 }
 
 // Ctrl+1..9 commits the translation of the candidate at that page position; Ctrl+Enter is the
 // highlighted counterpart. Numpad digits count too. Shift+digit is deliberately not a chord: in
 // most hosts it is the shifted symbol on the key (Shift+1 types '!'), so it stays the host's.
-bool IsTranslationDigitShortcut(UINT code, UINT modifiers)
+bool IsTranslationDigitShortcut(UINT code, UINT modifiers, bool serverTakesThem)
 {
     const bool digit = (code >= L'1' && code <= L'9') || (code >= VK_NUMPAD1 && code <= VK_NUMPAD9);
     return digit && (modifiers & 0b00000111u) == 0b00000010u && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 &&
-           (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 && FanyUtils::ReadConfiguredCandidateTranslationsEnabled();
+           (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0 && TranslationKeysAreOurs(serverTakesThem);
 }
 
 bool IsPinyinCommitShortcut(UINT code, UINT modifiers)
@@ -423,7 +428,10 @@ void CMetasequoiaIME::_ApplyCapsLockKeyDownSideEffects(bool capsLockEnabled)
         // it classify against the punctuation the edge selects.
         FanyUtils::RefreshPunctuationLockFromConfig();
         _deferredProjectedPunctuationOpen =
-            Global::ResolveFollowedPunctuationOpen(_deferredProjectedImeOpen ? TRUE : FALSE) != FALSE;
+            Global::ResolvePunctuationOpen(Global::PreferredPunctuationOpen(
+                _deferredProjectedImeOpen, capsLockEnabled,
+                (_deferredProjectedTemporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0,
+                _deferredProjectedJapaneseMode, _deferredProjectedPrefersChinesePunctuation)) != FALSE;
     }
     if (_pCompositionProcessorEngine)
     {
@@ -560,9 +568,14 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
         // Ctrl+Shift+Enter looks the highlighted candidate up in DR Dict; the Server answers without
         // committing. (The preedit lookup, Ctrl+Alt+Enter, is caught by the Server's keyboard hook:
         // Chromium hosts never hand Alt chords to TSF.)
+        const CStringRange &composingInput = pCompositionProcessorEngine->GetKeystrokeBuffer();
+        const bool serverTakesTranslationKeys = Global::ServerTakesTranslationKeys(
+            Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed), GetTemporaryJapanesePolicy(),
+            composingInput.Get(), composingInput.GetLength());
         if (!freshCompositionState &&
-            ((_candidateMode != CANDIDATE_NONE && (IsTranslationCommitShortcut(*pCodeOut, shortcutModifiers) ||
-                                                   IsTranslationDigitShortcut(*pCodeOut, shortcutModifiers))) ||
+            ((_candidateMode != CANDIDATE_NONE &&
+              (IsTranslationCommitShortcut(*pCodeOut, shortcutModifiers, serverTakesTranslationKeys) ||
+               IsTranslationDigitShortcut(*pCodeOut, shortcutModifiers, serverTakesTranslationKeys))) ||
              (!_serverUnavailableFallbackActive && _candidateMode != CANDIDATE_NONE &&
               IsDictionaryCandidateLookupShortcut(*pCodeOut, shortcutModifiers)) ||
              (!_serverUnavailableFallbackActive && pCompositionProcessorEngine->GetVirtualKeyLength() > 0 &&

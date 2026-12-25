@@ -146,6 +146,7 @@ CCompositionProcessorEngine::CCompositionProcessorEngine(_In_ CMetasequoiaIME *p
 
 CCompositionProcessorEngine::~CCompositionProcessorEngine()
 {
+    _writingPunctuation = TRUE;
     if (_pLanguageBar_IMEMode)
     {
         _pLanguageBar_IMEMode->CleanUp();

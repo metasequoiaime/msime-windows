@@ -359,6 +359,7 @@ HRESULT CMetasequoiaIME::_HandleLanguageSwitchMode(TfEditCookie ec, _In_ ITfCont
     {
         Global::JapaneseInputModeEnabled.store(destination == FanyImeMultilingualInput::Mode::Japanese,
                                                std::memory_order_relaxed);
+        _pCompositionProcessorEngine->SyncPunctuationWithLanguage(_GetThreadMgr(), _GetClientId());
     }
     _pCompositionProcessorEngine->SyncCharacterWidthWithImeMode(_GetThreadMgr(), _GetClientId(),
                                                                 destination != FanyImeMultilingualInput::Mode::English);

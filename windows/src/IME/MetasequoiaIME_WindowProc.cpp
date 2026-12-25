@@ -377,15 +377,14 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         {
             pIME->GetCompositionProcessorEngine()->SetIMEMode(pIME->_GetThreadMgr(), pIME->_GetClientId(), TRUE);
         }
-        else if (request.messageType == Global::DataToTsfWorkerThreadMsgType::SwitchToPuncEn)
+        else if (request.messageType == Global::DataToTsfWorkerThreadMsgType::SwitchToPuncEn ||
+                 request.messageType == Global::DataToTsfWorkerThreadMsgType::SwitchToPuncCn)
         {
+            const BOOL chinese = request.messageType == Global::DataToTsfWorkerThreadMsgType::SwitchToPuncCn;
             pIME->GetCompositionProcessorEngine()->SetPunctuationMode(pIME->_GetThreadMgr(), pIME->_GetClientId(),
-                                                                      FALSE);
-        }
-        else if (request.messageType == Global::DataToTsfWorkerThreadMsgType::SwitchToPuncCn)
-        {
-            pIME->GetCompositionProcessorEngine()->SetPunctuationMode(pIME->_GetThreadMgr(), pIME->_GetClientId(),
-                                                                      TRUE);
+                                                                      chinese);
+            pIME->GetCompositionProcessorEngine()->RememberManualPunctuation(pIME->_GetThreadMgr(),
+                                                                             pIME->_GetClientId(), chinese);
         }
         else if (request.messageType == Global::DataToTsfWorkerThreadMsgType::SwitchToFullwidth)
         {
@@ -1241,11 +1240,25 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         SetTimer(hWnd, TIMER_REFRESH_LANG_BAR_THEME, REFRESH_LANG_BAR_THEME_DELAY_MS, nullptr);
         break;
     }
+    case WM_ApplyManualPunctuation: {
+        if (CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine())
+        {
+            if (wParam)
+            {
+                if (!engine->SyncPunctuationWithLanguage(pIME->_GetThreadMgr(), pIME->_GetClientId()))
+                    break;
+            }
+            else
+                engine->ApplyAdoptedPunctuation(pIME->_GetThreadMgr(), pIME->_GetClientId());
+        }
+        SendCurrentImeStatusSnapshot(pIME);
+        break;
+    }
     case WM_ApplyPunctuationLock: {
         CCompositionProcessorEngine *engine = pIME->GetCompositionProcessorEngine();
-        if (engine && Global::IsPunctuationLocked())
+        if (engine)
         {
-            engine->SetPunctuationMode(pIME->_GetThreadMgr(), pIME->_GetClientId(), TRUE);
+            engine->ApplyPunctuationLock(pIME->_GetThreadMgr(), pIME->_GetClientId());
         }
         SendCurrentImeStatusSnapshot(pIME);
         break;

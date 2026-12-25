@@ -389,6 +389,7 @@ void CCompositionProcessorEngine::OnPreservedKey( //
         const BOOL punctuationNow = GetPunctuationMode(pThreadMgr, tfClientId);
         if (punctuationNow != isPunctuation)
         {
+            RememberManualPunctuation(pThreadMgr, tfClientId, punctuationNow);
             SendCaretStateSwitchEvent(FanyImePipeEventType::PuncSwitch, punctuationNow != FALSE);
         }
         *pIsEaten = TRUE;

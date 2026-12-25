@@ -468,6 +468,10 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             validFrame = hasTerminator && (buf.data[0] == L'0' || buf.data[0] == L'1' || buf.data[0] == L'2') &&
                          buf.data[1] == L'\0';
         }
+        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged)
+        {
+            validFrame = FanyImeManualPunctuation::DecodePayload(buf.data) != FanyImeManualPunctuation::None;
+        }
         if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged)
         {
             bool hasTerminator = false;
@@ -596,6 +600,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged ||
+                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
@@ -801,12 +806,25 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                             (policy & FanyImeTemporaryJapanese::EnglishCandidates) != 0 ? 1 : 0, 0);
             }
         }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged)
+        {
+            Global::ManualPunctuation.Adopt(FanyImeManualPunctuation::DecodePayload(buf.data) ==
+                                            FanyImeManualPunctuation::Chinese);
+            const HWND ownerWindow = pIME->_msgWndHandle;
+            if (ownerWindow && IsWindow(ownerWindow))
+            {
+                PostMessage(ownerWindow, WM_ApplyManualPunctuation, 0, 0);
+            }
+        }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged)
         {
             Global::JapaneseInputModeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
             const HWND ownerWindow = pIME->_msgWndHandle;
             if (ownerWindow && IsWindow(ownerWindow))
             {
+                // Another TSF thread of this process may have stored the new language already, so the
+                // owner thread compares with what it applied itself and ignores repeats.
+                PostMessage(ownerWindow, WM_ApplyManualPunctuation, TRUE, 0);
                 PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
                 // CN↔JP keeps KEYBOARD_OPENCLOSE unchanged but is still a
                 // language switch for the width-follows-language setting.

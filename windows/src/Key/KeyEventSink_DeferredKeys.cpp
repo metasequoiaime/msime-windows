@@ -48,6 +48,7 @@ struct DeferredShadowState
     bool japaneseMode = false;
     FanyImeTemporaryJapanese::Policy temporaryJapanesePolicy = 0;
     bool punctuationOpen = false;
+    bool prefersChinesePunctuation = true;
     bool doubleSingleByteOpen = false;
     size_t inputLength = 0;
     std::wstring rawInput;
@@ -58,6 +59,14 @@ struct DeferredShadowState
     // The projection is then discarded and the next key re-reads reality.
     bool projectionValid = true;
 };
+
+bool ProjectedFollowedPunctuationOpen(const DeferredShadowState &shadow)
+{
+    return Global::ResolvePunctuationOpen(Global::PreferredPunctuationOpen(
+               shadow.imeOpen, Global::CapsLockEnabled.load(std::memory_order_relaxed),
+               (shadow.temporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0, shadow.japaneseMode,
+               shadow.prefersChinesePunctuation)) != FALSE;
+}
 
 bool IsBareModifierKey(UINT code)
 {
@@ -200,16 +209,16 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
                                        : FanyImeMultilingualInput::Mode::Japanese)
                 : FanyImeMultilingualInput::DestinationForTarget(shadow.imeOpen, shadow.japaneseMode, target, false);
         const bool wasImeOpen = shadow.imeOpen;
+        const bool wasJapanese = shadow.japaneseMode;
         shadow.imeOpen = destination != FanyImeMultilingualInput::Mode::English;
         if (shadow.imeOpen)
         {
             shadow.japaneseMode = destination == FanyImeMultilingualInput::Mode::Japanese;
         }
-        // CN -> JP leaves OPENCLOSE unchanged, so its compartment callback
-        // does not reset a user's punctuation choice either.
-        if (shadow.imeOpen != wasImeOpen)
+        // CN <-> JP leaves OPENCLOSE unchanged, but punctuation still follows the new language.
+        if (shadow.imeOpen != wasImeOpen || wasJapanese != shadow.japaneseMode)
         {
-            shadow.punctuationOpen = Global::ResolveFollowedPunctuationOpen(shadow.imeOpen) != FALSE;
+            shadow.punctuationOpen = ProjectedFollowedPunctuationOpen(shadow);
         }
         clearComposition();
         break;
@@ -218,10 +227,7 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
         shadow.temporaryJapanesePolicy = FanyImeTemporaryJapanese::ToggleEnglish(shadow.temporaryJapanesePolicy);
         // Punctuation follows the mode, as the dispatch applies it (SyncPunctuationWithEnglishCandidates), so
         // punctuation keys queued behind the toggle classify against the punctuation it selects.
-        shadow.punctuationOpen =
-            Global::ResolveFollowedPunctuationOpen(
-                shadow.imeOpen, (shadow.temporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0) !=
-            FALSE;
+        shadow.punctuationOpen = ProjectedFollowedPunctuationOpen(shadow);
         clearComposition();
         break;
     }
@@ -443,6 +449,7 @@ void CMetasequoiaIME::_EnsureDeferredKeyProjection()
                                 _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
     _deferredProjectedJapaneseMode = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     _deferredProjectedTemporaryJapanesePolicy = GetTemporaryJapanesePolicy();
+    _deferredProjectedPrefersChinesePunctuation = Global::ManualPunctuation.PrefersChinese();
     _deferredProjectedPunctuationOpen =
         _pCompositionProcessorEngine && _pThreadMgr &&
         _pCompositionProcessorEngine->GetPunctuationMode(_pThreadMgr, _tfClientId) != FALSE;
@@ -484,6 +491,7 @@ void CMetasequoiaIME::_ApplyDeferredKeyProjection(const _KEYSTROKE_STATE &keySta
     shadow.japaneseMode = _deferredProjectedJapaneseMode;
     shadow.temporaryJapanesePolicy = _deferredProjectedTemporaryJapanesePolicy;
     shadow.punctuationOpen = _deferredProjectedPunctuationOpen;
+    shadow.prefersChinesePunctuation = _deferredProjectedPrefersChinesePunctuation;
     shadow.doubleSingleByteOpen = _deferredProjectedDoubleSingleByteOpen;
     shadow.inputLength = _deferredProjectedInputLength;
     shadow.rawInput = _deferredProjectedRawInput;
@@ -550,7 +558,11 @@ void CMetasequoiaIME::_ApplyDeferredPreservedKeyProjection(REFGUID preservedKey)
     case CCompositionProcessorEngine::PreservedKeyAction::ToggleImeMode:
         FanyUtils::RefreshPunctuationLockFromConfig();
         _deferredProjectedImeOpen = !_deferredProjectedImeOpen;
-        _deferredProjectedPunctuationOpen = Global::ResolveFollowedPunctuationOpen(_deferredProjectedImeOpen) != FALSE;
+        _deferredProjectedPunctuationOpen =
+            Global::ResolvePunctuationOpen(Global::PreferredPunctuationOpen(
+                _deferredProjectedImeOpen, Global::CapsLockEnabled.load(std::memory_order_relaxed),
+                (_deferredProjectedTemporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0,
+                _deferredProjectedJapaneseMode, _deferredProjectedPrefersChinesePunctuation)) != FALSE;
         _deferredProjectedInputLength = 0;
         _deferredProjectedRawInput.clear();
         _deferredProjectedCaret = 0;
@@ -563,6 +575,14 @@ void CMetasequoiaIME::_ApplyDeferredPreservedKeyProjection(REFGUID preservedKey)
     case CCompositionProcessorEngine::PreservedKeyAction::TogglePunctuationMode:
         FanyUtils::RefreshPunctuationLockFromConfig();
         _deferredProjectedPunctuationOpen = Global::ResolvePunctuationOpen(!_deferredProjectedPunctuationOpen) != FALSE;
+        if (!Global::IsPunctuationLocked() &&
+            IsChinesePunctuationState(
+                _deferredProjectedImeOpen, Global::CapsLockEnabled.load(std::memory_order_relaxed),
+                (_deferredProjectedTemporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0,
+                _deferredProjectedJapaneseMode))
+        {
+            _deferredProjectedPrefersChinesePunctuation = _deferredProjectedPunctuationOpen;
+        }
         break;
     default:
         break;
@@ -612,10 +632,20 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     const bool projectedInputActive = _deferredKeyProjectionValid
                                           ? _deferredProjectedInputLength > 0
                                           : _pCompositionProcessorEngine->GetVirtualKeyLength() > 0;
+    const CStringRange &composingInput = _pCompositionProcessorEngine->GetKeystrokeBuffer();
+    const bool serverTakesTranslationKeys =
+        _deferredKeyProjectionValid
+            ? Global::ServerTakesTranslationKeys(_deferredProjectedJapaneseMode,
+                                                 _deferredProjectedTemporaryJapanesePolicy,
+                                                 _deferredProjectedRawInput.data(), _deferredProjectedRawInput.size())
+            : Global::ServerTakesTranslationKeys(Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+                                                 GetTemporaryJapanesePolicy(), composingInput.Get(),
+                                                 composingInput.GetLength());
     // DR Dict 查高亮候选（Ctrl+Shift+Enter）同理，与同步分类器一致。
     if (projectedImeOpen && !_IsKeyboardDisabled() &&
-        ((projectedCandidateActive && (IsTranslationCommitShortcut(*classifiedCode, capturedModifiers) ||
-                                       IsTranslationDigitShortcut(*classifiedCode, capturedModifiers))) ||
+        ((projectedCandidateActive &&
+          (IsTranslationCommitShortcut(*classifiedCode, capturedModifiers, serverTakesTranslationKeys) ||
+           IsTranslationDigitShortcut(*classifiedCode, capturedModifiers, serverTakesTranslationKeys))) ||
          (!_serverUnavailableFallbackActive && projectedCandidateActive &&
           IsDictionaryCandidateLookupShortcut(*classifiedCode, capturedModifiers)) ||
          (!_serverUnavailableFallbackActive && projectedInputActive &&
@@ -659,6 +689,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         shadow.japaneseMode = _deferredProjectedJapaneseMode;
         shadow.temporaryJapanesePolicy = _deferredProjectedTemporaryJapanesePolicy;
         shadow.punctuationOpen = _deferredProjectedPunctuationOpen;
+        shadow.prefersChinesePunctuation = _deferredProjectedPrefersChinesePunctuation;
         shadow.doubleSingleByteOpen = _deferredProjectedDoubleSingleByteOpen;
         shadow.inputLength = _deferredProjectedInputLength;
         shadow.rawInput = _deferredProjectedRawInput;
@@ -672,6 +703,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         shadow.japaneseMode = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
         shadow.temporaryJapanesePolicy = GetTemporaryJapanesePolicy();
         shadow.punctuationOpen = _pCompositionProcessorEngine->GetPunctuationMode(_pThreadMgr, _tfClientId) != FALSE;
+        shadow.prefersChinesePunctuation = Global::ManualPunctuation.PrefersChinese();
         shadow.doubleSingleByteOpen =
             _pCompositionProcessorEngine->GetDoubleSingleByteMode(_pThreadMgr, _tfClientId) != FALSE;
         shadow.inputLength = min(static_cast<size_t>(MAX_PINYIN_LENGTH),

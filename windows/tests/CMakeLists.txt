@@ -15,6 +15,22 @@ target_include_directories(test_vim_mode PRIVATE ../src)
 target_compile_features(test_vim_mode PRIVATE cxx_std_17)
 add_test(NAME vim_mode COMMAND test_vim_mode)
 
+# The real config reader, so the unreadable-file cases are the ones a host process meets.
+find_package(fmt CONFIG QUIET)
+if(WIN32 AND fmt_FOUND)
+    add_executable(test_punctuation_lock punctuation_lock.cpp ../src/Utils/FanyUtils.cpp ../src/Key/VimMode.cpp)
+    target_include_directories(test_punctuation_lock PRIVATE
+        ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
+    if(DEFINED VCPKG_TARGET_TRIPLET)
+        target_include_directories(test_punctuation_lock PRIVATE
+            "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    endif()
+    target_compile_definitions(test_punctuation_lock PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_punctuation_lock PRIVATE cxx_std_17)
+    target_link_libraries(test_punctuation_lock PRIVATE fmt::fmt-header-only advapi32 user32)
+    add_test(NAME punctuation_lock COMMAND test_punctuation_lock)
+endif()
+
 add_executable(test_client_fallback client_fallback.cpp)
 target_include_directories(test_client_fallback PRIVATE ../src)
 target_compile_features(test_client_fallback PRIVATE cxx_std_17)
@@ -97,6 +113,22 @@ target_include_directories(test_statistics PRIVATE ../src)
 target_compile_features(test_statistics PRIVATE cxx_std_17)
 add_test(NAME statistics COMMAND test_statistics)
 
+# The real config reader, not a copy of its parsing.
+find_package(fmt CONFIG QUIET)
+if(WIN32 AND fmt_FOUND)
+    add_executable(test_translation_chords translation_chords.cpp ../src/Utils/FanyUtils.cpp ../src/Key/VimMode.cpp)
+    target_include_directories(test_translation_chords PRIVATE
+        ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
+    if(DEFINED VCPKG_TARGET_TRIPLET)
+        target_include_directories(test_translation_chords PRIVATE
+            "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    endif()
+    target_compile_definitions(test_translation_chords PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_translation_chords PRIVATE cxx_std_17)
+    target_link_libraries(test_translation_chords PRIVATE fmt::fmt-header-only advapi32 user32)
+    add_test(NAME translation_chords COMMAND test_translation_chords)
+endif()
+
 add_executable(test_key_focus_recovery key_focus_recovery.cpp)
 target_include_directories(test_key_focus_recovery PRIVATE ../src)
 target_compile_features(test_key_focus_recovery PRIVATE cxx_std_17)
@@ -168,6 +200,20 @@ add_executable(test_date_time_mode_sync date_time_mode_sync.cpp)
 target_include_directories(test_date_time_mode_sync PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(test_date_time_mode_sync PRIVATE cxx_std_17)
 add_test(NAME date_time_mode_sync COMMAND test_date_time_mode_sync)
+
+if(WIN32 AND fmt_FOUND)
+    add_executable(test_manual_punctuation manual_punctuation.cpp)
+    target_include_directories(test_manual_punctuation PRIVATE
+        ../src ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/Utils ../../engine/utfcpp/source)
+    if(DEFINED VCPKG_TARGET_TRIPLET)
+        target_include_directories(test_manual_punctuation PRIVATE
+            "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    endif()
+    target_compile_definitions(test_manual_punctuation PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_manual_punctuation PRIVATE cxx_std_17)
+    target_link_libraries(test_manual_punctuation PRIVATE fmt::fmt-header-only)
+    add_test(NAME manual_punctuation COMMAND test_manual_punctuation)
+endif()
 
 # Exercise both production extent handlers with clipped and collapsed host rectangles
 set(caret_layout_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Tf/TfTextLayoutSink.cpp")

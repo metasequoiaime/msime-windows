@@ -612,7 +612,8 @@ constexpr std::uint32_t LanguageSwitchTargetChanged = 52;
 // message occupies the bounded server-to-TSF pipe before FocusSessionReady.
 // Older DLLs drop frames above their MaxKnown and keep their manual width.
 constexpr std::uint32_t FullwidthFollowsLanguageChanged = 53;
-constexpr std::uint32_t MaxKnown = FullwidthFollowsLanguageChanged;
+constexpr std::uint32_t ManualPunctuationChanged = 54;
+constexpr std::uint32_t MaxKnown = ManualPunctuationChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

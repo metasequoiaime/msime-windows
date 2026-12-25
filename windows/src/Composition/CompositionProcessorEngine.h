@@ -146,7 +146,14 @@ class CCompositionProcessorEngine
     {
         return _englishCandidatesPunctuationApplied;
     }
+    void ApplyPunctuationLock(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     BOOL GetPunctuationMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
+    void RememberManualPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL chinese);
+    void ApplyAdoptedPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
+    void ResyncPunctuationForLanguage(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
+    // Resyncs when the Chinese/Japanese language differs from the one this instance last applied. The language
+    // flag is process wide while punctuation is per TSF thread, so every instance has to track its own edge.
+    bool SyncPunctuationWithLanguage(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void SetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL bOpen);
     BOOL GetDoubleSingleByteMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
 
@@ -255,6 +262,8 @@ class CCompositionProcessorEngine
     void KeyboardOpenCompartmentUpdated(_In_ ITfThreadMgr *pThreadMgr);
     HRESULT SetKeyboardOpenCompartment(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL isOpen);
     void SyncPunctuationWithImeMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL isOpen);
+    void WritePunctuationCompartment(CCompartment &compartment, BOOL bOpen);
+    bool IsInChinesePunctuationState(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
     void CommitCompositionOnExternalKeyboardClose();
     void ReleaseConfiguredImeModeDefense();
     // Requests the transient caret badge for a user action. Never call it for
@@ -342,7 +351,11 @@ class CCompositionProcessorEngine
     bool _capsLockPunctuationApplied = false;
     // The English-candidates state punctuation was last synced for. Starts off, like the mode itself.
     bool _englishCandidatesPunctuationApplied = false;
+    bool _japanesePunctuationApplied = false;
+    // The compartment may still hold a locked value that "follow" has to replace.
+    bool _punctuationHeldByLock = false;
     BOOL _suppressKeyboardCloseCommit;
+    BOOL _writingPunctuation = FALSE;
     // Auto-applied width or startup initialization must not overwrite the
     // remembered per-language width with the transition value.
     bool _suppressWidthPreferenceLearning = false;

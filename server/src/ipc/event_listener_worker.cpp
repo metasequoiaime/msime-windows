@@ -15,6 +15,7 @@
 #include "ipc/async_request_origin.h"
 #include "ipc/candidate_ui_owner.h"
 #include "ipc/input_key_policy.h"
+#include "ipc/status_caps_lock_policy.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
 #include "utils/common_utils.h"
@@ -23,6 +24,7 @@
 #include <utf8.h>
 #include "global/globals.h"
 #include "engine/contracts/long_commit_text.h"
+#include "engine/contracts/manual_punctuation.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "mixed/date_time_candidates.h"
 #include "window/caret_state_indicator_policy.h"
@@ -290,6 +292,7 @@ bool ConsumeTopCommitPendingHide(uint64_t client_id, uint64_t activation_epoch)
 
 void WorkerThread()
 {
+    FanyImeManualPunctuation::Authority manual_punctuation;
     // 输入节奏闸门只归这个线程：按键出队时刷新 deadline，停手到点后在同一条
     // 条件变量上醒来，把效果档放回来并排一次重查。别的线程只通过 TypingInProgress
     // 的原子量看见「正在打字」。放成循环外的局部量，闸门状态就不需要任何同步。
@@ -725,6 +728,17 @@ void WorkerThread()
             int effective_cn = cn_state;
             const bool force_global_sync = g_force_global_ime_sync;
             g_force_global_ime_sync = false;
+            const bool client_changed =
+                g_last_status_snapshot_client_id != 0 && task.client_id != g_last_status_snapshot_client_id;
+            const int punctuation_choice = manual_punctuation.Observe(
+                task.pipe_data.point[0], IsConfiguredImeModeScopeGlobal(), client_changed || force_global_sync);
+            if (punctuation_choice != FanyImeManualPunctuation::None && task.client_id != 0)
+            {
+                SendToTsfWorkerThreadClientViaNamedpipe(
+                    task.client_id, task.activation_epoch,
+                    Global::DataFromServerMsgTypeToTsfWorkerThread::ManualPunctuationChanged,
+                    std::to_wstring(punctuation_choice));
+            }
 
             // client_id is pid<<32|tid, so every window of one Chromium/Electron
             // host reports the same id: a change here means the focused TSF
@@ -733,8 +747,6 @@ void WorkerThread()
             if (IsConfiguredImeModeScopeGlobal())
             {
                 const int authoritative = EnsureAuthoritativeCnMode();
-                const bool client_changed =
-                    g_last_status_snapshot_client_id != 0 && task.client_id != g_last_status_snapshot_client_id;
                 if (client_changed || force_global_sync)
                 {
                     // Focus moved to another app: keep the unified mode. After
@@ -770,6 +782,9 @@ void WorkerThread()
                 g_last_status_snapshot_client_id = task.client_id;
             }
 
+            if (const auto caps = FanyImeIpc::CapsLockFromStatusSnapshot(ClientSpeaksVersionedProtocol(task.client_id),
+                                                                         task.pipe_data.wch))
+                SyncServerCapsLockState(*caps);
             const int caps_state = GetServerCapsLockState();
             const int packed_state =
                 (caps_state << 3) | (effective_cn << 2) | (fullwidth_state << 1) | punctuation_state;

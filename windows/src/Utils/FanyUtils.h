@@ -1,5 +1,6 @@
 #pragma once
 #include <Windows.h>
+#include <optional>
 #include <string>
 #include "../../../engine/contracts/input_state_shortcuts.h"
 
@@ -19,7 +20,8 @@ BOOL ReadConfiguredDefaultImeModeChinese();
 BOOL ReadConfiguredJapaneseInputMode();
 // Read input.punctuation_lock from shared config.toml.
 // 0 = follow IME, 1 = always Chinese punctuation, 2 = always English punctuation.
-int ReadConfiguredPunctuationLock();
+// Empty when the file cannot be read, which says nothing about the setting.
+std::optional<int> ReadConfiguredPunctuationLock();
 // Refresh the in-process lock cache from config.toml.
 void RefreshPunctuationLockFromConfig();
 
@@ -55,8 +57,8 @@ struct LanguageBarVisibility
 // Read language_bar.enabled / show_ime_mode / show_double_single_byte / show_punctuation.
 LanguageBarVisibility ReadConfiguredLanguageBarVisibility();
 
-// Whether the candidate glosses are on (general.candidate_translations). The two translation
-// chords, Ctrl+Enter and Ctrl+1..9, hang off it and are otherwise always on: with the glosses
+// Whether any candidate glosses are on (general.candidate_translations or general.english_candidate_translations).
+// The two translation chords, Ctrl+Enter and Ctrl+1..9, hang off it and are otherwise always on: with the glosses
 // turned off there is nothing to commit, so the chords must not be taken from the host either.
 bool ReadConfiguredCandidateTranslationsEnabled();
 } // namespace FanyUtils
