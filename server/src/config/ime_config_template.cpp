@@ -265,9 +265,13 @@ SalvagedConfig SalvageTomlValues(const std::string &user_text,
             const std::string literal = (quoted ? original : text).substr(value_begin, value_end - value_begin);
             const size_t rest = text.find_first_not_of(" \t\r", value_end);
             bool alone = rest == std::string::npos || text[rest] == '\n' || text[rest] == '#';
-            if (!alone && quoted && std::string(" \t,;/").find(text[value_end]) != std::string::npos)
-                alone = text.substr(value_end, text.find('\n', value_end) - value_end).find(text[value_begin]) ==
-                        std::string::npos;
+            if (!alone && quoted)
+            {
+                const std::string tail = text.substr(value_end, text.find('\n', value_end) - value_end);
+                const size_t next = tail.find_first_not_of(text[value_begin]);
+                alone = next == std::string::npos || (std::string(" \t\r,;/").find(tail[next]) != std::string::npos &&
+                                                      tail.find(text[value_begin], next) == std::string::npos);
+            }
             if (alone && TomlTextIsParseable("[" + section + "]\n" + key + " = " + literal + "\n"))
                 salvaged.values[id] = literal;
             else

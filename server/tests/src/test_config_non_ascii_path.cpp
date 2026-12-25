@@ -1192,7 +1192,7 @@ TEST_CASE(config_salvage_drops_only_what_does_not_parse)
     REQUIRE(upgraded(with(chosen, "voice_input", "asr_token_openai", "\"sk-re\"al\"")) == fixed);
     const auto kept = toml::parse(
         MergeConfigIntoTemplate(shipped, with(chosen, "voice_input", "asr_token_openai", "\"sk-real\""), baseline));
-    for (const char *written : {"\"sk-real\",", "\"sk-real\" // 备注"})
+    for (const char *written : {"\"sk-real\",", "\"sk-real\" // 备注", "\"sk-real\"\""})
         REQUIRE(upgraded(with(chosen, "voice_input", "asr_token_openai", written)) == kept);
 
     std::string cut =
