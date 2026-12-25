@@ -1374,6 +1374,33 @@ TEST_CASE(ImportFailsAndLeavesNothingWhileTheJournalStaysBusy)
     RequireStored(data, path, 2);
 }
 
+TEST_CASE(BatchDeleteStopsWaitingOnceTheJournalStaysBusy)
+{
+    const ScopedDictionaries data;
+    boost::json::array entries;
+    for (const char *code : {"aa", "bb", "cc", "dd"})
+    {
+        Exec(OpenSqlite(data.file(L"msime.db")).get(),
+             std::string("INSERT INTO quick_parases VALUES('") + code + "','短语',10)");
+        entries.push_back(boost::json::object{{"code", code}, {"word", "短语"}});
+    }
+    const boost::json::object request{{"dictionary", "quick"}, {"action", "deleteMany"}, {"entries", entries}};
+    {
+        HeldTransaction writer(data.journal(), kWriteLock);
+        const auto start = std::chrono::steady_clock::now();
+        const auto response = SettingsDictionary::HandleRequest(request);
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        REQUIRE(!response.at("ok").as_bool());
+        REQUIRE_EQ(response.at("failed").as_int64(), 4);
+        REQUIRE(Contains(response, "词库正被占用，请稍后重试"));
+        // 每条最多等 3 秒，四条都等要 12 秒。
+        REQUIRE(elapsed < std::chrono::seconds(8));
+    }
+    REQUIRE_EQ(data.query(L"msime.db", "SELECT count(*) FROM quick_parases"), std::string("4"));
+    REQUIRE(SettingsDictionary::HandleRequest(request).at("ok").as_bool());
+    REQUIRE_EQ(data.query(L"msime.db", "SELECT count(*) FROM quick_parases"), std::string("0"));
+}
+
 TEST_CASE(ImportKeepsAnEntryOutOfTheDictionaryWhenTheJournalRejectsIt)
 {
     for (const auto &path : kImportPaths)

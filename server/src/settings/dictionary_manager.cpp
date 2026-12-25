@@ -281,6 +281,8 @@ bool BindText(sqlite3_stmt *stmt, int index, const std::string &value)
 }
 
 constexpr const char *kEditJournal = "edit_journal";
+// 最近一次写入没能开始：词库或用户日志被占用、打不开。批量删除据此停下，不让剩余条目逐条等锁。
+bool g_writeBlocked = false;
 
 std::string DictionaryWriteError(sqlite3 *db)
 {
@@ -300,13 +302,18 @@ class JournaledTransaction
     {
         const std::string journal_path = user_dictionary::default_user_db_path();
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kDictionaryBusyTimeoutMs);
-        while (!user_dictionary::ensure_user_database(journal_path) && std::chrono::steady_clock::now() < deadline)
+        bool journal_ready = user_dictionary::ensure_user_database(journal_path);
+        while (!journal_ready && std::chrono::steady_clock::now() < deadline)
+        {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            journal_ready = user_dictionary::ensure_user_database(journal_path);
+        }
         std::string error;
         Stmt attach = Prepare(db_, std::string("ATTACH DATABASE ?1 AS ") + kEditJournal, error);
         if (!attach || !BindText(attach.get(), 1, journal_path) || sqlite3_step(attach.get()) != SQLITE_DONE ||
             sqlite3_exec(db_, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK)
             error_ = DictionaryWriteError(db_);
+        g_writeBlocked = !journal_ready || !error_.empty();
     }
     ~JournaledTransaction()
     {
@@ -3011,6 +3018,7 @@ json::object DeleteMany(const json::object &request)
                 single["oldDisplay"] = display;
             }
             // 单条抛异常不能把整批拖下水：已经删掉的要算数，这条记进 failed 和首个原因里。
+            g_writeBlocked = false;
             try
             {
                 const json::object response = HandleRequest(single);
@@ -3028,6 +3036,11 @@ json::object DeleteMany(const json::object &request)
                     first_error = std::string("删除失败：") + error.what();
             }
             ++failed;
+            if (g_writeBlocked)
+            {
+                failed = entries->as_array().size() - deleted;
+                break;
+            }
         }
     }
 
