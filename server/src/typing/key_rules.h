@@ -1,5 +1,6 @@
 #pragma once
 
+#include "typing/key_meaning.h"
 #include "typing/key_request.h"
 #include "typing/key_snapshot.h"
 
@@ -16,8 +17,19 @@ std::wstring JapaneseScriptText(std::string_view raw, UINT key);
 bool JapaneseKeyTurnsPage(const KeyRequest &request, const KeySnapshot &snapshot);
 bool IsJapaneseLongVowelKey(const KeyRequest &request, const KeySnapshot &snapshot);
 bool IsJapaneseDisabledPagingKey(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretJapaneseSpecialKey(const KeyRequest &request, const KeySnapshot &snapshot);
+bool PreparesJapaneseCandidatePage(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretJapaneseCandidateKey(const KeyRequest &request, const KeySnapshot &snapshot);
+bool NormalizesRModeCaret(const KeyRequest &request, const KeySnapshot &snapshot);
 
 // key_rules.cpp
+std::optional<KeyMeaning> InterpretSwitchKey(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretLookupKey(const KeyRequest &request, const KeySnapshot &snapshot);
+bool IsHorizontalArrowKey(const KeyRequest &request, const KeySnapshot &snapshot);
+bool ArrowMovesSelection(const KeyRequest &request, const KeySnapshot &snapshot);
+bool LeavesSubPage(const KeyRequest &request, const KeySnapshot &snapshot);
+bool DropsBracketList(const KeyRequest &request, const KeySnapshot &snapshot);
+KeyMeaning InterpretRemainingPath(const KeyRequest &request, const KeySnapshot &snapshot);
 char CompositionLetter(UINT keycode, WCHAR wch);
 bool IsCandidateNavigationKeycode(UINT keycode);
 bool IsCandidateNavigationKey(const KeyRequest &request, const KeySnapshot &snapshot);

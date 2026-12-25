@@ -20,6 +20,9 @@ KeyRequest DecodeKeyPacket(const FanyImeNamedpipeData &packet)
     // Preserve the raw VK before numpad normalization so Zhuyin can distinguish main-keyboard
     // 0-9 (Dachen phonetic/tone keys) from numpad VK_NUMPAD0..9.
     request.raw_keycode = key.keycode;
+    request.input_state_action = packet.event_type == FanyImePipeEventType::InputStateAction;
+    request.badge_x = packet.point[0];
+    request.badge_y = packet.point[1];
     // TSF classifies VK_NUMPAD0..9 as candidate digit keys. Keep the IPC
     // contract symmetric before any selection/composition predicates run.
     key.keycode = FanyImeIpc::NormalizeNumpadDigitKey(key.keycode);

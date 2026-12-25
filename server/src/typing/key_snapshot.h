@@ -9,8 +9,23 @@
 
 namespace typing
 {
+struct KeyProgress
+{
+    bool horizontal_arrow_key = false;
+    bool arrow_moves_selection = false;
+    bool japanese_page_ready = false;
+    bool letter_committed_bracket = false;
+};
+
 struct KeySnapshot
 {
+    KeyProgress progress;
+    bool native_chinese_mode = false;
+    bool japanese_minus_guard = false;
+    bool japanese_bracket_active = false;
+    bool creating_word_active = false;
+    std::string creating_word_prefix;
+    bool has_selection_history = false;
     bool has_engine = false;
     SchemeType scheme = SchemeType::Quanpin;
     bool has_pinyin_sequence = false;

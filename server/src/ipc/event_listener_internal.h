@@ -3,8 +3,9 @@
 #include "typing/key_event.h"
 #include "typing/outlets.h"
 
-// event_listener*.cpp 之间共享的内部声明：拆分前同在 event_listener.cpp 里、现在跨文件使用的状态、类型与函数。
-// 生产代码只给 server/src/ipc/event_listener*.cpp 包含；另允许覆盖任务分级纯策略的
+// event_listener*.cpp 与 key_*.cpp 之间共享的内部声明：拆分前同在 event_listener.cpp 里、
+// 现在跨文件使用的状态、类型与函数。
+// 生产代码只给 server/src/ipc 的 event_listener*.cpp 与 key_*.cpp 包含；另允许覆盖任务分级纯策略的
 // server/tests/src/test_task_classes.cpp 包含，其余地方不要引用。
 
 #include <Windows.h>
@@ -259,13 +260,14 @@ void RememberOrForgetSelectedTraditionalVariant(const FanyImeIpc::VariantChoiceS
 // 在调用线程上直接写日志库，返回之后再查记录读到的就是改过的样子。
 void ForgetTraditionalVariantsOfDeletedCandidate(const FanyImeIpc::VariantChoiceScope &scope, const WordItem &item);
 
-// event_listener_keys.cpp
+// key_browse.cpp
 // 把译文页或日期页换回进入之前的那一屏，进入之后切过字形时按当前字形换写法；都没打开时什么都不做。
 void ExitCandidateSubPage();
 // 选中「📅日期」入口：候选框换成 keyword 这组的全部格式。查不到格式时返回 false，候选框不动。
 bool EnterDateTimeCandidatePage(const std::string &keyword);
 // 日期页上置顶、固定位置之后按新顺序重查，页码和高亮位留在原处。
 void RebuildDateTimeCandidatePage();
+// key_switch.cpp
 // 工具栏语言按钮：和语言切换热键走同一套配置目标。
 void HandleToolbarLanguageToggle(bool from_ime_enabled);
 
@@ -291,6 +293,7 @@ bool EnsureCandidatePageForComposition(uint64_t client_id, uint64_t activation_e
 bool RespellCandidatesForCharacterSetChange();
 void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64_t activation_epoch,
                   uint64_t request_id, FanyImeIpc::TopCommitHideLedger &top_commit_hides);
+// key_lookup.cpp
 // DR Dict 查预编辑（Ctrl+Alt+Enter），由键盘钩子经 EnqueueDictionaryPreeditLookup 投递，在工作线程上执行。
 void HandleDictionaryPreeditLookupFromHook(uint64_t client_id, uint64_t activation_epoch);
 void ClearState();

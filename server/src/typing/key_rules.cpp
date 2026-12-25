@@ -1,8 +1,12 @@
 #include "typing/key_rules.h"
 
 #include "engine/contracts/date_time_input.h"
+#include "engine/contracts/dictionary_lookup_keys.h"
 #include "engine/contracts/direct_helpcode.h"
+#include "engine/contracts/ipc_negotiation.h"
 #include "engine/contracts/mid_sentence_helpcode.h"
+#include "engine/contracts/multilingual_input.h"
+#include "ipc/candidate_translation_policy.h"
 #include "ipc/input_key_policy.h"
 
 #include <windows.h>
@@ -327,5 +331,111 @@ KeyKinds ClassifyKey(const KeyRequest &request, const KeySnapshot &snapshot, boo
         direct_helpcode_end_trigger || kinds.japanese_long_vowel || kinds.date_time_input || kinds.v_mode_input;
     kinds.forward_to_engine = !kinds.commit_punctuation && !kinds.selection && !kinds.paging && !kinds.composition_edit;
     return kinds;
+}
+
+std::optional<KeyMeaning> InterpretSwitchKey(const KeyRequest &request, const KeySnapshot &snapshot)
+{
+    const KeyEvent &key = request.key;
+    // MainPipeClientThread only enqueues this from a negotiated client with a known action.
+    if (request.input_state_action)
+    {
+        return ToggleEnglish{!snapshot.english_input_mode};
+    }
+
+    const UINT language_switch_request = request.language_switch_request;
+    if (language_switch_request && FanyImeProtocol::IsJapaneseModeShortcut(key.keycode, key.modifiers) &&
+        request.client.japanese_mode_shortcut)
+    {
+        return SwitchLanguage{true, FanyImeMultilingualInput::LanguageSwitchRequestJapanese(language_switch_request),
+                              true};
+    }
+    if (FanyImeMultilingualInput::IsLanguageSwitchRequest(key.keycode, key.modifiers | language_switch_request) &&
+        request.client.language_switch_request)
+    {
+        return SwitchLanguage{FanyImeMultilingualInput::LanguageSwitchRequestImeEnabled(language_switch_request),
+                              FanyImeMultilingualInput::LanguageSwitchRequestJapanese(language_switch_request), false};
+    }
+
+    if (FanyImeProtocol::IsCharacterSetShortcut(key.keycode, key.modifiers))
+    {
+        return ToggleCharacterSet{snapshot.native_chinese_mode && request.settings.character_set_shortcut};
+    }
+
+    if (FanyImeIpc::IsEnglishModeToggleKey(key.keycode, key.modifiers) && !request.client.input_state_shortcuts)
+    {
+        return ToggleEnglish{!snapshot.english_input_mode};
+    }
+    return std::nullopt;
+}
+
+// DR Dict 查高亮候选（Ctrl+Shift+Enter）。放在子页退出之前。查预编辑的 Ctrl+Alt+Enter 由键盘钩子
+// 截下，TSF 不会发来，见 HandleDictionaryPreeditLookupFromHook。
+std::optional<KeyMeaning> InterpretLookupKey(const KeyRequest &request, const KeySnapshot &)
+{
+    const KeyEvent &key = request.key;
+    if (FanyImeDictionaryLookupKeys::IsCandidateLookupKey(key.keycode, key.modifiers))
+    {
+        return LookUpHighlighted{};
+    }
+    if (FanyImeIpc::IsTranslationCommitKey(key.keycode, key.modifiers))
+    {
+        return CommitGloss{-1};
+    }
+    // Ctrl+数字：上屏指定序号候选的译文（Ctrl+Enter 上屏当前高亮那条），两条 chord 落到同一个
+    // 处理 branch。译文总开关（general.candidate_translations）关掉时 TSF 直接不吃它们，这里仍进
+    // 同一个 branch 回 NavigationIgnored——不要改成先判总开关再放行，那样会落到下面的普通选词分支，
+    // Ctrl+1 直接上屏第一个候选。
+    if (FanyImeIpc::IsTranslationDigitKey(key.keycode, key.modifiers))
+    {
+        const uint32_t digit_position = FanyImeIpc::TranslationDigitPosition(key.keycode, key.modifiers);
+        return CommitGloss{static_cast<int>(digit_position) - 1};
+    }
+    return std::nullopt;
+}
+
+bool IsHorizontalArrowKey(const KeyRequest &request, const KeySnapshot &snapshot)
+{
+    return request.horizontal_arrow && (request.key.keycode == VK_LEFT || request.key.keycode == VK_RIGHT) &&
+           (request.key.modifiers & 0b00000111u) == 0 && !snapshot.ui_less && request.client.composition_restore;
+}
+
+// 横排候选的左右键在这里决定是移高亮还是移光标（规则见 ShouldArrowMoveCandidateSelection）。要在下面 R 模式
+// 把光标换回引擎坐标之前判断：此刻光标和 raw_input_with_cases 都还是含 R 前缀的显示坐标，串尾的含义一致。
+bool ArrowMovesSelection(const KeyRequest &request, const KeySnapshot &snapshot)
+{
+    return IsHorizontalArrowKey(request, snapshot) &&
+           FanyImeIpc::ShouldArrowMoveCandidateSelection(request.key.keycode,
+                                                         snapshot.caret >= snapshot.display_raw.size(),
+                                                         snapshot.highlighted_index, snapshot.item_total_count);
+}
+
+// 译文页、日期页只认选词和翻页/移动高亮。其它任何键都先把候选框换回原来那一屏，然后照常处理，
+// 所以退格、字母、回车、标点在子页上的表现和没打开过它时完全一致。
+bool LeavesSubPage(const KeyRequest &request, const KeySnapshot &snapshot)
+{
+    if (!snapshot.sub_page_active)
+    {
+        return false;
+    }
+    // Shift 放行是给 Shift+Tab 上一页留的；Ctrl/Alt 组合一律退出。
+    const bool stays_on_sub_page = (request.key.modifiers & 0b00000110u) == 0 &&
+                                   (IsSelectionKey(request, snapshot) || IsCandidateNavigationKey(request, snapshot) ||
+                                    snapshot.progress.arrow_moves_selection);
+    return !stays_on_sub_page;
+}
+
+bool DropsBracketList(const KeyRequest &request, const KeySnapshot &snapshot)
+{
+    const UINT keycode = request.key.keycode;
+    const bool continues_bracket_list = keycode == VK_ESCAPE || keycode == VK_BACK || keycode == VK_DELETE ||
+                                        IsSelectionKey(request, snapshot) || IsPagingKey(request, snapshot) ||
+                                        IsCandidateNavigationKey(request, snapshot);
+    return snapshot.japanese_bracket_active && !continues_bracket_list;
+}
+
+KeyMeaning InterpretRemainingPath(const KeyRequest &, const KeySnapshot &snapshot)
+{
+    return RemainingPath{snapshot.progress.horizontal_arrow_key, snapshot.progress.arrow_moves_selection,
+                         snapshot.progress.letter_committed_bracket};
 }
 } // namespace typing

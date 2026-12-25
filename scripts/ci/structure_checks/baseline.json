@@ -69,10 +69,12 @@
   "settings-table-key-handwritten": {},
   "tab-format-outside-contract": {
     "server/src/ipc/event_listener_keys.cpp": [
-      "Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidateAndContinue, L\"1\\t\" + bracket))",
+      "edit_frame = Reply{Global::DataFromServerMsgType::UiLessComposition, L\"\\t\"};",
       "return std::to_wstring(kWubiCompleteCodeLength) + L\"\\t\" + text;",
-      "std::to_wstring(consumed_chars) + L\"\\t\" + string_to_wstring(auto_committed));",
-      "typing::Session().candidate_list().ui.selected_text = L\"\\t\";"
+      "std::to_wstring(consumed_chars) + L\"\\t\" + string_to_wstring(auto_committed));"
+    ],
+    "server/src/ipc/key_commit.cpp": [
+      "L\"1\\t\" + bracket))"
     ],
     "windows/src/IPC/CommitCandidateAndContinuePayload.h": [
       "const std::size_t tab = payload.find(L'\\t');"

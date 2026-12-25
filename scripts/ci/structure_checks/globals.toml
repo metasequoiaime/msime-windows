@@ -121,7 +121,7 @@ writers = "WorkerThread 的状态快照与停用分支、EnsureAuthoritativeCnMo
 keep = "跨按键、跨客户端保持；经 event_listener_internal.h 的 extern 暴露，以后与其他中英状态归到一处"
 names = ["g_authoritative_cn_mode"]
 [group.users]
-g_authoritative_cn_mode = ["server/src/ipc/event_listener_keys.cpp", "server/src/ipc/event_listener_worker.cpp"]
+g_authoritative_cn_mode = ["server/src/ipc/event_listener_keys.cpp", "server/src/ipc/key_switch.cpp", "server/src/ipc/event_listener_worker.cpp"]
 
 [[group]]
 file = "server/src/ipc/event_listener.cpp"

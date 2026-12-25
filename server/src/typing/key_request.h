@@ -64,6 +64,9 @@ struct KeyRequest
 {
     KeyEvent key;
     UINT raw_keycode = 0;
+    bool input_state_action = false;
+    int badge_x = 0;
+    int badge_y = 0;
     bool japanese_kana_key = false;
     bool japanese_unit_edit_key = false;
     bool japanese_mark = false;
