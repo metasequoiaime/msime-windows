@@ -59,6 +59,10 @@ void SetHostWindowCloaked(HWND hwnd, bool cloaked)
     }
     BOOL value = cloaked ? TRUE : FALSE;
     const HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &value, sizeof(value));
+    if (hwnd == ::global_hwnd_ftb)
+    {
+        FloatingToolbarPresenter::Instance().FollowShadowOverlay();
+    }
     if (hwnd == ::global_hwnd)
     {
         CAND_DIAG_LOGF(L"candidate-frame cloak requested={} hr={:#x} actual={} tick={}", cloaked,
@@ -400,6 +404,7 @@ int CreateCandidateWindow(HINSTANCE hInstance)
 
     /* 监听文本配置文件变化，并同步到运行中的候选框。Settings 已是独立进程。 */
     SetTimer(hwnd_cand, TIMER_ID_CONFIG_SYNC, 300, nullptr);
+    PostMessage(hwnd_cand, WM_TIMER, TIMER_ID_CONFIG_SYNC, 0);
 
     /* floating toolbar：再确认一次落在主屏右下角 */
     SetTimer(hwnd_ftb, TIMER_ID_PLACE_FTB, 200, nullptr);

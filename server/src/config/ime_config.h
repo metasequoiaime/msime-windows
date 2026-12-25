@@ -10,8 +10,10 @@
 #include "engine/contracts/multilingual_input.h"
 #include <toml++/toml.h>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -283,6 +285,20 @@ bool NotifyImeServerStopForBackup();
 std::string MergeConfigIntoTemplate(const std::string &template_text, const std::string &user_text,
                                     const std::string &baseline_text);
 bool ReloadImeConfigIfChanged();
+
+// Identifies the loaded config: two equal revisions hold the same file contents.
+struct ImeConfigRevision
+{
+    std::optional<uint64_t> content;
+    std::optional<std::filesystem::file_time_type> provider_store;
+
+    bool operator==(const ImeConfigRevision &other) const
+    {
+        return content == other.content && provider_store == other.provider_store;
+    }
+};
+// Runs read while no reload is in progress and says which load it saw.
+ImeConfigRevision ReadLoadedImeConfig(const std::function<void()> &read);
 const std::filesystem::path &GetImeConfigPath();
 const std::string &GetConfiguredSessionBackend();
 int GetConfiguredCandidatePageSize();
@@ -324,8 +340,8 @@ bool GetConfiguredFirstCandidateBackground();
 bool SetConfiguredFirstCandidateBackground(bool enabled);
 // Installed font family names for settings dropdowns (cached after first call).
 const std::vector<std::string> &GetSystemFontFamilies();
-// Resolve a GDI/legacy face name (for example "Family W03") to the
-// typographic family name Chromium expects in CSS. Returns the input on failure.
+// 返回 DirectWrite 系统字体集合能按名找到的族名：集合里已有的名字原样返回，
+// 旧配置里的 GDI 字面名（例如 "Family W03"）换成对应的族名。解析失败时返回原值。
 std::string ResolveSystemFontFamilyForCss(const std::string &font);
 SchemeType GetConfiguredInputScheme();
 // The Chinese scheme is preserved while Japanese mode is active.

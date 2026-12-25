@@ -4,6 +4,7 @@
 #include "config/credential_protection.h"
 #include "utils/common_utils.h"
 #include "config/ime_config.h"
+#include "config/ime_config_change_tracker.h"
 #include "config/ime_config_internal.h"
 #include "global/globals.h"
 #include "ai/ai_candidate_position.h"
@@ -2948,6 +2949,55 @@ TEST_CASE(discard_spelling_on_blur_defaults_off_and_persists)
         WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
         InitImeConfig();
         REQUIRE(!GetConfiguredDiscardSpellingOnBlurEnabled());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
+TEST_CASE(a_config_change_reloaded_by_another_thread_is_still_reported_exactly_once)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot() / L"reload-preempted";
+    const fs::path config_path = unique_root / L"metasequoiaime" / L"config.toml";
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    fs::create_directories(config_path.parent_path(), ec);
+    REQUIRE(!ec);
+
+    {
+        ScopedConfigLocation location(unique_root);
+        const auto write_lock = [&](const char *lock) {
+            WriteText(config_path, std::string("[input]\npunctuation_lock = \"") + lock + "\"\n");
+        };
+        write_lock("follow");
+        InitImeConfig();
+        ImeConfigChangeTracker<std::string> tracker;
+        const auto poll = [&] { return tracker.Poll([] { return GetConfiguredPunctuationLock(); }); };
+        REQUIRE(!poll());
+
+        write_lock("english");
+        REQUIRE(ReloadImeConfigIfChanged());
+        const auto preempted = poll();
+        REQUIRE(preempted.has_value());
+        REQUIRE_EQ(*preempted, std::string("follow"));
+        REQUIRE(!poll());
+
+        WriteText(config_path, "[input]\npunctuation_lock = \"chin");
+        REQUIRE(!ReloadImeConfigIfChanged());
+        REQUIRE(poll().value_or("english") == "english");
+        write_lock("chinese");
+        REQUIRE(ReloadImeConfigIfChanged());
+        const auto repaired = poll();
+        REQUIRE(repaired.has_value());
+        REQUIRE_EQ(*repaired, std::string("english"));
+
+        // Changed twice and back between two polls: nothing differs from what was last seen.
+        write_lock("follow");
+        REQUIRE(ReloadImeConfigIfChanged());
+        write_lock("chinese");
+        REQUIRE(ReloadImeConfigIfChanged());
+        REQUIRE(poll().value_or("chinese") == "chinese");
+        REQUIRE_EQ(GetConfiguredPunctuationLock(), std::string("chinese"));
     }
 
     fs::remove_all(unique_root, ec);

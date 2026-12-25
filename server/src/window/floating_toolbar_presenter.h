@@ -3,6 +3,11 @@
 #include <memory>
 #include <windows.h>
 
+namespace msimeui
+{
+class DeviceResources;
+}
+
 class FloatingToolbarPresenter
 {
   public:
@@ -25,12 +30,12 @@ class FloatingToolbarPresenter
     // screen edge (KeepRectOnVisibleScreens' offscreenInsets), for a host of
     // the given physical size. Everything inside it is the bar and its border.
     RECT ShadowInsetsPx(int hostWidthPx, int hostHeightPx, FLOAT scale) const;
-    // A skin's image-mode toolbar is shaped like its background image: the
-    // region (window coordinates) of the image's non-transparent pixels and the
-    // button boxes, still owned by the presenter. Null for the bar, and when the
-    // image cannot be read.
+    // 工具栏窗口该裁成的形状（窗口坐标），归 presenter 所有：条形模式是卡片；皮肤图片模式是图里不透明的
+    // 像素加按钮框，读不出图时为空。
     HRGN ShapeRegion() const;
     bool HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
+    // 叠加窗口跟上工具栏窗口的位置、显隐、cloak 与层序。
+    void FollowShadowOverlay();
 
   private:
     FloatingToolbarPresenter();
@@ -45,6 +50,9 @@ class FloatingToolbarPresenter
     // Animated skin images: one timer per frame while the toolbar is on screen.
     void ScheduleAnimationFrame();
     void StopAnimationFrames();
+    void SyncShadowOverlay();
+    void InvalidateShadowOverlay();
+    void PaintShadow(msimeui::DeviceResources &resources);
 
     struct Impl;
     std::unique_ptr<Impl> impl_;

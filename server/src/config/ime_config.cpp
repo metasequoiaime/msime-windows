@@ -1794,6 +1794,14 @@ bool ReloadImeConfigIfChanged()
     return LoadImeConfig();
 }
 
+ImeConfigRevision ReadLoadedImeConfig(const std::function<void()> &read)
+{
+    std::lock_guard reload_lock(g_config_reload_mutex);
+    read();
+    std::lock_guard state_lock(g_config_state_mutex);
+    return {g_config_last_content_hash, g_provider_store_last_write_time};
+}
+
 const std::filesystem::path &GetImeConfigPath()
 {
     return g_config_path;
