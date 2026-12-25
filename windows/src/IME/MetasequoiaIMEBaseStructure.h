@@ -211,7 +211,7 @@ template <class T> class CMetasequoiaImeArray
     T *Append()
     {
         T newT;
-        _innerVect.push_back(newT);
+        _innerVect.push_back(std::move(newT));
         T &backT = _innerVect.back();
 
         return &(backT);
@@ -261,7 +261,8 @@ class CStringRange
 {
   public:
     CStringRange();
-    CStringRange(const CStringRange &sr);
+    CStringRange(const CStringRange &) = delete;
+    CStringRange(CStringRange &&) = default;
     ~CStringRange();
 
     const WCHAR *Get() const;
@@ -295,6 +296,11 @@ struct CCandidateListItem
     CStringRange _ItemString;
     CStringRange _FindKeyCode;
 
+    CCandidateListItem() = default;
+    CCandidateListItem(const CCandidateListItem &rhs)
+    {
+        *this = rhs;
+    }
     CCandidateListItem &CCandidateListItem::operator=(const CCandidateListItem &rhs)
     {
         _ItemString = rhs._ItemString;   // e.g. 你好

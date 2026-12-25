@@ -50,15 +50,15 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
 {
     HRESULT hr = S_OK;
 
-    CStringRange keyStrokebuffer = _pCompositionProcessorEngine->GetKeystrokeBuffer();
-    DWORD_PTR keystrokeBufLen = keyStrokebuffer.GetLength();
+    const std::wstring keystrokes = _pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString();
+    DWORD_PTR keystrokeBufLen = keystrokes.length();
     DWORD_PTR candidateLen = keystrokeBufLen;
-    CStringRange candidateString(keyStrokebuffer);
+    CStringRange candidateString;
     const std::wstring pendingCommitCandidate =
         prefetchedText.empty() ? std::wstring{} : _ApplyCharacterWidthForCommit(prefetchedText);
     const bool japaneseBracketCandidateContext =
         Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && keystrokeBufLen == 1 &&
-        FanyImeJapaneseBrackets::IsCandidateKey(static_cast<unsigned char>(keyStrokebuffer.Get()[0]));
+        FanyImeJapaneseBrackets::IsCandidateKey(static_cast<unsigned char>(keystrokes[0]));
     const bool pairedPunctuationEnabled = Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) &&
                                           !Global::IsPairedPunctuationExcludedProcess(Global::current_process_name);
     const auto commitJapaneseBracketCandidate = [&](const std::wstring &commitText) -> HRESULT {
@@ -197,8 +197,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
                 DebugTsfIssue47(L"commit-empty-candidate-guard", requestId, 0, L'\0', CATEGORY_CANDIDATE,
                                 FUNCTION_FINALIZE_CANDIDATELIST, 1, TRUE,
                                 _pCompositionProcessorEngine->GetVirtualKeyLength(), S_FALSE);
-                commitText =
-                    _ApplyCharacterWidthForCommit(GlobalIme::word_for_creating_word + keyStrokebuffer.ToWString());
+                commitText = _ApplyCharacterWidthForCommit(GlobalIme::word_for_creating_word + keystrokes);
             }
             GlobalIme::word_for_creating_word = L"";
             GlobalIme::pending_create_word_preedit.clear();
@@ -245,8 +244,6 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalizeForVKReturn(TfEditCookie ec, _I
     HRESULT hr = S_OK;
     WCHAR committedLastChar = 0;
 
-    CStringRange keyStrokebuffer = _pCompositionProcessorEngine->GetKeystrokeBuffer();
-
     // While a word is being created the preedit is 已选汉字 + 剩余原始输入 (see
     // _HandleCompositionInputWorker); the keystroke buffer only holds the
     // remaining raw part. Enter commits what the preedit shows, so the
@@ -254,7 +251,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalizeForVKReturn(TfEditCookie ec, _I
     // matches the Normal branch of _HandleCandidateFinalize and mirrors the
     // Server, which drops its own creating_word state when the candidate
     // presenter teardown below sends HideCandidateWnd.
-    const std::wstring rawBuffer = keyStrokebuffer.ToWString();
+    const std::wstring rawBuffer = _pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString();
     const bool fullJapanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     const auto japanesePolicy = GetTemporaryJapanesePolicy();
     std::wstring commitSource = GlobalIme::word_for_creating_word + rawBuffer;
@@ -1474,8 +1471,7 @@ Exit:
 
 void CCandidateListUIPresenter::WriteCandidateUiPayload(_In_ UINT writeFlag)
 {
-    CStringRange keyStringBuffer = _pTextService->GetCompositionProcessorEngine()->GetKeystrokeBuffer();
-    std::wstring pinyinString(keyStringBuffer.Get(), keyStringBuffer.GetLength());
+    std::wstring pinyinString = _pTextService->GetCompositionProcessorEngine()->GetKeystrokeBuffer().ToWString();
     Global::PinyinLength = static_cast<int>(pinyinString.length());
 
     WriteDataToSharedMemory(   //

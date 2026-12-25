@@ -533,13 +533,13 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CMetasequoiaImeArray<
     // Candidate generation now lives in the IPC server. TSF keeps a minimal
     // local mirror so selection/page bookkeeping still works.
     //
-    const std::wstring keystrokeStr(_keystrokeBuffer.Get(), _keystrokeBuffer.GetLength());
+    _candidatePlaceholderText.assign(_keystrokeBuffer.Get(), _keystrokeBuffer.GetLength());
     CCandidateListItem *pLI = nullptr;
     pLI = pCandidateList->Append();
     if (pLI)
     {
-        pLI->_ItemString.Set(keystrokeStr.c_str(), keystrokeStr.size());
-        pLI->_FindKeyCode.Set(keystrokeStr.c_str(), keystrokeStr.size());
+        pLI->_ItemString.Set(_candidatePlaceholderText.c_str(), _candidatePlaceholderText.size());
+        pLI->_FindKeyCode.Set(_candidatePlaceholderText.c_str(), _candidatePlaceholderText.size());
     }
     for (UINT index = 0; index < pCandidateList->Count();)
     {

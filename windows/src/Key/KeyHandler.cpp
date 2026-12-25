@@ -238,12 +238,12 @@ void CMetasequoiaIME::_ClearCreatingWordState()
 
 HRESULT CMetasequoiaIME::_HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext)
 {
-    CStringRange keyStrokebuffer = _pCompositionProcessorEngine->GetKeystrokeBuffer();
+    const std::wstring keystrokes = _pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString();
     std::wstring commitString = GlobalIme::word_for_creating_word;
 
-    if (keyStrokebuffer.GetLength())
+    if (!keystrokes.empty())
     {
-        commitString.append(keyStrokebuffer.Get(), keyStrokebuffer.GetLength());
+        commitString += keystrokes;
     }
     else if (!g_toggleImeFallbackBuffer.empty())
     {
