@@ -1,71 +1,10 @@
 #include <Windows.h>
 #include "ipc_negotiation.h"
+#include "pipe.h"
 
 #include <iostream>
 #include <stdexcept>
 #include <string>
-
-class Pipe
-{
-  public:
-    explicit Pipe(const wchar_t *name)
-    {
-        const auto deadline = GetTickCount64() + 15000;
-        while (GetTickCount64() < deadline)
-        {
-            handle_ = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-            if (handle_ != INVALID_HANDLE_VALUE)
-            {
-                DWORD mode = PIPE_READMODE_MESSAGE | PIPE_NOWAIT;
-                if (SetNamedPipeHandleState(handle_, &mode, nullptr, nullptr))
-                    return;
-                CloseHandle(handle_);
-                handle_ = INVALID_HANDLE_VALUE;
-                throw std::runtime_error("Could not configure probe pipe");
-            }
-            Sleep(10);
-        }
-        throw std::runtime_error("Server did not open its pipe within 15 seconds");
-    }
-    ~Pipe()
-    {
-        if (handle_ != INVALID_HANDLE_VALUE)
-            CloseHandle(handle_);
-    }
-    Pipe(const Pipe &) = delete;
-    Pipe &operator=(const Pipe &) = delete;
-
-    template <typename T> void Write(const T &packet)
-    {
-        DWORD written = 0;
-        if (!WriteFile(handle_, &packet, sizeof(packet), &written, nullptr) || written != sizeof(packet))
-            throw std::runtime_error("Could not write a complete probe frame");
-    }
-
-    template <typename T> T Read()
-    {
-        const auto deadline = GetTickCount64() + 5000;
-        while (GetTickCount64() < deadline)
-        {
-            T packet{};
-            DWORD read = 0;
-            if (ReadFile(handle_, &packet, sizeof(packet), &read, nullptr))
-            {
-                if (read == sizeof(packet))
-                    return packet;
-                if (read != 0)
-                    throw std::runtime_error("Truncated probe frame");
-            }
-            else if (GetLastError() != ERROR_NO_DATA)
-                throw std::runtime_error("Probe pipe disconnected before its expected reply");
-            Sleep(5);
-        }
-        throw std::runtime_error("Server did not acknowledge the probe within 5 seconds");
-    }
-
-  private:
-    HANDLE handle_ = INVALID_HANDLE_VALUE;
-};
 
 void Require(bool condition, const char *message)
 {
