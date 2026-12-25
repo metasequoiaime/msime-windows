@@ -1871,7 +1871,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
         {
             pCompositionProcessorEngine->BalanceNestPairAfterAutoClose(wch);
         }
-        _NoteCommittedChinesePunctuation(punctuationStr, lastOpensPair, beforeLast);
+        _NoteCommittedChinesePunctuation(punctuationStr, lastOpensPair, beforeLast, wch);
         return S_OK;
     }
 
@@ -1979,7 +1979,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
     // Chinese punctuation, and the key that produced a direct ASCII output may
     // revert it. An auto-completed pair does not arm it -- only a symbol that
     // reached the document on its own converts.
-    _NoteCommittedChinesePunctuation(punctuationStr, pairedClosing != 0, beforeChar);
+    _NoteCommittedChinesePunctuation(punctuationStr, pairedClosing != 0, beforeChar, wch);
 
     return S_OK;
 }

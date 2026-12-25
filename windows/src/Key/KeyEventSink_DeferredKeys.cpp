@@ -867,7 +867,15 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
                               SupportsJapaneseScriptKeys(), shadow.japaneseMode, shadow.temporaryJapanesePolicy,
                               shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode, capturedModifiers))
         return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
-    if (shadow.imeOpen && SupportsJapaneseStandaloneMarks() &&
+    // Same direct-output rule as _IsKeyEaten, on the projected state. A pending
+    // revert is not considered: a queued key never replays as one.
+    const bool japaneseSmartPunctuation = FanyImeTemporaryJapanese::ShouldHandleJapaneseSmartPunctuationLocally(
+        shadow.japaneseMode, shadow.punctuationOpen && !shadow.doubleSingleByteOpen, shadow.inputLength > 0,
+        shadow.candidateActive, Global::SmartPunctuationEnabled.load(std::memory_order_relaxed),
+        Global::SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
+            Global::SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed),
+        /*revertArmed=*/false, *classifiedWch);
+    if (shadow.imeOpen && !japaneseSmartPunctuation && SupportsJapaneseStandaloneMarks() &&
         FanyImeTemporaryJapanese::RouteStandaloneMark(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
                                                       shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode,
                                                       *classifiedWch, capturedModifiers))

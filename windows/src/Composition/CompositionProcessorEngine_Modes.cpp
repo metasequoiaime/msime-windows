@@ -306,6 +306,16 @@ std::wstring CCompositionProcessorEngine::ResolvePunctuation(WCHAR wch, WCHAR pr
         }
     }
 
+    if (FanyImeTemporaryJapanese::ResolvesJapaneseMarks(
+            Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed), GetTemporaryJapanesePolicy(),
+            _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength()))
+    {
+        if (const WCHAR mark = FanyImeTemporaryJapanese::JapaneseMark(wch); mark != 0)
+        {
+            return std::wstring(1, mark);
+        }
+    }
+
     const WCHAR *punctuation = GetPunctuation(wch);
     return punctuation ? std::wstring(punctuation) : std::wstring();
 }

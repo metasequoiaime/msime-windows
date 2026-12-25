@@ -401,7 +401,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _CanInterceptSmartPunctuationConvert();
     bool _CanInterceptSmartPunctuationRevert(WCHAR wch);
     void _ClearSmartPunctuationAction();
-    void _NoteCommittedChinesePunctuation(const std::wstring &committedText, bool autoClosedPair, WCHAR beforeChar);
+    void _NoteCommittedChinesePunctuation(const std::wstring &committedText, bool autoClosedPair, WCHAR beforeChar,
+                                          WCHAR key);
     void _WriteDirectSmartPunctuationState(WCHAR triggerKey, WCHAR chinese, WCHAR ascii, WCHAR beforeChar);
     HRESULT _RequestSmartPunctuationEditSession(_In_ ITfContext *pContext, WCHAR wch, KEYSTROKE_FUNCTION function,
                                                 uint64_t expectedFocusGeneration);
@@ -918,6 +919,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
         Kind kind = Kind::None;
         WCHAR triggerKey = 0;
         WCHAR chineseLeft = 0;
+        // The ASCII form: what the space will produce, or what it produced.
         WCHAR asciiLeft = 0;
         // Character that preceded the punctuation at commit time. A mouse
         // click can park the caret right after a punctuation identical to the

@@ -154,6 +154,40 @@ constexpr bool RouteStandaloneMark(bool japanese, Policy policy, const Char *raw
            IsMode(japanese, policy, raw, length) && !HasRomajiBody(raw, length, japanese ? 0u : 1u);
 }
 
+constexpr bool IsSmartPunctuationAsciiKey(std::uint32_t ch)
+{
+    return ch == ',' || ch == '.' || ch == ':';
+}
+
+// Japanese punctuation normally goes through the Server's fixed-mark path.
+// When a smart-punctuation direct rule or a pending same-key revert applies,
+// TSF handles the key locally instead so it can inspect the document context.
+// Only , . : have a direct rule, but every convertible mark can be reverted.
+template <typename Char>
+constexpr bool ShouldHandleJapaneseSmartPunctuationLocally(bool japanese, bool punctuationOpen, bool composing,
+                                                           bool candidatesActive, bool smartEnabled,
+                                                           bool directDigitOrLetter, bool revertArmed, Char ch)
+{
+    return japanese && punctuationOpen && !composing && !candidatesActive &&
+           (revertArmed ||
+            (smartEnabled && directDigitOrLetter && IsSmartPunctuationAsciiKey(static_cast<std::uint32_t>(ch))));
+}
+
+// Whether punctuation TSF resolves itself takes the Japanese marks. Reverse R
+// input (Chinese inside Japanese mode) and English candidates do not.
+template <typename Char>
+constexpr bool ResolvesJapaneseMarks(bool japanese, Policy policy, const Char *raw, std::size_t length)
+{
+    return japanese && !(policy & EnglishCandidates) && IsMode(japanese, policy, raw, length);
+}
+
+// The ASCII form of an enumeration mark committed in Japanese mode is the key
+// that typed it: normally the comma, or a slash key configured to produce it.
+constexpr wchar_t EnumerationMarkAscii(std::uint32_t key)
+{
+    return key == '\\' || key == '/' ? static_cast<wchar_t>(key) : L',';
+}
+
 constexpr wchar_t CandidatePunctuation(std::uint32_t key, std::uint32_t ch)
 {
     if (key == 0x6e || key == 0x6f)
