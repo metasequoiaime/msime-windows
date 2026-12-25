@@ -1617,6 +1617,40 @@ TEST_CASE(fuzzy_pinyin_first_enable_seeds_rules_once)
     fs::remove_all(unique_root, ec);
 }
 
+// 模糊音正确拼写提示：模板默认开启、关闭后落盘并跨重读保持；旧配置缺键时按默认开启处理。
+TEST_CASE(fuzzy_pinyin_hint_defaults_on_and_round_trips)
+{
+    namespace fs = std::filesystem;
+    const fs::path unique_root = test::TempRoot() / (L"msime-模糊音提示测试-" + std::to_wstring(GetCurrentProcessId()));
+    const fs::path local_app_data = unique_root / L"profile";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fuzzy_pinyin_hint = true") != std::string::npos);
+        REQUIRE(GetConfiguredFuzzyPinyinHint());
+
+        REQUIRE(SetConfiguredFuzzyPinyinHint(false));
+        REQUIRE(!GetConfiguredFuzzyPinyinHint());
+        REQUIRE(ReadText(data_dir / L"config.toml").find("fuzzy_pinyin_hint = false") != std::string::npos);
+        InitImeConfig();
+        REQUIRE(!GetConfiguredFuzzyPinyinHint());
+
+        // 旧配置缺键：回落到默认开启，升级用户保持现有表现。
+        WriteText(data_dir / L"config.toml", "[input]\nschema = \"quanpin\"\n");
+        InitImeConfig();
+        REQUIRE(GetConfiguredFuzzyPinyinHint());
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 // 智能标点的五个键：默认值三形态（无文件 / 模板缺键 / 出厂模板）、逐键往返、重读保持。
 // 默认组合是「全部关闭」：整个智能标点家族需要用户显式开启，升级用户不改配置保持零回归。
 TEST_CASE(smart_punctuation_conversion_keys_default_and_round_trip)

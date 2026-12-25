@@ -161,6 +161,9 @@ bool g_quanpin_autocorrect_deletion = false;
 bool g_quanpin_autocorrect_insertion = false;
 // Whether correction-sourced candidates show the trailing "*" marker. On by default.
 bool g_quanpin_autocorrect_marker = true;
+// Whether fuzzy pinyin candidates annotate changed readings with their canonical spelling. On by
+// default; display-only, never changes committed text.
+bool g_fuzzy_pinyin_hint = true;
 // Bitmask of FuzzyPinyinRule bits. All off by default so upgrades never change behavior.
 std::uint32_t g_fuzzy_pinyin_rules = 0;
 // Master switch, off by default. It gates GetConfiguredFuzzyPinyinOptions only; the rule
@@ -891,6 +894,7 @@ bool LoadImeConfig()
         g_quanpin_autocorrect_marker = tbl["quanpin"]["autocorrect_marker"].value_or(true);
         g_fuzzy_pinyin_enabled = tbl["input"]["fuzzy_pinyin"].value_or(false);
         g_fuzzy_seeded = tbl["input"]["fuzzy_seeded"].value_or(false);
+        g_fuzzy_pinyin_hint = tbl["input"]["fuzzy_pinyin_hint"].value_or(true);
         g_fuzzy_pinyin_rules = 0;
         for (const auto &entry : kFuzzyPinyinRuleKeys)
         {

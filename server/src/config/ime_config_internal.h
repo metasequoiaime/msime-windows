@@ -210,6 +210,7 @@ extern bool g_quanpin_autocorrect_neighbor;
 extern bool g_quanpin_autocorrect_deletion;
 extern bool g_quanpin_autocorrect_insertion;
 extern bool g_quanpin_autocorrect_marker;
+extern bool g_fuzzy_pinyin_hint;
 extern std::uint32_t g_fuzzy_pinyin_rules;
 extern bool g_fuzzy_pinyin_enabled;
 extern bool g_fuzzy_seeded;

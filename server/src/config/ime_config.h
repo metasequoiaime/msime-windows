@@ -585,6 +585,10 @@ metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinOptions();
 metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinRuleStates();
 // key is the config key without section, e.g. "fuzzy_n_l"; unknown keys return false.
 bool SetConfiguredFuzzyPinyinRule(const std::string &key, bool enabled);
+// Whether fuzzy pinyin candidates mark characters whose reading differs from the typed code with
+// their canonical spelling. On by default; display-only and independent of the master switch.
+bool GetConfiguredFuzzyPinyinHint();
+bool SetConfiguredFuzzyPinyinHint(bool enabled);
 const std::string &GetConfiguredQuanpinHelpcodeSchema();
 bool SetConfiguredQuanpinHelpcodeSchema(const std::string &schema);
 // User helpcode tables under <data>/helpcodes/custom, rescanned on every call so a file dropped

@@ -346,7 +346,7 @@ std::string BuildCurrentCandidatePage()
     }
     ApplyFuzzyPinyinHintsToPage(ui.items.begin() + start, ui.items.begin() + start + loop, page_candidate_views,
                                 current_scheme, typed_pinyin, quanpin::split_segments,
-                                quanpin::canonical_umlaut_spelling);
+                                quanpin::canonical_umlaut_spelling, GetConfiguredFuzzyPinyinHint());
     for (int i = 0; i < loop; i++)
     {
         const auto &item = ui.items[start + i];

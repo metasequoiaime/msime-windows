@@ -471,6 +471,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"enumeration_comma_slash", GetConfiguredEnumerationCommaSlashEnabled()},
             {"punctuation_lock", GetConfiguredPunctuationLock()},
             {"fuzzy_pinyin", GetConfiguredFuzzyPinyinEnabled()},
+            {"fuzzy_pinyin_hint", GetConfiguredFuzzyPinyinHint()},
             {"fuzzy_z_zh", fuzzy_rules.enabled(metasequoia::FuzzyPinyinRule::Z_ZH)},
             {"fuzzy_c_ch", fuzzy_rules.enabled(metasequoia::FuzzyPinyinRule::C_CH)},
             {"fuzzy_s_sh", fuzzy_rules.enabled(metasequoia::FuzzyPinyinRule::S_SH)},
@@ -957,9 +958,11 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredPunctuationLock(json::value_to<std::string>(data.at("value")));
     constexpr std::string_view input_section_prefix = "input.";
     constexpr std::string_view fuzzy_prefix = "input.fuzzy_";
-    // 精确分支必须在前：总开关键同样命中 fuzzy_ 前缀，不能靠 prefix setter 拒绝它。
+    // 精确分支必须在前：总开关键与显示提示键同样命中 fuzzy_ 前缀，不能靠 prefix setter 拒绝它。
     if (path == "input.fuzzy_pinyin")
         return SetConfiguredFuzzyPinyinEnabled(json::value_to<bool>(data.at("value")));
+    if (path == "input.fuzzy_pinyin_hint")
+        return SetConfiguredFuzzyPinyinHint(json::value_to<bool>(data.at("value")));
     if (path.rfind(fuzzy_prefix, 0) == 0)
         return SetConfiguredFuzzyPinyinRule(path.substr(input_section_prefix.size()),
                                             json::value_to<bool>(data.at("value")));
