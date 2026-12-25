@@ -1260,8 +1260,8 @@ struct TranslationServicePanel
         {
             // 选择器模式下这里的 provider 已经解析成「生成式上次用的那家」，所以不再是 jev。
             // AI 联想总开关与这里无关，只要凭据齐就能用。
-            text =
-                L"请先在「整句与云候选」页面填写当前服务商的接口地址、模型和 Token（Ollama 不需要，自定义接口可留空）";
+            text = L"请先在「整句与云候选」页面填写当前服务商的接口地址、模型和 API Key（Ollama "
+                   L"不需要，自定义接口可留空）";
             return AiState().usable;
         }
         if (provider == "custom")
@@ -1712,7 +1712,12 @@ VisualPtr BuildInputPage(PageContext &context)
              FrequencyRow(SubBlock(L"组字时逗号和句点翻页",
                                    L"默认关闭：按逗号、句点提交候选并输入「、」「。」；开启后改为翻页，"
                                    L"还需在快捷键中开启 , / . 翻页"),
-                          BindToggle(context, "input.japanese_comma_period_paging"))});
+                          BindToggle(context, "input.japanese_comma_period_paging")),
+             std::make_shared<Divider>(Divider::Kind::Option),
+             FrequencyRow(SubBlock(L"括号键显示候选列表",
+                                   L"开启日文标点后，输入 [ ] { } 优先显示「」『』【】等括号候选，"
+                                   L"再用空格、数字或鼠标选择；关闭或半角标点时直接上屏"),
+                          BindToggle(context, "input.japanese_bracket_candidates"))});
         s->japaneseDisplaySection = AddHideableSection(page, Card({MakeTitle(L"罗马音预编辑"), displayRows}), false);
         s->japaneseFrequencySection = AddHideableSection(
             page, frequencySection(L"日语候选词调频", L"", "frequency_adjustment.japanese_mode"), false);
@@ -1761,13 +1766,14 @@ VisualPtr BuildInputPage(PageContext &context)
         auto finalList = OptionList(finals);
         // The group titles grey out with their lists while the master switch is off.
         s->fuzzyRules = {std::make_shared<Dimmable>(Card({MakeSubTitle(L"声母"), initialList})),
-                         std::make_shared<Dimmable>(Card({MakeSubTitle(L"韵母"), finalList}))};
+                         std::make_shared<Dimmable>(Card({MakeSubTitle(L"韵母"), finalList})),
+                         std::make_shared<Dimmable>(DetailsRow(
+                             L"标出正确拼写", L"每页首个模糊音候选在读音不同的字后显示正确拼写，如“桌(zhuo)子”",
+                             Toggle(context, "input.fuzzy_pinyin_hint")))};
         s->fuzzyHint = std::make_shared<Hideable>(DisabledHint(), false);
         auto details =
-            Card({Description(L"开启后两个读音互相匹配，如输入 zhang 也可命中 zang "
-                              L"开头的词；全拼与双拼均生效。每页首个模糊音候选只在读音不同的字后显示正确拼写",
-                              0.0f),
-                  s->fuzzyRules[0], s->fuzzyRules[1], s->fuzzyHint});
+            Card({Description(L"开启后两个读音互相匹配，如输入 zhang 也可命中 zang 开头的词；全拼与双拼均生效", 0.0f),
+                  s->fuzzyRules[0], s->fuzzyRules[1], s->fuzzyRules[2], s->fuzzyHint});
         auto section = MakeToggleSection(L"模糊音", details);
         s->quanpinSections.push_back(
             AddHideableSection(page, Card({std::make_shared<SettingRow>(section.expander, master), section.details})));
@@ -1947,6 +1953,14 @@ VisualPtr BuildInputPage(PageContext &context)
 
     page.AddSection(MakeRow(L"成对标点自动补全", L"输入左侧符号时自动补全右侧符号，并将光标置于中间",
                             Toggle(context, "input.paired_punctuation")));
+    page.AddSection(MakeRow(L"全半角跟随语言",
+                            L"开启后切换到中文/日文时恢复该语言上次使用的全半角，英文保持半角；默认都为半角，"
+                            L"输入中按 Ctrl+Shift+Space 会修改当前语言的记忆",
+                            Toggle(context, "input.fullwidth_follows_language")));
+    page.AddSection(MakeRow(L"中文使用全角", L"「全半角跟随语言」开启时，中文输入使用全角；关闭为半角",
+                            Toggle(context, "input.fullwidth_chinese")));
+    page.AddSection(MakeRow(L"日文使用全角", L"「全半角跟随语言」开启时，日文输入使用全角；关闭为半角",
+                            Toggle(context, "input.fullwidth_japanese")));
     page.AddSection(MakeRow(
         L"默认中英文", L"",
         BindDropdown(context, "input.default_ime_mode", Options({{"chinese", L"中文"}, {"english", L"英文"}}))));
@@ -1985,9 +1999,13 @@ VisualPtr BuildInputPage(PageContext &context)
                     !entry.contains("name") || !entry["name"].is_string())
                     continue;
                 ++count;
-                const bool error = !entry.value("error", std::string()).empty();
-                broken += error ? 1 : 0;
-                options.push_back({Widen(entry["name"].get<std::string>()), entry["id"].get<std::string>(), error, {}});
+                const std::string error = entry.value("error", std::string());
+                broken += error.empty() ? 0 : 1;
+                options.push_back({Widen(entry["name"].get<std::string>()),
+                                   entry["id"].get<std::string>(),
+                                   !error.empty(),
+                                   {},
+                                   Widen(error)});
             }
             if (options.size() != s->shuangpin->GetOptions().size() || count > 0)
             {
@@ -2113,7 +2131,7 @@ void BuildTranslationServicePanel(PageContext &context, TranslationServicePanel 
             12.0f);
     p->aiSummary = std::make_shared<ApiField>(L"当前服务商与模型", L"未配置", false, true);
     auto ai = Col({heading(L"复用 AI 辅助配置",
-                           L"使用「整句与云候选」页 AI 联想里生成式服务商的接口地址、Token 与模型，无需在此重复填写。"
+                           L"使用「整句与云候选」页 AI 联想里生成式服务商的接口地址、API Key 与模型，无需在此重复填写。"
                            L"那边选了「从候选里挑」也照样能用，翻译会用生成式那一家。"
                            L"不依赖「启用 AI 联想」开关，凭据填好就能用于翻译。"),
                    grid({{p->aiSummary, true}})},

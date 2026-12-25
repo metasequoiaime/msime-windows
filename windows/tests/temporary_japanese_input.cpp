@@ -92,6 +92,30 @@ void Classification()
     }
     CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DECIMAL, L'.', 0));
     CHECK(!RouteStandaloneMark(true, Allowed, L"", 0, VK_DIVIDE, L'/', 0));
+    CHECK(IsSmartPunctuationAsciiKey(',') && IsSmartPunctuationAsciiKey('.') && IsSmartPunctuationAsciiKey(':'));
+    CHECK(!IsSmartPunctuationAsciiKey(';') && !IsSmartPunctuationAsciiKey(0));
+    CHECK(ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, true, false, L'.'));
+    CHECK(ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, false, false, true, ','));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, false, false, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, false, true, false, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(false, true, false, false, true, true, true, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, false, false, false, true, true, true, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, true, false, true, true, true, L'.'));
+    CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, true, true, true, true, L'.'));
+    // Direct output is limited to , . : but every converted mark can be reverted.
+    for (wchar_t ch : std::wstring(L"!?;()"))
+    {
+        CHECK(ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, false, true, ch));
+        CHECK(!ShouldHandleJapaneseSmartPunctuationLocally(true, true, false, false, true, true, false, ch));
+    }
+    CHECK(ResolvesJapaneseMarks(true, Allowed, L"", 0));
+    CHECK(ResolvesJapaneseMarks(true, Allowed, L"Rka", 3));
+    CHECK(!ResolvesJapaneseMarks(true, Allowed | Reverse, L"Rni", 3));
+    CHECK(!ResolvesJapaneseMarks(true, Allowed | EnglishCandidates, L"", 0));
+    CHECK(!ResolvesJapaneseMarks(false, Allowed, L"", 0));
+    CHECK(EnumerationMarkAscii(',') == L',' && EnumerationMarkAscii(L'，') == L',');
+    CHECK(EnumerationMarkAscii('\\') == L'\\' && EnumerationMarkAscii('/') == L'/');
+    CHECK(JapaneseMark(',') == L'、' && JapaneseMark('.') == L'。' && JapaneseMark(':') == L'：');
     for (bool japanese : {false, true})
     {
         const auto raw = japanese ? L"ka" : L"Rka";

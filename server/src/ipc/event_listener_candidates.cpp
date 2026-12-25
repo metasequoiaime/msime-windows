@@ -40,6 +40,7 @@
 #include "engine/local_modes/symbol_query.h"
 #include "engine/local_modes/jianpin_query.h"
 #include "engine/local_modes/v_mode_query.h"
+#include "engine/contracts/japanese_bracket_candidates.h"
 #include "engine/shuangpin/shuangpin_profile.h"
 #include "mixed/date_time_candidates.h"
 #include "log/candidate_diag_log.h"
@@ -179,6 +180,23 @@ bool IsSymbolInput(const std::string &raw)
     return IsSymbolCompositionActive(raw) && raw.size() > 1;
 }
 
+std::vector<WordItem> JapaneseBracketCandidateItems()
+{
+    std::vector<WordItem> items;
+    const auto &candidates = FanyImeJapaneseBrackets::CandidatesFor(g_japanese_bracket_key);
+    items.reserve(candidates.size());
+    for (const std::string_view candidate : candidates)
+    {
+        WordItem item;
+        item.pinyin = std::string(1, g_japanese_bracket_key);
+        item.word = std::string(candidate);
+        item.source = CandidateSource::Symbol;
+        item.scheme = SchemeType::JapaneseRomaji;
+        items.push_back(std::move(item));
+    }
+    return items;
+}
+
 bool IsJianpinInput(const std::string &raw)
 {
     return IsJianpinCompositionActive(raw) && raw.size() > 1 &&
@@ -217,7 +235,7 @@ std::wstring BuildUiLessCandidatePageW()
         {
             page += L',';
         }
-        page += FanyImeIpc::QuickPhraseDisplayText(ui.page_words[i]);
+        page += FanyImeIpc::CandidateDisplayText(ui.page_words[i]);
     }
     return page;
 }
@@ -311,7 +329,7 @@ std::string BuildCurrentCandidatePage()
         page_output_texts.push_back(CandidateOutputText(item));
         CandidateViewItem view;
         // 含换行的候选用首行加 ↵ 显示（目前只有多行快捷短语）。提交与调频读 item.word，不受影响。
-        view.text = FanyImeIpc::QuickPhraseDisplayText(page_output_texts.back());
+        view.text = FanyImeIpc::CandidateDisplayText(page_output_texts.back());
         if (show_autocorrect_marker && !item.corrected_from.empty() && !item.jianpin_expansion)
         {
             // Correction-sourced candidates carry a light visible marker (PRD R5/AC7),
@@ -328,7 +346,7 @@ std::string BuildCurrentCandidatePage()
     }
     ApplyFuzzyPinyinHintsToPage(ui.items.begin() + start, ui.items.begin() + start + loop, page_candidate_views,
                                 current_scheme, typed_pinyin, quanpin::split_segments,
-                                quanpin::canonical_umlaut_spelling);
+                                quanpin::canonical_umlaut_spelling, GetConfiguredFuzzyPinyinHint());
     for (int i = 0; i < loop; i++)
     {
         const auto &item = ui.items[start + i];
@@ -396,7 +414,8 @@ std::string BuildCurrentCandidatePage()
         if (has_query && CandidateTranslationsEnabledFor(translation_query.direction))
         {
             const auto gloss = g_candidate_translation_glosses.find(TranslationIdentity(translation_query));
-            if (gloss != g_candidate_translation_glosses.end())
+            if (gloss != g_candidate_translation_glosses.end() &&
+                FanyImeIpc::MayShowGloss(translation_query, gloss->second.from_dictionary))
             {
                 raw_translation = gloss->second.text;
                 dictionary_translation = gloss->second.from_dictionary;
@@ -504,11 +523,8 @@ void PrepareCandidateTranslationRequest()
         if (!BuildTranslationQuery(ui.items[start + i], query))
             continue;
         const std::string identity = TranslationIdentity(query);
-        signature += std::to_string(identity.size()) + ":" + identity;
-        if (std::none_of(queries.begin(), queries.end(), [&](const auto &existing) {
-                return existing.key == query.key && existing.direction == query.direction;
-            }))
-            queries.push_back(std::move(query));
+        signature += std::to_string(identity.size()) + ":" + identity + (query.online_allowed ? '+' : '-');
+        FanyImeIpc::AddPageTranslationQuery(queries, std::move(query));
     }
 
     if (signature == g_candidate_translation_signature)
@@ -550,7 +566,7 @@ FanyImeIpc::CandidatePage BuildCandidatePageValue(const std::wstring &candidate_
         snapshot->expanded_start = static_cast<int>(start);
         for (size_t i = start; i < end; ++i)
             snapshot->expanded_words.push_back(
-                string_to_wstring(FanyImeIpc::QuickPhraseDisplayText(CandidateOutputText(ui.items[i]))));
+                string_to_wstring(FanyImeIpc::CandidateDisplayText(CandidateOutputText(ui.items[i]))));
     }
     if (!ui.page_words.empty())
     {
@@ -784,7 +800,7 @@ int MoveToExpandedCandidate(int absolute_index, const std::wstring &expected_tex
     if (ui.page_size <= 0 || expected_text.empty())
         return -1;
     const auto matches = [&](size_t index) {
-        return string_to_wstring(FanyImeIpc::QuickPhraseDisplayText(CandidateOutputText(ui.items[index]))) ==
+        return string_to_wstring(FanyImeIpc::CandidateDisplayText(CandidateOutputText(ui.items[index]))) ==
                expected_text;
     };
     // 点下去之后候选可能被异步结果插队；下标对不上时按显示文字重新定位，同字取最靠前的那个。
@@ -1055,6 +1071,10 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
         // Show the typed English immediately; dictionary completions arrive asynchronously.
         items.emplace_back("", current_input.substr(1), 0, CandidateSource::Generated);
     }
+    else if (IsJapaneseBracketCompositionActive(current_input))
+    {
+        items = JapaneseBracketCandidateItems();
+    }
     else if (!g_english_input_mode && IsVModeCompositionActive(current_input))
     {
         // V 模式：数字转中文或算式结果。候选来源是 Generated，选中时直接上屏，不进词库、不调频。
@@ -1205,6 +1225,7 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
             mixed.symbol_codes = SymbolMixedCodes(current_input, scheme);
         if (GetConfiguredDateTimeCandidatesEnabled() && g_inputSession->prefix_end() == current_input.size())
             mixed.date_time_keyword = DateTimeMixedKeyword(current_input, scheme);
+        mixed.date_time_format = ConfiguredDateTimeFormat(mixed.date_time_keyword);
         if (mixed.english || mixed.emoji || mixed.kaomoji || !mixed.symbol_codes.empty() ||
             !mixed.date_time_keyword.empty())
         {

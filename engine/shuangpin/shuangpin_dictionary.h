@@ -173,6 +173,7 @@ class ShuangpinDictionary
     quanpin::PrefixCompletionCache prefix_completion_cache_;
     // 补全打分用的万象模型与它的路径，见 QuanpinDictionary::prefix_completion_gram_。
     std::string prefix_completion_gram_path_;
+    std::uint64_t prefix_completion_gram_revision_ = 0;
     std::shared_ptr<const gram::GramDb> prefix_completion_gram_;
     std::shared_ptr<const quanpin::LatinWords> latin_words();
     std::shared_ptr<const ShuangpinLatinWords> latin_codes();

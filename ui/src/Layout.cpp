@@ -385,9 +385,35 @@ ShadowAxisSlices SliceShadowAxis(float bitmapExtent, float destExtent, float cut
 }
 } // namespace
 
+Visual::~Visual()
+{
+    if (const auto holder = holder_.lock())
+    {
+        (*holder)->ForgetSubtree(*this);
+    }
+    for (Visual *child : adopted_)
+    {
+        child->parent_ = nullptr;
+    }
+    SetParent(nullptr);
+}
+
+bool Visual::IsWithin(const Visual &root) const
+{
+    for (const Visual *visual = this; visual; visual = visual->parent_)
+    {
+        if (visual == &root)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Visual::Attach(Window *window)
 {
     window_ = window;
+    holder_ = window ? window->link_ : std::weak_ptr<Window *>{};
 }
 
 bool Visual::HitTest(const PointF &point) const
@@ -850,10 +876,27 @@ void Visual::AdoptChild(const std::shared_ptr<Visual> &child)
     }
 }
 
+void Visual::NotifyChildLeaving(const std::shared_ptr<Visual> &child)
+{
+    if (!child || child->parent_ != this)
+    {
+        return;
+    }
+    const std::shared_ptr<Visual> leaving = child;
+    if (const auto holder = holder_.lock())
+    {
+        (*holder)->LeaveSubtree(*leaving);
+    }
+}
+
 void Visual::ReleaseChild(const std::shared_ptr<Visual> &child)
 {
     if (child && child->GetParent() == this)
     {
+        if (const auto holder = holder_.lock())
+        {
+            (*holder)->ForgetSubtree(*child);
+        }
         child->SetParent(nullptr);
     }
 }
@@ -865,7 +908,20 @@ bool Visual::HasExplicitHeight() const
 
 void Visual::SetParent(Visual *parent)
 {
+    if (parent_ == parent)
+    {
+        return;
+    }
+    if (parent_)
+    {
+        auto &siblings = parent_->adopted_;
+        siblings.erase(std::remove(siblings.begin(), siblings.end(), this), siblings.end());
+    }
     parent_ = parent;
+    if (parent_)
+    {
+        parent_->adopted_.push_back(this);
+    }
 }
 
 Visual *Visual::GetParent() const
@@ -1497,6 +1553,7 @@ bool ScrollViewer::OnMouseUp(const POINT &point, WPARAM keyState)
     }
 
     scrollbarDragging_ = false;
+    lastUserScrollMs_ = NowMs();
     RefreshViewport();
     return true;
 }
@@ -1513,6 +1570,10 @@ bool ScrollViewer::OnMouseMove(const POINT &point, WPARAM keyState)
     const bool thumbHovered = hovered && PointInRect(GetScrollbarThumbRect(), dipPoint);
     if (scrollbarHovered_ != hovered || thumbHovered_ != thumbHovered)
     {
+        if (scrollbarHovered_ && !hovered)
+        {
+            lastUserScrollMs_ = NowMs();
+        }
         scrollbarHovered_ = hovered;
         thumbHovered_ = thumbHovered;
         RefreshViewport();
@@ -1593,6 +1654,7 @@ void ScrollViewer::OnMouseLeave()
 {
     if (scrollbarHovered_ || thumbHovered_)
     {
+        lastUserScrollMs_ = NowMs();
         scrollbarHovered_ = false;
         thumbHovered_ = false;
         RefreshViewport();
@@ -1664,7 +1726,12 @@ float ScrollViewer::AutoHideOpacity(double now)
     {
         return 1.0f;
     }
-    if (scrollbarDragging_ || scrollbarHovered_ || scrollAnimating_)
+    // 悬停或拖动时滑块不变：不请求下一帧，离开时另记时刻，淡出从那里起算。
+    if ((scrollbarDragging_ || scrollbarHovered_) && !scrollAnimating_)
+    {
+        return 1.0f;
+    }
+    if (scrollAnimating_)
     {
         lastUserScrollMs_ = std::max(lastUserScrollMs_, now);
     }
@@ -1980,6 +2047,13 @@ Container::Container(std::shared_ptr<Visual> child) : child_(std::move(child))
 
 void Container::SetChild(std::shared_ptr<Visual> child)
 {
+    if (child && child == child_ && child->GetParentVisual() == this)
+    {
+        InvalidateMeasure();
+        return;
+    }
+
+    NotifyChildLeaving(child_);
     ReleaseChild(child_);
 
     child_ = std::move(child);

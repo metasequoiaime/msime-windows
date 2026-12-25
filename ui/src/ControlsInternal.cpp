@@ -38,6 +38,14 @@ IDWriteFactory *GetSharedDWriteFactory()
     return factory.Get();
 }
 
+bool IsCircledCombiningMarks(const std::wstring &text)
+{
+    return text.size() > 1 && text.front() == L'\u25CC' && std::all_of(text.begin() + 1, text.end(), [](wchar_t c) {
+               return (c >= 0x0300 && c <= 0x036F) || (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) ||
+                      (c >= 0x20D0 && c <= 0x20FF) || (c >= 0x3099 && c <= 0x309A) || (c >= 0xFE20 && c <= 0xFE2F);
+           });
+}
+
 bool PointInRect(const RectF &rect, const PointF &point)
 {
     return point.x >= rect.x && point.x <= (rect.x + rect.width) && point.y >= rect.y &&
@@ -221,6 +229,10 @@ ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const 
     {
         layout.Reset();
     }
+    // 很多字体把记号画到圆圈的排版宽度之外、被裁掉；Segoe UI 能叠在圆圈上。
+    if (layout && IsCircledCombiningMarks(displayText))
+        layout->SetFontFamilyName(L"Segoe UI", {0, static_cast<UINT32>(displayText.size())});
+    ApplyKeycapFont(layout.Get(), displayText);
 
     return layout;
 }

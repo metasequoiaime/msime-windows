@@ -30,6 +30,8 @@
 | Nightly | `CN=Metasequoia IME Windows Nightly Build Code Signing` | 3 年，到期换发 |
 | Dev build | `CN=Metasequoia IME Dev Build Code Signing` | 90 天，每次构建换新 |
 
+`import-dev-trust.ps1` 和 `import-nightly-trust.ps1` 各自按自己的 subject 清理，不要把它们混成一份。
+
 **Nightly 永远进不了 Latest。** GitHub 的 Latest 只指向非预发布 Release，nightly 每次都带 `--prerelease`，所以首页那个 Latest 链接始终是正式版。
 
 版本号不是固定的，由 `Compile-Installer.ps1` 的 `-TargetVersion` 决定（`Prepare-PackageFiles.ps1` 接同一个值，只做提前校验），默认 `0.0.1`；`test.ps1` / `test-light.ps1` / `test-symbols.ps1` 默认从 `version.txt` 派生 `<版本>-local`，正式发布时 CI 传入真实版本。

@@ -386,3 +386,106 @@ TEST_CASE(FloatingToolbarCheckboxesWriteTheirKeysInScreenOrder)
     };
     REQUIRE(paths == expected);
 }
+
+TEST_CASE(VoicePageKeptVolumeFollowsTheMuteSwitchAndWritesAnInteger)
+{
+    SettingsWindowHarness window(96.0f, {800.0f, 4000.0f});
+    NullHost host(window.Window());
+    static std::vector<std::string> sent;
+    static SettingsModel model([](const std::string &message) { sent.push_back(message); });
+    static PageContext context(model, host);
+    window.SetRoot(native_settings::BuildVoicePage(context));
+    const auto receive = [&window](bool mute) {
+        native_settings::Json voice = {{"mute_system_audio", mute}, {"duck_volume_percent", 20}};
+        model.Receive(native_settings::Json{{"type", "configSnapshot"}, {"data", {{"voice_input", voice}}}}.dump());
+        window.Layout();
+    };
+    const auto find = [&window]() -> native_settings::Dropdown * {
+        for (float y = 0.0f; y < 4000.0f; y += 6.0f)
+            for (float x = 0.0f; x < 800.0f; x += 6.0f)
+                if (auto *dropdown = dynamic_cast<native_settings::Dropdown *>(window.VisualAt(x, y)))
+                    for (const auto &option : dropdown->GetOptions())
+                        if (option.label == L"静音" && option.value == "0")
+                            return dropdown;
+        return nullptr;
+    };
+
+    receive(false);
+    REQUIRE(find() == nullptr);
+    receive(true);
+    native_settings::Dropdown *kept = find();
+    REQUIRE(kept != nullptr);
+    REQUIRE_EQ(kept->GetValue(), std::string("20"));
+
+    sent.clear();
+    const msimeui::RectF toggle = kept->GetBounds();
+    window.Click(toggle.x + 20.0f, toggle.y + toggle.height * 0.5f);
+    window.GiveWindowKeyboardFocus();
+    window.Key(VK_END);
+    window.Key(VK_RETURN);
+    REQUIRE_EQ(sent.size(), static_cast<size_t>(1));
+    const native_settings::Json update = native_settings::Json::parse(sent.front());
+    REQUIRE(update["data"]["path"] == "voice_input.duck_volume_percent");
+    REQUIRE(update["data"]["value"].is_number_integer());
+    REQUIRE(update["data"]["value"] == 90);
+}
+
+TEST_CASE(SettingsBrokenCustomShuangpinSchemaShowsItsReasonOnHover)
+{
+    SettingsWindowHarness window(96.0f, {800.0f, 4000.0f});
+    NullHost host(window.Window());
+    static SettingsModel model([](const std::string &) {});
+    static PageContext context(model, host);
+    window.SetRoot(native_settings::BuildInputPage(context));
+    const std::wstring reason = L"音节 she 按 ee 输入时会被读成 e";
+    native_settings::Json input = {{"schema", "shuangpin"}, {"shuangpin_schema", "xiaohe"}};
+    input["custom_shuangpin_schemas"] = native_settings::Json::array(
+        {{{"id", "custom/x"}, {"name", "my"}, {"error", native_settings::Narrow(reason)}}});
+    model.Receive(native_settings::Json{{"type", "configSnapshot"}, {"data", {{"input", input}}}}.dump());
+    window.Layout();
+
+    native_settings::Dropdown *schemes = nullptr;
+    for (float y = 0.0f; y < 4000.0f && !schemes; y += 6.0f)
+        for (float x = 0.0f; x < 800.0f && !schemes; x += 6.0f)
+            if (auto *dropdown = dynamic_cast<native_settings::Dropdown *>(window.VisualAt(x, y)))
+                for (const auto &option : dropdown->GetOptions())
+                    if (option.value == "custom/x")
+                        schemes = dropdown;
+    REQUIRE(schemes != nullptr);
+
+    const msimeui::RectF toggle = schemes->GetBounds();
+    const auto openMenu = [&] { window.Click(toggle.x + 20.0f, toggle.y + toggle.height * 0.5f); };
+    openMenu();
+    const float centre = toggle.x + toggle.width * 0.5f;
+    msimeui::Visual *menu = window.VisualAt(centre, toggle.y + toggle.height + 20.0f);
+    REQUIRE(menu != nullptr);
+    const msimeui::RectF bounds = menu->GetBounds();
+    window.Wheel(centre, bounds.y + 10.0f, -2400);
+
+    const float grey = bounds.y + bounds.height - 10.0f;
+    window.Move(centre, grey);
+    REQUIRE(schemes->ShownToolTip() != nullptr);
+    REQUIRE(schemes->ShownToolTip()->Text() == reason);
+    const msimeui::RectF shown = schemes->ShownToolTip()->GetBounds();
+    REQUIRE(shown.height > 0.0f);
+    window.Move(centre, bounds.y + 10.0f);
+    REQUIRE(schemes->ShownToolTip() == nullptr);
+
+    window.Move(centre, grey);
+    window.Window().DispatchImportedMessage(WM_RBUTTONUP, 0, MAKELPARAM(10, 3990));
+    window.Layout();
+    REQUIRE(schemes->ShownToolTip() == nullptr);
+    window.Move(centre, grey);
+    REQUIRE(schemes->ShownToolTip() == nullptr);
+
+    openMenu();
+    window.Wheel(centre, bounds.y + 10.0f, -2400);
+    window.Move(centre, grey);
+    REQUIRE(schemes->ShownToolTip() != nullptr);
+    window.Key(VK_ESCAPE);
+    REQUIRE(schemes->ShownToolTip() == nullptr);
+
+    window.Key(VK_UP);
+    REQUIRE(schemes->ShownToolTip() != nullptr);
+    REQUIRE_EQ(schemes->ShownToolTip()->GetBounds().y, shown.y);
+}

@@ -438,6 +438,20 @@ void run_microsoft_umlaut_session_tests(const std::filesystem::path &data_direct
             "A competing final on the same key (Shoudao 'l' = ai/ue) must win over the üe fallback for 'll'.");
     require(ShuangpinUtil::cvt_single_sp_to_pinyin("nl", GetShoudaoShuangpinProfile()) == "nai",
             "A competing final on the same key (Shoudao 'l' = ai/ue) must win over the üe fallback for 'nl'.");
+    for (const std::string initial : {"j", "q", "x", "y"})
+    {
+        require(ShuangpinUtil::cvt_single_sp_to_pinyin(initial + "v", microsoft) == initial + "ue",
+                "Microsoft V must read as ue after j/q/x/y.");
+    }
+    require(ShuangpinUtil::cvt_single_sp_to_pinyin("xv", GetSogouShuangpinProfile()).empty() &&
+                ShuangpinUtil::cvt_single_sp_to_pinyin("jb", GetShoudaoShuangpinProfile()).empty(),
+            "Layouts other than Microsoft must keep their readings.");
+    ShuangpinProfile custom;
+    require(BuildCustomShuangpinProfile(
+                {"microsoft-copy", ShuangpinZeroInitialRule::LetterO, microsoft.initials, microsoft.finals}, custom)
+                    .empty() &&
+                ShuangpinUtil::cvt_single_sp_to_pinyin("xv", custom).empty(),
+            "A custom layout must keep its reading even when it copies Microsoft.");
     // lt 成为完整音节后，正向贪心切分先取 lt，后面的键照常切分。
     require(ShuangpinUtil::pinyin_segmentation("ltia", microsoft) == "lt'ia",
             "Microsoft 'ltia' must segment as lt'ia.");
@@ -496,6 +510,15 @@ void run_microsoft_umlaut_session_tests(const std::filesystem::path &data_direct
         require(session.normalized_segmentation() == "que", "Microsoft 'qt' must normalize to 'que'.");
         require(find_candidate_index(session, "确") < session.candidates().size(),
                 "Microsoft 'qt' must offer 确 as a jqxy üe syllable.");
+    }
+    {
+        metasequoia::InputSession session(SchemeType::Shuangpin, microsoft, paths);
+        session.set_shuangpin_helpcode_enabled(false);
+        session.set_candidate_learning_enabled(false);
+        type(session, "xv");
+        require(session.normalized_segmentation() == "xue" &&
+                    find_candidate_index(session, "学") < session.candidates().size(),
+                "Microsoft 'xv' must offer 学.");
     }
 
     std::filesystem::remove_all(directory);

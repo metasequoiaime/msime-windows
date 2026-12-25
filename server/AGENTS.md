@@ -1,8 +1,18 @@
 # AGENTS.md — server
 
-组织级约定见 [组织 AGENTS.md](https://github.com/metasequoiaime/.github/blob/main/AGENTS.md)，仓库地图和组件之间的边界见[仓库根 AGENTS.md](../AGENTS.md)。本文件补充本组件的实现、数据和验证规则，路径都相对于 `server/`。
+组织级约定见 [组织 AGENTS.md](https://github.com/metasequoiaime/.github/blob/main/AGENTS.md)，组件之间的边界见[仓库根 AGENTS.md](../AGENTS.md#组件之间的边界)。本文件补充本组件的实现、数据和验证规则，路径都相对于 `server/`。
 
 本组件是常驻后端进程：输入引擎与候选状态、配置、词典、Named Pipe 服务，以及候选窗、悬浮工具栏、托盘菜单（`msimeui` Direct2D presenter）。设置窗口（`MetasequoiaImeSettings.exe`）由本组件的 `server/src/settings/` 单独构成一个进程，不在服务端进程内。
+
+## 引擎头文件的引用
+
+按 `engine/...` 前缀引用（`#include "engine/core/input_session.h"`），因为 `server/CMakeLists.txt` 把仓库根放进了 include path。不要用相对路径回跳，那会把调用方绑死在自己的目录深度上。
+
+## Server 侧怎么用引擎
+
+Server 当前仍使用引擎的兼容 `InputSession`，尚未迁移公共 `Session` facade。
+辅助码筛选与候选提示都按会话配置，禁止用全局默认码表驱动活动会话。
+`RuntimePaths::legacy()` 在适配器创建时捕获现有安装布局；完整资源包和用户数据代际切换仍待接入。
 
 ## vcpkg_installed 的解析
 
@@ -14,7 +24,7 @@ CI 刻意构建到 `build-release` 而不是 `build`，为的就是让这条不�
 
 ## 测试跑在真实词库上，本地要先备好数据
 
-`tests/CMakeLists.txt` 构建 `MetasequoiaImeServerTests`，`tests/src/` 下的测试源文件规模持续增长（引用具体数字前先数一遍）。本目录 `CMakeLists.txt:25` 的 `include(CTest)` 让 `BUILD_TESTING` 默认为 ON，`:556` 据此 `add_subdirectory(tests)`，而 `tests/CMakeLists.txt:169` 用 `add_test` 注册同名用例。
+`tests/CMakeLists.txt` 构建 `MetasequoiaImeServerTests`，`tests/src/` 下的测试源文件规模持续增长（引用具体数字前先数一遍）。本目录 `CMakeLists.txt` 的 `include(CTest)` 让 `BUILD_TESTING` 默认为 ON，`if(BUILD_TESTING)` 据此 `add_subdirectory(tests)`，而 `tests/CMakeLists.txt` 用 `add_test` 注册同名用例。
 
 CI 现在会真的跑它：根 `.github/workflows/ci.yml` 的 Server job 在 Build 之后执行 `scripts/ci/test-server.ps1`，那个脚本按 `product-lock.json` 取词库、备好数据根目录，再跑 `ctest --test-dir server/build-release -C Release --timeout 120`。断言失败会让 CI 变红，不再是编译通过就算数。
 
@@ -27,6 +37,8 @@ CI 现在会真的跑它：根 `.github/workflows/ci.yml` 的 Server job 在 Bui
 数据不全时的典型症状是候选查询返回空集，断言信息看起来像逻辑错误，实际是缺数据。排查测试失败前先确认数据根目录是齐的。
 
 IPC 线格式、opcode 和语音分帧的唯一实现位于 `../engine/contracts/`——引擎已内嵌进本仓，和 Server 在同一个提交里；本仓的 `src/ipc/ipc.h` 只保留连接状态和 Server API。不要重新复制协议定义。共享头的 ABI 断言随主工程编译，主连接必须通过 `NegotiateMainPipeClient` 后才能激活；旧 DLL 的未版本化 hello 仍兼容，版本化客户端会收到关联 request_id 的协议确认。
+
+本机已有构建出的词库（`MetasequoiaImeDict/out/`）时，在仓库根用 `.\scripts\test-server-local.ps1 -Build` 跑：它在临时目录备好一份数据根并指过去，测试不会写进本机已安装输入法的数据。`-Test <ctest 过滤式>` 只跑一部分。
 
 改了协议或候选逻辑，正常构建并备好数据之后自己跑一次：
 
@@ -41,7 +53,7 @@ ctest --test-dir build-release -C Release --output-on-failure
 
 `MetasequoiaImeServer.manifest` 用 `requestedExecutionLevel level="asInvoker" uiAccess="true"`，浮层才能盖在高完整性宿主之上。`uiAccess` 真正生效还依赖正确签名和安装在 Windows 认可的位置，清单、签名、安装路径是同一套发布约定。
 
-进程在 `src/main.cpp:90` 设 `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`。
+进程在 `src/main.cpp` 的 `WinMain` 里设 `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`。
 
 三个小窗口的置顶由 `src/window/small_windows.cpp` 统一管理：建窗时不带 `WS_EX_TOPMOST`，以 DWM cloak 状态显示在真实显示器上；第一次真正显示时 `EnsureSmallWindowsTopmost` 打开置顶门，候选窗、悬浮工具栏、托盘菜单按固定间隔依次提升到 `HWND_TOPMOST`，托盘菜单最后（同一置顶带里后置顶的在上面）。这个分阶段顺序沿用自已移除的 WebView2 时期，D2D 窗口一直按它发布；要改成一次性置顶，先在签名并安装到受信位置的构建上验证 `uiAccess` 下的表现。不要在布局函数里随手传 `HWND_TOPMOST` 绕过这道门；托盘菜单需要回到最上面时用 `RaiseTrayMenuAboveSmallWindows`。
 
@@ -49,7 +61,7 @@ ctest --test-dir build-release -C Release --output-on-failure
 
 ## Boost
 
-`CMakeLists.txt:13` 的 `Boost_ROOT` 是有守卫的：设了 `BOOST_ROOT` 环境变量就用环境变量，否则回退到作者本机路径。**这是有意的，不要改成只认环境变量**，那会破坏作者的本地环境。CI 就是靠设这个环境变量工作的。
+`CMakeLists.txt` 的 `Boost_ROOT` 是有守卫的：依次取 `-DBoost_ROOT`、环境变量 `BOOST_ROOT`、`%USERPROFILE%\scoop\apps\boost\current`，最后一项是作者本机的装法。**这是有意的，不要改成只认环境变量**，那会破坏作者的本地环境。CI 就是靠设这个环境变量工作的。
 
 Boost 是静态链接但没有写进 `vcpkg.json`，所以只能用 classic 模式装，且 triplet 必须是 `x64-windows-static-md` 而不是 `x64-windows-static`——`Boost_USE_STATIC_LIBS ON` 要静态 Boost 库，而项目其余部分用动态 CRT，纯 static triplet 会让 Boost 也切到静态 CRT，链接时报 LNK2038。
 
@@ -60,10 +72,6 @@ Boost 是静态链接但没有写进 `vcpkg.json`，所以只能用 classic 模�
 `CMakeLists.txt` 和 `tests/CMakeLists.txt` 不再由脚本生成，直接改就行。这两个文件曾经也是从 `scripts/config_files/` 覆盖过来的，但模板早已落后到 147 行对 400 行、以及一个无关的通用 `WinCppTemplate`，跑一次脚本就会毁掉构建，因此模板已删除。
 
 `.clangd` 模板用 `@NAME@` 占位符，不再按固定行号替换——旧的行号索引已经漂移过一次，把 Boost 路径写到了别的 include 上。新增 include 时在模板里加占位符、并在脚本的 `clangd_substitutions` 里补上对应项即可；有占位符没被替换脚本会直接报错。
-
-## 提交
-
-提交信息用 `type(scope): 摘要`。不要添加 `Co-Authored-By`、`Generated with` 或其他 AI 生成标记。
 
 ## 窗口与设置窗口的维护边界
 
@@ -87,6 +95,8 @@ Boost 是静态链接但没有写进 `vcpkg.json`，所以只能用 classic 模�
 - 设置页的控件与页面用 `tests/includes/settings_window_harness.h` 测，它持有一个从不显示的真实窗口：
   文本框的 TSF 需要 HWND，把空指针传给 `Attach` 会在 `TextBox::Attach` 里崩。这些用例进
   `MetasequoiaImeSettingsUiTests`，`tests/CMakeLists.txt` 会把设置程序的源文件全量链进去。
+- **设置窗口的繁体显示**：界面文字写简体、不做多语言（见根 AGENTS.md），唯一的例外是设置窗口的「繁体显示」开关（`appearance.settings_traditional`）：打开后设置进程在绘制时把文字交给 OpenCC（`s2t` + `t2tw`）转成繁体，不改任何字符串；输入框里的内容不转换。新加的设置页文字照常写简体即可。
+- **界面设计参考稿在独立仓库 [msime-design](https://github.com/metasequoiaime/msime-design)。** Windows 设置窗口参考稿位于 `windows/settings-design-reference.html`，macOS 参考稿位于 `macos/settings-design-reference.html`；其他平台的界面与输入法功能设计也整理在那里。本仓不再保存设计稿副本；改设置页元素、文案或皮肤时同步更新对应参考稿，实际界面以原生实现为准。
 
 ### 尺寸、坐标与 DPI
 

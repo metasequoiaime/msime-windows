@@ -644,7 +644,14 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
             }
             return TRUE;
         }
-        if (SupportsJapaneseStandaloneMarks() &&
+        const bool japaneseSmartPunctuation = FanyImeTemporaryJapanese::ShouldHandleJapaneseSmartPunctuationLocally(
+            Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed), isPunctuation && !isDoubleSingleByte,
+            isComposing, candidateMode != CANDIDATE_NONE,
+            Global::SmartPunctuationEnabled.load(std::memory_order_relaxed),
+            Global::SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
+                Global::SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed),
+            _CanInterceptSmartPunctuationRevert(wch), wch);
+        if (!japaneseSmartPunctuation && SupportsJapaneseStandaloneMarks() &&
             FanyImeTemporaryJapanese::RouteStandaloneMark(
                 Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed), GetTemporaryJapanesePolicy(),
                 buffer.Get(), freshCompositionState ? 0 : buffer.GetLength(), *pCodeOut, wch, shortcutModifiers))
@@ -672,8 +679,7 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
         // foreground checks; here only the input modes are added, and the
         // classification must match _DispatchKeyDown's probe exactly so a
         // claimed key is never handed back.
-        if (isPunctuation && !isDoubleSingleByte && !isComposing && candidateMode == CANDIDATE_NONE &&
-            !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed))
+        if (isPunctuation && !isDoubleSingleByte && !isComposing && candidateMode == CANDIDATE_NONE)
         {
             if (wch == L' ' && _CanInterceptSmartPunctuationConvert())
             {
@@ -1679,14 +1685,13 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                 // Defer mapping until the edit session can inspect the
                 // preceding document character (digits and/or letters →
                 // ASCII). With both direct sub-switches off, ResolvePunctuation
-                // would return the Chinese punctuation anyway, so the immediate
+                // would return the fixed punctuation anyway, so the immediate
                 // mapping below is equivalent and skips a pointless session.
                 punctuationCommitText.clear();
             }
             else
             {
-                const WCHAR *punctuation = _pCompositionProcessorEngine->GetPunctuation(wch);
-                punctuationCommitText = punctuation ? punctuation : L"";
+                punctuationCommitText = _pCompositionProcessorEngine->ResolvePunctuation(wch, 0);
             }
             _PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, requestId, std::move(punctuationCommitText), 0,
                                  0, deferredReplayToken);
@@ -1763,6 +1768,7 @@ STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM 
     }
 
     Global::UpdateModifiers(wParam, lParam);
+    _DisarmModifierHotkeyAfterMouseClick(wParam);
 
     if (IsShiftVk(LOWORD(wParam)))
     {
@@ -1852,6 +1858,7 @@ STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lPar
         return S_OK;
     }
     Global::UpdateModifiers(wParam, lParam);
+    _DisarmModifierHotkeyAfterMouseClick(wParam);
 
     if (IsShiftVk(LOWORD(wParam)))
     {

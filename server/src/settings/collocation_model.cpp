@@ -1,4 +1,5 @@
 #include "collocation_model.h"
+#include "model_file_placement.h"
 
 #include "config/ime_config.h"
 #include "engine/core/data_path.h"
@@ -182,8 +183,7 @@ std::string Utf8FromWide(const wchar_t *wide)
 
 // 格式锁：唯一真正拦下坏模型的检查。让引擎读取端自己开一次，Magic 与双数组边界
 // 都在 open() 里，越界在 set_array 之前就被拒，且不按文件自带的长度做堆分配。
-// 刻意用局部实例而不是 shared_gram_db——后者按路径永久缓存，会一直攥着 .part 的
-// 映射，而映射是以 FILE_SHARE_READ 打开的（没有 FILE_SHARE_DELETE），改名将失败。
+// 刻意用局部实例而不是 shared_gram_db——后者按路径缓存，会一直攥着 .part 的映射。
 bool ValidateFormat(const std::filesystem::path &file, std::string &error)
 {
     gram::GramDb db;
@@ -358,6 +358,14 @@ void SetState(const std::string &model_id, DownloadState state, int progress, st
 }
 
 void InstallPart(const CatalogEntry &entry, bool imported, const RemoteIdentity &identity, bool replacing);
+
+std::string PlacementFailure(const std::filesystem::path &target, DWORD error)
+{
+    const std::string holders = model_file::HoldersOf(target);
+    if (holders.empty())
+        return "模型落位失败（错误 " + std::to_string(error) + "），请重启电脑后再试";
+    return "模型落位失败：模型文件被 " + holders + " 占用，请退出后重试（水杉输入法服务按 Ctrl+Shift+Alt+R 重启）";
+}
 
 // 后台线程：下载 -> 校验 -> 原子落位。全程只碰 PartFile，失败时不留半个模型
 // 在正式位置上。条目按值收进线程：detached 线程的生命周期长于调用栈，host/path/id
@@ -644,35 +652,15 @@ void InstallPart(const CatalogEntry &entry, bool imported, const RemoteIdentity 
         return;
     }
 
-    // ValidateFormat 的局部 GramDb 已析构、映射已解除，否则下面的 rename 会被
-    // 以 FILE_SHARE_READ 打开的旧句柄拒绝。
     const std::filesystem::path part = PartFile(model_id);
     const std::filesystem::path target = ModelFile(model_id);
     std::error_code exists_error;
     const bool target_exists = std::filesystem::exists(target, exists_error) && !exists_error;
-    bool placed = false;
-    bool target_busy = false;
-    if (replacing && target_exists)
-    {
-        // 更新路径必须覆盖旧模型。目标还被输入法进程以 FILE_SHARE_READ 映射着时，
-        // MoveFileExW 会以共享冲突失败——这不是错误，转「待重启」。
-        if (MoveFileExW(part.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
-        {
-            placed = true;
-        }
-        else
-        {
-            const DWORD move_error = GetLastError();
-            target_busy = move_error == ERROR_SHARING_VIOLATION || move_error == ERROR_ACCESS_DENIED ||
-                          move_error == ERROR_LOCK_VIOLATION;
-        }
-    }
-    else
-    {
-        std::error_code rename_error;
-        std::filesystem::rename(part, target, rename_error);
-        placed = !rename_error;
-    }
+    // 覆盖失败时旧模型原样保留。目标被不带 FILE_SHARE_DELETE 的句柄占着时，更新转「待重启」。
+    const DWORD place_error = model_file::Replace(part, target);
+    const bool placed = place_error == ERROR_SUCCESS;
+    const bool target_busy = place_error == ERROR_SHARING_VIOLATION || place_error == ERROR_ACCESS_DENIED ||
+                             place_error == ERROR_LOCK_VIOLATION || place_error == ERROR_USER_MAPPED_FILE;
 
     if (!placed && target_busy && replacing && target_exists)
     {
@@ -702,13 +690,14 @@ void InstallPart(const CatalogEntry &entry, bool imported, const RemoteIdentity 
 
     if (!placed)
     {
-        // 其他失败（目标存在但不是映射冲突、同一目录 rename 被拒）沿用原有 error 路径：
         // .part 不留，重试会整个重下，旧模型不受影响。
-        SetState(model_id, DownloadState::Error, 0, "模型落位失败");
+        SetState(model_id, DownloadState::Error, 0, PlacementFailure(target, place_error));
         std::error_code cleanup;
         std::filesystem::remove(part, cleanup);
         return;
     }
+    // 新文件已经就位，逻辑删除的标记不能留着，否则下一次清扫会把它删掉。
+    std::filesystem::remove(ModelDirectory(model_id) / ".trash", exists_error);
 
     // 身份随文件走：下载记最终响应头；本地导入没有响应头，删掉旧记录，让下一次
     // 探测按「旧安装」口径用长度补记录或提示更新。
@@ -1082,8 +1071,8 @@ void ApplyPendingUpdates()
         // 直接原子替换：旧模型还被映射时 MoveFileExW 会失败并保持原文件不动，不会出现
         // 「旧的已删、新的没换上」的窗口。
         const std::filesystem::path target = ModelFile(model_id);
-        if (!MoveFileExW(pending.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
-            continue; // 旧模型仍被映射或其他落位失败：保留 .new 与 .remote.new，下次启动再试
+        if (model_file::Replace(pending, target) != ERROR_SUCCESS)
+            continue; // 旧模型被独占或其他落位失败：保留 .new 与 .remote.new，下次启动再试
 
         const std::filesystem::path pending_remote = PendingRemoteFile(model_id);
         std::error_code remote_error;
@@ -1204,8 +1193,8 @@ bool DeleteModel(const std::string &model_id)
     std::filesystem::remove_all(ModelDirectory(model_id), error);
     if (std::filesystem::exists(ModelFile(model_id), error))
     {
-        // .gram 还被引擎的内存映射占着（激活后打过字就会映射，句柄不带
-        // FILE_SHARE_DELETE），物理删除要等引用释放。落一个标记把删除降级为逻辑删除：
+        // .gram 还被占着（别的程序的句柄不带 FILE_SHARE_DELETE，或文件系统不支持删除
+        // 仍被映射的文件），物理删除要等引用释放。落一个标记把删除降级为逻辑删除：
         // 状态按未下载呈现、不可选中；下面的 evict 摘掉缓存引用后，词典在下一次应用
         // 配置时松手，状态查询的重试清扫就能真正删掉文件。
         std::ofstream trash(ModelDirectory(model_id) / ".trash", std::ios::binary | std::ios::trunc);

@@ -280,6 +280,47 @@ int main()
         dedicated.set_dedicated_english_mode(true);
         type(dedicated, "word");
         require(!dedicated.online_query().has_value(), "Dedicated English unexpectedly exposed an online query.");
+
+        enum class Write
+        {
+            BeforeTyping,
+            InFlight,
+            BeforeReset,
+            AroundReset,
+        };
+        const auto require_row_after_external_write = [&](SchemeType scheme, CandidateSource source, Write when,
+                                                          const std::string &word, int weight) {
+            metasequoia::InputSession session(scheme);
+            metasequoia::PrefixCompletionOptions completion;
+            completion.enabled = scheme == SchemeType::Shuangpin;
+            session.set_prefix_completion_options(completion);
+            Database writer(root / "msime.db");
+            const std::string write =
+                "INSERT INTO tbl_1_n VALUES('ni','n','" + word + "'," + std::to_string(weight) + ")";
+            if (when == Write::BeforeTyping)
+                writer.execute(write.c_str());
+            type(session, "ni");
+            const auto online = session.online_query();
+            if (when != Write::BeforeTyping)
+                writer.execute(write.c_str());
+            if (when == Write::BeforeReset || when == Write::AroundReset)
+                session.reset_cache();
+            if (when == Write::AroundReset)
+                writer.execute(write.c_str());
+            require(online && session.apply_online_candidate(*online, "腻", source),
+                    "A dictionary write by another connection dropped the next online candidate.");
+            const std::size_t slot = source == CandidateSource::CloudSuggestion ? 1 : 2;
+            require(session.candidates()[0].word == word && session.candidates()[slot].source == source,
+                    "Local rows are stale or missing, or the online candidate moved.");
+        };
+        require_row_after_external_write(SchemeType::Quanpin, CandidateSource::CloudSuggestion, Write::BeforeTyping,
+                                         "尼", 300);
+        require_row_after_external_write(SchemeType::Shuangpin, CandidateSource::AiSuggestion, Write::InFlight, "泥",
+                                         400);
+        require_row_after_external_write(SchemeType::Shuangpin, CandidateSource::CloudSuggestion, Write::BeforeReset,
+                                         "逆", 600);
+        require_row_after_external_write(SchemeType::Shuangpin, CandidateSource::CloudSuggestion, Write::AroundReset,
+                                         "匿", 700);
     }
     catch (const std::exception &error)
     {

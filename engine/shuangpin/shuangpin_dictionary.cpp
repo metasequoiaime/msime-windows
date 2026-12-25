@@ -1753,9 +1753,11 @@ void ShuangpinDictionary::insert_prefix_completion(std::vector<WordItem> &candid
     if (!options.enabled)
         return;
     reset_cache_if_database_changed();
-    if (options.collocation_model != prefix_completion_gram_path_)
+    if (options.collocation_model != prefix_completion_gram_path_ ||
+        options.collocation_revision != prefix_completion_gram_revision_)
     {
         prefix_completion_gram_path_ = options.collocation_model;
+        prefix_completion_gram_revision_ = options.collocation_revision;
         prefix_completion_gram_ =
             options.collocation_model.empty()
                 ? nullptr

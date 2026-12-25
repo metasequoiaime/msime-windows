@@ -12,6 +12,7 @@
 #include "ipc/candidate_selection_policy.h"
 #include "ipc/candidate_requery_policy.h"
 #include "ipc/candidate_rescore_budget.h"
+#include "ipc/candidate_translation_query.h"
 #include "ipc/translation_page_visibility.h"
 #include "ipc/candidate_ui_owner.h"
 #include "ipc/traditional_variant_expansion_policy.h"
@@ -19,7 +20,6 @@
 #include "engine/japanese/romaji_converter.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "cloud/cloud_translation.h"
-#include "cloud/translation_gloss.h"
 #include "ai/ai_assistant.h"
 #include "ai/jev_candidate_policy.h"
 #include "english/english_candidate_text_policy.h"
@@ -454,11 +454,7 @@ void ApplyCandidateTranslations(std::vector<EnglishIme::TranslationResult> resul
                 glosses_changed = true;
                 changed_keys.push_back(result.key);
             }
-            const bool cloud_translatable = result.direction == EnglishIme::TranslationDirection::EnglishToChinese
-                                                ? CloudTranslation::IsCloudTranslatableEnglish(result.key)
-                                                : CloudTranslation::IsCloudTranslatableChinese(result.key);
-            if (cloud_translatable)
-                misses.push_back({result.key, result.direction});
+            FanyImeIpc::AddOnlineMiss(misses, result);
         }
     }
     const FanyImeIpc::CandidateUiOwner owner = SnapshotCandidateUiOwner();

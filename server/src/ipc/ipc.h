@@ -127,6 +127,7 @@ uint64_t RegisterToTsfPipeClient(uint64_t client_id, HANDLE pipe);
 // DLLs would reject must be gated on it.
 bool ClientNegotiatedCompositionRestore(uint64_t client_id);
 bool ClientNegotiatedJapaneseCandidateKeys(uint64_t client_id);
+bool ClientNegotiatedJapaneseBracketCandidates(uint64_t client_id);
 bool ClientNegotiatedJapaneseUnitEditing(uint64_t client_id);
 bool ClientNegotiatedJapaneseKanaLayout(uint64_t client_id);
 bool ClientNegotiatedJapaneseScriptKeys(uint64_t client_id);

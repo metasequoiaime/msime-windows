@@ -365,7 +365,8 @@ class FallbackFontEditor
                 Json array = Json::array();
                 for (const auto &name : fonts_)
                     array.push_back(Narrow(name));
-                model_.Update("appearance.fallback_fonts", array.dump());
+                model_.UpdateAsText("appearance.fallback_fonts", std::move(array));
+                RenderSoon();
             });
             if (font.empty())
                 focusTarget = dropdown;

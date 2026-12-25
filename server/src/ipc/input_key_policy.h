@@ -41,6 +41,13 @@ inline std::size_t ResolveCompositionCaret(std::size_t caret, const std::string 
                                                                                                  : caret;
 }
 
+// Only an explicit user width toggle may change the remembered language width.
+// Status snapshots and host conversion-mode mirrors must not rewrite it.
+constexpr bool ShouldUpdateFullwidthPreference(bool follows_language, bool current_fullwidth, bool new_fullwidth)
+{
+    return follows_language && current_fullwidth != new_fullwidth;
+}
+
 inline constexpr uint32_t kVirtualKeyShift = 0x10;
 inline constexpr uint32_t kVirtualKeyEscape = 0x1B;
 inline constexpr uint32_t kVirtualKeyBackspace = 0x08;

@@ -1279,6 +1279,21 @@ bool SetConfiguredFuzzyPinyinRule(const std::string &key, bool enabled)
     return true;
 }
 
+bool GetConfiguredFuzzyPinyinHint()
+{
+    return g_fuzzy_pinyin_hint;
+}
+
+bool SetConfiguredFuzzyPinyinHint(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "fuzzy_pinyin_hint", enabled ? "true" : "false"))
+    {
+        return false;
+    }
+    g_fuzzy_pinyin_hint = enabled;
+    return true;
+}
+
 const std::string &GetConfiguredQuanpinHelpcodeSchema()
 {
     return g_quanpin_helpcode_schema;
@@ -1462,6 +1477,19 @@ bool SetConfiguredJapaneseCommaPeriodPaging(bool enabled)
 bool JapaneseCommaPeriodPagingActive()
 {
     return GetConfiguredJapaneseCommaPeriodPaging() && GetConfiguredPagingCommaPeriodEnabled();
+}
+
+bool GetConfiguredJapaneseBracketCandidates()
+{
+    return g_japanese_bracket_candidates.load();
+}
+
+bool SetConfiguredJapaneseBracketCandidates(bool enabled)
+{
+    if (!WriteConfiguredValue("input", "japanese_bracket_candidates", enabled ? "true" : "false"))
+        return false;
+    g_japanese_bracket_candidates.store(enabled);
+    return true;
 }
 
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window)

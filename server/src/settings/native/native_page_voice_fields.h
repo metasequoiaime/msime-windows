@@ -65,12 +65,14 @@ class InputBox : public msimeui::Visual
     explicit InputBox(Options options);
 
     void SetText(const std::wstring &text);
+    void ReplaceText(const std::wstring &text);
     std::wstring GetText() const;
     void SetPlaceholder(const std::wstring &placeholder);
     // Focus left or Enter pressed after an edit: the page's `change` event.
     void SetOnCommit(std::function<void(const std::wstring &)> handler);
     // User edits only; programmatic SetText calls do not trigger this handler.
     void SetOnEdited(std::function<void(const std::wstring &)> handler);
+    void SetOnFocusChanged(std::function<void(bool focused)> handler);
     bool IsFocused() const;
     void Focus();
 
@@ -97,6 +99,7 @@ class InputBox : public msimeui::Visual
     float resizedHeight_ = 0.0f;
     std::wstring committed_;
     std::function<void(const std::wstring &)> onCommit_;
+    std::function<void(bool)> onFocusChanged_;
     bool revealed_ = false;
     bool appliedLight_ = false;
     bool appearanceApplied_ = false;

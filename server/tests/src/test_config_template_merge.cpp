@@ -103,6 +103,10 @@ TEST_CASE(commit_pinyin_shortcut_upgrade_adds_default_and_preserves_choice)
     REQUIRE(added["keybindings"]["commit_pinyin_shift_enter"].value_or(false));
     REQUIRE_EQ(added["keybindings"]["language_switch_target"].value_or(std::string()), std::string("follow"));
     REQUIRE_EQ(added["input"]["japanese_comma_period_paging"].value_or(true), false);
+    REQUIRE_EQ(added["input"]["fullwidth_follows_language"].value_or(true), false);
+    REQUIRE_EQ(added["input"]["fullwidth_chinese"].value_or(true), false);
+    REQUIRE_EQ(added["input"]["fullwidth_japanese"].value_or(true), false);
+    REQUIRE_EQ(added["input"]["japanese_bracket_candidates"].value_or(true), false);
     // 用户在设置页关掉过，升级后必须还是关的。
     const std::string disabled = legacy + "commit_pinyin_shift_enter = false\n";
     const auto merged = toml::parse(MergeConfigIntoTemplate(installed, disabled, legacy));
@@ -647,7 +651,7 @@ TEST_CASE(config_merge_keeps_new_placeholder_for_untouched_credential)
 }
 
 // 抢救路径的核心：一份解析不过的 config.toml（这里结尾留了半行）仍能逐行捞回前面的真 token，
-// 重放到新模板上。SyncConfigWithInstalledTemplate 的 unparseable 分支走的正是这条 Merge。
+// 重放到新模板上。
 TEST_CASE(config_salvage_recovers_credentials_from_unparseable_config)
 {
     const std::string corrupt = "[ai_assistant]\ntoken = \"sk-real-secret\"\nmodel = \"v1\"\nbroken = \n";

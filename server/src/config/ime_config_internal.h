@@ -133,6 +133,7 @@ extern std::atomic<FanyImeMultilingualInput::Target> g_language_switch_target;
 extern std::atomic_bool g_japanese_kana_layout;
 extern std::atomic<bool> g_japanese_edit_by_kana;
 extern std::atomic<bool> g_japanese_comma_period_paging;
+extern std::atomic<bool> g_japanese_bracket_candidates;
 extern std::atomic<japanese::PreeditStyle> g_japanese_inline_style, g_japanese_candidate_style;
 extern std::string g_character_set;
 extern std::string g_default_ime_mode;
@@ -209,6 +210,7 @@ extern bool g_quanpin_autocorrect_neighbor;
 extern bool g_quanpin_autocorrect_deletion;
 extern bool g_quanpin_autocorrect_insertion;
 extern bool g_quanpin_autocorrect_marker;
+extern bool g_fuzzy_pinyin_hint;
 extern std::uint32_t g_fuzzy_pinyin_rules;
 extern bool g_fuzzy_pinyin_enabled;
 extern bool g_fuzzy_seeded;
@@ -265,6 +267,9 @@ extern bool g_quick_phrase_frequency_enabled;
 extern bool g_mixed_candidates_enabled;
 extern bool g_date_time_candidates_enabled;
 extern bool g_date_time_menu_enabled;
+extern std::mutex g_date_time_format_mutex;
+extern std::string g_date_time_date_format; // guarded by g_date_time_format_mutex
+extern std::string g_date_time_time_format; // guarded by g_date_time_format_mutex
 extern bool g_date_time_mode_enabled;
 extern bool g_emoji_mode_enabled;
 extern bool g_kaomoji_mode_enabled;
@@ -298,6 +303,9 @@ extern bool g_smart_punctuation_direct_digit_enabled;
 extern bool g_smart_punctuation_direct_letter_enabled;
 extern bool g_smart_punctuation_repeat_to_chinese_enabled;
 extern bool g_paired_punctuation_enabled;
+extern bool g_fullwidth_follows_language;
+extern bool g_chinese_fullwidth;
+extern bool g_japanese_fullwidth;
 extern bool g_discard_spelling_on_blur_enabled;
 extern bool g_enumeration_comma_backslash_enabled;
 extern bool g_enumeration_comma_slash_enabled;
@@ -361,6 +369,9 @@ bool IsValidCandidateAiBadgeStyle(const std::string &style);
 bool IsValidSettingsWindowLinger(const std::string &linger);
 bool IsValidTranslationTargetLanguage(const std::string &language);
 std::string AiAssistantTokenSlotKey(std::string_view provider);
+std::string ResolveAiProviderId(std::string_view written, const std::vector<AiAssistant::AiProvider> &providers);
+std::string ResolveAiGenerateProviderId(std::string_view written, const std::string &provider,
+                                        const std::vector<AiAssistant::AiProvider> &providers);
 // 实现在 ime_config_services.cpp；声明与注释见 ime_config.h 的同名条目。
 bool SetConfiguredAiAssistantProviderValue(std::string_view provider, std::string_view field, const std::string &value);
 // ime_config_services.cpp：按当前各段全局配置重建候选词翻译快照。改动 provider、腾讯云、
