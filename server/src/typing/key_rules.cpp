@@ -137,13 +137,24 @@ std::optional<Edit> EditFor(const KeyRequest &request, const KeySnapshot &snapsh
 
     const bool supports_restore = request.client.composition_restore;
     Edit edit;
+    edit.tail.client_supports_restore = supports_restore;
+    if (keycode == VK_BACK)
+        edit.change = EraseBackward{FanyImeIpc::IsSegmentBackspaceKey(keycode, request.key.modifiers),
+                                    IsJapaneseInputMode(request, snapshot)};
+    else if (keycode == VK_DELETE)
+        edit.change = EraseForward{};
+    else if (keycode == VK_LEFT || keycode == VK_RIGHT)
+        edit.change = MoveCaret{keycode == VK_LEFT ? CaretTarget::Previous : CaretTarget::Next,
+                                FanyImeIpc::IsSegmentCaretKey(keycode, request.key.modifiers)};
+    else if (keycode == VK_HOME || keycode == VK_END)
+        edit.change = MoveCaret{keycode == VK_HOME ? CaretTarget::Start : CaretTarget::End};
     edit.arrow_moves_caret = snapshot.progress.horizontal_arrow_key;
     edit.tail.edits = true;
     if (letter && !snapshot.english_input_mode)
     {
         edit.tail.wubi_letter = CompositionLetter(keycode, request.key.wch);
     }
-    // 顶字要的是「插入之前」的原始串长度与光标位置：ApplyCompositionEditKey 会把第五个字母插进
+    // 顶字要的是「插入之前」的原始串长度与光标位置：ApplyCompositionChange 会把第五个字母插进
     // 本地 raw 并把光标推到 5，之后再问就分不清「用户又敲了一个字母」和「本来就停在别处」。引擎
     // 随后会把 raw 裁回四码，这个快照是唯一能区分两者的地方（raw 长 4 且光标
     // 在末尾 = 用户正在往后打，不是回来改码）。
@@ -314,7 +325,7 @@ bool IsVModeInputKey(const KeyRequest &request, const KeySnapshot &snapshot)
 // 句中辅助码的触发键（反引号或分号，按设置里勾选的）：开关开着、双拼，且光标前这一节能接一段时，
 // 它是编码键而不是标点，输入串里一律记成反引号。光标可以在句中（用箭头移回去补辅助码）。TSF 端按
 // 同一条形状规则（FanyImeMidSentenceHelpcode::AcceptsMarkerAt）预判吃键，光标也按
-// ApplyCompositionEditKey 插字时的同一个位置算。分号先让给 ing 韵母（IsMicrosoftShuangpinIngKey），
+// ApplyCompositionChange 插字时的同一个位置算。分号先让给 ing 韵母（IsMicrosoftShuangpinIngKey），
 // 两侧判断顺序一致。
 bool AsksMidSentenceHelpcodeMarker(const KeyRequest &request, const KeySnapshot &snapshot)
 {
@@ -382,6 +393,55 @@ std::optional<std::string> PagingHelpcodeRewrite(const KeyRequest &request, cons
     // 辅码不分大小写，一律记成小写：大写字母在句中/末尾辅助码的大写触发里另有意思，记成小写两侧解析才不会分叉。
     const char letter = CompositionLetter(request.key.keycode, request.key.wch);
     return *snapshot.paging_helpcode_prefix + static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+}
+
+std::optional<CompositionChange> TypedKeyChange(const KeyRequest &request, const KeySnapshot &snapshot)
+{
+    const UINT keycode = request.key.keycode;
+    const WCHAR wch = request.key.wch;
+    if (const auto rewritten = PagingHelpcodeRewrite(request, snapshot))
+    {
+        return RewritePagingHelpcode{*rewritten};
+    }
+    if (keycode >= 'A' && keycode <= 'Z')
+    {
+        return InsertChar{CompositionLetter(keycode, wch)};
+    }
+    if (keycode == VK_OEM_7 && wch == L'\'')
+    {
+        return InsertChar{'\''};
+    }
+    if (IsMicrosoftShuangpinIngKey(request, snapshot))
+    {
+        return InsertChar{';'};
+    }
+    if (IsMidSentenceHelpcodeMarkerKey(request, snapshot))
+    {
+        return InsertChar{'`'};
+    }
+    if (IsEndHelpcodeMarkerKey(request, snapshot))
+    {
+        return InsertChar{FanyImeMidSentenceHelpcode::kEndMarker};
+    }
+    if (const auto &prefix = snapshot.direct_end_trigger_prefix)
+    {
+        return RewriteEndTrigger{*prefix + FanyImeMidSentenceHelpcode::kEndMarker};
+    }
+    if (IsDirectHelpcodeSlashKey(request, snapshot))
+    {
+        return InsertChar{'/'};
+    }
+    if (IsJapaneseLongVowelKey(request, snapshot))
+    {
+        return InsertChar{'-'};
+    }
+    // Page-boundary minus and its Shift variant become literal input; Shift+= becomes a literal plus.
+    if ((keycode == VK_OEM_MINUS && (wch == L'-' || wch == L'_')) || (keycode == VK_OEM_PLUS && wch == L'+') ||
+        IsDateTimeInputKey(request, snapshot) || IsVModeInputKey(request, snapshot))
+    {
+        return InsertChar{static_cast<char>(wch)};
+    }
+    return std::nullopt;
 }
 
 bool IsSelectionKey(const KeyRequest &request, const KeySnapshot &snapshot)
@@ -756,7 +816,7 @@ std::optional<KeyMeaning> InterpretBrowseKey(const KeyRequest &request, const Ke
         !snapshot.english_input_mode && !snapshot.ui_less && !IsJapaneseInputMode(request, snapshot) &&
         !snapshot.special_mode_composition && !snapshot.sub_page_active && request.client.composition_restore)
     {
-        return AppendSymbol{key.wch, browse};
+        return AppendSymbol{key.wch};
     }
 
     return browse;

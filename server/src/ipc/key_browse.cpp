@@ -167,16 +167,7 @@ KeyOutcome Perform(const typing::AppendSymbol &meaning, const typing::KeyRequest
     }
     // Reuse the ordinary edit-key path so the engine sequence, the literal-input
     // flag, wubi truncation and the caret rule all match a normal typed letter.
-    const UINT keycode = meaning.symbol == L'+' ? VK_OEM_PLUS : VK_OEM_MINUS;
-    bool composition_restored = false;
-    if (!ApplyCompositionEditKey(request, keycode, meaning.symbol, request.key.modifiers, true, composition_restored))
-    {
-        return TurnCandidatePage(meaning.otherwise, origin, session);
-    }
-    if (composition_restored)
-    {
-        return TurnCandidatePage(meaning.otherwise, origin, session);
-    }
+    ApplyCompositionChange(typing::InsertChar{static_cast<char>(meaning.symbol)}, request, session, true);
 
     // PrepareCandidateList emits the same single fallback for an unsplittable
     // spelling, so later rebuilds keep the entry instead of dropping it right

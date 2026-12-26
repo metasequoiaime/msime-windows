@@ -39,11 +39,57 @@ struct CommitGloss
     int index_in_page;
 };
 
+enum class CaretTarget
+{
+    Previous,
+    Next,
+    Start,
+    End,
+};
+
+struct TypeKey
+{
+};
+
+struct InsertChar
+{
+    char value;
+};
+
+struct RewritePagingHelpcode
+{
+    std::string raw;
+};
+
+struct RewriteEndTrigger
+{
+    std::string raw;
+};
+
+struct MoveCaret
+{
+    CaretTarget to;
+    bool by_unit = false;
+};
+
+struct EraseBackward
+{
+    bool by_unit = false;
+    bool japanese = false;
+};
+
+struct EraseForward
+{
+};
+
+using CompositionChange =
+    std::variant<TypeKey, InsertChar, RewritePagingHelpcode, RewriteEndTrigger, MoveCaret, EraseBackward, EraseForward>;
+
 struct EditKana
 {
     KeyEvent input;
     bool jis;
-    bool retract_selection;
+    std::optional<EraseBackward> retraction;
     bool counts_as_typing;
 };
 
@@ -115,17 +161,19 @@ struct KeystrokeTail
     bool backspace = false;
     bool deletes = false;
     bool bracket_committed = false;
+    bool client_supports_restore = false;
 };
 
 struct Edit
 {
     enum class Kind
     {
-        Key,
+        Change,
         DropTemporaryPrefix,
         EnterTemporaryJapanese,
     };
-    Kind kind = Kind::Key;
+    Kind kind = Kind::Change;
+    CompositionChange change;
     std::optional<SpecialMode> enter;
     bool reverse_input = false;
     bool arrow_moves_caret = false;
@@ -154,7 +202,6 @@ struct Browse
 struct AppendSymbol
 {
     WCHAR symbol;
-    Browse otherwise;
 };
 
 struct CancelCreatingWord

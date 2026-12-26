@@ -110,6 +110,12 @@ struct SettleScope
     typing::KeyProgress &progress;
 };
 
+struct EditedComposition
+{
+    bool composition_restored = false;
+    bool retreat_shape_before_key = false;
+};
+
 using KeyRule = std::optional<typing::KeyMeaning> (*)(const typing::KeyRequest &, const typing::KeySnapshot &);
 
 struct KeySettle
@@ -175,11 +181,12 @@ std::optional<KeyOutcome> TopCommitWubiCode(char letter, const KeyOrigin &origin
 std::optional<KeyOutcome> FinishKeystroke(const typing::KeystrokeTail &tail, const KeyOrigin &origin,
                                           typing::TypingSession &session,
                                           FanyImeIpc::TopCommitHideLedger &top_commit_hides,
-                                          bool client_supports_restore = false, bool composition_restored = false,
-                                          bool retreat_backspace_shape_before_key = false);
+                                          const EditedComposition &edited = {});
 void PublishCaretMove(const KeyOrigin &origin, typing::TypingSession &session, bool client_supports_restore);
 
-bool ApplyCompositionEditKey(const typing::KeyRequest &request, UINT keycode, WCHAR wch, UINT modifiers_down,
-                             bool client_supports_restore, bool &composition_restored);
+typing::KeySnapshot TakeKeySnapshot(const typing::TypingSession &session, const typing::KeyRequest &request,
+                                    bool ask_paging_helpcode = false, const typing::KeyProgress &progress = {});
+bool ApplyCompositionChange(const typing::CompositionChange &change, const typing::KeyRequest &request,
+                            typing::TypingSession &session, bool client_supports_restore);
 void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activation_epoch);
 } // namespace FanyNamedPipe

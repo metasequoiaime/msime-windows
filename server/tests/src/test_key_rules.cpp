@@ -105,3 +105,31 @@ TEST_CASE(key_rules_zhuyin_list_navigation_only_moves_over_what_is_shown)
     const auto &browse = std::get<typing::Browse>(meaning);
     REQUIRE(!browse.reads_back && !browse.highlight_expands && !browse.arms_paging_helpcode);
 }
+
+TEST_CASE(key_rules_control_turns_backspace_and_arrows_into_unit_edits)
+{
+    const auto change = [](UINT keycode, UINT modifiers) {
+        auto snapshot = Typed("nihao");
+        const auto settle = [](const auto &, auto &) {};
+        const auto request = Press(keycode, 0, modifiers);
+        return std::get<typing::Edit>(FanyNamedPipe::InterpretKey(request, snapshot, settle)).change;
+    };
+    const UINT control = FanyImeIpc::kModifierControl;
+    REQUIRE(std::get<typing::EraseBackward>(change(VK_BACK, control)).by_unit);
+    REQUIRE(!std::get<typing::EraseBackward>(change(VK_BACK, 0)).by_unit);
+    REQUIRE(std::get<typing::MoveCaret>(change(VK_LEFT, control)).by_unit);
+    REQUIRE(std::get<typing::MoveCaret>(change(VK_END, control)).by_unit == false);
+}
+
+TEST_CASE(key_rules_typed_keys_rewrite_the_spelling_only_when_the_engine_offers_one)
+{
+    auto letter = Press('A', L'a');
+    letter.paging_helpcode_rewrite = true;
+    auto snapshot = Typed("ni", SchemeType::Shuangpin);
+    snapshot.paging_helpcode_armed_raw = "ni";
+    snapshot.page_index = 1;
+    REQUIRE(std::get<typing::InsertChar>(*typing::TypedKeyChange(letter, snapshot)).value == 'a');
+    snapshot.paging_helpcode_prefix = "ni'";
+    REQUIRE(std::get<typing::RewritePagingHelpcode>(*typing::TypedKeyChange(letter, snapshot)).raw == "ni'a");
+    REQUIRE(!typing::TypedKeyChange(Press(VK_OEM_2, L'/'), snapshot));
+}

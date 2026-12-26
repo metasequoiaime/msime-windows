@@ -60,7 +60,7 @@ bool PushCommitAndContinue(const KeyOrigin &origin, std::size_t consumed, const 
 }
 
 // 五笔四码唯一自动上屏：敲满四码且码表只给一个候选时，直接走与空格完全相同的提交路径，
-// 用户不必再按一次空格。判定只发生在字母键插入之后（ApplyCompositionEditKey）：
+// 用户不必再按一次空格。判定只发生在字母键插入之后（ApplyCompositionChange）：
 // 退格、方向键、composition_restored 等路径都不会到这里，所以「打满第四键就上屏」只有
 // 这一个入口。开关默认开；关掉后组合停在四码上等用户选。两个开关作用在不同的按键上：
 // 本分支只看第四键（落键前 raw 是 3 码），下面的顶字分支只看第五键，第四键上不会互相影响。
@@ -122,7 +122,7 @@ std::optional<KeyOutcome> TopCommitWubiCode(char letter, const KeyOrigin &origin
 
     // 用刚敲下的这个字母重建服务端组合。ProcessSelectionKey 已经把引擎与组合清空，这里
     // 把字母写回去；引擎此刻的 raw 仍是被裁回的四码，所以必须显式设置而不是继续追加。
-    // 大小写照 ApplyCompositionEditKey 的同一套规则取，保持 preedit 与用户敲键一致。
+    // 大小写照 ApplyCompositionChange 的同一套规则取，保持 preedit 与用户敲键一致。
     const std::string next_raw(1, letter);
     session.composition().clear_creating_word();
     session.composition().selection_history.clear();

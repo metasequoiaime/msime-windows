@@ -100,8 +100,10 @@ std::optional<KeyMeaning> InterpretJapaneseSpecialKey(const KeyRequest &request,
         {
             return CommitText{JapaneseScriptText(snapshot.raw, VK_F6)};
         }
-        return EditKana{key, jis_request, key.keycode == VK_BACK && snapshot.has_selection_history,
-                        !japanese::JisEditKey(key.keycode)};
+        std::optional<EraseBackward> retraction;
+        if (key.keycode == VK_BACK && snapshot.has_selection_history)
+            retraction = EraseBackward{false, IsJapaneseInputMode(request, snapshot)};
+        return EditKana{key, jis_request, retraction, !japanese::JisEditKey(key.keycode)};
     }
     if (FanyImeTemporaryJapanese::IsScriptKey(key.keycode) && request.client.japanese_script_keys)
     {

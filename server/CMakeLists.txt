@@ -353,6 +353,7 @@ set(SRC_FILES
     "./src/ipc/key_finish.cpp"
     "./src/ipc/key_zhuyin.cpp"
     "./src/ipc/key_commit.cpp"
+    "./src/ipc/key_composition.cpp"
     "./src/ipc/key_edit.cpp"
     "./src/ipc/key_lookup.cpp"
     "./src/ipc/key_switch.cpp"

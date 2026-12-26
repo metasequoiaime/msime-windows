@@ -87,11 +87,10 @@ KeyOutcome Perform(const typing::EditKana &meaning, const typing::KeyRequest &re
     auto raw = session.Engine()->get_pinyin_sequence_with_cases();
     const size_t marker = session.composition().InMode(typing::SpecialMode::TemporaryJapanese) ? 1 : 0;
     size_t caret = (std::min)(raw.size(), state.caret_position > marker ? state.caret_position - marker : 0);
-    if (meaning.retract_selection)
+    if (meaning.retraction)
     {
         state.caret_position = caret;
-        bool restored = false;
-        ApplyCompositionEditKey(request, VK_BACK, 0, 0, true, restored);
+        ApplyCompositionChange(*meaning.retraction, request, session, true);
         raw = session.Engine()->get_pinyin_sequence_with_cases();
         caret = state.caret_position;
     }

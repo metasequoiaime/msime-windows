@@ -235,6 +235,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/ipc/key_finish.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/key_zhuyin.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/key_commit.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_composition.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/key_edit.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/key_lookup.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/key_switch.cpp"

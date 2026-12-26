@@ -39,144 +39,153 @@ void UpdateAsyncLookups(const FanyNamedPipe::KeyOrigin &origin, typing::TypingSe
                   activation_epoch);
 }
 
-std::optional<FanyNamedPipe::KeyOutcome> EditFrame(const typing::KeystrokeTail &tail,
-                                                   const FanyNamedPipe::KeyOrigin &origin,
-                                                   typing::TypingSession &session, bool client_supports_restore,
-                                                   bool composition_restored, bool retreat_backspace_shape_before_key)
+enum class EditFrameKind
 {
-    using namespace FanyNamedPipe;
-    const auto [client_id, activation_epoch, request_id] = origin;
+    None,
+    Restored,
+    Preedit,
+    UiLessPage,
+    UiLessCleared,
+    CaretOnly,
+};
+
+EditFrameKind ChooseEditFrame(const typing::KeystrokeTail &tail, typing::TypingSession &session,
+                              const FanyNamedPipe::EditedComposition &edited)
+{
     // The shape the key leaves behind: a Backspace that keeps the creating word
     // alive still owes the client's hold a frame even when nothing was restored
     // (a plain deletion behind the edit lock, or a no-op).
     const bool retreat_backspace_shape_after_key =
         tail.backspace && FanyImeIpc::HasRetreatBackspaceShape(session.composition().creating_word.active,
-                                                               IsUiLessMode(), client_supports_restore);
+                                                               IsUiLessMode(), tail.client_supports_restore);
 
-    std::optional<KeyOutcome> edit_frame;
-
+    if (tail.restores_frame)
+    {
+        return EditFrameKind::Restored;
+    }
     //
     // 普通的拼音字符，发送 preedit 到 TSF 端
     //
-    if (tail.restores_frame)
-    {
-        edit_frame = Reply{Global::DataFromServerMsgType::CompositionRestored,
-                           BuildCreateWordPipePayload(session.composition().raw_input_with_cases,
-                                                      session.composition().creating_word.prefix_text,
-                                                      session.composition().caret_position),
-                           [client_id, activation_epoch, request_id] {
-                               ScopedKeyStage publish_paging_helpcode{client_id, activation_epoch, request_id,
-                                                                      L"handle-candidates"};
-                               PublishRestoredCompositionCandidates(client_id, activation_epoch);
-                           }};
-    }
-    else if (tail.sends_preedit)
-    {
-        const auto show_window_after_bracket = [client_id, activation_epoch, request_id,
-                                                letter_committed_bracket = tail.bracket_committed] {
-            if (!letter_committed_bracket)
-            {
-                return;
-            }
-            // TSF ends the bracket's composition and hides the window; the new composition needs it back.
-            if (!IsUiLessMode())
-            {
-                ScopedKeyStage prepare_next_letter{client_id, activation_epoch, request_id, L"handle-candidates"};
-                PrepareCandidateList(client_id, activation_epoch);
-            }
-            RequestShowCandidateWindow();
-        };
-        if (IsUiLessMode())
-        {
-            ScopedKeyStage prepare_reply_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
-            PrepareCandidateList(client_id, activation_epoch);
-            prepare_reply_uiless.Stop();
-            edit_frame = UiLessPage{show_window_after_bracket};
-        }
-        else if (typing::CarriesPreedit(GlobalSettings::getTsfPreeditStyle(),
-                                        session.composition().InMode(typing::SpecialMode::TemporaryJapanese),
-                                        session.Engine()->current_scheme_type() == SchemeType::Quanpin))
-        {
-            edit_frame = Reply{Global::DataFromServerMsgType::Preedit, GetTsfPreedit(), show_window_after_bracket};
-        }
-        else
-        {
-            show_window_after_bracket();
-        }
-    }
-    else if (tail.deletes || composition_restored)
+    if (tail.sends_preedit)
     {
         if (IsUiLessMode())
         {
-            if (session.Engine()->get_pinyin_sequence().empty())
-            {
-                ClearState();
-                edit_frame = Reply{Global::DataFromServerMsgType::UiLessComposition, L"\t"};
-            }
-            else
-            {
-                ScopedKeyStage prepare_backspace_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
-                PrepareCandidateList(client_id, activation_epoch);
-                prepare_backspace_uiless.Stop();
-                edit_frame = UiLessPage{};
-            }
+            return EditFrameKind::UiLessPage;
         }
-        else if (FanyImeIpc::ShouldAnswerRetreatBackspace(composition_restored, retreat_backspace_shape_before_key,
-                                                          retreat_backspace_shape_after_key))
+        return typing::CarriesPreedit(GlobalSettings::getTsfPreeditStyle(),
+                                      session.composition().InMode(typing::SpecialMode::TemporaryJapanese),
+                                      session.Engine()->current_scheme_type() == SchemeType::Quanpin)
+                   ? EditFrameKind::Preedit
+                   : EditFrameKind::None;
+    }
+    if (tail.deletes || edited.composition_restored)
+    {
+        if (IsUiLessMode())
         {
-            // Unlike an ordinary deletion, the retraction and the unit caret
-            // jump are not mirrored by TSF on its own: for a deletion TSF
-            // rebuilds its keystroke buffer from this payload, and for a jump
-            // it applies the caret field. It must therefore be sent in both
-            // preedit styles, and the trailing caret field pins the
-            // authoritative caret.
-            //
-            // Every Backspace the client may be holding for gets this frame --
-            // retreat, plain character deletion behind the edit lock, or a
-            // no-op behind an empty history: the DLL arms its hold from the
-            // creating-word mirror it saw before the key (word_for_creating_word),
-            // and without this frame the default raw preedit style would send no
-            // reply at all, burning the hold's full 50 ms timeout. The pre-key
-            // shape keeps that promise for the Backspace that deletes the last
-            // raw character and ends the word: the post-key shape is gone by
-            // then, while the client is still holding. The payload then
-            // describes the state the key left behind -- restored, unchanged, or
-            // one character shorter when the caret deletion in
-            // ApplyCompositionEditKey ran -- which is what the hold applies in
-            // every outcome. The candidate page follows it below.
-            edit_frame = Reply{Global::DataFromServerMsgType::CompositionRestored,
-                               BuildCreateWordPipePayload(session.composition().raw_input_with_cases,
-                                                          session.composition().creating_word.prefix_text,
-                                                          session.composition().caret_position),
-                               [client_id, activation_epoch, request_id, is_caret_move = tail.caret_move, origin,
-                                &session, client_supports_restore] {
-                                   {
-                                       ScopedKeyStage publish_restored{client_id, activation_epoch, request_id,
-                                                                       L"handle-candidates"};
-                                       PublishRestoredCompositionCandidates(client_id, activation_epoch);
-                                   }
-                                   if (is_caret_move)
-                                   {
-                                       PublishCaretMove(origin, session, client_supports_restore);
-                                   }
-                               }};
+            return session.Engine()->get_pinyin_sequence().empty() ? EditFrameKind::UiLessCleared
+                                                                   : EditFrameKind::UiLessPage;
         }
-        else if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin)
+        // Unlike an ordinary deletion, the retraction and the unit caret
+        // jump are not mirrored by TSF on its own: for a deletion TSF
+        // rebuilds its keystroke buffer from this payload, and for a jump
+        // it applies the caret field. It must therefore be sent in both
+        // preedit styles, and the trailing caret field pins the
+        // authoritative caret.
+        //
+        // Every Backspace the client may be holding for gets this frame --
+        // retreat, plain character deletion behind the edit lock, or a
+        // no-op behind an empty history: the DLL arms its hold from the
+        // creating-word mirror it saw before the key (word_for_creating_word),
+        // and without this frame the default raw preedit style would send no
+        // reply at all, burning the hold's full 50 ms timeout. The pre-key
+        // shape keeps that promise for the Backspace that deletes the last
+        // raw character and ends the word: the post-key shape is gone by
+        // then, while the client is still holding. The payload then
+        // describes the state the key left behind -- restored, unchanged, or
+        // one character shorter when the caret deletion in
+        // ApplyCompositionChange ran -- which is what the hold applies in
+        // every outcome. The candidate page follows it below.
+        if (FanyImeIpc::ShouldAnswerRetreatBackspace(edited.composition_restored, edited.retreat_shape_before_key,
+                                                     retreat_backspace_shape_after_key))
         {
-            if (!session.Engine()->get_pinyin_sequence().empty())
-            {
-                edit_frame = Reply{Global::DataFromServerMsgType::Preedit, GetTsfPreedit()};
-            }
+            return EditFrameKind::Restored;
+        }
+        if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin &&
+            !session.Engine()->get_pinyin_sequence().empty())
+        {
+            return EditFrameKind::Preedit;
         }
     }
     else if (IsUiLessMode() && tail.edits && !tail.caret_move && !tail.backspace)
     {
-        ScopedKeyStage prepare_edit_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
-        PrepareCandidateList(client_id, activation_epoch);
-        prepare_edit_uiless.Stop();
-        edit_frame = UiLessPage{};
+        return EditFrameKind::UiLessPage;
     }
-    return edit_frame;
+    if (!tail.caret_move)
+    {
+        return EditFrameKind::None;
+    }
+    return IsUiLessMode() ? EditFrameKind::UiLessPage : EditFrameKind::CaretOnly;
+}
+
+std::optional<FanyNamedPipe::KeyOutcome> AnswerEditFrame(EditFrameKind kind, const typing::KeystrokeTail &tail,
+                                                         const FanyNamedPipe::KeyOrigin &origin,
+                                                         typing::TypingSession &session)
+{
+    using namespace FanyNamedPipe;
+    const auto [client_id, activation_epoch, request_id] = origin;
+    const auto show_window_after_bracket = [client_id, activation_epoch, request_id,
+                                            letter_committed_bracket = tail.bracket_committed] {
+        if (!letter_committed_bracket)
+        {
+            return;
+        }
+        // TSF ends the bracket's composition and hides the window; the new composition needs it back.
+        if (!IsUiLessMode())
+        {
+            ScopedKeyStage prepare_next_letter{client_id, activation_epoch, request_id, L"handle-candidates"};
+            PrepareCandidateList(client_id, activation_epoch);
+        }
+        RequestShowCandidateWindow();
+    };
+
+    switch (kind)
+    {
+    case EditFrameKind::Restored:
+        return Reply{Global::DataFromServerMsgType::CompositionRestored,
+                     BuildCreateWordPipePayload(session.composition().raw_input_with_cases,
+                                                session.composition().creating_word.prefix_text,
+                                                session.composition().caret_position),
+                     [origin, &session, is_caret_move = tail.caret_move,
+                      client_supports_restore = tail.client_supports_restore] {
+                         {
+                             ScopedKeyStage publish_restored{origin.client_id, origin.activation_epoch,
+                                                             origin.request_id, L"handle-candidates"};
+                             PublishRestoredCompositionCandidates(origin.client_id, origin.activation_epoch);
+                         }
+                         if (is_caret_move)
+                         {
+                             PublishCaretMove(origin, session, client_supports_restore);
+                         }
+                     }};
+    case EditFrameKind::Preedit:
+        return Reply{Global::DataFromServerMsgType::Preedit, GetTsfPreedit(), show_window_after_bracket};
+    case EditFrameKind::UiLessPage: {
+        ScopedKeyStage prepare_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
+        PrepareCandidateList(client_id, activation_epoch);
+        prepare_uiless.Stop();
+        return UiLessPage{show_window_after_bracket};
+    }
+    case EditFrameKind::UiLessCleared:
+        ClearState();
+        return Reply{Global::DataFromServerMsgType::UiLessComposition, L"\t"};
+    case EditFrameKind::CaretOnly:
+        PublishCaretMove(origin, session, tail.client_supports_restore);
+        return NoReply{"移光标由 TSF 自己完成"};
+    case EditFrameKind::None:
+        show_window_after_bracket();
+        break;
+    }
+    return std::nullopt;
 }
 } // namespace
 
@@ -220,10 +229,8 @@ void PublishCaretMove(const KeyOrigin &origin, typing::TypingSession &session, b
 std::optional<KeyOutcome> FinishKeystroke(const typing::KeystrokeTail &tail, const KeyOrigin &origin,
                                           typing::TypingSession &session,
                                           FanyImeIpc::TopCommitHideLedger &top_commit_hides,
-                                          bool client_supports_restore, bool composition_restored,
-                                          bool retreat_backspace_shape_before_key)
+                                          const EditedComposition &edited)
 {
-    const auto [client_id, activation_epoch, request_id] = origin;
     session.composition().ApplyReadout(ReadCompositionEngine(), CurrentCompositionContext());
 
     if (tail.wubi_letter)
@@ -251,15 +258,13 @@ std::optional<KeyOutcome> FinishKeystroke(const typing::KeystrokeTail &tail, con
     {
         UpdateAsyncLookups(origin, session);
     }
-    return EditFrame(tail, origin, session, client_supports_restore, composition_restored,
-                     retreat_backspace_shape_before_key);
+    return AnswerEditFrame(ChooseEditFrame(tail, session, edited), tail, origin, session);
 }
 
 KeyOutcome Perform(const typing::Edit &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
                    typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
 {
     const auto [client_id, activation_epoch, request_id] = origin;
-    const typing::KeyEvent &key = request.key;
     if (meaning.enter)
     {
         session.composition().EnterMode(*meaning.enter);
@@ -272,52 +277,35 @@ KeyOutcome Perform(const typing::Edit &meaning, const typing::KeyRequest &reques
         session.composition().EnterMode(typing::SpecialMode::TemporaryJapanese);
     }
 
-    bool composition_restored = false;
-    // The client arms its Backspace reply hold from its own creating-word mirror,
-    // which mirrors the state before this key. Capture that shape here so the
-    // reply below can still answer a Backspace that ends the word (the post-key
-    // shape is gone by then, and the hold would otherwise burn its full timeout).
-    bool retreat_backspace_shape_before_key = false;
-    // 前缀重算让所有编辑键（含字母/Delete）都需要协商结果；段操作（Ctrl+Backspace /
-    // Ctrl+方向）的键位与修饰键条件仍由各自的 chord 判定把守，这里放宽键位限制不影
-    // 响它们。
-    const bool client_supports_restore = request.client.composition_restore;
+    EditedComposition edited;
     if (meaning.kind == typing::Edit::Kind::DropTemporaryPrefix)
     {
         ClearState();
     }
-    else if (meaning.kind == typing::Edit::Kind::Key)
+    else if (meaning.kind == typing::Edit::Kind::Change)
     {
-        retreat_backspace_shape_before_key =
-            key.keycode == VK_BACK && FanyImeIpc::HasRetreatBackspaceShape(session.composition().creating_word.active,
-                                                                           IsUiLessMode(), client_supports_restore);
+        // The client arms its Backspace reply hold from its own creating-word mirror,
+        // which mirrors the state before this key. Capture that shape here so the
+        // reply below can still answer a Backspace that ends the word (the post-key
+        // shape is gone by then, and the hold would otherwise burn its full timeout).
+        edited.retreat_shape_before_key =
+            meaning.tail.backspace &&
+            FanyImeIpc::HasRetreatBackspaceShape(session.composition().creating_word.active, IsUiLessMode(),
+                                                 meaning.tail.client_supports_restore);
         ScopedKeyStage engine_edit{client_id, activation_epoch, request_id, L"handle-engine"};
-        ApplyCompositionEditKey(request, key.keycode, key.wch, key.modifiers, client_supports_restore,
-                                composition_restored);
+        edited.composition_restored =
+            ApplyCompositionChange(meaning.change, request, session, meaning.tail.client_supports_restore);
         // 横排候选左右键移的是光标：TSF 不再自己移，等 CompositionRestored 里的光标（原地不动也要回这一帧）。
         if (meaning.arrow_moves_caret)
         {
-            composition_restored = true;
+            edited.composition_restored = true;
         }
     }
-    if (auto outcome = FinishKeystroke(meaning.tail, origin, session, top_commit_hides, client_supports_restore,
-                                       composition_restored, retreat_backspace_shape_before_key))
+    if (auto outcome = FinishKeystroke(meaning.tail, origin, session, top_commit_hides, edited))
     {
         return std::move(*outcome);
     }
-    if (!meaning.tail.caret_move)
-    {
-        return NoReply{"其余的键 TSF 不等回复"};
-    }
-    if (IsUiLessMode())
-    {
-        ScopedKeyStage prepare_arrow_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
-        PrepareCandidateList(client_id, activation_epoch);
-        prepare_arrow_uiless.Stop();
-        return UiLessPage{};
-    }
-    PublishCaretMove(origin, session, client_supports_restore);
-    return NoReply{"移光标由 TSF 自己完成"};
+    return NoReply{"其余的键 TSF 不等回复"};
 }
 
 KeyOutcome Perform(const typing::ForwardToEngine &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,

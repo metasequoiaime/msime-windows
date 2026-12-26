@@ -53,6 +53,7 @@ bool IsVModeInputKey(const KeyRequest &request, const KeySnapshot &snapshot);
 bool IsMidSentenceHelpcodeMarkerKey(const KeyRequest &request, const KeySnapshot &snapshot);
 bool IsEndHelpcodeMarkerKey(const KeyRequest &request, const KeySnapshot &snapshot);
 std::optional<std::string> PagingHelpcodeRewrite(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<CompositionChange> TypedKeyChange(const KeyRequest &request, const KeySnapshot &snapshot);
 
 std::size_t ClassificationCaret(const KeySnapshot &snapshot);
 bool AsksDirectHelpcodeSlash(const KeyRequest &request, const KeySnapshot &snapshot);
