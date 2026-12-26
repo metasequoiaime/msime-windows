@@ -92,5 +92,39 @@ int main()
         return code;
     if (const int code = expect(!CanStepOver(L'」', L'あ', false), 28))
         return code;
+
+    // 改拼音的退格、回车、Esc 保留配对；交给应用的会改文档，不保留。
+    for (const std::uint32_t key : {0x08u, 0x0Du, 0x1Bu, 0x2Eu})
+    {
+        if (const int code = expect(KeepsPairStackWhenEaten(key, true) && !KeepsPairStackWhenEaten(key, false), 29))
+            return code;
+    }
+    if (const int code = expect(!KeepsPairStackWhenEaten(0x2D, true), 30)) // VK_INSERT
+        return code;
+
+    if (const int code = expect(IsJumpOutKey(0x09, 0) && !IsJumpOutKey(0x20, 0), 31))
+        return code;
+    for (const std::uint32_t modifier : {1u, 2u, 4u})
+    {
+        if (const int code = expect(!IsJumpOutKey(0x09, modifier), 32))
+            return code;
+    }
+    if (const int code = expect(CanJumpOut(L'”', L'”', false) && !CanJumpOut(L'”', L'’', false), 33))
+        return code;
+    if (const int code = expect(!CanJumpOut(L'”', 0, false) && !CanJumpOut(0, 0, false), 34))
+        return code;
+    // 终端读不到文字，信任配对记录；读到了别的字符，或没有记录，仍然不跳。
+    if (const int code =
+            expect(CanJumpOut(L'”', 0, true) && !CanJumpOut(L'”', L'a', true) && !CanJumpOut(0, 0, true), 35))
+        return code;
+    // 终端里交给 shell 的 Ctrl、Alt 组合键和功能键会清空或移动整行；普通文字和输入法吃掉的键不会。
+    if (const int code = expect(BreaksPairInTerminal('C', 2, false) && BreaksPairInTerminal('B', 4, false) &&
+                                    BreaksPairInTerminal(0x77, 0, false),
+                                36))
+        return code;
+    if (const int code = expect(!BreaksPairInTerminal('A', 0, false) && !BreaksPairInTerminal('A', 1, false) &&
+                                    !BreaksPairInTerminal('C', 2, true),
+                                37))
+        return code;
     return 0;
 }

@@ -1670,9 +1670,12 @@ bool ImportImpl(const Context &context, const std::filesystem::path &source, con
         std::error_code user_error;
         user_data_sync::DictionaryMergeReport merge_report;
         bool merged_ok = true;
-        if (!std::filesystem::is_regular_file(live_user_db, user_error))
+        if (!std::filesystem::is_regular_file(live_user_db, user_error) ||
+            user_data_sync::UserDictionaryHoldsNoData(live_user_db))
         {
-            // 本地还没有用户词库：直接落位即可，没有需要合并的。
+            // 本地还没有用户词库，或者只有一个空库：整份放入，合并只带词条与种子词库，会丢掉固定位置等。
+            // 设置窗口里用过词库页时，这条线程自己还开着它，不放手就换不掉。
+            user_dictionary::close_default_user_database();
             merged_ok = CopyFileAtomic(staged_user_db, live_user_db, message);
         }
         else

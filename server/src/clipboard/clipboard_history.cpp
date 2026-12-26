@@ -1,7 +1,9 @@
 #include "clipboard/clipboard_history.h"
+#include "utils/safe_file.h"
 #include "utils/common_utils.h"
 
 #include <Windows.h>
+#include <toml++/toml.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -9,6 +11,7 @@
 #include <cstdio>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -104,6 +107,32 @@ std::string Unquote(std::string value)
     if (value.size() >= 2 && (value.front() == '"' || value.front() == '\'') && value.back() == value.front())
         return value.substr(1, value.size() - 2);
     return value;
+}
+
+std::string TrimConfigLine(std::string line)
+{
+    if (line.compare(0, 3, "\xEF\xBB\xBF") == 0)
+        line.erase(0, 3);
+    return TrimCopy(std::move(line));
+}
+
+bool IsUtilityHeader(const std::string &trimmed)
+{
+    const size_t close = trimmed.find(']');
+    return close != std::string::npos && "[" + TrimCopy(trimmed.substr(1, close - 1)) + "]" == "[utility]";
+}
+
+bool IsParseableConfig(const std::string &text)
+{
+    try
+    {
+        (void)toml::parse(text);
+        return true;
+    }
+    catch (const toml::parse_error &)
+    {
+        return false;
+    }
 }
 
 bool ParseBoolToken(std::string value)
@@ -319,11 +348,10 @@ bool WriteEnabledFlag(bool enabled)
     if (path.empty())
         return false;
 
-    std::ifstream input(path, std::ios::binary);
-    std::string text;
-    if (input)
-        text.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-    input.close();
+    const std::optional<std::string> original = SafeFile::ReadWholeFile(path);
+    if (!original)
+        return false;
+    std::string text = *original;
 
     const std::string replacement = enabled ? "true" : "false";
     bool in_utility = false;
@@ -331,21 +359,16 @@ bool WriteEnabledFlag(bool enabled)
     bool replaced = false;
     size_t utility_header_end = std::string::npos;
 
-    auto is_section = [](const std::string &line, const char *name) {
-        const std::string trimmed = TrimCopy(line);
-        return trimmed == name;
-    };
-
     while (line_begin < text.size())
     {
         size_t line_end = text.find('\n', line_begin);
         if (line_end == std::string::npos)
             line_end = text.size();
         const std::string line = text.substr(line_begin, line_end - line_begin);
-        const std::string trimmed = TrimCopy(line);
+        const std::string trimmed = TrimConfigLine(line);
         if (!trimmed.empty() && trimmed.front() == '[')
         {
-            in_utility = is_section(line, "[utility]");
+            in_utility = IsUtilityHeader(trimmed);
             if (in_utility)
                 utility_header_end = line_end == text.size() ? text.size() : line_end + 1;
         }
@@ -383,19 +406,20 @@ bool WriteEnabledFlag(bool enabled)
     if (!replaced)
     {
         const std::string line = "clipboard_history = " + replacement + "\n";
-        if (utility_header_end != std::string::npos)
-            text.insert(utility_header_end, line);
-        else
+        if (utility_header_end == std::string::npos)
             text += "\n[utility]\n" + line;
+        else if (text[utility_header_end - 1] != '\n')
+            text += "\n" + line;
+        else
+            text.insert(utility_header_end, line);
     }
+
+    if (IsParseableConfig(*original) && !IsParseableConfig(text))
+        return false;
 
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    if (!output)
-        return false;
-    output.write(text.data(), static_cast<std::streamsize>(text.size()));
-    return static_cast<bool>(output);
+    return SafeFile::ReplaceFileText(path, text);
 }
 
 struct MonitorState
@@ -627,10 +651,10 @@ bool ClipboardHistory::IsEnabled()
     bool in_utility = false;
     for (std::string line; std::getline(input, line);)
     {
-        const std::string trimmed = TrimCopy(line);
+        const std::string trimmed = TrimConfigLine(line);
         if (!trimmed.empty() && trimmed.front() == '[')
         {
-            in_utility = trimmed == "[utility]";
+            in_utility = IsUtilityHeader(trimmed);
             continue;
         }
         if (!in_utility || trimmed.empty() || trimmed.front() == '#')

@@ -64,6 +64,8 @@ constexpr int kWalAutocheckpointPages = 128;
 
 // Compatibility no-op; journal connections are operation-scoped.
 void close_default_user_database();
+// 提前为当前线程打开默认日志库。连接按线程缓存，第一次打开要切 WAL、核对表结构，慢盘上以秒计。
+void open_default_user_database();
 
 // Copies the user journal's write-ahead log back into the database once it has grown past a few pages. The automatic
 // checkpoint fires on whichever commit crosses the threshold, i.e. inside a selection the user is waiting for; running
@@ -93,6 +95,21 @@ bool confirm_temporary_pinyin_word(const std::string &main_db_path, const std::s
 // 用户在造词模式里亲手造出一个已作为临时词存在的词：不看保留期，直接转正。不是临时词时返回 false。
 bool promote_temporary_pinyin_word(const std::string &main_db_path, const std::string &user_db_path,
                                    const std::string &key, const std::string &value);
+struct PinyinWord
+{
+    std::string key;
+    std::string jp;
+    std::string value;
+};
+enum class PinyinWordStore
+{
+    Failed,
+    Unchanged,
+    Changed,
+};
+// 造词入库：主库插行、日志记账，日志写不进就撤掉主库那一行；自带连接，任何线程都能调。
+PinyinWordStore store_pinyin_word(const std::string &main_db_path, const std::string &user_db_path,
+                                  const PinyinWord &word, bool permanent, std::int64_t now);
 // 清理超过保留期仍未第二次选用的自动新词。now 由调用方注入，便于测试时间边界。
 int expire_temporary_pinyin_words(const std::string &main_db_path, const std::string &user_db_path, std::int64_t now);
 bool record_delete(const std::string &user_db_path, DictionaryKind kind, const std::string &key,

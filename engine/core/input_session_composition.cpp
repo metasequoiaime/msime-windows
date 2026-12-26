@@ -6,8 +6,12 @@
 #include "../shuangpin/shuangpin_query.h"
 #include "../shuangpin/shuangpin_utils.h"
 #include "../japanese/romaji_converter.h"
+#include "../quanpin/quanpin_dictionary.h"
+#include "../shuangpin/shuangpin_dictionary.h"
+#include "../user_dictionary/user_dictionary_journal.h"
 #include <algorithm>
 #include <cctype>
+#include <ctime>
 
 namespace metasequoia
 {
@@ -1022,6 +1026,42 @@ std::optional<std::string> InputSession::learn_sentence_candidate(const WordItem
         return "Unable to persist the selected sentence.";
     }
     return std::nullopt;
+}
+
+std::function<bool()> InputSession::deferred_user_phrase_write(std::string pinyin, std::string word, bool canonical,
+                                                               bool permanent)
+{
+    std::optional<user_dictionary::PinyinWord> prepared;
+    if (canonical)
+    {
+        prepared = QuanpinDictionary::prepare_canonical_word(pinyin, std::move(word));
+    }
+    else if (current_scheme_type() == SchemeType::Quanpin)
+    {
+        prepared = QuanpinDictionary::prepare_typed_word(
+            pinyin, std::move(word), quanpin::correction_aliases_enabled(quanpin_autocorrect_types_));
+        permanent = false;
+    }
+    else if (current_scheme_type() == SchemeType::Shuangpin)
+    {
+        prepared = ShuangpinDictionary::prepare_word(
+            shuangpin::normalize_input_with_delimiters(pinyin, shuangpin_profile_), std::move(word));
+        permanent = false;
+    }
+    else
+    {
+        return {};
+    }
+    if (!prepared)
+    {
+        return [] { return false; };
+    }
+    return [main_db = path_to_utf8(paths_.dictionary(assets::main_dictionary)),
+            journal = path_to_utf8(paths_.user(assets::user_journal)), phrase = std::move(*prepared), permanent] {
+        return user_dictionary::store_pinyin_word(main_db, journal, phrase, permanent,
+                                                  static_cast<std::int64_t>(std::time(nullptr))) !=
+               user_dictionary::PinyinWordStore::Failed;
+    };
 }
 
 int InputSession::remove_candidate(std::string pinyin, std::string word, SchemeType scheme)

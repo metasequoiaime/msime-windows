@@ -2414,71 +2414,34 @@ void QuanpinDictionary::mark_autocorrect_candidates(std::vector<WordItem> &candi
     }
 }
 
-int QuanpinDictionary::create_word(std::string pinyin, std::string word)
+std::optional<user_dictionary::PinyinWord> QuanpinDictionary::prepare_typed_word(const std::string &pinyin,
+                                                                                 std::string word,
+                                                                                 bool correction_aliases)
 {
-    pinyin = remove_delimiters(pinyin);
-    const auto cuts = cut_for_write(pinyin);
+    const auto cuts = quanpin::cut_pinyin_by_mode(remove_delimiters(pinyin), "correction", correction_aliases);
     if (cuts.empty())
     {
-        return ERROR_CODE;
+        return std::nullopt;
     }
 
-    pinyin = quanpin::join_segments(cuts.front());
+    const std::string key = quanpin::join_segments(cuts.front());
     const std::string jp = quanpin::segments_to_jianpin(cuts.front());
-    if (!do_validate(pinyin, jp, word))
+    const std::string pure_key = remove_delimiters(key);
+    const size_t han_count = HelpcodeUtils::count_han_chars(word);
+    if (pure_key.empty() || jp.size() != han_count)
     {
-        return ERROR_CODE;
+        return std::nullopt;
     }
-
-    return store_new_word(pinyin, jp, word, /*permanent=*/false);
+    const auto recut = quanpin::cut_pinyin_by_mode(pure_key, "correction", correction_aliases);
+    if (recut.empty() || recut.front().size() != han_count)
+    {
+        return std::nullopt;
+    }
+    return user_dictionary::PinyinWord{key, jp, std::move(word)};
 }
 
-int QuanpinDictionary::store_new_word(const std::string &pinyin, const std::string &jp, const std::string &word,
-                                      bool permanent)
-{
-    const std::string journal = metasequoia::path_to_utf8(paths_.user(metasequoia::assets::user_journal));
-    if (check_data(build_sql_for_checking_word(pinyin, word)))
-    {
-        // 已经在词库里。亲手造出的词如果还是一个临时自动新词，就地转正。
-        if (permanent && user_dictionary::promote_temporary_pinyin_word(
-                             metasequoia::path_to_utf8(paths_.dictionary(metasequoia::assets::main_dictionary)),
-                             journal, pinyin, word))
-        {
-            reset_cache();
-        }
-        return OK;
-    }
-
-    const std::int64_t weight =
-        permanent ? user_dictionary::kFormalPinyinWordWeight : user_dictionary::kTemporaryPinyinWordWeight;
-    if (insert_data(build_sql_for_inserting_word(pinyin, jp, word, weight)) != OK)
-    {
-        return ERROR_CODE;
-    }
-    if (permanent)
-    {
-        (void)user_dictionary::record_user_insert(journal, user_dictionary::DictionaryKind::Pinyin, pinyin, word,
-                                                  user_dictionary::kFormalPinyinWordWeight);
-    }
-    else
-    {
-        std::int64_t main_weight = user_dictionary::kTemporaryPinyinWordWeight;
-        if (!user_dictionary::record_automatic_pinyin_insert(
-                journal, pinyin, word, static_cast<std::int64_t>(std::time(nullptr)), &main_weight))
-        {
-            // 日志写不进就不留这一行：主库里有、日志里没有的词下次装新词库时会无声消失，也永远不会过期。
-            (void)delete_data(build_sql_for_deleting_word(pinyin, word));
-            return ERROR_CODE;
-        }
-        // 日志里已是正式词条（主库被重建过、少了这一行）：主库这一行按日志记的正式权重写，不留成临时权重。
-        if (main_weight != user_dictionary::kTemporaryPinyinWordWeight)
-            (void)update_data(build_sql_for_setting_word_weight(pinyin, word, main_weight));
-    }
-    reset_cache();
-    return OK;
-}
-
-int QuanpinDictionary::create_word_from_canonical_pinyin(std::string pinyin, std::string word, bool permanent)
+std::optional<user_dictionary::PinyinWord> QuanpinDictionary::prepare_canonical_word(const std::string &pinyin,
+                                                                                     std::string word)
 {
     const auto segments = quanpin::split_segments(pinyin);
     const size_t han_count = HelpcodeUtils::count_han_chars(word);
@@ -2487,16 +2450,39 @@ int QuanpinDictionary::create_word_from_canonical_pinyin(std::string pinyin, std
             return segment.empty() || !quanpin::is_complete_pinyin_input(segment);
         }))
     {
-        return ERROR_CODE;
+        return std::nullopt;
     }
 
-    pinyin = quanpin::join_segments(segments);
-    const std::string jp = quanpin::segments_to_jianpin(segments);
     // 不再走 do_validate：这里的音节边界由调用方（canonical 键）显式给定，上面已按
     // split_segments 校验过段数、逐段完整性，jp 也是每段一字母、长度必然等于字数。
     // do_validate 会先 remove_delimiters 再用贪心 correction 重切，把 qi'e'huan 断成
     // qie'huan（段数 3→2），从而误杀这条合法整句——正是 AI / 云联想选中却入不了库的根因。
-    return store_new_word(pinyin, jp, word, permanent);
+    return user_dictionary::PinyinWord{quanpin::join_segments(segments), quanpin::segments_to_jianpin(segments),
+                                       std::move(word)};
+}
+
+int QuanpinDictionary::create_word(std::string pinyin, std::string word)
+{
+    const auto prepared = prepare_typed_word(pinyin, std::move(word), correction_aliases_enabled_);
+    return prepared ? store_new_word(*prepared, /*permanent=*/false) : ERROR_CODE;
+}
+
+int QuanpinDictionary::store_new_word(const user_dictionary::PinyinWord &word, bool permanent)
+{
+    const auto stored = user_dictionary::store_pinyin_word(
+        db_path_, metasequoia::path_to_utf8(paths_.user(metasequoia::assets::user_journal)), word, permanent,
+        static_cast<std::int64_t>(std::time(nullptr)));
+    if (stored == user_dictionary::PinyinWordStore::Changed)
+    {
+        reset_cache();
+    }
+    return stored == user_dictionary::PinyinWordStore::Failed ? ERROR_CODE : OK;
+}
+
+int QuanpinDictionary::create_word_from_canonical_pinyin(std::string pinyin, std::string word, bool permanent)
+{
+    const auto prepared = prepare_canonical_word(pinyin, std::move(word));
+    return prepared ? store_new_word(*prepared, permanent) : ERROR_CODE;
 }
 
 int QuanpinDictionary::update_weight_by_word(std::string word)
@@ -2839,62 +2825,7 @@ std::vector<WordItem> QuanpinDictionary::select_complete_data(const std::string 
     return candidate_list;
 }
 
-int QuanpinDictionary::check_data(const std::string &sql_str)
-{
-    if (db_ == nullptr)
-    {
-        return false;
-    }
-
-    sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, sql_str.c_str(), -1, &stmt, 0) != SQLITE_OK)
-    {
-        (void)0;
-        return false;
-    }
-
-    const bool exists = sqlite3_step(stmt) == SQLITE_ROW;
-    sqlite3_finalize(stmt);
-    return exists;
-}
-
-int QuanpinDictionary::insert_data(const std::string &sql_str)
-{
-    if (db_ == nullptr)
-    {
-        return ERROR_CODE;
-    }
-
-    sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, sql_str.c_str(), -1, &stmt, 0) != SQLITE_OK)
-    {
-        (void)0;
-        return ERROR_CODE;
-    }
-    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
-    sqlite3_finalize(stmt);
-    return ok ? OK : ERROR_CODE;
-}
-
 int QuanpinDictionary::update_data(const std::string &sql_str)
-{
-    if (db_ == nullptr)
-    {
-        return ERROR_CODE;
-    }
-
-    sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, sql_str.c_str(), -1, &stmt, 0) != SQLITE_OK)
-    {
-        (void)0;
-        return ERROR_CODE;
-    }
-    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
-    sqlite3_finalize(stmt);
-    return ok ? OK : ERROR_CODE;
-}
-
-int QuanpinDictionary::delete_data(const std::string &sql_str)
 {
     if (db_ == nullptr)
     {
@@ -2933,44 +2864,6 @@ std::string QuanpinDictionary::build_sql_for_creating_word(const std::string &pi
     return sql;
 }
 
-std::string QuanpinDictionary::build_sql_for_checking_word(const std::string &key, const std::string &value)
-{
-    const auto cuts = cut_for_write(key);
-    if (cuts.empty())
-    {
-        return "";
-    }
-    const std::string table = quanpin::build_table_name(cuts.front());
-    return fmt::format("select 1 from {} where key = '{}' and value = '{}';", table, escape_sql_text(key),
-                       escape_sql_text(value));
-}
-
-std::string QuanpinDictionary::build_sql_for_inserting_word(const std::string &key, const std::string &jp,
-                                                            const std::string &value, std::int64_t weight)
-{
-    const auto cuts = cut_for_write(key);
-    if (cuts.empty())
-    {
-        return "";
-    }
-    const std::string table = quanpin::build_table_name(cuts.front());
-    return fmt::format("insert into {} (key, jp, value, weight) values ('{}', '{}', '{}', '{}');", table,
-                       escape_sql_text(key), escape_sql_text(jp), escape_sql_text(value), weight);
-}
-
-std::string QuanpinDictionary::build_sql_for_setting_word_weight(const std::string &key, const std::string &value,
-                                                                 std::int64_t weight)
-{
-    const auto cuts = cut_for_write(key);
-    if (cuts.empty())
-    {
-        return "";
-    }
-    const std::string table = quanpin::build_table_name(cuts.front());
-    return fmt::format("update {} set weight = {} where key = '{}' and value = '{}';", table, weight,
-                       escape_sql_text(key), escape_sql_text(value));
-}
-
 std::string QuanpinDictionary::build_sql_for_updating_word(const std::string &word)
 {
     return build_sql_for_updating_word(remove_delimiters(pinyin_segmentation_), word);
@@ -3003,26 +2896,6 @@ std::string QuanpinDictionary::build_sql_for_updating_word(std::string pinyin, c
     return fmt::format("update {0} set weight = ( select MAX(weight) + 1 from {0} AS sub where sub.key = '{1}') "
                        "where key = '{1}' and value = '{2}';",
                        table, escape_sql_text(pinyin), escape_sql_text(word));
-}
-
-std::string QuanpinDictionary::build_sql_for_deleting_word(std::string pinyin, const std::string &word)
-{
-    pinyin = remove_delimiters(pinyin);
-    const auto cuts = cut_for_write(pinyin);
-    if (cuts.empty())
-    {
-        return "";
-    }
-
-    const std::string normalized = quanpin::join_segments(cuts.front());
-    const std::string jp = quanpin::segments_to_jianpin(cuts.front());
-    if (!do_validate(normalized, jp, word))
-    {
-        return "";
-    }
-
-    return fmt::format("delete from {} where key = '{}' and value = '{}';", quanpin::build_table_name(cuts.front()),
-                       escape_sql_text(normalized), escape_sql_text(word));
 }
 
 bool QuanpinDictionary::do_validate(const std::string &key, const std::string &jp, const std::string &value)

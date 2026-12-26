@@ -10,7 +10,9 @@
 #include "config/ime_config_internal.h"
 #include "global/globals.h"
 #include "ai/ai_candidate_position.h"
+#include "clipboard/clipboard_history.h"
 #include "ipc/candidate_selection_policy.h"
+#include "utils/safe_file.h"
 #include "voice-input/voice_providers.h"
 
 #include <windows.h>
@@ -19,6 +21,8 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <ctime>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -26,6 +30,7 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -3118,4 +3123,300 @@ TEST_CASE(japanese_bracket_candidates_default_off_and_persists)
     }
 
     fs::remove_all(unique_root, ec);
+}
+
+namespace
+{
+std::vector<std::string> CorruptBackups(const std::filesystem::path &data_dir)
+{
+    std::vector<std::string> contents;
+    for (const auto &entry : std::filesystem::directory_iterator(data_dir))
+        if (entry.is_regular_file() && entry.path().filename().wstring().rfind(L"config.toml.corrupt-", 0) == 0)
+            contents.push_back(ReadText(entry.path()));
+    std::sort(contents.begin(), contents.end());
+    return contents;
+}
+
+struct HeldFile
+{
+    explicit HeldFile(const std::filesystem::path &path, DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE)
+        : handle(CreateFileW(path.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr))
+    {
+    }
+    ~HeldFile()
+    {
+        CloseHandle(handle);
+    }
+    HeldFile(const HeldFile &) = delete;
+    HeldFile &operator=(const HeldFile &) = delete;
+    HANDLE handle;
+};
+
+std::filesystem::path FreshDataDir(const wchar_t *name, const std::string &config)
+{
+    const std::filesystem::path data_dir = MakeProfileRoot() / name / L"本地" / L"metasequoiaime";
+    SeedTemplate(data_dir);
+    WriteText(data_dir / L"config.toml", config);
+    return data_dir;
+}
+} // namespace
+
+TEST_CASE(config_write_over_a_file_with_one_typo_keeps_the_other_settings)
+{
+    const std::string good = "[appearance]\npage_size = 9\n[translation]\ntoken_deepl = \"secret-1\"\n";
+    const std::string broken = good + "font_size = \n";
+    const std::filesystem::path data_dir = FreshDataDir(L"手改写坏", good);
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    WriteText(data_dir / L"config.toml", broken);
+    REQUIRE(SetConfiguredInputMode("japanese"));
+    REQUIRE(ReloadImeConfigIfChanged());
+    REQUIRE_EQ(GetConfiguredCandidatePageSize(), 9);
+    const auto repaired = toml::parse(ReadText(data_dir / L"config.toml"));
+    REQUIRE(!repaired["translation"]["token_deepl"].value_or(std::string()).empty());
+    const std::string again = good + "page_size = \n";
+    WriteText(data_dir / L"config.toml", again);
+    REQUIRE(SetConfiguredInputMode("japanese"));
+    REQUIRE((CorruptBackups(data_dir) == std::vector<std::string>{broken, again}));
+
+    const std::string garbage = "this is not toml {{{\n";
+    WriteText(data_dir / L"config.toml", garbage);
+    REQUIRE(SetConfiguredInputMode("japanese"));
+    const auto rebuilt = toml::parse(ReadText(data_dir / L"config.toml"));
+    REQUIRE(!rebuilt["general"]["cloud_candidates"].value_or(true));
+    REQUIRE((CorruptBackups(data_dir) == std::vector<std::string>{broken, again, garbage}));
+}
+
+TEST_CASE(config_write_leaves_a_file_it_cannot_read_alone)
+{
+    const std::string config = "[appearance]\npage_size = 9\n";
+    const std::filesystem::path data_dir = FreshDataDir(L"读不开", config);
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    WriteText(data_dir / L"config.toml", config);
+    const HANDLE holder = CreateFileW((data_dir / L"config.toml").c_str(), GENERIC_READ, FILE_SHARE_WRITE, nullptr,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(holder != INVALID_HANDLE_VALUE);
+    const bool setting_written = SetConfiguredInputMode("japanese");
+    const bool clipboard_written = ClipboardHistory::SetEnabled(false);
+    CloseHandle(holder);
+    REQUIRE(!setting_written);
+    REQUIRE(!clipboard_written);
+    REQUIRE_EQ(ReadText(data_dir / L"config.toml"), config);
+}
+
+TEST_CASE(config_write_finds_the_utility_section_behind_a_header_comment)
+{
+    const std::string before = "[utility] # 工具\nclipboard_history = true\n";
+    const std::filesystem::path data_dir = FreshDataDir(L"段头注释", before);
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    REQUIRE(ClipboardHistory::IsEnabled());
+    REQUIRE(ClipboardHistory::SetEnabled(false));
+    REQUIRE_EQ(ReadText(data_dir / L"config.toml"), std::string("[utility] # 工具\nclipboard_history = false\n"));
+}
+
+TEST_CASE(config_write_never_empties_a_file_another_program_holds)
+{
+    const std::string config = "[input]\nmode = \"japanese\"\n[utility]\nclipboard_history = true\n";
+    const std::filesystem::path data_dir = FreshDataDir(L"被锁住", config);
+    const std::filesystem::path path = data_dir / L"config.toml";
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    WriteText(path, config);
+    {
+        const HeldFile reader(path);
+        OVERLAPPED whole{};
+        REQUIRE(LockFileEx(reader.handle, LOCKFILE_FAIL_IMMEDIATELY, 0, 1000, 0, &whole));
+        REQUIRE(!SetConfiguredInputMode("chinese"));
+        REQUIRE(!ClipboardHistory::SetEnabled(false));
+    }
+    REQUIRE_EQ(ReadText(path), config);
+
+    const HeldFile editor(path);
+    REQUIRE(SetConfiguredInputMode("chinese"));
+    std::string expected = config;
+    expected.replace(expected.find("\"japanese\""), 10, "\"chinese\"");
+    REQUIRE_EQ(ReadText(path), expected);
+}
+
+TEST_CASE(a_file_that_can_only_be_read_in_part_is_left_alone)
+{
+    const std::string config = "[utility]\nclipboard_history = true\n" + std::string(40000, '#') + "\n";
+    const std::filesystem::path data_dir = FreshDataDir(L"读一半", config);
+    const std::filesystem::path path = data_dir / L"config.toml";
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    WriteText(path, config);
+    {
+        const HeldFile holder(path, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
+        OVERLAPPED tail{};
+        tail.Offset = 20000;
+        REQUIRE(LockFileEx(holder.handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 100000, 0, &tail));
+        REQUIRE(!SafeFile::ReadWholeFile(path).has_value());
+        REQUIRE(!SetConfiguredInputMode("japanese"));
+        REQUIRE(!ClipboardHistory::SetEnabled(false));
+        ime_config_detail::SyncConfigWithInstalledTemplate();
+    }
+    REQUIRE_EQ(ReadText(path), config);
+    REQUIRE(CorruptBackups(data_dir).empty());
+}
+
+TEST_CASE(a_broken_section_header_neither_turns_a_feature_on_nor_moves_a_key_to_another_provider)
+{
+    const std::filesystem::path data_dir = FreshDataDir(L"段头坏", "");
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    WriteText(data_dir / L"config.toml",
+              "[ai_assistant]\nprovider = \"openai\"\nendpoint = \"https://example.invalid\"\n"
+              "generate_provider = \"openai\"\nendpoint_openai = \"\"\nstatistics]\nenabled = true\n"
+              "[tencent_tmt]\nsecret_id = \"tencent-id\"\n"
+              "# [aliyun_mt]\nsecret_id = \"aliyun-id\"\n");
+    REQUIRE(SetConfiguredInputMode("japanese"));
+    InitImeConfig();
+    REQUIRE(!GetConfiguredAiAssistant().enabled);
+    REQUIRE(GetConfiguredTencentTmt().secret_id != "aliyun-id");
+}
+
+TEST_CASE(a_broken_line_inside_a_section_costs_only_that_line)
+{
+    const std::filesystem::path data_dir = FreshDataDir(L"段内写坏", "");
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+
+    const auto salvaged = Salvage(data_dir, ReadText(data_dir / L"config.default.toml"),
+                                  "[ai_assistant]\nenabled false\ntoken_openai = \"sk-kept\"\n");
+    REQUIRE_EQ(salvaged["ai_assistant"]["token_openai"].value_or(std::string()), std::string("sk-kept"));
+}
+
+TEST_CASE(a_credential_written_again_on_the_next_line_takes_the_later_value)
+{
+    const std::filesystem::path data_dir = FreshDataDir(L"连写两行", "");
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+
+    const auto salvaged = Salvage(data_dir, ReadText(data_dir / L"config.default.toml"),
+                                  "[ai_assistant]\ntoken_openai = \"sk-old\"\ntoken_openai = \"sk-new\"\n");
+    REQUIRE_EQ(salvaged["ai_assistant"]["token_openai"].value_or(std::string()), std::string("sk-new"));
+}
+
+TEST_CASE(a_config_that_cannot_be_replaced_is_backed_up_only_once)
+{
+    const std::string broken = "[appearance]\nfont_size = \n";
+    const std::filesystem::path data_dir = FreshDataDir(L"只备份一次", "");
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    WriteText(data_dir / L"config.toml", broken);
+    const HANDLE holder = CreateFileW((data_dir / L"config.toml").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const bool first = SetConfiguredInputMode("japanese");
+    Sleep(1100);
+    const bool second = SetConfiguredInputMode("japanese");
+    CloseHandle(holder);
+    REQUIRE(!first);
+    REQUIRE(!second);
+    REQUIRE(CorruptBackups(data_dir) == std::vector<std::string>{broken});
+}
+
+TEST_CASE(an_emptied_config_of_an_installed_profile_does_not_reopen_online_features)
+{
+    const std::filesystem::path data_dir = FreshDataDir(L"清空", "");
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    std::filesystem::remove(data_dir / L"config.base.toml");
+    WriteText(data_dir / L"config.toml", "");
+    REQUIRE(SetConfiguredInputMode("japanese"));
+    REQUIRE(toml::parse(ReadText(data_dir / L"config.toml"))["general"]["cloud_candidates"].value_or(false));
+
+    WriteText(data_dir / L"config.base.toml", ReadText(data_dir / L"config.default.toml"));
+    WriteText(data_dir / L"config.toml", "");
+    REQUIRE(SetConfiguredInputMode("japanese"));
+    REQUIRE(!toml::parse(ReadText(data_dir / L"config.toml"))["general"]["cloud_candidates"].value_or(true));
+    REQUIRE(CorruptBackups(data_dir).empty());
+}
+
+TEST_CASE(clipboard_switch_leaves_every_spelling_of_a_config_parseable)
+{
+    const std::filesystem::path data_dir = FreshDataDir(L"剪贴板写法", "");
+    const std::filesystem::path path = data_dir / L"config.toml";
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+
+    for (const std::string before : {"\xEF\xBB\xBF[utility]\nclipboard_history = true\n", "[utility]"})
+    {
+        WriteText(path, before);
+        REQUIRE(ClipboardHistory::SetEnabled(false));
+        REQUIRE(!toml::parse(ReadText(path))["utility"]["clipboard_history"].value_or(true));
+    }
+    for (const std::string before : {"[\"utility\"]\nclipboard_history = true\n", "utility.clipboard_history = true\n"})
+    {
+        WriteText(path, before);
+        REQUIRE(!ClipboardHistory::SetEnabled(false));
+        REQUIRE_EQ(ReadText(path), before);
+    }
+
+    WriteText(path, "\xEF\xBB\xBF[input]\nmode = \"chinese\"\n");
+    InitImeConfig();
+    WriteText(path, "\xEF\xBB\xBF[input]\nmode = \"chinese\"\n");
+    REQUIRE(SetConfiguredInputMode("japanese"));
+    REQUIRE_EQ(ReadText(path), std::string("\xEF\xBB\xBF[input]\nmode = \"japanese\"\n"));
+}
+
+TEST_CASE(config_write_changes_no_byte_outside_the_value_it_sets)
+{
+    const std::string before = "\xEF\xBB\xBF# 手写注释\r\n\r\n[appearance]\r\npage_size = 9   # 九个\r\n\r\n"
+                               "[input]\r\nmode = \"chinese\"\r\ncharacter_set = \"simplified\"";
+    const std::filesystem::path data_dir = FreshDataDir(L"逐字节", before);
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    WriteText(data_dir / L"config.toml", before);
+    REQUIRE(SetConfiguredInputMode("japanese"));
+    std::string after = before;
+    after.replace(after.find("\"chinese\""), 9, "\"japanese\"");
+    REQUIRE_EQ(ReadText(data_dir / L"config.toml"), after);
+}
+
+TEST_CASE(config_write_is_refused_when_no_backup_can_be_written)
+{
+    const std::filesystem::path data_dir = FreshDataDir(L"备份写不成", "[appearance]\npage_size = 9\n");
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    const std::time_t now = std::time(nullptr);
+    for (std::time_t at = now; at < now + 60; ++at)
+    {
+        std::tm local{};
+        localtime_s(&local, &at);
+        wchar_t name[64];
+        std::wcsftime(name, 64, L"config.toml.corrupt-%Y%m%d-%H%M%S", &local);
+        std::filesystem::create_directory(data_dir / name);
+        for (int suffix = 1; suffix < 10; ++suffix)
+            std::filesystem::create_directory(data_dir / (name + (L"-" + std::to_wstring(suffix))));
+    }
+    const std::string third = "[appearance]\npage_size = 7\nfont_size = \n";
+    WriteText(data_dir / L"config.toml", third);
+    REQUIRE(!SetConfiguredInputMode("japanese"));
+    REQUIRE_EQ(ReadText(data_dir / L"config.toml"), third);
+}
+
+TEST_CASE(config_write_still_picks_up_an_external_edit_made_just_before_it)
+{
+    const std::filesystem::path data_dir = FreshDataDir(L"手改", "[appearance]\npage_size = 6\n");
+
+    ScopedConfigLocation local_app_data_env(data_dir.parent_path());
+    InitImeConfig();
+    REQUIRE(SetConfiguredInputMode("japanese"));
+    REQUIRE(!ReloadImeConfigIfChanged());
+
+    WriteText(data_dir / L"config.toml", "[appearance]\npage_size = 9\n");
+    REQUIRE(SetConfiguredInputMode("chinese"));
+    REQUIRE(ReloadImeConfigIfChanged());
+    REQUIRE_EQ(GetConfiguredCandidatePageSize(), 9);
 }

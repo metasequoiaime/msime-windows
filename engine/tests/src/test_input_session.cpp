@@ -22,6 +22,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -2755,6 +2756,42 @@ int run_test()
             (void)unlearned.select_candidate(guessed);
             require(database.query_integer("SELECT COUNT(*) FROM tbl_3_n WHERE value='那一那'") == 0,
                     "A session with candidate learning disabled still stored a whole-sentence candidate.");
+        }
+
+        {
+            // 宿主把造词的落库挪到写线程：取写任务时不动词库，任务在别的线程上跑，同一个词写两遍只有一行。
+            metasequoia::InputSession session(SchemeType::Quanpin);
+            const char *rows = "SELECT COUNT(*) FROM tbl_3_n WHERE value='那一盏'";
+            auto write = session.deferred_user_phrase_write("na'yi'zhan", "那一盏", true, true);
+            require(write && database.query_integer(rows) == 0, "Preparing a phrase write already stored the phrase.");
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                bool written = false;
+                std::thread([&] { written = write(); }).join();
+                require(written && database.query_integer(rows) == 1, "A deferred phrase write did not store one row.");
+            }
+            require(database.query_integer("SELECT weight FROM tbl_3_n WHERE value='那一盏'") == 10000,
+                    "A deferred permanent phrase lost its formal weight.");
+            const auto journal = data_directory / "msime_user.db";
+            require(Database(journal).query_integer("SELECT COUNT(*) FROM user_dictionary_operations WHERE "
+                                                    "value='那一盏' AND user_inserted=1") == 1,
+                    "A phrase made by hand was not journaled, so the next dictionary upgrade would drop it.");
+            {
+                Database broken(journal);
+                broken.execute("CREATE TRIGGER reject_phrase_journal BEFORE INSERT ON user_dictionary_operations "
+                               "BEGIN SELECT RAISE(FAIL, 'injected journal failure'); END");
+                auto automatic = session.deferred_user_phrase_write("na'yi'zhan", "那一站", true, false);
+                const bool written = automatic();
+                broken.execute("DROP TRIGGER reject_phrase_journal");
+                require(!written && database.query_integer("SELECT COUNT(*) FROM tbl_3_n WHERE value='那一站'") == 0,
+                        "An automatic phrase that could not be journaled stayed in the dictionary.");
+            }
+            session.reset_cache();
+            type(session, "na'yi'zhan");
+            require(candidate_index(session, "那一盏") == 0, "A deferred phrase did not come back first.");
+            require(
+                !metasequoia::InputSession(SchemeType::Wubi).deferred_user_phrase_write("vsgo", "中国", false, false),
+                "A scheme without a pinyin dictionary offered a phrase write.");
         }
 
         // A seven-syllable key and eight/nine-syllable keys cross the shipping

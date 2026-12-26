@@ -1,10 +1,11 @@
 // 把设置写回 config.toml（批量、保留格式、先校验再原子替换），并通知 Server 重新加载配置或切换输入方案。
 #include "config/ime_config_internal.h"
+#include "utils/safe_file.h"
 #include <Windows.h>
 #include <cwchar>
 #include <filesystem>
+#include <optional>
 #include <string>
-#include <system_error>
 #include <vector>
 #include "defines/defines.h"
 #include "ipc/ipc.h"
@@ -18,21 +19,28 @@ bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates)
     ConfigFileLock lock;
     if (!lock)
         return false;
-    std::error_code exists_error;
-    const bool config_exists = std::filesystem::is_regular_file(g_config_path, exists_error);
-    const auto config_size =
-        config_exists ? std::filesystem::file_size(g_config_path, exists_error) : std::uintmax_t{0};
-    std::string text = ReadFileText(g_config_path);
+    const std::optional<std::string> original = SafeFile::ReadWholeFile(g_config_path);
+    if (!original)
+        return false;
+    std::string text = *original;
+    std::string salvaged_against;
     if (!TomlTextIsParseable(text))
     {
-        if (config_exists && config_size > 0 && text.empty())
+        const std::string template_text = ReadFileText(g_config_path.parent_path() / kConfigTemplateFileName);
+        if (!TomlTextIsParseable(template_text))
         {
             return false;
         }
-        text = ReadFileText(g_config_path.parent_path() / kConfigTemplateFileName);
-        if (!TomlTextIsParseable(text))
+        text = template_text;
+        if (NeedsSalvage(*original))
         {
-            return false;
+            SalvagedCorruptConfig salvaged = BackUpAndSalvageConfig(*original, template_text);
+            if (!salvaged.backed_up)
+            {
+                return false;
+            }
+            text = std::move(salvaged.text);
+            salvaged_against = template_text;
         }
     }
 
@@ -60,12 +68,19 @@ bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates)
 
     // Write a temp file and rename it so a crash can never leave the user with a truncated config. This only makes the
     // directory entry swap atomic: there is no FlushFileBuffers, so a power loss can still lose the contents.
-    if (!WriteFileTextAtomically(g_config_path, text))
+    if (!SafeFile::ReplaceFileText(g_config_path, text))
     {
         return false;
     }
 
-    RememberConfigWriteTime(text);
+    if (salvaged_against.empty())
+    {
+        RememberConfigWrite(*original, text);
+    }
+    else
+    {
+        SafeFile::ReplaceFileText(g_config_path.parent_path() / kConfigBaselineFileName, salvaged_against);
+    }
     NotifyImeServerConfigChanged();
     return true;
 }

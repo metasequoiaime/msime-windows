@@ -17,6 +17,7 @@
 #include "engine/ngram/language_model.h"
 #include "engine/ngram/octagram/octagram_gram.h"
 #include "../core/fuzzy_pinyin_options.h"
+#include "../user_dictionary/user_dictionary_journal.h"
 #include <sqlite3.h>
 #include <string>
 #include <unordered_map>
@@ -85,6 +86,11 @@ class QuanpinDictionary
     int handleVkCode(ImeKeyCode vk, ImeModifierMask modifiers_down, ImeCharacter wch = 0);
 
     int create_word(std::string pinyin, std::string word);
+    // 只做读音校验与规整，不碰词库：返回值交给 user_dictionary::store_pinyin_word，可以换线程写。
+    static std::optional<user_dictionary::PinyinWord> prepare_typed_word(const std::string &pinyin, std::string word,
+                                                                         bool correction_aliases);
+    static std::optional<user_dictionary::PinyinWord> prepare_canonical_word(const std::string &pinyin,
+                                                                             std::string word);
     // permanent 为 true 表示用户在造词模式里亲手造的词：直接以正式权重入库、不参与 30 天过期；
     // 默认按自动新词处理，先临时保留，第二次选用才转正。
     int create_word_from_canonical_pinyin(std::string pinyin, std::string word, bool permanent = false);
@@ -201,22 +207,13 @@ class QuanpinDictionary
 
     std::vector<std::string> select_data(const std::string &sql_str);
     std::vector<WordItem> select_complete_data(const std::string &sql_str);
-    int check_data(const std::string &sql_str);
-    int insert_data(const std::string &sql_str);
     int update_data(const std::string &sql_str);
-    int delete_data(const std::string &sql_str);
 
     std::string build_sql_for_creating_word(const std::string &pinyin);
-    std::string build_sql_for_checking_word(const std::string &key, const std::string &value);
-    std::string build_sql_for_inserting_word(const std::string &key, const std::string &jp, const std::string &value,
-                                             std::int64_t weight);
-    std::string build_sql_for_setting_word_weight(const std::string &key, const std::string &value,
-                                                  std::int64_t weight);
     // create_word / create_word_from_canonical_pinyin 校验完读音之后的共同入库路径。
-    int store_new_word(const std::string &pinyin, const std::string &jp, const std::string &word, bool permanent);
+    int store_new_word(const user_dictionary::PinyinWord &word, bool permanent);
     std::string build_sql_for_updating_word(const std::string &word);
     std::string build_sql_for_updating_word(std::string pinyin, const std::string &word);
-    std::string build_sql_for_deleting_word(std::string pinyin, const std::string &word);
     bool do_validate(const std::string &key, const std::string &jp, const std::string &value);
     // 写回路径（调频、造词、删词、写整句缓存、建 SQL、校验）去掉分隔符后的重切。按最近一次
     // query 的纠错状态切，写回才会落在查询出的同一个键上：开关关掉时查询按字面切

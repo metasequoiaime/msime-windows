@@ -3,16 +3,21 @@
 #include "sentence_model.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <numeric>
+#include <optional>
 
 namespace neural
 {
 namespace
 {
+
+std::atomic<void (*)() noexcept> out_of_memory_handler{nullptr};
 
 // The lattice reports log10 (kenlm's unit); the model reports natural log. Interpolating the two
 // without this would silently scale lambda by 2.3.
@@ -43,20 +48,50 @@ std::string last_characters(const std::string &text, std::size_t count)
     return text.substr(start);
 }
 
-const SentenceModel *shared_sentence_model(const std::string &path)
+void set_sentence_model_out_of_memory_handler(void (*handler)() noexcept)
 {
+    out_of_memory_handler.store(handler);
+}
+
+const SentenceModel *shared_sentence_model(const std::string &path, const std::chrono::steady_clock::time_point now)
+{
+    struct Entry
+    {
+        std::unique_ptr<SentenceModel> model;
+        int attempts = 0;
+        std::optional<std::chrono::steady_clock::time_point> retry_at;
+    };
     static std::mutex mutex;
-    // Value may be null: an entry records that loading `path` was attempted, so a missing file is
-    // not re-read on every keystroke.
-    static std::map<std::string, std::unique_ptr<SentenceModel>> cache;
+    // An entry without a model records that loading `path` was attempted, so a missing file is not re-read on every
+    // keystroke.
+    static std::map<std::string, Entry> cache;
 
     std::lock_guard<std::mutex> lock(mutex);
-    auto it = cache.find(path);
-    if (it == cache.end())
+    const auto [it, first_time] = cache.try_emplace(path);
+    Entry &entry = it->second;
+    if (!first_time && !(entry.retry_at && now >= *entry.retry_at))
     {
-        it = cache.emplace(path, SentenceModel::load_file(path)).first;
+        return entry.model.get();
     }
-    return it->second.get();
+    entry.retry_at.reset();
+    ++entry.attempts;
+    try
+    {
+        entry.model = SentenceModel::load_file(path);
+    }
+    catch (const std::bad_alloc &)
+    {
+        // Loading is optional; letting this reach the key thread ends the process.
+        if (entry.attempts < kOutOfMemoryLoadAttempts)
+        {
+            entry.retry_at = now + kOutOfMemoryRetryInterval;
+        }
+        if (const auto handler = out_of_memory_handler.load())
+        {
+            handler();
+        }
+    }
+    return entry.model.get();
 }
 
 std::vector<std::size_t> rerank_order(const SentenceModel &model, const std::string &context,

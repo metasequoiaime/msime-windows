@@ -271,9 +271,10 @@ bool SetConfiguredAiAssistantProviderValue(std::string_view provider, std::strin
 // ime_config_services.cpp：按当前各段全局配置重建候选词翻译快照。改动 provider、腾讯云、
 // 阿里云、自定义翻译、小牛翻译或 AI 辅助服务商配置的地方，改完都要调一次。
 void PublishTranslationConfig();
-// 本进程刚把 written_text 原样写进 config.toml 后调用：记下文件身份和这份内容的摘要，
-// 免得把自己的写入当成外部变更重载，也省掉一次整文件重读。
-void RememberConfigWriteTime(const std::string &written_text);
+// 本进程刚把 config.toml 从 replaced_text 写成 written_text 后调用：记下文件身份和新内容的摘要，
+// 免得把自己的写入当成外部变更重载。replaced_text 和上次加载的不一致（写之前别处改过）时不记，
+// 让下一次轮询整份重载。
+void RememberConfigWrite(const std::string &replaced_text, const std::string &written_text);
 // 记下 ai_providers.json 当前的修改时间。本进程自己保存注册表后调用，免得把自己的写入当成外部变更重载。
 void RememberProviderStoreWriteTime();
 
@@ -285,7 +286,6 @@ bool InsertTomlValuePreservingFormatting(std::string &text, const std::string &s
                                          const std::string &value);
 std::string ReadFileText(const std::filesystem::path &path);
 bool WriteFileBytes(const std::filesystem::path &path, const std::string &text);
-bool WriteFileTextAtomically(const std::filesystem::path &path, const std::string &text);
 bool TomlTextIsParseable(const std::string &text);
 void ForEachTomlAssignment(const std::string &text, const TomlAssignmentVisitor &visit);
 std::string MakeTomlAssignmentId(const std::string &section, const std::string &key);
@@ -303,6 +303,14 @@ void ProtectPlaintextCredentials();
 // ime_config_template.cpp
 void RecoverLegacyAcpMangledConfig();
 void SyncConfigWithInstalledTemplate();
+
+struct SalvagedCorruptConfig
+{
+    bool backed_up = false;
+    std::string text;
+};
+bool NeedsSalvage(const std::string &text);
+SalvagedCorruptConfig BackUpAndSalvageConfig(const std::string &corrupt_text, const std::string &template_text);
 
 // 配置文件的 FNV-1a 64 位摘要，用来在修改时间不可靠时判断内容是否真的变了。
 uint64_t HashFileContents(const std::filesystem::path &path);

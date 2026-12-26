@@ -7,6 +7,7 @@
 #include "quanpin_utils.h"
 
 #include <utf8.h>
+#include <new>
 
 #include <algorithm>
 #include <cctype>
@@ -270,19 +271,27 @@ void score_prefix_completions(std::vector<PrefixCompletionRow> &rows, std::size_
             const bool same_head =
                 std::all_of(heads.begin(), heads.end(), [&](const std::string &head) { return head == heads.front(); });
             std::vector<double> tail_scores;
-            if (same_head)
+            // 打分要临时申请几 MB；申请不到就当模型没给分，候选照常出。
+            try
             {
-                tail_scores = scorers.neural->score_sentences(heads.front(), tails);
+                if (same_head)
+                {
+                    tail_scores = scorers.neural->score_sentences(heads.front(), tails);
+                }
+                else
+                {
+                    std::vector<std::string> values;
+                    for (std::size_t k = 0; k < picked.size(); ++k)
+                        values.push_back(heads[k] + tails[k]);
+                    const auto whole = scorers.neural->score_sentences("", values);
+                    const auto head_only = scorers.neural->score_sentences("", heads);
+                    for (std::size_t k = 0; k < whole.size() && k < head_only.size(); ++k)
+                        tail_scores.push_back(whole[k] - head_only[k]);
+                }
             }
-            else
+            catch (const std::bad_alloc &)
             {
-                std::vector<std::string> values;
-                for (std::size_t k = 0; k < picked.size(); ++k)
-                    values.push_back(heads[k] + tails[k]);
-                const auto whole = scorers.neural->score_sentences("", values);
-                const auto head_only = scorers.neural->score_sentences("", heads);
-                for (std::size_t k = 0; k < whole.size() && k < head_only.size(); ++k)
-                    tail_scores.push_back(whole[k] - head_only[k]);
+                tail_scores.clear();
             }
             for (std::size_t k = 0; k < picked.size() && k < tail_scores.size(); ++k)
             {
