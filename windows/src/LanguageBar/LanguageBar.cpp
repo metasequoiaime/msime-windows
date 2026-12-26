@@ -208,7 +208,8 @@ GetDpiForMonitorFn ResolveGetDpiForMonitor()
     HMODULE shcore = ::GetModuleHandleW(L"shcore.dll");
     if (!shcore)
     {
-        shcore = ::LoadLibraryW(L"shcore.dll"); // system DLL; intentionally kept until process exit
+        // system DLL; intentionally kept until process exit
+        shcore = ::LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     }
     return shcore ? reinterpret_cast<GetDpiForMonitorFn>(::GetProcAddress(shcore, "GetDpiForMonitor")) : nullptr;
 }

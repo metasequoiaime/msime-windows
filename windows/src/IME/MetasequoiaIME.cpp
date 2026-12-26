@@ -23,6 +23,7 @@
 #include "Utils/FanyUtils.h"
 #include "../Utils/PerfTimer.h"
 #include "MetasequoiaIMEInternal.h"
+#include "ProcessElevation.h"
 
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "Ole32.lib")
@@ -65,11 +66,28 @@ std::wstring ReadServerPath()
     return path;
 }
 
+bool IsCurrentProcessElevated()
+{
+    return MsimeProcessElevation::IsCurrentProcessElevated();
+}
+
 bool LaunchServerIfNeeded()
 {
     if (IsServerAlreadyRunning())
     {
         return true;
+    }
+    // Never spawn MetasequoiaImeServer.exe (asInvoker) from an elevated host
+    // process: it would inherit an Administrator token and pass it on to child
+    // UI processes. The non-elevated Watchdog task and standard desktop hosts
+    // own Server lifecycle.
+    if (IsCurrentProcessElevated())
+    {
+        if (Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+        {
+            QueueTsfDiagnosticLog(L"[msime]: Skipping Server launch from an elevated host process.");
+        }
+        return false;
     }
 
     HANDLE launchMutex = CreateMutexW(nullptr, TRUE, SERVER_LAUNCH_MUTEX_NAME);
@@ -1143,7 +1161,7 @@ void CMetasequoiaIME::_CloseIpcWakeEvents()
 //----------------------------------------------------------------------------
 void CMetasequoiaIME::_WakeServerIfNeeded()
 {
-    if (_IsSecureMode() || _IsComLess() || IsServerAlreadyRunning())
+    if (_IsSecureMode() || _IsComLess() || IsCurrentProcessElevated() || IsServerAlreadyRunning())
         return;
     if (!RequestServerLaunch())
         return;
@@ -1179,7 +1197,7 @@ void CMetasequoiaIME::_NoteKeyEventIpcFailure()
         // the ordinary reconnect timer. Do not disturb that schedule.
         return;
     }
-    if (_IsSecureMode() || _IsComLess() || !RequestServerLaunch())
+    if (_IsSecureMode() || _IsComLess() || IsCurrentProcessElevated() || !RequestServerLaunch())
     {
         return;
     }
