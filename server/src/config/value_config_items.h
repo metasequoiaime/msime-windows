@@ -62,6 +62,7 @@ enum class ChoiceConfig : std::size_t
     ThemeVoice,
     ImeModeScope,
     WubiZMode,
+    HandwritingSelectAction,
     Count
 };
 
@@ -90,6 +91,7 @@ inline constexpr std::array<ChoiceConfigItem, static_cast<std::size_t>(ChoiceCon
     {ChoiceConfig::ThemeVoice, "appearance", "theme_voice", kSurfaceTheme},
     {ChoiceConfig::ImeModeScope, "input", "ime_mode_scope", DefaultsTo("app").Or("global")},
     {ChoiceConfig::WubiZMode, "input", "wubi_z_mode", DefaultsTo("off").Or("wildcard")},
+    {ChoiceConfig::HandwritingSelectAction, "handwriting", "select_action", DefaultsTo("commit").Or("copy")},
 }};
 
 namespace value_config_detail

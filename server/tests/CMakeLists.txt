@@ -602,6 +602,14 @@ add_test(NAME voice_service_lifecycle COMMAND test_voice_service_lifecycle)
 set_tests_properties(voice_service_lifecycle PROPERTIES TIMEOUT 15)
 
 if(WIN32)
+    add_executable(test_handwriting_delivery src/test_handwriting_delivery.cpp)
+    target_include_directories(test_handwriting_delivery PRIVATE ../src)
+    target_compile_features(test_handwriting_delivery PRIVATE cxx_std_17)
+    target_compile_definitions(test_handwriting_delivery PRIVATE
+        NOMINMAX UNICODE _UNICODE WIN32_LEAN_AND_MEAN
+        "MSIME_DEFAULT_CONFIG_PATH=\"${CMAKE_SOURCE_DIR}/../installer/default_config/config.default.toml\"")
+    add_test(NAME handwriting_delivery COMMAND test_handwriting_delivery)
+
     # Real focus/UIA coverage is opt-in; ordinary CTest runs never take focus.
     add_executable(test_voice_target_windows src/test_voice_target_windows.cpp
         ../src/voice-input/voice_target.cpp)

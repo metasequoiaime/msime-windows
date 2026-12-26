@@ -489,3 +489,66 @@ TEST_CASE(SettingsBrokenCustomShuangpinSchemaShowsItsReasonOnHover)
     REQUIRE(schemes->ShownToolTip() != nullptr);
     REQUIRE_EQ(schemes->ShownToolTip()->GetBounds().y, shown.y);
 }
+
+TEST_CASE(HandwritingPageSelectActionWritesConfigUpdate)
+{
+    SettingsWindowHarness window(96.0f, {800.0f, 1400.0f});
+    NullHost host(window.Window());
+    std::vector<std::string> sent;
+    SettingsModel model([&sent](const std::string &message) { sent.push_back(message); });
+    PageContext context(model, host);
+    window.SetRoot(native_settings::BuildHandwritingPage(context));
+    model.Receive(
+        native_settings::Json{{"type", "configSnapshot"}, {"data", {{"handwriting", {{"select_action", "commit"}}}}}}
+            .dump());
+    window.Layout();
+    sent.clear();
+
+    native_settings::Dropdown *action = nullptr;
+    for (float y = 0.0f; y < 1400.0f && !action; y += 6.0f)
+    {
+        for (float x = 0.0f; x < 800.0f && !action; x += 6.0f)
+        {
+            if (auto *dropdown = dynamic_cast<native_settings::Dropdown *>(window.VisualAt(x, y)))
+            {
+                for (const auto &option : dropdown->GetOptions())
+                {
+                    if (option.value == "commit" && option.label == L"直接上屏")
+                    {
+                        action = dropdown;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    REQUIRE(action != nullptr);
+    REQUIRE_EQ(action->GetValue(), std::string("commit"));
+
+    const msimeui::RectF toggle = action->GetBounds();
+    window.Click(toggle.x + 20.0f, toggle.y + toggle.height * 0.5f);
+    window.GiveWindowKeyboardFocus();
+    window.Key(VK_END);
+    window.Key(VK_RETURN);
+    REQUIRE_EQ(sent.size(), static_cast<size_t>(1));
+    const native_settings::Json toCopy = native_settings::Json::parse(sent.front());
+    REQUIRE(toCopy["data"]["path"] == "handwriting.select_action");
+    REQUIRE(toCopy["data"]["value"] == "copy");
+
+    // Snapshot arriving later updates the dropdown, and switching back to direct commit writes "commit".
+    model.Receive(
+        native_settings::Json{{"type", "configSnapshot"}, {"data", {{"handwriting", {{"select_action", "copy"}}}}}}
+            .dump());
+    window.Layout();
+    REQUIRE_EQ(action->GetValue(), std::string("copy"));
+
+    sent.clear();
+    window.Click(toggle.x + 20.0f, toggle.y + toggle.height * 0.5f);
+    window.GiveWindowKeyboardFocus();
+    window.Key(VK_HOME);
+    window.Key(VK_RETURN);
+    REQUIRE_EQ(sent.size(), static_cast<size_t>(1));
+    const native_settings::Json toCommit = native_settings::Json::parse(sent.front());
+    REQUIRE(toCommit["data"]["path"] == "handwriting.select_action");
+    REQUIRE(toCommit["data"]["value"] == "commit");
+}

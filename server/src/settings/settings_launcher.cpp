@@ -16,12 +16,18 @@ constexpr UINT kOpenSettingsAbout = WM_APP + 2;
 constexpr UINT kQuitSettings = WM_APP + 5;
 constexpr UINT kOpenSettingsVoice = WM_APP + 7;
 
-bool OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *window_class)
+bool OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *window_class, bool activate = true)
 {
     if (window_class)
     {
         if (const HWND existing_window = FindWindowW(window_class, nullptr))
         {
+            if (!activate)
+            {
+                ShowWindow(existing_window, SW_SHOWNOACTIVATE);
+                return SetWindowPos(existing_window, HWND_TOPMOST, 0, 0, 0, 0,
+                                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) != FALSE;
+            }
             ShowWindow(existing_window, SW_SHOWNORMAL);
             return SetForegroundWindow(existing_window) != FALSE;
         }
@@ -36,8 +42,9 @@ bool OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *windo
     module_path.resize(length);
 
     const std::filesystem::path application_path = std::filesystem::path(module_path).parent_path() / executable_name;
+    const int show_command = activate ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE;
     const HINSTANCE result = ShellExecuteW(nullptr, L"open", application_path.c_str(), nullptr,
-                                           application_path.parent_path().c_str(), SW_SHOWNORMAL);
+                                           application_path.parent_path().c_str(), show_command);
     return reinterpret_cast<INT_PTR>(result) > 32;
 }
 
@@ -125,7 +132,7 @@ bool CloseKeyboardPanelApplication()
 
 bool OpenHandwritingPanelApplication()
 {
-    return OpenSiblingApplication(L"MetasequoiaImeHandwritingPanel.exe", kHandwritingPanelWindowClass);
+    return OpenSiblingApplication(L"MetasequoiaImeHandwritingPanel.exe", kHandwritingPanelWindowClass, false);
 }
 
 bool CloseHandwritingPanelApplication()

@@ -3,11 +3,13 @@
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
 #include "msimeui/Window.h"
+#include "utils/common_utils.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <cwctype>
+#include <filesystem>
 #include <thread>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.Numerics.h>
@@ -343,7 +345,7 @@ bool HandwritingPanel::OnMouseUp(const POINT &point, WPARAM)
         Recognize();
     }
     else if (pressedCandidate_ != kInvalid && pressedCandidate_ == HitCandidate(p))
-        CopyCandidate(pressedCandidate_);
+        SelectCandidate(pressedCandidate_);
     else if (Contains(undoRect_, p))
     {
         if (!strokes_.empty())
@@ -438,41 +440,110 @@ void HandwritingPanel::Recognize()
     worker.join();
 
     if (!error.empty())
-        hint_ = L"Windows Ink \u8bc6\u522b\u5931\u8d25\uff1a" + error;
+        hint_ = L"Windows Ink 识别失败：" + error;
+    else if (candidates_.empty())
+        hint_ = L"未识别到内容，请确认已安装中文手写包";
     else
-        hint_ = candidates_.empty() ? L"\u672a\u8bc6\u522b\u5230\u5185\u5bb9\uff0c\u8bf7\u786e\u8ba4\u5df2\u5b89\u88c5"
-                                      L"\u4e2d\u6587\u624b\u5199\u5305"
-                                    : L"\u70b9\u51fb\u5019\u9009\u7ed3\u679c\u5373\u53ef\u590d\u5236";
+        hint_ = ReadSelectAction() == HandwritingDelivery::SelectAction::DirectCommit ? L"点击候选结果即可直接上屏"
+                                                                                      : L"点击候选结果即可复制";
 }
 
-void HandwritingPanel::CopyCandidate(size_t index)
+HandwritingDelivery::SelectAction HandwritingPanel::ReadSelectAction() const
 {
-    if (index >= candidates_.size() || !window_ || !OpenClipboard(window_->GetHandle()))
-        return;
+    const std::wstring configDir = CommonUtils::get_ime_config_dir_w();
+    if (configDir.empty())
+        return HandwritingDelivery::SelectAction::DirectCommit;
+    return HandwritingDelivery::LoadSelectActionFromFile(std::filesystem::path(configDir) / L"config.toml");
+}
+
+bool HandwritingPanel::HasExternalTargetWindow() const
+{
+    if (!window_)
+        return false;
+    const HWND panel = window_->GetHandle();
+    const HWND foreground = GetForegroundWindow();
+    return foreground != nullptr && foreground != panel && IsWindow(foreground) != FALSE;
+}
+
+bool HandwritingPanel::CopyTextToClipboard(std::wstring_view text) const
+{
+    if (!window_ || !OpenClipboard(window_->GetHandle()))
+        return false;
     EmptyClipboard();
-    const SIZE_T bytes = (candidates_[index].size() + 1) * sizeof(wchar_t);
+    const SIZE_T bytes = (text.size() + 1) * sizeof(wchar_t);
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    bool copied = false;
     if (memory)
     {
-        void *destination = GlobalLock(memory);
+        auto *destination = static_cast<wchar_t *>(GlobalLock(memory));
         if (destination)
         {
-            memcpy(destination, candidates_[index].c_str(), bytes);
+            if (!text.empty())
+                memcpy(destination, text.data(), text.size() * sizeof(wchar_t));
+            destination[text.size()] = L'\0';
             GlobalUnlock(memory);
             if (SetClipboardData(CF_UNICODETEXT, memory))
+            {
                 memory = nullptr;
+                copied = true;
+            }
         }
         if (memory)
             GlobalFree(memory);
     }
     CloseClipboard();
-    hint_ = L"\u5df2\u590d\u5236\uff1a" + candidates_[index];
+    return copied;
+}
+
+void HandwritingPanel::SelectCandidate(size_t index)
+{
+    if (index >= candidates_.size() || !window_)
+        return;
+
+    const std::wstring chosen = candidates_[index];
+    const HandwritingDelivery::SelectAction action = ReadSelectAction();
+    const HandwritingDelivery::DeliveryOutcome outcome = HandwritingDelivery::DeliverCandidate(
+        action, HasExternalTargetWindow(), chosen,
+        [](std::vector<INPUT> &inputs) -> UINT {
+            return inputs.empty() ? 0 : SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
+        },
+        [this](std::wstring_view text) { return CopyTextToClipboard(text); }, GetMessageExtraInfo());
+
+    if (HandwritingDelivery::ShouldClearCanvas(outcome))
+    {
+        strokes_.clear();
+        candidates_.clear();
+        hoveredCandidate_ = kInvalid;
+    }
+
+    switch (outcome)
+    {
+    case HandwritingDelivery::DeliveryOutcome::Committed:
+        hint_ = L"已上屏：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::Copied:
+        hint_ = L"已复制：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::FallbackCopiedNoTarget:
+        hint_ = L"无活动输入框，已复制：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::FallbackCopiedSendBlocked:
+        hint_ = L"无法直接上屏，已复制：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::PartialCommit:
+        hint_ = L"上屏未完成：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::ClipboardFailed:
+        hint_ = L"未能输出：" + chosen;
+        break;
+    }
 }
 
 void HandwritingPanel::Clear()
 {
     strokes_.clear();
     candidates_.clear();
+    hoveredCandidate_ = kInvalid;
     hint_ = L"\u5df2\u6e05\u7a7a\uff0c\u8bf7\u91cd\u65b0\u4e66\u5199";
 }
 
