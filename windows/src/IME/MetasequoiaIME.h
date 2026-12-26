@@ -76,6 +76,8 @@ const DWORD WM_SyncCharacterWidthFollowsLanguage = WM_USER + 37;
 const DWORD WM_NotifyFullwidthPreference = WM_USER + 38;
 const DWORD WM_ApplyManualPunctuation = WM_USER + 39;
 const DWORD WM_ApplyHostSettings = WM_USER + 40;
+// Worker SwitchLanguageByHotkey, posted like a text delivery so it carries the focus session it arrived in.
+const DWORD WM_SwitchLanguageByServerHotkey = WM_USER + 42;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -635,6 +637,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _MatchChordInputHotkey(WPARAM wParam, _Out_ GUID *hotkeyGuid) const;
     bool _MatchModifierReleaseHotkey(WPARAM wParam, _Out_ GUID *hotkeyGuid);
     bool _QueueInputHotkey(_In_ ITfContext *pContext, REFGUID hotkeyGuid, _Out_ BOOL *pIsEaten);
+    void _HandleServerLanguageSwitchHotkey(_In_ ITfContext *pContext);
     // 二三候选键里的左右 Shift / Ctrl（engine/contracts/candidate_select_keys.h）：沿用切换中英文的单按判定（中间
     // 没按过别的键和鼠标键、500 ms 内松开），有输入时把这次松开排成一颗选词键（VK_LSHIFT / VK_RCONTROL 等，
     // Server 改写成数字 2 / 3），并解除判定，这次松开就不再切换中英文。左右按 lParam 的扫描码（右 Shift 0x36）/

@@ -636,7 +636,10 @@ constexpr std::uint32_t ManualPunctuationChanged = 54;
 // One frame of the settings the DLL would otherwise read from config.toml, layout in host_settings.h. Sent only to
 // clients that negotiated FanyImeProtocol::HostSettingsSnapshot.
 constexpr std::uint32_t HostSettingsSnapshot = 55;
-constexpr std::uint32_t MaxKnown = HostSettingsSnapshot;
+// Ctrl+Alt+Space caught by the Server's keyboard hook: Chromium hosts and WinUI edit controls never hand Alt chords to
+// TSF. No payload. Sent only to clients that negotiated FanyImeProtocol::ServerLanguageSwitchHotkey.
+constexpr std::uint32_t SwitchLanguageByHotkey = 56;
+constexpr std::uint32_t MaxKnown = SwitchLanguageByHotkey;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

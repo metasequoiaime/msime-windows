@@ -87,7 +87,8 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::FullwidthFollowsLanguageChanged, 53u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::ManualPunctuationChanged, 54u);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::HostSettingsSnapshot, 55u);
-    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 55u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchLanguageByHotkey, 56u);
+    REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown, 56u);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::FocusSessionReady >
             Global::DataFromServerMsgTypeToTsfWorkerThread::PagingCommaPeriodChanged);
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::PipeReady >
@@ -179,7 +180,7 @@ TEST_CASE(ipc_pipe_ready_is_a_distinct_server_reply)
     REQUIRE(Global::DataFromServerMsgTypeToTsfWorkerThread::HostSettingsSnapshot >
             Global::DataFromServerMsgTypeToTsfWorkerThread::ManualPunctuationChanged);
     REQUIRE_EQ(Global::DataFromServerMsgTypeToTsfWorkerThread::MaxKnown,
-               Global::DataFromServerMsgTypeToTsfWorkerThread::HostSettingsSnapshot);
+               Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchLanguageByHotkey);
 }
 
 TEST_CASE(ipc_client_suspension_is_a_distinct_nonterminal_route_reset)

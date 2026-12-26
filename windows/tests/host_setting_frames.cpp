@@ -277,6 +277,7 @@ int main()
                                                     Type::CommitVoiceComposition,
                                                     Type::CommitCandidateAndContinue,
                                                     Type::UiLessCandidatesChanged,
+                                                    Type::SwitchLanguageByHotkey,
                                                     Type::UpdateInstallerReady,
                                                     Type::CancelComposition,
                                                     Type::InsertVoiceText,
