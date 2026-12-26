@@ -599,6 +599,11 @@ void close_default_user_database()
     metasequoia::local_modes::close_cached_local_databases();
 }
 
+void open_default_user_database()
+{
+    (void)acquire_database(default_user_db_path());
+}
+
 bool enable_write_ahead_log(const std::string &db_path)
 {
     auto db = open_database(db_path, SQLITE_OPEN_READWRITE);

@@ -64,6 +64,8 @@ constexpr int kWalAutocheckpointPages = 128;
 
 // Compatibility no-op; journal connections are operation-scoped.
 void close_default_user_database();
+// 提前为当前线程打开默认日志库。连接按线程缓存，第一次打开要切 WAL、核对表结构，慢盘上以秒计。
+void open_default_user_database();
 
 // Copies the user journal's write-ahead log back into the database once it has grown past a few pages. The automatic
 // checkpoint fires on whichever commit crosses the threshold, i.e. inside a selection the user is waiting for; running

@@ -1,4 +1,5 @@
 #include "tests/includes/fake_traditional_spelling_index.h"
+#include "tests/includes/scoped_default_journal_directory.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 #include "engine/contracts/windows_ipc.h"
@@ -2067,39 +2068,6 @@ TEST_CASE(TraditionalVariantChoicesSurviveReplayAndNeverReachTheDictionary)
     REQUIRE_EQ(main_db.scalar_int("SELECT COUNT(*) FROM tbl_2_t"), 1);
     REQUIRE_EQ(main_db.scalar_int("SELECT COUNT(*) FROM tbl_1_t"), 1);
 }
-
-namespace
-{
-// 把数据目录指向 path，让 default_user_db_path() 落在里面、连接按线程缓存。析构时关掉缓存的连接，恢复环境变量。
-class ScopedDefaultJournalDirectory
-{
-  public:
-    explicit ScopedDefaultJournalDirectory(const std::filesystem::path &path)
-    {
-        wchar_t *previous = nullptr;
-        size_t size = 0;
-        if (_wdupenv_s(&previous, &size, kName) == 0 && previous != nullptr)
-        {
-            had_previous_ = true;
-            previous_ = previous;
-            free(previous);
-        }
-        _wputenv_s(kName, path.c_str());
-    }
-    ~ScopedDefaultJournalDirectory()
-    {
-        user_dictionary::close_default_user_database();
-        _wputenv_s(kName, had_previous_ ? previous_.c_str() : L"");
-    }
-    ScopedDefaultJournalDirectory(const ScopedDefaultJournalDirectory &) = delete;
-    ScopedDefaultJournalDirectory &operator=(const ScopedDefaultJournalDirectory &) = delete;
-
-  private:
-    static constexpr const wchar_t *kName = L"METASEQUOIA_IME_DATA_DIR";
-    std::wstring previous_;
-    bool had_previous_ = false;
-};
-} // namespace
 
 // 日志库不在 WAL 模式、另一条连接占着锁时，查写法记录不等锁，直接查不到；同一条缓存连接上的写入照旧等锁。
 TEST_CASE(TraditionalVariantChoiceLookupDoesNotWaitForALockedJournal)

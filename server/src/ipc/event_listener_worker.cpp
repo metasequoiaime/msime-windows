@@ -287,6 +287,8 @@ void WorkerThread()
             PublishComposition();
         }
     };
+    // 第一个按键要读日志库里的固定位置与调频记录；这里先打开，不让那个键等它。
+    user_dictionary::open_default_user_database();
     while (pipe_running)
     {
         const TaskPublication publication;
