@@ -154,7 +154,7 @@ bool HttpGetText(const std::string &url, std::string &body)
             : nullptr;
     if (request)
     {
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
         WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
     }
     DWORD status = 0;
@@ -434,7 +434,7 @@ void CheckOnce()
         done();
         return;
     }
-    if (candidate.signed_installer)
+    if (candidate.signed_installer || native_settings::update_download::CurrentExecutableRequiresSignature())
     {
         using native_settings::update_download::SignatureCheck;
         const SignatureCheck signature = native_settings::update_download::VerifyAuthenticode(existing);

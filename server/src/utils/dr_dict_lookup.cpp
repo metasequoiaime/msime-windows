@@ -1,5 +1,6 @@
 #include "utils/dr_dict_lookup.h"
 
+#include "utils/desktop_shell_launch.h"
 #include "utils/dr_dict_lookup_policy.h"
 
 #include <objbase.h>
@@ -39,15 +40,19 @@ void Lookup(const std::wstring &word, const Placement &placement)
     // ShellExecuteEx 要求调用线程初始化 COM（App Paths 解析、关联程序都可能走 shell 扩展）。
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const std::wstring arguments = BuildLaunchArguments(word, placement);
-    SHELLEXECUTEINFOW info{};
-    info.cbSize = sizeof(info);
-    info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
-    info.lpVerb = L"open";
-    info.lpFile = kExecutable;
-    info.lpParameters = arguments.c_str();
-    info.nShow = SW_SHOWNORMAL;
-    // 没装或从没运行过 DR Dict 时 App Paths 里没有登记，这里静默失败：设置页的说明已经写明要先运行一次。
-    (void)ShellExecuteExW(&info);
+    if (!DesktopShellLaunch::LaunchViaDesktopShell(kExecutable, arguments.c_str(), nullptr) &&
+        !DesktopShellLaunch::IsCurrentProcessPrivileged())
+    {
+        SHELLEXECUTEINFOW info{};
+        info.cbSize = sizeof(info);
+        info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+        info.lpVerb = L"open";
+        info.lpFile = kExecutable;
+        info.lpParameters = arguments.c_str();
+        info.nShow = SW_SHOWNORMAL;
+        // 没装或从没运行过 DR Dict 时 App Paths 里没有登记，这里静默失败：设置页的说明已经写明要先运行一次。
+        (void)ShellExecuteExW(&info);
+    }
     if (SUCCEEDED(com))
         CoUninitialize();
 }

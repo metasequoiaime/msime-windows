@@ -257,6 +257,17 @@ TEST_CASE(update_download_unsigned_file_is_a_definite_signature_failure)
     // 未签名包会被一直重试。
     REQUIRE(VerifyAuthenticode(probe) == SignatureCheck::Invalid);
 
+    // 测试二进制本身未签名时，不强求签名；传入已加读锁的句柄验签后，句柄仍保持锁定。
+    REQUIRE(!CurrentExecutableRequiresSignature());
+    const std::string expected = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"; // "hello"
+    HANDLE locked = INVALID_HANDLE_VALUE;
+    REQUIRE(OpenVerifiedInstaller(probe, expected, locked));
+    REQUIRE(VerifyAuthenticode(probe, locked) == SignatureCheck::Invalid);
+    HANDLE writer = CreateFileW(probe.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(writer == INVALID_HANDLE_VALUE);
+    CloseHandle(locked);
+
     fs::remove_all(directory, ec);
 }
 

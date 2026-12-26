@@ -576,6 +576,8 @@ HttpResponse Perform(const HttpRequest &request, const ProgressCallback &progres
     }
 
     NetworkProxy::ApplyToCurl(curl);
+    if (request.url.rfind("https://", 0) == 0)
+        curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
     curl_easy_setopt(curl, CURLOPT_URL, request.url.c_str());
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 15000L);

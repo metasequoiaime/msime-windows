@@ -245,7 +245,7 @@ bool ProbeRemoteIdentity(const wchar_t *host, const wchar_t *path, const wchar_t
                                      WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
         if (request != nullptr)
         {
-            DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+            DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
             WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
             ok = WinHttpSendRequest(request, range == nullptr ? WINHTTP_NO_ADDITIONAL_HEADERS : range,
                                     range == nullptr ? 0 : static_cast<DWORD>(wcslen(range)), WINHTTP_NO_REQUEST_DATA,
@@ -447,7 +447,7 @@ void DownloadThread(CatalogEntry entry, bool replacing)
                                          WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
             if (request != nullptr)
             {
-                DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+                DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
                 WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
             }
         }

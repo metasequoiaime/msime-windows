@@ -144,9 +144,13 @@ bool OpenVerifiedInstaller(const std::filesystem::path &path, const std::string 
 // 立即关闭 file。两个句柄的所有权都转给这个函数。
 void HoldInstallerUntilExit(HANDLE file, HANDLE process);
 
-// 核对安装包的 Authenticode 签名和信任链。清单写明 signed=true 时在启动前调用。
-// 摘要已经钉住了字节，这一步额外保证发布出去的包确实带有效签名、没被剥掉。
-SignatureCheck VerifyAuthenticode(const std::filesystem::path &path);
+// 当前运行程序自身是否带有有效 Authenticode 签名。正式版签名安装返回 true，此时
+// 更新流程强制校验安装包签名并核对发布者主题，不允许清单用 signed=false 跳过校验。
+bool CurrentExecutableRequiresSignature();
+
+// 核对安装包的 Authenticode 签名、信任链和发布者主题（当当前程序已签名时）。
+// 传入已加读锁的 locked_file 时直接验证该句柄，避免校验与启动之间的路径替换。
+SignatureCheck VerifyAuthenticode(const std::filesystem::path &path, HANDLE locked_file = INVALID_HANDLE_VALUE);
 
 // 本次进程独占的安装包文件名：MetasequoiaIME_Setup_v0.11.1.exe.<pid>-<计数>.part。
 // 每个下载任务用自己的临时名，两个实例各写各的文件，互不覆盖；谁先完成谁把它改名成

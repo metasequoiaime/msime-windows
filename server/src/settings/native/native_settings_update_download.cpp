@@ -4,6 +4,7 @@
 
 #include <Windows.h>
 #include <bcrypt.h>
+#include <wincrypt.h>
 #include <winhttp.h>
 #include <wintrust.h>
 #include <softpub.h>
@@ -15,6 +16,7 @@
 #include <cwctype>
 #include <fstream>
 #include <limits>
+#include <mutex>
 #include <regex>
 #include <thread>
 #include <vector>
@@ -104,10 +106,17 @@ bool OpenAndHash(const std::filesystem::path &path, const std::string &expected_
     file = INVALID_HANDLE_VALUE;
     if (!IsSha256Hex(expected_hex))
         return false;
-    HANDLE handle =
-        CreateFileW(path.c_str(), GENERIC_READ, share_mode, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, share_mode, nullptr, OPEN_EXISTING,
+                                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
         return false;
+    BY_HANDLE_FILE_INFORMATION file_info{};
+    if (!GetFileInformationByHandle(handle, &file_info) ||
+        (file_info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    {
+        CloseHandle(handle);
+        return false;
+    }
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
     if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0 ||
@@ -148,6 +157,8 @@ bool OpenAndHash(const std::filesystem::path &path, const std::string &expected_
         CloseHandle(handle);
         return false;
     }
+    LARGE_INTEGER zero{};
+    SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN);
     file = handle;
     return true;
 }
@@ -217,7 +228,7 @@ Attempt FetchOnce(const std::string &url, const std::filesystem::path &target, C
     if (request)
     {
         // GitHub 的 release 资产会 302 到 CDN，镜像也会跳转，显式放开重定向。
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
         WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
         if (resume_from > 0)
         {
@@ -650,11 +661,45 @@ void HoldInstallerUntilExit(HANDLE file, HANDLE process)
     }
 }
 
-SignatureCheck VerifyAuthenticode(const std::filesystem::path &path)
+namespace
 {
+std::wstring ExtractSignerSubject(HANDLE state_data)
+{
+    CRYPT_PROVIDER_DATA *prov_data = WTHelperProvDataFromStateData(state_data);
+    if (!prov_data)
+        return {};
+    CRYPT_PROVIDER_SGNR *signer = WTHelperGetProvSignerFromChain(prov_data, 0, FALSE, 0);
+    if (!signer)
+        return {};
+    CRYPT_PROVIDER_CERT *cert = WTHelperGetProvCertFromChain(signer, 0);
+    if (!cert || !cert->pCert || !cert->pCert->pCertInfo)
+        return {};
+    const DWORD chars =
+        CertNameToStrW(X509_ASN_ENCODING, &cert->pCert->pCertInfo->Subject, CERT_X500_NAME_STR, nullptr, 0);
+    if (chars <= 1)
+        return {};
+    std::wstring subject(chars, L'\0');
+    const DWORD written =
+        CertNameToStrW(X509_ASN_ENCODING, &cert->pCert->pCertInfo->Subject, CERT_X500_NAME_STR, subject.data(), chars);
+    if (written <= 1)
+        return {};
+    subject.resize(written - 1);
+    return subject;
+}
+
+SignatureCheck VerifyAuthenticodeAndExtractSubject(const std::filesystem::path &path, HANDLE locked_file,
+                                                   std::wstring &signer_subject, LONG *raw_status = nullptr)
+{
+    signer_subject.clear();
     WINTRUST_FILE_INFO file_info{};
     file_info.cbStruct = sizeof(file_info);
     file_info.pcwszFilePath = path.c_str();
+    if (locked_file != INVALID_HANDLE_VALUE && locked_file != nullptr)
+    {
+        LARGE_INTEGER zero{};
+        SetFilePointerEx(locked_file, zero, nullptr, FILE_BEGIN);
+        file_info.hFile = locked_file;
+    }
     WINTRUST_DATA data{};
     data.cbStruct = sizeof(data);
     data.dwUIChoice = WTD_UI_NONE;
@@ -669,6 +714,10 @@ SignatureCheck VerifyAuthenticode(const std::filesystem::path &path)
     data.dwStateAction = WTD_STATEACTION_VERIFY;
     GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     const LONG status = WinVerifyTrust(nullptr, &action, &data);
+    if (raw_status)
+        *raw_status = status;
+    if (status == ERROR_SUCCESS)
+        signer_subject = ExtractSignerSubject(data.hWVTStateData);
     data.dwStateAction = WTD_STATEACTION_CLOSE;
     WinVerifyTrust(nullptr, &action, &data);
     if (status == ERROR_SUCCESS)
@@ -686,6 +735,77 @@ SignatureCheck VerifyAuthenticode(const std::filesystem::path &path)
     default:
         return SignatureCheck::Unverifiable;
     }
+}
+
+enum class SelfSigState
+{
+    Unknown,
+    Unsigned,
+    Signed,
+    Unverifiable,
+};
+
+struct SelfSignatureInfo
+{
+    SelfSigState state = SelfSigState::Unknown;
+    std::wstring subject;
+};
+
+// 缓存当前程序的签名状态：只有明确无签名（TRUST_E_NOSIGNATURE）或验证通过时才固定缓存；
+// 离线/信任链暂不可达（Unverifiable）绝不缓存成「无签名」，避免离线启动后静默降级跳过验签。
+SelfSignatureInfo InspectCurrentExecutableSignature()
+{
+    static std::mutex mutex;
+    static SelfSignatureInfo cached;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (cached.state == SelfSigState::Unsigned || cached.state == SelfSigState::Signed)
+        return cached;
+
+    std::wstring module_path(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, module_path.data(), static_cast<DWORD>(module_path.size()));
+    if (length == 0 || length >= module_path.size())
+        return {SelfSigState::Unverifiable, {}};
+    module_path.resize(length);
+
+    const std::filesystem::path self_path(module_path);
+    std::wstring detected;
+    LONG raw_status = ERROR_SUCCESS;
+    const SignatureCheck check =
+        VerifyAuthenticodeAndExtractSubject(self_path, INVALID_HANDLE_VALUE, detected, &raw_status);
+    if (check == SignatureCheck::Valid && !detected.empty())
+    {
+        cached = {SelfSigState::Signed, std::move(detected)};
+        return cached;
+    }
+    if (raw_status == TRUST_E_NOSIGNATURE)
+    {
+        cached = {SelfSigState::Unsigned, {}};
+        return cached;
+    }
+    return {SelfSigState::Unverifiable, {}};
+}
+} // namespace
+
+bool CurrentExecutableRequiresSignature()
+{
+    return InspectCurrentExecutableSignature().state != SelfSigState::Unsigned;
+}
+
+SignatureCheck VerifyAuthenticode(const std::filesystem::path &path, HANDLE locked_file)
+{
+    std::wstring installer_subject;
+    const SignatureCheck check = VerifyAuthenticodeAndExtractSubject(path, locked_file, installer_subject);
+    if (check != SignatureCheck::Valid)
+        return check;
+    const SelfSignatureInfo self = InspectCurrentExecutableSignature();
+    if (self.state == SelfSigState::Unverifiable)
+        return SignatureCheck::Unverifiable;
+    if (self.state == SelfSigState::Signed &&
+        (installer_subject.empty() || _wcsicmp(installer_subject.c_str(), self.subject.c_str()) != 0))
+    {
+        return SignatureCheck::Invalid;
+    }
+    return SignatureCheck::Valid;
 }
 
 Result Download(const Request &request)

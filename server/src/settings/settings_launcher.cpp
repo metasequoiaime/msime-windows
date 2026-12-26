@@ -1,6 +1,9 @@
 #include "settings_launcher.h"
 
+#include "utils/desktop_shell_launch.h"
+
 #include <Windows.h>
+#include <shellapi.h>
 #include <filesystem>
 
 #pragma comment(lib, "Shell32.lib")
@@ -16,7 +19,7 @@ constexpr UINT kOpenSettingsAbout = WM_APP + 2;
 constexpr UINT kQuitSettings = WM_APP + 5;
 constexpr UINT kOpenSettingsVoice = WM_APP + 7;
 
-bool OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *window_class)
+bool OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *window_class, bool de_elevate = false)
 {
     if (window_class)
     {
@@ -36,8 +39,20 @@ bool OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *windo
     module_path.resize(length);
 
     const std::filesystem::path application_path = std::filesystem::path(module_path).parent_path() / executable_name;
-    const HINSTANCE result = ShellExecuteW(nullptr, L"open", application_path.c_str(), nullptr,
-                                           application_path.parent_path().c_str(), SW_SHOWNORMAL);
+    const std::wstring directory = application_path.parent_path().wstring();
+    if (de_elevate)
+    {
+        if (DesktopShellLaunch::LaunchViaDesktopShell(application_path.c_str(), nullptr, directory.c_str()))
+        {
+            return true;
+        }
+        if (DesktopShellLaunch::IsCurrentProcessPrivileged())
+        {
+            return false;
+        }
+    }
+    const HINSTANCE result =
+        ShellExecuteW(nullptr, L"open", application_path.c_str(), nullptr, directory.c_str(), SW_SHOWNORMAL);
     return reinterpret_cast<INT_PTR>(result) > 32;
 }
 
@@ -63,7 +78,7 @@ bool OpenSettingsApplication()
     if (const HWND existing_window = FindWindowW(kSettingsWindowClass, nullptr))
         return ActivateSettingsWindow(existing_window, kActivateSettings);
 
-    return OpenSiblingApplication(L"MetasequoiaImeSettings.exe", nullptr);
+    return OpenSiblingApplication(L"MetasequoiaImeSettings.exe", nullptr, true);
 }
 
 // 打开设置并停在某一页：已在运行就投对应消息，否则带参数启动（参数与消息由 settings_app.cpp 解释）。
@@ -80,8 +95,13 @@ static bool OpenSettingsSection(UINT message, const wchar_t *argument)
 
     const std::filesystem::path application_path =
         std::filesystem::path(module_path).parent_path() / L"MetasequoiaImeSettings.exe";
-    const HINSTANCE result = ShellExecuteW(nullptr, L"open", application_path.c_str(), argument,
-                                           application_path.parent_path().c_str(), SW_SHOWNORMAL);
+    const std::wstring directory = application_path.parent_path().wstring();
+    if (DesktopShellLaunch::LaunchViaDesktopShell(application_path.c_str(), argument, directory.c_str()))
+        return true;
+    if (DesktopShellLaunch::IsCurrentProcessPrivileged())
+        return false;
+    const HINSTANCE result =
+        ShellExecuteW(nullptr, L"open", application_path.c_str(), argument, directory.c_str(), SW_SHOWNORMAL);
     return reinterpret_cast<INT_PTR>(result) > 32;
 }
 

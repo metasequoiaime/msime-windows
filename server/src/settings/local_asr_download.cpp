@@ -415,7 +415,7 @@ bool DownloadFile(const RemoteFile &file, const fs::path &destination,
         if (request != nullptr)
         {
             // release 资产经 302 跳到 CDN。
-            DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+            DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
             WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
         }
     }
