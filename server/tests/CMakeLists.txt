@@ -240,6 +240,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/typing/composition.cpp"
     "${CMAKE_SOURCE_DIR}/src/typing/engine_sessions.cpp"
     "${CMAKE_SOURCE_DIR}/src/typing/input_history.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/outlets.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_input_history.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_engine_sessions.cpp"
     "${CMAKE_SOURCE_DIR}/src/typing/candidate_merge.cpp"

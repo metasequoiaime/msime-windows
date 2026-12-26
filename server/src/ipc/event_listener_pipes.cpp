@@ -605,8 +605,8 @@ void MainPipeClientThread(HANDLE clientPipe, uint64_t handlerId)
             // 与 worker 侧的 dispatch 探针配对：reader 收到键包即记，两边对照可把丢键
             // 精确到「reader 未收到」还是「worker 未派发」。request_id 是 DLL 侧分配的，
             // 可直接与 [msime][issue47] 的 keydown-sent request 对齐。
-            CAND_DIAG_LOGF(L"main-pipe KeyEvent received request={} keycode=0x{:X} wch=U+{:04X}", pipeData.request_id,
-                           pipeData.keycode, static_cast<unsigned>(pipeData.wch));
+            CAND_DIAG_LOGF(L"main-pipe KeyEvent received request={} key={}", pipeData.request_id,
+                           FanyImeDiagnosticKey::Label(pipeData.keycode, pipeData.wch));
             EnqueueTask(TaskType::ImeKeyEvent, pipeData, activation.epoch);
             break;
         }

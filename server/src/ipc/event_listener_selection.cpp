@@ -154,11 +154,12 @@ void WaitForCandidateRenderSync(UINT keycode)
     }
     if (!wait.synced)
     {
-        CAND_DIAG_LOGF(L"candidate-select-render-timeout keycode={} waited_ms={} current={} rendered={}", keycode,
-                       wait.waited_ms, wait.published, wait.painted);
+        CAND_DIAG_LOGF(L"candidate-select-render-timeout key={} waited_ms={} current={} rendered={}",
+                       FanyImeDiagnosticKey::Label(keycode, L'\0'), wait.waited_ms, wait.published, wait.painted);
         return;
     }
-    CAND_DIAG_LOGF(L"candidate-select-render-synced keycode={} waited_ms={}", keycode, wait.waited_ms);
+    CAND_DIAG_LOGF(L"candidate-select-render-synced key={} waited_ms={}", FanyImeDiagnosticKey::Label(keycode, L'\0'),
+                   wait.waited_ms);
 }
 
 typing::KeyReply ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_epoch,
@@ -232,7 +233,8 @@ typing::KeyReply ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t 
         const bool commit_page_ready = EnsureCandidatePageForComposition(client_id, activation_epoch);
         if (!commit_page_ready && !typing::Session().Engine()->get_pinyin_sequence_with_cases().empty())
         {
-            CAND_DIAG_LOGF(L"commit-page-missing keycode=0x{:X} input_units={} page_units={}", keycode,
+            CAND_DIAG_LOGF(L"commit-page-missing key={} input_units={} page_units={}",
+                           FanyImeDiagnosticKey::Label(keycode, L'\0'),
                            typing::Session().Engine()->get_pinyin_sequence_with_cases().size(),
                            typing::Session().candidate_list().ui.page_words.size());
         }
@@ -261,7 +263,8 @@ typing::KeyReply ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t 
 
     if (page_choice && page_choice->waited)
     {
-        CAND_DIAG_LOGF(L"candidate-select-render-wait keycode={} timed_out={}", keycode, page_choice->timed_out);
+        CAND_DIAG_LOGF(L"candidate-select-render-wait key={} timed_out={}", FanyImeDiagnosticKey::Label(keycode, L'\0'),
+                       page_choice->timed_out);
     }
 
     EnsureCandidatePageReady();

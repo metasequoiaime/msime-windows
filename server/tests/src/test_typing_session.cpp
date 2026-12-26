@@ -36,6 +36,11 @@ struct Recorded
     std::uint64_t ai_generation = 0;
     FanyImeIpc::RememberedSpellingLookup remembered;
     std::vector<std::pair<std::string, std::string>> learned;
+    std::vector<std::string> writes;
+    std::vector<std::size_t> translation_miss_counts;
+    int translation_clears = 0;
+    int cloud_translation_clears = 0;
+    int selections_counted = 0;
 };
 
 Recorded g_recorded;
@@ -224,6 +229,7 @@ class RecordingAsyncRequestOutlet final : public typing::AsyncRequestOutlet
     }
     void ClearTranslations() override
     {
+        ++recorded_.translation_clears;
     }
     void RequestPhonetics(std::vector<std::string>) override
     {
@@ -235,11 +241,13 @@ class RecordingAsyncRequestOutlet final : public typing::AsyncRequestOutlet
     {
         return false;
     }
-    void RequestTranslationMisses(std::vector<EnglishIme::TranslationQuery>, uint64_t) override
+    void RequestTranslationMisses(std::vector<EnglishIme::TranslationQuery> queries, uint64_t) override
     {
+        recorded_.translation_miss_counts.push_back(queries.size());
     }
     void ClearCloudTranslations() override
     {
+        ++recorded_.cloud_translation_clears;
     }
     std::string LookupTranslationCache(const std::string &, EnglishIme::TranslationDirection) override
     {
@@ -267,35 +275,44 @@ class RecordingLearningOutlet final : public typing::LearningOutlet
                                            uint64_t, uint64_t, const std::string &, bool, bool,
                                            const std::vector<WordItem> *, bool) override
     {
+        recorded_.writes.push_back("ranking");
     }
     void EnqueueBumpPinyinWeightTask(const std::string &, const std::string &, uint64_t, uint64_t) override
     {
+        recorded_.writes.push_back("weight");
     }
     void EnqueueLearnEnteredEnglishWordTask(const std::string &) override
     {
+        recorded_.writes.push_back("english-word");
     }
     void EnqueueLearnQuickPhraseOrderTask(const std::string &, const std::string &, bool, int, uint64_t,
                                           uint64_t) override
     {
+        recorded_.writes.push_back("quick-phrase");
     }
     void EnqueueLearnEnglishSlotTask(const std::string &, int, std::optional<int>, int, uint64_t, uint64_t) override
     {
+        recorded_.writes.push_back("english-slot");
     }
     void EnqueueLearnDateTimeOrderTask(const std::string &, uint64_t, uint64_t) override
     {
+        recorded_.writes.push_back("date-time");
     }
     void EnqueueRememberOrForgetSelectedTraditionalVariant(const FanyImeIpc::VariantChoiceScope &,
                                                            const WordItem &) override
     {
+        recorded_.writes.push_back("variant");
     }
     void EnqueueRememberOrForgetComposedTraditionalVariant(const FanyImeIpc::VariantChoiceScope &,
                                                            const FanyImeIpc::ComposedWordSegments &,
                                                            const std::string &, const std::string &,
                                                            const std::string &) override
     {
+        recorded_.writes.push_back("composed-variant");
     }
     void EnqueueStoreUserPhraseTask(const std::string &pinyin, const std::string &word, bool, bool) override
     {
+        recorded_.writes.push_back("phrase");
         recorded_.learned.emplace_back(pinyin, word);
     }
     const FanyImeIpc::RememberedSpellingLookup &RememberedSpellingFromUserJournal() override
@@ -304,6 +321,7 @@ class RecordingLearningOutlet final : public typing::LearningOutlet
     }
     void RecordCandidateSelection(bool, int) override
     {
+        ++recorded_.selections_counted;
     }
 
   private:
@@ -330,14 +348,14 @@ void TypeNi(uint64_t client, UINT modifiers = 0)
     Press(client, 'I', L'i', modifiers);
 }
 
-void PickFromPage(uint64_t client, const std::string &word)
+void PickFromPage(uint64_t client, const std::string &word, UINT modifiers = 0)
 {
     const auto &ui = typing::Session().candidate_list().ui;
     const auto found =
         std::find_if(ui.items.begin(), ui.items.end(), [&](const WordItem &item) { return item.word == word; });
     REQUIRE(found != ui.items.end() && found - ui.items.begin() < ui.page_size);
     const auto digit = static_cast<WCHAR>(L'1' + (found - ui.items.begin()));
-    Press(client, digit, digit);
+    Press(client, digit, digit, modifiers);
 }
 
 struct Typing
@@ -410,7 +428,7 @@ typing::Outlets &SessionOutlets()
     static RecordingWindowOutlet window{g_recorded};
     static RecordingAsyncRequestOutlet async{g_recorded};
     static RecordingLearningOutlet learning{g_recorded};
-    static typing::Outlets outlets{reply, window, async, learning};
+    static typing::Outlets outlets{reply, window, async, learning, typing::Session().input_history()};
     return outlets;
 }
 
@@ -464,6 +482,144 @@ TEST_CASE(typing_in_a_sensitive_field_leaves_no_ai_context)
     TypeNi(104);
     REQUIRE(!g_recorded.ai_requests.empty());
     REQUIRE(g_recorded.ai_requests.back().context.empty());
+}
+
+TEST_CASE(typing_in_a_sensitive_field_sends_nothing_out_and_writes_no_learning)
+{
+    const Typing typing;
+    const AiEnabled ai;
+    const CloudSwitch cloud(true);
+    const auto sensitive = FanyImePipeFlags::SensitiveField;
+    const auto type_a_word_in_two_parts = [](uint64_t client, UINT modifiers) {
+        for (const char letter : std::string("NIHAO"))
+            Press(client, static_cast<UINT>(letter), static_cast<WCHAR>(letter - 'A' + L'a'), modifiers);
+        FanyNamedPipe::PrepareCandidateList(client, kEpoch);
+        PickFromPage(client, "\xe4\xbd\xa0", modifiers);
+        Press(client, VK_SPACE, L' ', modifiers);
+    };
+
+    type_a_word_in_two_parts(113, sensitive);
+    REQUIRE(g_recorded.replies.back().text == L"\u4f60\u597d");
+    REQUIRE(std::all_of(g_recorded.cloud_inputs.begin(), g_recorded.cloud_inputs.end(),
+                        [](const std::string &input) { return input.empty(); }));
+    REQUIRE(std::all_of(g_recorded.ai_requests.begin(), g_recorded.ai_requests.end(),
+                        [](const AiAssistant::Request &request) { return request.pinyin_segments.empty(); }));
+    REQUIRE(g_recorded.writes.empty());
+    REQUIRE_EQ(g_recorded.selections_counted, 1);
+    REQUIRE(typing::Session().input_history().Text().empty());
+
+    g_recorded = {};
+    type_a_word_in_two_parts(113, 0);
+    REQUIRE(std::any_of(g_recorded.cloud_inputs.begin(), g_recorded.cloud_inputs.end(),
+                        [](const std::string &input) { return !input.empty(); }));
+    REQUIRE(std::any_of(g_recorded.ai_requests.begin(), g_recorded.ai_requests.end(),
+                        [](const AiAssistant::Request &request) { return !request.pinyin_segments.empty(); }));
+    REQUIRE(std::all_of(g_recorded.ai_requests.begin(), g_recorded.ai_requests.end(),
+                        [](const AiAssistant::Request &request) { return request.context.empty(); }));
+    REQUIRE(std::find(g_recorded.writes.begin(), g_recorded.writes.end(), "phrase") != g_recorded.writes.end());
+}
+
+TEST_CASE(typing_no_outlet_carries_content_out_of_a_sensitive_field)
+{
+    const Typing typing;
+    const auto use_every_outlet = [] {
+        auto &async = SessionOutlets().async;
+        AiAssistant::Request request;
+        request.pinyin_segments = {"ni"};
+        request.context = "secret";
+        request.identity = "ni";
+        async.AiInputChanged(std::move(request), 1);
+        async.CloudInputChanged("ni", false, 1);
+        async.RequestTranslationMisses({EnglishIme::TranslationQuery{}}, 1);
+        auto &learning = SessionOutlets().learning;
+        learning.EnqueueAdjustCandidateRankingTask(false, false, "ni", "ni", "x", 1, kEpoch, "ni", false, true);
+        learning.EnqueueBumpPinyinWeightTask("ni", "x", 1, kEpoch);
+        learning.EnqueueLearnEnteredEnglishWordTask("x");
+        learning.EnqueueLearnQuickPhraseOrderTask("x", "x", true, 0, 1, kEpoch);
+        learning.EnqueueLearnEnglishSlotTask("x", 0, std::nullopt, 1, 1, kEpoch);
+        learning.EnqueueLearnDateTimeOrderTask("x", 1, kEpoch);
+        learning.EnqueueRememberOrForgetSelectedTraditionalVariant({}, WordItem{});
+        learning.EnqueueRememberOrForgetComposedTraditionalVariant({}, {}, "ni", "x", "x");
+        learning.EnqueueStoreUserPhraseTask("ni", "x");
+        learning.RecordCandidateSelection(true);
+    };
+
+    typing::Session().input_history().OnFocus(114, kEpoch, true);
+    use_every_outlet();
+    REQUIRE(g_recorded.ai_requests.back().context.empty());
+    REQUIRE(g_recorded.ai_requests.back().pinyin_segments.empty());
+    REQUIRE(g_recorded.cloud_input.empty());
+    REQUIRE(g_recorded.translation_miss_counts == std::vector<std::size_t>{0});
+    REQUIRE(g_recorded.writes.empty());
+    REQUIRE_EQ(g_recorded.selections_counted, 1);
+
+    g_recorded = {};
+    typing::Session().input_history().OnFocus(114, kEpoch, false);
+    use_every_outlet();
+    REQUIRE_EQ(g_recorded.ai_requests.back().context, std::string("secret"));
+    REQUIRE_EQ(g_recorded.cloud_input, std::string("ni"));
+    REQUIRE(g_recorded.translation_miss_counts == std::vector<std::size_t>{1});
+    REQUIRE_EQ(g_recorded.writes.size(), size_t{9});
+}
+
+TEST_CASE(typing_a_sensitive_field_docks_no_word_to_the_dictionary_popup)
+{
+    const Typing typing;
+    typing::Session().set_english_input_mode(true);
+    struct Restored
+    {
+        bool dr_dict = GetConfiguredDrDictEnabled();
+        bool popup = GetConfiguredBool(BoolConfig::EnglishPopup);
+        ~Restored()
+        {
+            SetConfiguredDrDictEnabled(dr_dict);
+            SetConfiguredBool(BoolConfig::EnglishPopup, popup);
+            typing::Session().set_english_input_mode(false);
+            typing::Session().input_history().OnFocus(1, kEpoch, false);
+        }
+    } restored;
+    SetConfiguredDrDictEnabled(true);
+    SetConfiguredBool(BoolConfig::EnglishPopup, true);
+    const WordItem highlighted("", "nice", 0, CandidateSource::EnglishDictionary);
+
+    typing::Session().input_history().OnFocus(1, kEpoch, false);
+    REQUIRE(!FanyNamedPipe::DrDictDockWord(highlighted).empty());
+    typing::Session().input_history().OnFocus(1, kEpoch, true);
+    REQUIRE(FanyNamedPipe::DrDictDockWord(highlighted).empty());
+}
+
+TEST_CASE(typing_entering_a_sensitive_field_voids_the_requests_already_waiting)
+{
+    const Typing typing;
+    const AiEnabled ai;
+    const CloudSwitch cloud(true);
+    for (const char letter : std::string("NIHAO"))
+        Press(115, static_cast<UINT>(letter), static_cast<WCHAR>(letter - 'A' + L'a'));
+    FanyNamedPipe::PrepareCandidateList(115, kEpoch);
+    const std::string cloud_input = g_recorded.cloud_input;
+    const std::uint64_t cloud_generation = g_recorded.cloud_generation;
+    const std::string ai_identity = g_recorded.ai_requests.back().identity;
+    const std::uint64_t ai_generation = g_recorded.ai_generation;
+    REQUIRE(!cloud_input.empty());
+    REQUIRE(!ai_identity.empty());
+    const auto query = typing::Session().Engine()->online_query();
+    const int translation_clears = g_recorded.translation_clears;
+    const int cloud_translation_clears = g_recorded.cloud_translation_clears;
+
+    event_listener_detail::NoteKeyField(115, kEpoch, true);
+    REQUIRE(g_recorded.cloud_input.empty());
+    REQUIRE(g_recorded.translation_clears > translation_clears);
+    REQUIRE(g_recorded.cloud_translation_clears > cloud_translation_clears);
+    FanyNamedPipe::ApplyCloudCandidate("\xe5\xb0\xbc\xe6\xaf\xab", cloud_input, cloud_generation, query);
+    FanyNamedPipe::ApplyAiCandidate("\xe6\xb3\xa5\xe8\xb1\xaa", ai_identity, ai_generation, query);
+    const auto &items = typing::Session().candidate_list().ui.items;
+    REQUIRE(std::none_of(items.begin(), items.end(), [](const WordItem &item) {
+        return item.word == "\xe5\xb0\xbc\xe6\xaf\xab" || item.word == "\xe6\xb3\xa5\xe8\xb1\xaa";
+    }));
+
+    const int cleared_inside = g_recorded.translation_clears;
+    event_listener_detail::NoteKeyField(115, kEpoch, false);
+    REQUIRE(g_recorded.translation_clears > cleared_inside);
 }
 
 TEST_CASE(typing_idle_requery_is_skipped_while_keys_are_still_arriving)

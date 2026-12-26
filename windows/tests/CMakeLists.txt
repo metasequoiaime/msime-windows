@@ -58,6 +58,18 @@ target_include_directories(test_key_repeat_guard PRIVATE ../src)
 target_compile_features(test_key_repeat_guard PRIVATE cxx_std_17)
 add_test(NAME key_repeat_guard COMMAND test_key_repeat_guard)
 
+if(WIN32)
+    add_executable(test_sensitive_input_scope sensitive_input_scope.cpp)
+    target_include_directories(test_sensitive_input_scope PRIVATE ../src)
+    target_compile_features(test_sensitive_input_scope PRIVATE cxx_std_17)
+    target_link_libraries(test_sensitive_input_scope PRIVATE ole32 oleaut32 uuid)
+    add_test(NAME sensitive_input_scope COMMAND test_sensitive_input_scope)
+endif()
+
+add_executable(test_diagnostic_key_label diagnostic_key_label.cpp)
+target_compile_features(test_diagnostic_key_label PRIVATE cxx_std_17)
+add_test(NAME diagnostic_key_label COMMAND test_diagnostic_key_label)
+
 add_executable(test_modifier_click_watch modifier_click_watch.cpp)
 target_include_directories(test_modifier_click_watch PRIVATE ../src)
 target_compile_features(test_modifier_click_watch PRIVATE cxx_std_17)

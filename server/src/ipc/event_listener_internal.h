@@ -32,6 +32,7 @@
 #include "ipc/event_listener.h"
 #include "ipc/traditional_variant_choice_policy.h"
 #include "engine/contracts/creating_word_payload.h"
+#include "engine/contracts/diagnostic_key_label.h"
 #include "engine/contracts/v_mode_input.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "window/caret_state_indicator_policy.h"
@@ -128,7 +129,7 @@ FanyImeIpc::ChosenText CreatingWordChosenText();
 // item 本身是日语候选时按日语方案算。要在 reset_state 之前取，理由同 IsRadicalCandidateListActive。
 FanyImeIpc::VariantChoiceScope CurrentVariantChoiceScope(const WordItem &item);
 // 每个按键包到达时调用：记下它是否来自密码 / PIN 输入框，并在宿主或焦点会话变化时清空 AI 上下文。
-void NoteAiContextKeySource(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field);
+void NoteKeyField(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field);
 void AppendAiContext(const std::string &committed_word);
 // current_output_text 是造词前缀的输出文字（creating_word.prefix_text），原样放进管道。
 std::wstring BuildCreateWordPipePayload(const std::string &remaining_raw_input_with_cases,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 
@@ -19,8 +20,6 @@ class InputHistory
     // 就清空，免得在一个应用里打的字被带进另一个应用的 AI 请求。
     std::uint64_t client_id_ = 0;
     std::uint64_t activation_epoch_ = 0;
-    // 当前按键带 SensitiveField 标记（密码 / PIN 输入框）：不发 AI 请求，上屏也不进上下文。输入框端只在
-    // AI 联想开着时打这个标记。
-    bool sensitive_field_ = false;
+    std::atomic_bool sensitive_field_ = false;
 };
 } // namespace typing

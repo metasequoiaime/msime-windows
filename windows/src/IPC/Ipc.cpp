@@ -1,10 +1,10 @@
 #include "Ipc.h"
 #include "FocusActivation.h"
+#include "../../../engine/contracts/diagnostic_key_label.h"
 #include "../../../engine/contracts/ipc_negotiation.h"
 #include "../../../engine/contracts/long_commit_text.h"
 #include <algorithm>
 #include <cstring>
-#include <cwctype>
 #include <debugapi.h>
 #include <deque>
 #include <handleapi.h>
@@ -22,6 +22,7 @@
 #include "../Utils/PerfTimer.h"
 #include "../Utils/FanyUtils.h"
 #include "../Config/HostSettings.h"
+#include "../Key/SensitiveInputScope.h"
 
 static thread_local HANDLE hMapFile = nullptr;
 static thread_local void *pBuf = nullptr;
@@ -60,6 +61,7 @@ static thread_local CMetasequoiaIME *boundFocusStateOwner = nullptr;
 static thread_local FocusSession *boundFocusSession = nullptr;
 static thread_local std::atomic<HANDLE> *boundWorkerPipeHandle = nullptr;
 static thread_local std::atomic<FanyImeTemporaryJapanese::Policy> *boundTemporaryJapanesePolicy = nullptr;
+static thread_local std::atomic_bool *boundServerStripsSensitiveFlag = nullptr;
 static thread_local std::atomic<UINT> *boundWorkerPipeGeneration = nullptr;
 static thread_local HANDLE boundWorkerPipePublishedEvent = nullptr;
 // Focused TSF document as reported with FocusFieldState
@@ -663,13 +665,14 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
 void BindNamedpipeFocusState(CMetasequoiaIME *owner, FocusSession *focusSession, std::atomic<HANDLE> *workerPipeHandle,
                              std::atomic<UINT> *workerPipeGeneration,
                              std::atomic<FanyImeTemporaryJapanese::Policy> *temporaryJapanesePolicy,
-                             const HostSettingsChannel::Link *hostSettings)
+                             std::atomic_bool *serverStripsSensitiveFlag, const HostSettingsChannel::Link *hostSettings)
 {
     boundFocusStateOwner = owner;
     boundFocusSession = focusSession;
     boundWorkerPipeHandle = workerPipeHandle;
     boundWorkerPipeGeneration = workerPipeGeneration;
     boundTemporaryJapanesePolicy = temporaryJapanesePolicy;
+    boundServerStripsSensitiveFlag = serverStripsSensitiveFlag;
     HostSettings::Bind(hostSettings);
 }
 
@@ -700,6 +703,7 @@ void UnbindNamedpipeFocusState(const void *owner)
     boundWorkerPipeHandle = nullptr;
     boundWorkerPipeGeneration = nullptr;
     boundTemporaryJapanesePolicy = nullptr;
+    boundServerStripsSensitiveFlag = nullptr;
     HostSettings::Bind(nullptr);
     boundWorkerPipePublishedEvent = nullptr;
 }
@@ -976,6 +980,8 @@ int CloseNamedpipe()
     focusFieldPublishedToken = 0;
     if (boundTemporaryJapanesePolicy)
         boundTemporaryJapanesePolicy->store(0, std::memory_order_relaxed);
+    if (boundServerStripsSensitiveFlag)
+        boundServerStripsSensitiveFlag->store(false, std::memory_order_relaxed);
     ClosePipeHandleIfValid(hPipe);
     ClosePipeHandleIfValid(hFromServerPipe);
     ClosePipeHandleIfValid(hToTsfWorkerThreadPipe);
@@ -1289,46 +1295,13 @@ void DebugTsfIssue47(const wchar_t *stage, uint64_t requestId, UINT code, WCHAR 
         return;
     }
 
-    // This is an explicitly enabled, short-lived diagnostic trace. Keep both
-    // the VK and translated code point so a TestKeyDown can be matched to the
-    // exact OnKeyDown/edit-session path. Composition/candidate/document text
-    // is deliberately still excluded.
-    const wchar_t *keyClass = L"other";
-    if (wch != L'\0' && std::iswprint(static_cast<wint_t>(wch)) != 0)
-    {
-        keyClass = L"printable";
-    }
-    else if (code == VK_BACK)
-    {
-        keyClass = L"backspace";
-    }
-    else if (code == VK_DELETE)
-    {
-        keyClass = L"delete";
-    }
-    else if (code == VK_LEFT || code == VK_RIGHT || code == VK_UP || code == VK_DOWN || code == VK_HOME ||
-             code == VK_END || code == VK_PRIOR || code == VK_NEXT)
-    {
-        keyClass = L"navigation";
-    }
-    else if (code == VK_SHIFT || code == VK_CONTROL || code == VK_MENU || code == VK_LWIN || code == VK_RWIN)
-    {
-        keyClass = L"modifier";
-    }
-    else if (code == VK_RETURN || code == VK_SPACE || code == VK_TAB || code == VK_ESCAPE)
-    {
-        keyClass = L"control";
-    }
-    const wchar_t keyText[2] = {wch != L'\0' && std::iswprint(static_cast<wint_t>(wch)) != 0 ? wch : L'-', L'\0'};
-
     const uint64_t sequence = issue47Sequence.fetch_add(1, std::memory_order_relaxed) + 1;
     const std::wstring message =
-        fmt::format(L"[msime][issue47] seq={} stage={} request={} vk=0x{:02X} wch=U+{:04X} key={} "
-                    L"key_class={} category={} function={} eaten={} composing={} buffer_len={} "
-                    L"result=0x{:08X} correlation={} uiless={} process={}\n",
-                    sequence, stage, requestId, code, static_cast<unsigned int>(wch), keyText, keyClass, category,
-                    function, eaten, composing ? 1 : 0, virtualKeyLength, static_cast<unsigned long>(result),
-                    correlationToken, Global::IsUiLessMode() ? 1 : 0,
+        fmt::format(L"[msime][issue47] seq={} stage={} request={} key={} category={} function={} eaten={} "
+                    L"composing={} buffer_len={} result=0x{:08X} correlation={} uiless={} process={}\n",
+                    sequence, stage, requestId, FanyImeDiagnosticKey::Label(code, wch), category, function, eaten,
+                    composing ? 1 : 0, virtualKeyLength, static_cast<unsigned long>(result), correlationToken,
+                    Global::IsUiLessMode() ? 1 : 0,
                     Global::current_process_name.empty() ? L"unknown" : Global::current_process_name);
     QueueTsfDiagnosticLog(message);
 }
@@ -1483,9 +1456,9 @@ bool SendToNamedpipe(bool *deliveryAmbiguous = nullptr)
     {
         packet.modifiers_down |= FanyImePipeFlags::UiLess;
     }
-    if ((packet.event_type == FanyImePipeEventType::KeyEvent ||
-         packet.event_type == FanyImePipeEventType::InputStateAction) &&
-        Global::SensitiveInputField && Global::AiContextUploadEnabled.load(std::memory_order_relaxed))
+    if (ShouldMarkSensitiveField(packet.event_type, Global::SensitiveInputField,
+                                 boundServerStripsSensitiveFlag &&
+                                     boundServerStripsSensitiveFlag->load(std::memory_order_relaxed)))
     {
         packet.modifiers_down |= FanyImePipeFlags::SensitiveField;
     }
