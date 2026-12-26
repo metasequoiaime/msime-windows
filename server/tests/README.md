@@ -67,6 +67,25 @@ The equivalent direct CTest command from the repository root is:
 ctest --test-dir server/build-release -C Release --output-on-failure --no-tests=error
 ```
 
+## End-to-end scenarios
+
+`tests/pipe-probe/e2e.cpp` types into a real Server through the TSF pipes and checks what the user would see. CI runs it
+after the pipe probe. To run it locally, first quit the installed MetasequoiaIME (its Server holds the single-instance
+mutex), build the Server, then from the repository root:
+
+```powershell
+cmake -S tests/pipe-probe -B build/pipe-probe -A x64 "-DMSIME_CONTRACTS_DIR=$PWD/engine/contracts"
+cmake --build build/pipe-probe --config Release
+./tests/pipe-probe/run-e2e.ps1 -ServerExe server/build-release/bin/Release/MetasequoiaImeServer.exe `
+    -ClientExe build/pipe-probe/Release/msime-e2e.exe -DictionaryDir MetasequoiaImeDict/out
+```
+
+Do not type with MetasequoiaIME while it runs: DLLs already loaded into other programs would connect to the test Server
+and take focus from the scenarios. Switch to another input method first.
+
+Each scenario group gets a copy of the dictionaries and its own Server, so installed data is not touched. `-Shuffle`
+randomizes the order. A new scenario is one entry in `kScenarios`; a new group also needs its settings in `run-e2e.ps1`.
+
 ## Test Layout
 
 - `tests/src/main.cpp`

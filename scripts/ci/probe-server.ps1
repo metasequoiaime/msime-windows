@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory = $true)][string]$ServerRoot,
+    [Parameter(Mandatory = $true)][string]$DictionaryDir,
     [string]$BuildDir = 'build'
 )
 $ErrorActionPreference = 'Stop'
@@ -47,3 +48,5 @@ try {
         $process.WaitForExit(10000) | Out-Null
     }
 }
+& (Join-Path $automationRoot 'tests/pipe-probe/run-e2e.ps1') -ServerExe $binary -DictionaryDir $DictionaryDir `
+    -ClientExe (Join-Path $env:RUNNER_TEMP 'msime-pipe-probe-x64/Release/msime-e2e.exe')
