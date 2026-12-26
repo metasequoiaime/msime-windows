@@ -3,6 +3,9 @@
 #include "EditSession.h"
 #include "MetasequoiaIME.h"
 #include "stats_collector.h"
+#include "CompositionProcessorEngine.h"
+#include "FanyDefines.h"
+#include "OfflineCommitPolicy.h"
 #include <debugapi.h>
 #include <fmt/xchar.h>
 
@@ -75,11 +78,67 @@ class CEndCompositionEditSession : public CEditSessionBase
     bool _bypassFocusValidation;
 };
 
+class CKeepTypedTextEditSession : public CEditSessionBase
+{
+  public:
+    CKeepTypedTextEditSession(_In_ CMetasequoiaIME *pTextService, _In_ ITfContext *pContext, UINT resetToken)
+        : CEditSessionBase(pTextService, pContext), _resetToken(resetToken)
+    {
+    }
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec)
+    {
+        if (_pTextService->_IsLocalSessionResetCurrent(_resetToken))
+        {
+            _pTextService->_HandleKeepTypedTextAndEndComposition(ec, _pContext);
+        }
+        _pTextService->_CompleteLocalSessionReset(_resetToken);
+        return S_OK;
+    }
+
+  private:
+    UINT _resetToken;
+};
+
 //////////////////////////////////////////////////////////////////////
 //
 // CMetasequoiaIME class
 //
 //////////////////////////////////////////////////////////////////////
+
+void CMetasequoiaIME::_HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In_ ITfContext *pContext)
+{
+    if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Empty)
+    {
+        const std::wstring typed = _ApplyCharacterWidthForCommit(BuildOfflineCommitText(
+            GlobalIme::word_for_creating_word, _pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString(), L'\0'));
+        CStringRange typedRange;
+        typedRange.Set(typed.c_str(), typed.length());
+        const HRESULT hr = _SetCompositionTextAndSelection(ec, pContext, &typedRange);
+        if (FAILED(hr))
+        {
+            _DebugCompositionRecovery(L"keep-typed-text", hr);
+        }
+    }
+    _inlinePreview = InlinePreview::None;
+    _DeleteCandidateList(FALSE, pContext);
+    _ClearCreatingWordState();
+    _TerminateComposition(ec, pContext, TRUE);
+}
+
+HRESULT CMetasequoiaIME::_RequestKeepTypedTextEditSession(_In_ ITfContext *pContext, UINT resetToken)
+{
+    CKeepTypedTextEditSession *pEditSession = new (std::nothrow) CKeepTypedTextEditSession(this, pContext, resetToken);
+    if (pEditSession == nullptr)
+    {
+        return E_OUTOFMEMORY;
+    }
+    HRESULT editSessionHr = E_FAIL;
+    const HRESULT requestHr =
+        pContext->RequestEditSession(_tfClientId, pEditSession, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &editSessionHr);
+    pEditSession->Release();
+    return FAILED(requestHr) ? requestHr : editSessionHr;
+}
 
 //+---------------------------------------------------------------------------
 //

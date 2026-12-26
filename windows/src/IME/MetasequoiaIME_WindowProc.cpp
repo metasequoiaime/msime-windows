@@ -359,6 +359,7 @@ struct CMetasequoiaIME::FocusRecoveryHost
     void RequireFocusActivation()
     {
         RequireNamedpipeFocusActivation();
+        ime._EndCompositionBeforeSessionRestart();
     }
     bool ActivateFocusSession()
     {

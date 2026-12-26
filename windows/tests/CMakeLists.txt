@@ -241,6 +241,19 @@ if(WIN32)
     target_compile_features(test_voice_composition_ownership PRIVATE cxx_std_17)
     add_test(NAME voice_composition_ownership COMMAND test_voice_composition_ownership)
 
+    set(session_restart_service_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IME/MetasequoiaIME.cpp")
+    set(session_restart_composition_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Composition/EndComposition.cpp")
+    set(session_restart_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_session_restart_fixture.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${session_restart_service_source}" "${session_restart_composition_source}" "${session_restart_generator}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/fixture_source.py")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${session_restart_generator}"
+        "${session_restart_service_source}" "${session_restart_composition_source}"
+        "${CMAKE_CURRENT_BINARY_DIR}/session_restart_source.h" COMMAND_ERROR_IS_FATAL ANY)
+    add_executable(test_session_restart_composition session_restart_composition.cpp)
+    target_include_directories(test_session_restart_composition PRIVATE ../src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_features(test_session_restart_composition PRIVATE cxx_std_17)
+    add_test(NAME session_restart_composition COMMAND test_session_restart_composition)
+
     add_executable(test_temporary_japanese_input temporary_japanese_input.cpp)
     target_include_directories(test_temporary_japanese_input PRIVATE ../src/Header)
     target_compile_features(test_temporary_japanese_input PRIVATE cxx_std_17)
