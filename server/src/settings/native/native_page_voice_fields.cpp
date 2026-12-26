@@ -1329,7 +1329,7 @@ ActiveAiConfig ReadActiveAiConfig(const SettingsModel &model)
     ActiveAiConfig config;
     const Json *providers = model.Find("ai_assistant.providers");
     // 翻译复用的是 Chat Completions 服务商。AI 联想处在选择器模式时，取生成式上次用的那家，
-    // 与 PublishTranslationConfig 的取值口径保持一致。
+    // 与 DeriveTranslationConfig 的取值口径保持一致。
     const std::string active = model.GetString("ai_assistant.provider", "deepseek");
     config.provider = AiTranslationProvider(model, active);
 

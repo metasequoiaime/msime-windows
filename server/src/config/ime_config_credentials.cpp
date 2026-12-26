@@ -79,7 +79,7 @@ void RevealStoredCredentials(toml::table &tbl)
 void ProtectPlaintextCredentials()
 {
     std::vector<ConfigValueUpdate> updates;
-    for (const auto &[id, literal] : ParseTomlAssignments(ReadFileText(g_config_path)))
+    for (const auto &[id, literal] : ParseTomlAssignments(ReadFileText(GetImeConfigPath())))
     {
         const size_t separator = id.find('\x01');
         const std::string key = id.substr(separator + 1);

@@ -3,8 +3,6 @@
 #include "config/ime_config_internal.h"
 #include <algorithm>
 #include <cctype>
-#include <mutex>
-#include <shared_mutex>
 #include <string>
 #include "config/ai_provider.h"
 #include "ai/ai_candidate_position.h"
@@ -16,10 +14,10 @@ using namespace ime_config_detail;
 
 VoiceInputConfig GetConfiguredVoiceInput()
 {
-    return SnapshotVoiceInput();
+    return CurrentImeSettings()->voice;
 }
 
-bool SetConfiguredVoiceInputString(const std::string &key, const std::string &value)
+static bool ApplyVoiceInputString(VoiceInputConfig &voice, const std::string &key, const std::string &value)
 {
     if (key == "language" && value != "zh-cn" && value != "en" && value != "auto")
         return false;
@@ -29,15 +27,11 @@ bool SetConfiguredVoiceInputString(const std::string &key, const std::string &va
         value != "casual" && value != "custom_1" && value != "custom_2" && value != "custom_3")
         return false;
 
-    // Fields are addressed by pointer-to-member rather than by a bare reference because the store has to happen under
-    // the writer lock, while WriteConfiguredValue does file I/O and a cross-process wait that must never run with that
-    // lock held.
-    const auto persist = [](const std::string &toml_key, const std::string &toml_value,
-                            std::string VoiceInputConfig::*field) {
+    const auto persist = [&voice](const std::string &toml_key, const std::string &toml_value,
+                                  std::string VoiceInputConfig::*field) {
         if (!WriteConfiguredValue("voice_input", toml_key, EscapeTomlBasicString(toml_value)))
             return false;
-        std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-        g_voice_input.*field = toml_value;
+        voice.*field = toml_value;
         return true;
     };
 
@@ -49,13 +43,8 @@ bool SetConfiguredVoiceInputString(const std::string &key, const std::string &va
         const std::string id = VoiceInput::NormalizeProviderId(provider);
         if (!WriteConfiguredValue("voice_input", key, EscapeTomlBasicString(value)))
             return false;
-        std::string asr_provider;
-        {
-            std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-            g_voice_input.asr_tokens[id] = value;
-            asr_provider = g_voice_input.asr_provider;
-        }
-        if (VoiceInput::NormalizeProviderId(asr_provider) == id)
+        voice.asr_tokens[id] = value;
+        if (VoiceInput::NormalizeProviderId(voice.asr_provider) == id)
             persist("asr_token", value, &VoiceInputConfig::asr_token);
         return true;
     }
@@ -67,13 +56,8 @@ bool SetConfiguredVoiceInputString(const std::string &key, const std::string &va
         const std::string id = VoiceInput::NormalizeProviderId(provider);
         if (!WriteConfiguredValue("voice_input", key, EscapeTomlBasicString(value)))
             return false;
-        std::string polish_provider;
-        {
-            std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-            g_voice_input.polish_tokens[id] = value;
-            polish_provider = g_voice_input.polish_provider;
-        }
-        if (VoiceInput::NormalizeProviderId(polish_provider) == id)
+        voice.polish_tokens[id] = value;
+        if (VoiceInput::NormalizeProviderId(voice.polish_provider) == id)
             persist("polish_token", value, &VoiceInputConfig::polish_token);
         return true;
     }
@@ -123,63 +107,60 @@ bool SetConfiguredVoiceInputString(const std::string &key, const std::string &va
         target = &VoiceInputConfig::commit_mode;
     if (!target || !WriteConfiguredValue("voice_input", key, EscapeTomlBasicString(value)))
         return false;
-    {
-        std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-        g_voice_input.*target = value;
-    }
+    voice.*target = value;
     if (key == "polish_prompt_custom_1")
     {
         WriteConfiguredValue("voice_input", "polish_prompt", EscapeTomlBasicString(""));
-        std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-        g_voice_input.polish_prompt.clear();
+        voice.polish_prompt.clear();
     }
     if (key == "asr_token")
     {
-        const std::string asr_provider = SnapshotVoiceInput().asr_provider;
+        const std::string asr_provider = voice.asr_provider;
         const std::string slot = VoiceInput::AsrTokenSlotKey(asr_provider);
         if (!slot.empty())
         {
             const std::string id = VoiceInput::NormalizeProviderId(asr_provider);
-            {
-                std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-                g_voice_input.asr_tokens[id] = value;
-            }
+            voice.asr_tokens[id] = value;
             WriteConfiguredValue("voice_input", slot, EscapeTomlBasicString(value));
         }
     }
     else if (key == "polish_token")
     {
-        const std::string polish_provider = SnapshotVoiceInput().polish_provider;
+        const std::string polish_provider = voice.polish_provider;
         const std::string slot = VoiceInput::PolishTokenSlotKey(polish_provider);
         if (!slot.empty())
         {
             const std::string id = VoiceInput::NormalizeProviderId(polish_provider);
-            {
-                std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-                g_voice_input.polish_tokens[id] = value;
-            }
+            voice.polish_tokens[id] = value;
             WriteConfiguredValue("voice_input", slot, EscapeTomlBasicString(value));
         }
     }
     else if (key == "asr_provider")
     {
-        persist("asr_token", VoiceInput::ResolveAsrToken(SnapshotVoiceInput()), &VoiceInputConfig::asr_token);
+        persist("asr_token", VoiceInput::ResolveAsrToken(voice), &VoiceInputConfig::asr_token);
     }
     else if (key == "polish_provider")
     {
-        persist("polish_token", VoiceInput::ResolvePolishToken(SnapshotVoiceInput()), &VoiceInputConfig::polish_token);
+        persist("polish_token", VoiceInput::ResolvePolishToken(voice), &VoiceInputConfig::polish_token);
     }
     return true;
 }
 
+bool SetConfiguredVoiceInputString(const std::string &key, const std::string &value)
+{
+    return EditImeSettings([&](ImeSettings &settings) { return ApplyVoiceInputString(settings.voice, key, value); });
+}
+
 bool SetConfiguredVoiceInputInt(const std::string &key, int value)
 {
-    if (key != "duck_volume_percent" || value < 0 || value > 90 ||
-        !WriteConfiguredValue("voice_input", key, std::to_string(value)))
+    if (key != "duck_volume_percent" || value < 0 || value > 90)
         return false;
-    std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-    g_voice_input.duck_volume_percent = value;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("voice_input", key, std::to_string(value)))
+            return false;
+        settings.voice.duck_volume_percent = value;
+        return true;
+    });
 }
 
 bool SetConfiguredVoiceInputBool(const std::string &key, bool value)
@@ -214,38 +195,42 @@ bool SetConfiguredVoiceInputBool(const std::string &key, bool value)
     else if (key == "notification_sound")
     {
         // Accept settings pages from older installations during a rolling update.
-        if (!WriteConfiguredValue("voice_input", key, value ? "true" : "false"))
-            return false;
-        std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-        g_voice_input.start_sound = value;
-        g_voice_input.end_sound = value;
-        return true;
+        return EditImeSettings([&](ImeSettings &settings) {
+            if (!WriteConfiguredValue("voice_input", key, value ? "true" : "false"))
+                return false;
+            settings.voice.start_sound = value;
+            settings.voice.end_sound = value;
+            return true;
+        });
     }
     else if (key == "polish_text")
         target = &VoiceInputConfig::polish_text;
     else if (key == "stream_inline_preedit")
         target = &VoiceInputConfig::stream_inline_preedit;
-    if (!target || !WriteConfiguredValue("voice_input", key, value ? "true" : "false"))
+    if (!target)
         return false;
-    std::unique_lock<std::shared_mutex> lock(g_voice_input_mutex);
-    g_voice_input.*target = value;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("voice_input", key, value ? "true" : "false"))
+            return false;
+        settings.voice.*target = value;
+        return true;
+    });
 }
 
-const AiAssistantConfig &GetConfiguredAiAssistant()
+AiAssistantConfig GetConfiguredAiAssistant()
 {
-    return g_ai_assistant;
+    return CurrentImeSettings()->ai;
 }
 
-static bool SaveAiProviderStore()
+static bool SaveAiProviderStore(const AiAssistantConfig &ai)
 {
-    if (!AiAssistant::ProviderStore::Save(g_ai_assistant.providers))
+    if (!AiAssistant::ProviderStore::Save(ai.providers))
         return false;
     RememberProviderStoreWriteTime();
     return true;
 }
 
-static bool ApplyAiAssistantString(const std::string &key, const std::string &value);
+static bool ApplyAiAssistantString(AiAssistantConfig &ai, const std::string &key, const std::string &value);
 
 bool SetAiAssistantProviders(const std::vector<AiAssistant::AiProvider> &entries)
 {
@@ -256,71 +241,81 @@ bool SetAiAssistantProviders(const std::vector<AiAssistant::AiProvider> &entries
         if (entry.id.empty())
             return false;
     }
-    const std::vector<AiAssistant::AiProvider> previous = g_ai_assistant.providers;
-    g_ai_assistant.providers = entries;
-    // Tokens are edited through token_<id> and live in config.toml; whatever the page echoes
-    // back here is not stored again.
-    for (auto &entry : g_ai_assistant.providers)
-        entry.token.clear();
-    if (!SaveAiProviderStore())
-    {
-        g_ai_assistant.providers = previous;
-        return false;
-    }
-    const auto active = std::find_if(entries.begin(), entries.end(),
-                                     [](const auto &entry) { return entry.id == g_ai_assistant.provider; });
-    if (active == entries.end())
-    {
-        // The active provider was deleted: switch to the first entry the same way the settings
-        // page would, so its token, endpoint and model replace the deleted provider's.
-        ApplyAiAssistantString("provider", entries.front().id);
-    }
-    else
-    {
-        AiAssistant::ProviderStore::ResolveActive(g_ai_assistant.active, g_ai_assistant.endpoint, g_ai_assistant.model,
-                                                  g_ai_assistant.provider, g_ai_assistant.providers);
-    }
-    PublishTranslationConfig();
-    return true;
+    return EditImeSettings([&entries](ImeSettings &settings) {
+        AiAssistantConfig &ai = settings.ai;
+        const std::vector<AiAssistant::AiProvider> previous = ai.providers;
+        ai.providers = entries;
+        // Tokens are edited through token_<id> and live in config.toml; whatever the page echoes
+        // back here is not stored again.
+        for (auto &entry : ai.providers)
+            entry.token.clear();
+        if (!SaveAiProviderStore(ai))
+        {
+            ai.providers = previous;
+            return false;
+        }
+        const auto active =
+            std::find_if(entries.begin(), entries.end(), [&ai](const auto &entry) { return entry.id == ai.provider; });
+        if (active == entries.end())
+        {
+            // The active provider was deleted: switch to the first entry the same way the settings
+            // page would, so its token, endpoint and model replace the deleted provider's.
+            ApplyAiAssistantString(ai, "provider", entries.front().id);
+        }
+        else
+        {
+            AiAssistant::ProviderStore::ResolveActive(ai.active, ai.endpoint, ai.model, ai.provider, ai.providers);
+        }
+        DeriveTranslationConfig(settings);
+        return true;
+    });
 }
 
-const TencentTmtConfig &GetConfiguredTencentTmt()
+TencentTmtConfig GetConfiguredTencentTmt()
 {
-    return g_tencent_tmt;
+    return CurrentImeSettings()->tencent_tmt;
 }
 
 bool SetConfiguredTencentTmtString(const std::string &key, const std::string &value)
 {
-    std::string *target = nullptr;
+    std::string TencentTmtConfig::*target = nullptr;
     if (key == "secret_id")
-        target = &g_tencent_tmt.secret_id;
+        target = &TencentTmtConfig::secret_id;
     else if (key == "secret_key")
-        target = &g_tencent_tmt.secret_key;
+        target = &TencentTmtConfig::secret_key;
     else if (key == "region")
-        target = &g_tencent_tmt.region;
+        target = &TencentTmtConfig::region;
     else if (key == "target_language" && IsValidTranslationTargetLanguage(value))
-        target = &g_tencent_tmt.target_language;
-    if (!target || !WriteConfiguredValue("tencent_tmt", key, EscapeTomlBasicString(value)))
+        target = &TencentTmtConfig::target_language;
+    if (!target)
         return false;
-    *target = value;
-    PublishTranslationConfig();
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("tencent_tmt", key, EscapeTomlBasicString(value)))
+            return false;
+        settings.tencent_tmt.*target = value;
+        DeriveTranslationConfig(settings);
+        return true;
+    });
 }
 
-const CustomTranslationConfig &GetConfiguredCustomTranslation()
+CustomTranslationConfig GetConfiguredCustomTranslation()
 {
-    return g_custom_translation;
+    return CurrentImeSettings()->custom_translation;
 }
 
 // 旧的 enabled 开关不再单独落盘，改成切换 [translation].provider：打开即选中该服务，关掉当前
 // 生效的服务回落到腾讯云，和旧版两个布尔都为 false 时的效果一致。
+static bool ApplyTranslationString(ImeSettings &settings, const std::string &key, const std::string &value);
+
 static bool SetTranslationProviderFromLegacyBool(const std::string &provider, bool enabled)
 {
-    if (enabled)
-        return SetConfiguredTranslationString("provider", provider);
-    if (g_translation_provider != provider)
-        return true;
-    return SetConfiguredTranslationString("provider", "tencent");
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (enabled)
+            return ApplyTranslationString(settings, "provider", provider);
+        if (settings.translation_provider != provider)
+            return true;
+        return ApplyTranslationString(settings, "provider", "tencent");
+    });
 }
 
 bool SetConfiguredCustomTranslationBool(const std::string &key, bool value)
@@ -330,21 +325,25 @@ bool SetConfiguredCustomTranslationBool(const std::string &key, bool value)
 
 bool SetConfiguredCustomTranslationString(const std::string &key, const std::string &value)
 {
-    std::string *target = nullptr;
+    std::string CustomTranslationConfig::*target = nullptr;
     if (key == "endpoint")
-        target = &g_custom_translation.endpoint;
+        target = &CustomTranslationConfig::endpoint;
     else if (key == "api_key")
-        target = &g_custom_translation.api_key;
-    if (!target || !WriteConfiguredValue("custom_translation", key, EscapeTomlBasicString(value)))
+        target = &CustomTranslationConfig::api_key;
+    if (!target)
         return false;
-    *target = value;
-    PublishTranslationConfig();
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("custom_translation", key, EscapeTomlBasicString(value)))
+            return false;
+        settings.custom_translation.*target = value;
+        DeriveTranslationConfig(settings);
+        return true;
+    });
 }
 
-const AliyunMtConfig &GetConfiguredAliyunMt()
+AliyunMtConfig GetConfiguredAliyunMt()
 {
-    return g_aliyun_mt;
+    return CurrentImeSettings()->aliyun_mt;
 }
 
 bool SetConfiguredAliyunMtBool(const std::string &key, bool value)
@@ -354,21 +353,25 @@ bool SetConfiguredAliyunMtBool(const std::string &key, bool value)
 
 bool SetConfiguredAliyunMtString(const std::string &key, const std::string &value)
 {
-    std::string *target = nullptr;
+    std::string AliyunMtConfig::*target = nullptr;
     if (key == "secret_id")
-        target = &g_aliyun_mt.secret_id;
+        target = &AliyunMtConfig::secret_id;
     else if (key == "secret_key")
-        target = &g_aliyun_mt.secret_key;
-    if (!target || !WriteConfiguredValue("aliyun_mt", key, EscapeTomlBasicString(value)))
+        target = &AliyunMtConfig::secret_key;
+    if (!target)
         return false;
-    *target = value;
-    PublishTranslationConfig();
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("aliyun_mt", key, EscapeTomlBasicString(value)))
+            return false;
+        settings.aliyun_mt.*target = value;
+        DeriveTranslationConfig(settings);
+        return true;
+    });
 }
 
-const NiuTransConfig &GetConfiguredNiuTrans()
+NiuTransConfig GetConfiguredNiuTrans()
 {
-    return g_niutrans;
+    return CurrentImeSettings()->niutrans;
 }
 
 bool SetConfiguredNiuTransBool(const std::string &key, bool value)
@@ -378,31 +381,38 @@ bool SetConfiguredNiuTransBool(const std::string &key, bool value)
 
 bool SetConfiguredNiuTransString(const std::string &key, const std::string &value)
 {
-    std::string *target = nullptr;
+    std::string NiuTransConfig::*target = nullptr;
     if (key == "app_id")
-        target = &g_niutrans.app_id;
+        target = &NiuTransConfig::app_id;
     else if (key == "apikey")
-        target = &g_niutrans.apikey;
-    if (!target || !WriteConfiguredValue("niutrans", key, EscapeTomlBasicString(value)))
+        target = &NiuTransConfig::apikey;
+    if (!target)
         return false;
-    *target = value;
-    PublishTranslationConfig();
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("niutrans", key, EscapeTomlBasicString(value)))
+            return false;
+        settings.niutrans.*target = value;
+        DeriveTranslationConfig(settings);
+        return true;
+    });
 }
 
-const BilibiliTranslateConfig &GetConfiguredBilibiliTranslate()
+BilibiliTranslateConfig GetConfiguredBilibiliTranslate()
 {
-    return g_bilibili_translate;
+    return CurrentImeSettings()->bilibili_translate;
 }
 
 bool SetConfiguredBilibiliTranslateString(const std::string &key, const std::string &value)
 {
-    if (key != "model" || !BilibiliTranslation::IsSupportedModel(value) ||
-        !WriteConfiguredValue("bilibili_translate", key, EscapeTomlBasicString(value)))
+    if (key != "model" || !BilibiliTranslation::IsSupportedModel(value))
         return false;
-    g_bilibili_translate.model = value;
-    PublishTranslationConfig();
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("bilibili_translate", key, EscapeTomlBasicString(value)))
+            return false;
+        settings.bilibili_translate.model = value;
+        DeriveTranslationConfig(settings);
+        return true;
+    });
 }
 
 bool IsValidTranslationProvider(const std::string &provider)
@@ -416,59 +426,51 @@ bool IsValidEnglishTranslationTargetLanguage(const std::string &language)
     return language == "zh" || (language != "en" && IsValidTranslationTargetLanguage(language));
 }
 
-namespace
-{
-std::mutex g_translation_snapshot_mutex;
-std::shared_ptr<const TranslationConfig> g_translation_snapshot = std::make_shared<TranslationConfig>();
-} // namespace
-
-void ime_config_detail::PublishTranslationConfig()
+void ime_config_detail::DeriveTranslationConfig(ImeSettings &settings)
 {
     auto snapshot = std::make_shared<TranslationConfig>();
-    snapshot->provider = g_translation_provider;
-    snapshot->english_target_language = g_translation_english_target_language;
-    snapshot->english_provider = g_translation_english_provider;
-    snapshot->english_provider_explicit = g_translation_english_provider_explicit;
-    snapshot->tencent = g_tencent_tmt;
-    snapshot->aliyun = g_aliyun_mt;
-    snapshot->custom = g_custom_translation;
-    snapshot->niutrans = g_niutrans;
-    snapshot->bilibili = g_bilibili_translate;
+    snapshot->provider = settings.translation_provider;
+    snapshot->english_target_language = settings.translation_english_target_language;
+    snapshot->english_provider = settings.translation_english_provider;
+    snapshot->english_provider_explicit = settings.translation_english_provider_explicit;
+    snapshot->tencent = settings.tencent_tmt;
+    snapshot->aliyun = settings.aliyun_mt;
+    snapshot->custom = settings.custom_translation;
+    snapshot->niutrans = settings.niutrans;
+    snapshot->bilibili = settings.bilibili_translate;
     // 候选词翻译只走 Chat Completions，选择器（jev）没有 chat 接口。AI 联想处在选择器模式时，
     // 复用「生成式上次用的那家」，这样选了排序也不会把翻译一起关掉。
     const std::string &translation_provider =
-        g_ai_assistant.provider == "jev" ? g_ai_assistant.generate_provider : g_ai_assistant.provider;
+        settings.ai.provider == "jev" ? settings.ai.generate_provider : settings.ai.provider;
     const auto slot_value = [&translation_provider](const std::map<std::string, std::string> &slots,
                                                     const std::string &fallback) {
         const auto found = slots.find(translation_provider);
         return found == slots.end() || found->second.empty() ? fallback : found->second;
     };
-    const auto token = g_ai_assistant.tokens.find(translation_provider);
+    const auto token = settings.ai.tokens.find(translation_provider);
     snapshot->ai = {
         translation_provider,
-        slot_value(g_ai_assistant.endpoints, AiAssistant::ProviderStore::BuiltinDefaultEndpoint(translation_provider)),
-        token == g_ai_assistant.tokens.end() ? std::string() : token->second,
-        slot_value(g_ai_assistant.models, AiAssistant::ProviderStore::BuiltinDefaultModel(translation_provider)),
-        g_ai_assistant.json_mode};
-    std::lock_guard<std::mutex> lock(g_translation_snapshot_mutex);
-    g_translation_snapshot = std::move(snapshot);
+        slot_value(settings.ai.endpoints, AiAssistant::ProviderStore::BuiltinDefaultEndpoint(translation_provider)),
+        token == settings.ai.tokens.end() ? std::string() : token->second,
+        slot_value(settings.ai.models, AiAssistant::ProviderStore::BuiltinDefaultModel(translation_provider)),
+        settings.ai.json_mode};
+    settings.translation = std::move(snapshot);
 }
 
 std::shared_ptr<const TranslationConfig> GetConfiguredTranslation()
 {
-    std::lock_guard<std::mutex> lock(g_translation_snapshot_mutex);
-    return g_translation_snapshot;
+    return CurrentImeSettings()->translation;
 }
 
-bool SetConfiguredTranslationString(const std::string &key, const std::string &value)
+static bool ApplyTranslationString(ImeSettings &settings, const std::string &key, const std::string &value)
 {
     if (key == "english_target_language")
     {
         if (!IsValidEnglishTranslationTargetLanguage(value) ||
             !WriteConfiguredValue("translation", key, EscapeTomlBasicString(value)))
             return false;
-        g_translation_english_target_language = value;
-        PublishTranslationConfig();
+        settings.translation_english_target_language = value;
+        DeriveTranslationConfig(settings);
         return true;
     }
     if (key == "english_provider")
@@ -477,9 +479,9 @@ bool SetConfiguredTranslationString(const std::string &key, const std::string &v
         if (!IsValidTranslationProvider(value) ||
             !WriteConfiguredValue("translation", key, EscapeTomlBasicString(value)))
             return false;
-        g_translation_english_provider = value;
-        g_translation_english_provider_explicit = true;
-        PublishTranslationConfig();
+        settings.translation_english_provider = value;
+        settings.translation_english_provider_explicit = true;
+        DeriveTranslationConfig(settings);
         return true;
     }
     if (key != "provider" || !IsValidTranslationProvider(value))
@@ -495,15 +497,20 @@ bool SetConfiguredTranslationString(const std::string &key, const std::string &v
                                 {"niutrans", "enabled", niutrans ? "true" : "false"},
                                 {"custom_translation", "enabled", custom ? "true" : "false"}}))
         return false;
-    g_translation_provider = value;
-    if (!g_translation_english_provider_explicit)
-        g_translation_english_provider = value; // 英文候选还没单独选过：跟着走
-    g_tencent_tmt.enabled = tencent;
-    g_aliyun_mt.enabled = aliyun;
-    g_niutrans.enabled = niutrans;
-    g_custom_translation.enabled = custom;
-    PublishTranslationConfig();
+    settings.translation_provider = value;
+    if (!settings.translation_english_provider_explicit)
+        settings.translation_english_provider = value; // 英文候选还没单独选过：跟着走
+    settings.tencent_tmt.enabled = tencent;
+    settings.aliyun_mt.enabled = aliyun;
+    settings.niutrans.enabled = niutrans;
+    settings.custom_translation.enabled = custom;
+    DeriveTranslationConfig(settings);
     return true;
+}
+
+bool SetConfiguredTranslationString(const std::string &key, const std::string &value)
+{
+    return EditImeSettings([&](ImeSettings &settings) { return ApplyTranslationString(settings, key, value); });
 }
 
 std::string NormalizeNetworkProxyServer(const std::string &value)
@@ -546,8 +553,7 @@ std::string NormalizeNetworkProxyServer(const std::string &value)
 
 NetworkProxyConfig GetConfiguredNetworkProxy()
 {
-    std::lock_guard<std::mutex> lock(g_network_proxy_mutex);
-    return g_network_proxy;
+    return CurrentImeSettings()->network_proxy;
 }
 
 bool SetConfiguredNetworkString(const std::string &key, const std::string &value)
@@ -571,11 +577,12 @@ bool SetConfiguredNetworkString(const std::string &key, const std::string &value
     {
         return false;
     }
-    if (!WriteConfiguredValue("network", key, EscapeTomlBasicString(stored)))
-        return false;
-    std::lock_guard<std::mutex> lock(g_network_proxy_mutex);
-    (key == "proxy_mode" ? g_network_proxy.mode : g_network_proxy.server) = stored;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("network", key, EscapeTomlBasicString(stored)))
+            return false;
+        (key == "proxy_mode" ? settings.network_proxy.mode : settings.network_proxy.server) = stored;
+        return true;
+    });
 }
 
 // endpoint/model 落盘时只记用户改过的值：留空或等于提供商默认值都写空串，读回时再补默认值，
@@ -598,7 +605,7 @@ static std::string AiAssistantEffectiveValue(const std::string &key, const std::
     return value.empty() ? AiAssistantDefaultValue(key, provider) : value;
 }
 
-static bool ApplyAiAssistantString(const std::string &key, const std::string &value)
+static bool ApplyAiAssistantString(AiAssistantConfig &ai, const std::string &key, const std::string &value)
 {
     if (key == "prompt_id" && value != "custom_1" && value != "custom_2" && value != "custom_3")
         return false;
@@ -608,14 +615,13 @@ static bool ApplyAiAssistantString(const std::string &key, const std::string &va
     {
         const std::string provider = VoiceInput::NormalizeProviderId(value);
         const auto registered =
-            std::find_if(g_ai_assistant.providers.begin(), g_ai_assistant.providers.end(),
+            std::find_if(ai.providers.begin(), ai.providers.end(),
                          [&provider](const AiAssistant::AiProvider &entry) { return entry.id == provider; });
-        if (provider == "jev" ||
-            (AiAssistantTokenSlotKey(provider).empty() && registered == g_ai_assistant.providers.end()))
+        if (provider == "jev" || (AiAssistantTokenSlotKey(provider).empty() && registered == ai.providers.end()))
             return false;
         if (!WriteConfiguredValue("ai_assistant", key, EscapeTomlBasicString(provider)))
             return false;
-        g_ai_assistant.generate_provider = provider;
+        ai.generate_provider = provider;
         return true;
     }
     if (key == "thinking" && !VoiceInput::IsValidThinkingLevel(value))
@@ -628,18 +634,18 @@ static bool ApplyAiAssistantString(const std::string &key, const std::string &va
     {
         const std::string provider = VoiceInput::NormalizeProviderId(value);
         const auto registered =
-            std::find_if(g_ai_assistant.providers.begin(), g_ai_assistant.providers.end(),
+            std::find_if(ai.providers.begin(), ai.providers.end(),
                          [&provider](const AiAssistant::AiProvider &entry) { return entry.id == provider; });
         // Accept the built-in slot ids plus anything in the provider registry.
-        if (AiAssistantTokenSlotKey(provider).empty() && registered == g_ai_assistant.providers.end())
+        if (AiAssistantTokenSlotKey(provider).empty() && registered == ai.providers.end())
             return false;
-        const std::string previous = g_ai_assistant.provider;
-        const std::string token = g_ai_assistant.tokens[provider];
-        std::string endpoint = AiAssistantEffectiveValue("endpoint", provider, g_ai_assistant.endpoints[provider]);
-        std::string model = AiAssistantEffectiveValue("model", provider, g_ai_assistant.models[provider]);
+        const std::string previous = ai.provider;
+        const std::string token = ai.tokens[provider];
+        std::string endpoint = AiAssistantEffectiveValue("endpoint", provider, ai.endpoints[provider]);
+        std::string model = AiAssistantEffectiveValue("model", provider, ai.models[provider]);
         // Registry entries only speak for registry-only providers. Built-in ids stay
         // config.toml-authoritative, so a stale store copy cannot shadow fresh slot values.
-        if (registered != g_ai_assistant.providers.end() && !AiAssistant::ProviderStore::IsBuiltinProvider(provider))
+        if (registered != ai.providers.end() && !AiAssistant::ProviderStore::IsBuiltinProvider(provider))
         {
             endpoint = registered->endpoint.empty() ? endpoint : registered->endpoint;
             model = registered->model.empty() ? model : registered->model;
@@ -647,50 +653,46 @@ static bool ApplyAiAssistantString(const std::string &key, const std::string &va
         const auto stored = [](const std::string &field, const std::string &id, const std::string &text) {
             return EscapeTomlBasicString(AiAssistantStoredValue(field, id, text));
         };
-        if (!WriteConfiguredValues(
-                {{"ai_assistant", "endpoint_" + previous, stored("endpoint", previous, g_ai_assistant.endpoint)},
-                 {"ai_assistant", "model_" + previous, stored("model", previous, g_ai_assistant.model)},
-                 {"ai_assistant", "provider", EscapeTomlBasicString(provider)},
-                 // 离开生成式的那一刻把「上次用的服务商」记下来。记 previous 而不是 provider：
-                 // 这样任何直接写 provider 的调用方都能得到正确结果，规则只在这里一处。
-                 {"ai_assistant", "generate_provider",
-                  EscapeTomlBasicString(previous == "jev" ? g_ai_assistant.generate_provider : previous)},
-                 {"ai_assistant", "token", EscapeTomlBasicString(token)},
-                 {"ai_assistant", "endpoint", stored("endpoint", provider, endpoint)},
-                 {"ai_assistant", "model", stored("model", provider, model)}}))
+        if (!WriteConfiguredValues({{"ai_assistant", "endpoint_" + previous, stored("endpoint", previous, ai.endpoint)},
+                                    {"ai_assistant", "model_" + previous, stored("model", previous, ai.model)},
+                                    {"ai_assistant", "provider", EscapeTomlBasicString(provider)},
+                                    // 离开生成式的那一刻把「上次用的服务商」记下来。记 previous 而不是 provider：
+                                    // 这样任何直接写 provider 的调用方都能得到正确结果，规则只在这里一处。
+                                    {"ai_assistant", "generate_provider",
+                                     EscapeTomlBasicString(previous == "jev" ? ai.generate_provider : previous)},
+                                    {"ai_assistant", "token", EscapeTomlBasicString(token)},
+                                    {"ai_assistant", "endpoint", stored("endpoint", provider, endpoint)},
+                                    {"ai_assistant", "model", stored("model", provider, model)}}))
             return false;
-        g_ai_assistant.provider = provider;
+        ai.provider = provider;
         if (previous != "jev")
-            g_ai_assistant.generate_provider = previous;
-        g_ai_assistant.token = token;
-        g_ai_assistant.endpoint = endpoint;
-        g_ai_assistant.model = model;
-        AiAssistant::ProviderStore::ResolveActive(g_ai_assistant.active, g_ai_assistant.endpoint, g_ai_assistant.model,
-                                                  g_ai_assistant.provider, g_ai_assistant.providers);
+            ai.generate_provider = previous;
+        ai.token = token;
+        ai.endpoint = endpoint;
+        ai.model = model;
+        AiAssistant::ProviderStore::ResolveActive(ai.active, ai.endpoint, ai.model, ai.provider, ai.providers);
         return true;
     }
     if (key == "endpoint" || key == "model")
     {
-        const std::string effective = AiAssistantEffectiveValue(key, g_ai_assistant.provider, value);
-        const std::string escaped =
-            EscapeTomlBasicString(AiAssistantStoredValue(key, g_ai_assistant.provider, effective));
+        const std::string effective = AiAssistantEffectiveValue(key, ai.provider, value);
+        const std::string escaped = EscapeTomlBasicString(AiAssistantStoredValue(key, ai.provider, effective));
         if (!WriteConfiguredValues(
-                {{"ai_assistant", key, escaped}, {"ai_assistant", key + "_" + g_ai_assistant.provider, escaped}}))
+                {{"ai_assistant", key, escaped}, {"ai_assistant", key + "_" + ai.provider, escaped}}))
             return false;
-        auto &slots = key == "endpoint" ? g_ai_assistant.endpoints : g_ai_assistant.models;
-        slots[g_ai_assistant.provider] = effective;
-        (key == "endpoint" ? g_ai_assistant.endpoint : g_ai_assistant.model) = effective;
+        auto &slots = key == "endpoint" ? ai.endpoints : ai.models;
+        slots[ai.provider] = effective;
+        (key == "endpoint" ? ai.endpoint : ai.model) = effective;
         // A registry-only provider's endpoint/model live in the store (its config.toml slot does
         // not survive an upgrade), so keep that entry in step. Built-in ids are config-authoritative.
         const auto active =
-            std::find_if(g_ai_assistant.providers.begin(), g_ai_assistant.providers.end(),
-                         [](const AiAssistant::AiProvider &entry) { return entry.id == g_ai_assistant.provider; });
-        if (active != g_ai_assistant.providers.end() &&
-            !AiAssistant::ProviderStore::IsBuiltinProvider(g_ai_assistant.provider))
+            std::find_if(ai.providers.begin(), ai.providers.end(),
+                         [&ai](const AiAssistant::AiProvider &entry) { return entry.id == ai.provider; });
+        if (active != ai.providers.end() && !AiAssistant::ProviderStore::IsBuiltinProvider(ai.provider))
         {
             (key == "endpoint" ? active->endpoint : active->model) = effective;
-            (key == "endpoint" ? g_ai_assistant.active.endpoint : g_ai_assistant.active.model) = effective;
-            SaveAiProviderStore();
+            (key == "endpoint" ? ai.active.endpoint : ai.active.model) = effective;
+            SaveAiProviderStore(ai);
         }
         return true;
     }
@@ -710,55 +712,54 @@ static bool ApplyAiAssistantString(const std::string &key, const std::string &va
             return false;
         // Every provider's token is a config.toml credential (token_<id>, DPAPI-protected), the
         // registry ones included; the store never holds tokens.
-        const auto registered = std::find_if(g_ai_assistant.providers.begin(), g_ai_assistant.providers.end(),
+        const auto registered = std::find_if(ai.providers.begin(), ai.providers.end(),
                                              [&id](const AiAssistant::AiProvider &entry) { return entry.id == id; });
-        if (AiAssistantTokenSlotKey(provider) != key &&
-            (registered == g_ai_assistant.providers.end() || provider != id))
+        if (AiAssistantTokenSlotKey(provider) != key && (registered == ai.providers.end() || provider != id))
             return false;
         if (!WriteConfiguredValue("ai_assistant", key, EscapeTomlBasicString(value)))
             return false;
-        g_ai_assistant.tokens[id] = value;
-        if (g_ai_assistant.provider == id)
-            persist("token", value, g_ai_assistant.token);
+        ai.tokens[id] = value;
+        if (ai.provider == id)
+            persist("token", value, ai.token);
         return true;
     }
 
     std::string *target = nullptr;
     if (key == "token")
-        target = &g_ai_assistant.token;
+        target = &ai.token;
     else if (key == "prompt_id")
-        target = &g_ai_assistant.prompt_id;
+        target = &ai.prompt_id;
     else if (key == "thinking")
-        target = &g_ai_assistant.thinking;
+        target = &ai.thinking;
     else if (key == "json_mode")
-        target = &g_ai_assistant.json_mode;
+        target = &ai.json_mode;
     else if (key == "candidate_position")
-        target = &g_ai_assistant.candidate_position;
+        target = &ai.candidate_position;
     else if (key == "prompt_custom_1")
-        target = &g_ai_assistant.prompt_custom_1;
+        target = &ai.prompt_custom_1;
     else if (key == "prompt_custom_2")
-        target = &g_ai_assistant.prompt_custom_2;
+        target = &ai.prompt_custom_2;
     else if (key == "prompt_custom_3")
-        target = &g_ai_assistant.prompt_custom_3;
+        target = &ai.prompt_custom_3;
     else if (key == "prompt")
-        target = &g_ai_assistant.prompt;
+        target = &ai.prompt;
     if (!target || !WriteConfiguredValue("ai_assistant", key, EscapeTomlBasicString(value)))
         return false;
     *target = value;
     if (key == "prompt_custom_1")
         WriteConfiguredValue("ai_assistant", "prompt", EscapeTomlBasicString(""));
     if (key == "prompt")
-        g_ai_assistant.prompt_custom_1 = value;
+        ai.prompt_custom_1 = value;
     if (key == "prompt" || key == "prompt_id" || key.rfind("prompt_custom_", 0) == 0)
     {
-        g_ai_assistant.prompt = g_ai_assistant.prompt_id == "custom_2"   ? g_ai_assistant.prompt_custom_2
-                                : g_ai_assistant.prompt_id == "custom_3" ? g_ai_assistant.prompt_custom_3
-                                                                         : g_ai_assistant.prompt_custom_1;
+        ai.prompt = ai.prompt_id == "custom_2"   ? ai.prompt_custom_2
+                    : ai.prompt_id == "custom_3" ? ai.prompt_custom_3
+                                                 : ai.prompt_custom_1;
     }
     if (key == "token")
     {
-        const std::string slot = AiAssistantTokenSlotKey(g_ai_assistant.provider);
-        g_ai_assistant.tokens[g_ai_assistant.provider] = value;
+        const std::string slot = AiAssistantTokenSlotKey(ai.provider);
+        ai.tokens[ai.provider] = value;
         WriteConfiguredValue("ai_assistant", slot, EscapeTomlBasicString(value));
     }
     return true;
@@ -766,11 +767,13 @@ static bool ApplyAiAssistantString(const std::string &key, const std::string &va
 
 bool SetConfiguredAiAssistantString(const std::string &key, const std::string &value)
 {
-    if (!ApplyAiAssistantString(key, value))
-        return false;
-    // 候选词翻译选了 AI 辅助时复用这里的服务商、地址、Token 与模型。
-    PublishTranslationConfig();
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!ApplyAiAssistantString(settings.ai, key, value))
+            return false;
+        // 候选词翻译选了 AI 辅助时复用这里的服务商、地址、Token 与模型。
+        DeriveTranslationConfig(settings);
+        return true;
+    });
 }
 
 bool SetConfiguredAiAssistantProviderValue(std::string_view provider, std::string_view field, const std::string &value)
@@ -778,54 +781,63 @@ bool SetConfiguredAiAssistantProviderValue(std::string_view provider, std::strin
     const std::string id = VoiceInput::NormalizeProviderId(provider);
     if (field != "endpoint" && field != "model")
         return false;
-    const bool builtin = !AiAssistantTokenSlotKey(id).empty();
-    const auto registered = std::find_if(g_ai_assistant.providers.begin(), g_ai_assistant.providers.end(),
-                                         [&id](const AiAssistant::AiProvider &entry) { return entry.id == id; });
-    if (!builtin && registered == g_ai_assistant.providers.end())
-        return false;
-    const std::string key(field);
-    // 空值与默认值都存空串，读回时再补默认值；这样以后调整默认值，没改过的用户能跟着更新。
-    const std::string escaped = EscapeTomlBasicString(AiAssistantStoredValue(key, id, value));
-    std::vector<ConfigValueUpdate> writes{{"ai_assistant", key + "_" + id, escaped}};
-    const bool active = g_ai_assistant.provider == id;
-    if (active)
-        writes.push_back({"ai_assistant", key, escaped});
-    if (!WriteConfiguredValues(writes))
-        return false;
-    auto &slots = key == "endpoint" ? g_ai_assistant.endpoints : g_ai_assistant.models;
-    slots[id] = value.empty() ? AiAssistantDefaultValue(key, id) : value;
-    if (active)
-        (key == "endpoint" ? g_ai_assistant.endpoint : g_ai_assistant.model) = slots[id];
-    // 自定义服务商的槽位键活不过模板合并，值以注册表为准，这里同步改回去。
-    if (!builtin)
-    {
-        if (key == "endpoint")
-            registered->endpoint = slots[id];
-        else
-            registered->model = slots[id];
-    }
-    // 与 ApplyAiAssistantString 的 endpoint/model 分支保持一致：active 与单值键都跟随注册表解析。
-    AiAssistant::ProviderStore::ResolveActive(g_ai_assistant.active, g_ai_assistant.endpoint, g_ai_assistant.model,
-                                              g_ai_assistant.provider, g_ai_assistant.providers);
-    // 注册表写失败时内存与 config.toml 已经改过，翻译快照仍要跟着更新，否则两边各说各话。
-    const bool saved = builtin || SaveAiProviderStore();
-    PublishTranslationConfig();
-    return saved;
+    return EditImeSettings([&](ImeSettings &settings) {
+        AiAssistantConfig &ai = settings.ai;
+        const bool builtin = !AiAssistantTokenSlotKey(id).empty();
+        const auto registered = std::find_if(ai.providers.begin(), ai.providers.end(),
+                                             [&id](const AiAssistant::AiProvider &entry) { return entry.id == id; });
+        if (!builtin && registered == ai.providers.end())
+            return false;
+        const std::string key(field);
+        // 空值与默认值都存空串，读回时再补默认值；这样以后调整默认值，没改过的用户能跟着更新。
+        const std::string escaped = EscapeTomlBasicString(AiAssistantStoredValue(key, id, value));
+        std::vector<ConfigValueUpdate> writes{{"ai_assistant", key + "_" + id, escaped}};
+        const bool active = ai.provider == id;
+        if (active)
+            writes.push_back({"ai_assistant", key, escaped});
+        if (!WriteConfiguredValues(writes))
+            return false;
+        auto &slots = key == "endpoint" ? ai.endpoints : ai.models;
+        slots[id] = value.empty() ? AiAssistantDefaultValue(key, id) : value;
+        if (active)
+            (key == "endpoint" ? ai.endpoint : ai.model) = slots[id];
+        // 自定义服务商的槽位键活不过模板合并，值以注册表为准，这里同步改回去。
+        if (!builtin)
+        {
+            if (key == "endpoint")
+                registered->endpoint = slots[id];
+            else
+                registered->model = slots[id];
+        }
+        // 与 ApplyAiAssistantString 的 endpoint/model 分支保持一致：active 与单值键都跟随注册表解析。
+        AiAssistant::ProviderStore::ResolveActive(ai.active, ai.endpoint, ai.model, ai.provider, ai.providers);
+        // 注册表写失败时内存与 config.toml 已经改过，翻译快照仍要跟着更新，否则两边各说各话。
+        const bool saved = builtin || SaveAiProviderStore(ai);
+        DeriveTranslationConfig(settings);
+        return saved;
+    });
 }
 
 bool SetConfiguredAiAssistantBool(const std::string &key, bool value)
 {
-    if (key != "enabled" || !WriteConfiguredValue("ai_assistant", key, value ? "true" : "false"))
+    if (key != "enabled")
         return false;
-    g_ai_assistant.enabled = value;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("ai_assistant", key, value ? "true" : "false"))
+            return false;
+        settings.ai.enabled = value;
+        return true;
+    });
 }
 
 bool SetConfiguredAiAssistantInt(const std::string &key, int value)
 {
-    if (key != "candidate_limit" || value < 1 || value > 10 ||
-        !WriteConfiguredValue("ai_assistant", key, std::to_string(value)))
+    if (key != "candidate_limit" || value < 1 || value > 10)
         return false;
-    g_ai_assistant.candidate_limit = value;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("ai_assistant", key, std::to_string(value)))
+            return false;
+        settings.ai.candidate_limit = value;
+        return true;
+    });
 }

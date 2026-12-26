@@ -14,78 +14,70 @@ using namespace ime_config_detail;
 
 int GetConfiguredCandidatePageSize()
 {
-    return g_candidate_page_size;
+    return CurrentImeSettings()->candidate_page_size;
 }
 
 bool SetConfiguredCandidatePageSize(int page_size)
 {
     if (page_size < 3 || page_size > 9)
         return false;
-    if (!WriteConfiguredValue("appearance", "page_size", std::to_string(page_size)))
-        return false;
-    g_candidate_page_size = page_size;
-    return true;
+    return StoreSetting("appearance", "page_size", std::to_string(page_size), &ImeSettings::candidate_page_size,
+                        page_size);
 }
 
-const std::string &GetConfiguredCandidateFont()
+std::string GetConfiguredCandidateFont()
 {
-    return g_candidate_font;
+    return CurrentImeSettings()->candidate_font;
 }
 
 bool SetConfiguredCandidateFont(const std::string &font)
 {
     if (font.empty() || font.size() > 64)
         return false;
-    if (!WriteConfiguredValue("appearance", "font", EscapeTomlBasicString(font)))
-        return false;
-    g_candidate_font = font;
-    return true;
+    return StoreSetting("appearance", "font", EscapeTomlBasicString(font), &ImeSettings::candidate_font, font);
 }
 
-const std::string &GetConfiguredCandidateEnglishFont()
+std::string GetConfiguredCandidateEnglishFont()
 {
-    return g_candidate_english_font;
+    return CurrentImeSettings()->candidate_english_font;
 }
 
 bool SetConfiguredCandidateEnglishFont(const std::string &font)
 {
     if (font.empty() || font.size() > 64)
         return false;
-    if (!WriteConfiguredValue("appearance", "english_font", EscapeTomlBasicString(font)))
-        return false;
-    g_candidate_english_font = font;
-    return true;
+    return StoreSetting("appearance", "english_font", EscapeTomlBasicString(font), &ImeSettings::candidate_english_font,
+                        font);
 }
 
-const std::string &GetConfiguredCandidateDefaultFont()
+std::string GetConfiguredCandidateDefaultFont()
 {
-    return g_candidate_default_font;
+    return CurrentImeSettings()->candidate_default_font;
 }
 
 bool SetConfiguredCandidateDefaultFont(const std::string &font)
 {
     if (font.empty() || font.size() > 64)
         return false;
-    if (!WriteConfiguredValue("appearance", "default_font", EscapeTomlBasicString(font)))
-        return false;
-    g_candidate_default_font = font;
-    return true;
+    return StoreSetting("appearance", "default_font", EscapeTomlBasicString(font), &ImeSettings::candidate_default_font,
+                        font);
 }
 
 int GetConfiguredCandidateFontSize()
 {
-    return g_candidate_font_size;
+    return CurrentImeSettings()->candidate_font_size;
 }
 
-const std::vector<std::string> &GetConfiguredCandidateFallbackFonts()
+std::vector<std::string> GetConfiguredCandidateFallbackFonts()
 {
-    return g_candidate_fallback_fonts;
+    return CurrentImeSettings()->candidate_fallback_fonts;
 }
 
 std::vector<std::string> GetConfiguredCandidateFallbackFontFamilies()
 {
     std::vector<std::string> families;
-    for (const auto &font : g_candidate_fallback_fonts)
+    const auto settings = CurrentImeSettings();
+    for (const auto &font : settings->candidate_fallback_fonts)
         families.push_back(ResolveSystemFontFamilyForCss(font));
     return families;
 }
@@ -109,40 +101,33 @@ bool SetConfiguredCandidateFallbackFonts(const std::vector<std::string> &fonts)
         normalized.push_back(font);
     }
     value += "]";
-    if (!WriteConfiguredValue("appearance", "fallback_fonts", value))
-        return false;
-    g_candidate_fallback_fonts = std::move(normalized);
-    return true;
+    return StoreSetting("appearance", "fallback_fonts", value, &ImeSettings::candidate_fallback_fonts, normalized);
 }
 
 bool SetConfiguredCandidateFontSize(int font_size)
 {
     if (font_size < kCandidateFontSizeMin || font_size > kCandidateFontSizeMax)
         return false;
-    if (!WriteConfiguredValue("appearance", "font_size", std::to_string(font_size)))
-        return false;
-    g_candidate_font_size = font_size;
-    return true;
+    return StoreSetting("appearance", "font_size", std::to_string(font_size), &ImeSettings::candidate_font_size,
+                        font_size);
 }
 
 int GetConfiguredCandidateWindowPreeditFontSize()
 {
-    return g_candidate_window_preedit_font_size;
+    return CurrentImeSettings()->candidate_window_preedit_font_size;
 }
 
 bool SetConfiguredCandidateWindowPreeditFontSize(int font_size)
 {
     if (font_size < kCandidateFontSizeMin || font_size > kCandidateFontSizeMax)
         return false;
-    if (!WriteConfiguredValue("appearance", "candidate_window_preedit_font_size", std::to_string(font_size)))
-        return false;
-    g_candidate_window_preedit_font_size = font_size;
-    return true;
+    return StoreSetting("appearance", "candidate_window_preedit_font_size", std::to_string(font_size),
+                        &ImeSettings::candidate_window_preedit_font_size, font_size);
 }
 
-const std::string &GetConfiguredCandidateTranslationFont()
+std::string GetConfiguredCandidateTranslationFont()
 {
-    return g_candidate_translation_font;
+    return CurrentImeSettings()->candidate_translation_font;
 }
 
 bool SetConfiguredCandidateTranslationFont(const std::string &font)
@@ -150,15 +135,13 @@ bool SetConfiguredCandidateTranslationFont(const std::string &font)
     // 空串表示跟随候选窗主字体。
     if (font.size() > 64)
         return false;
-    if (!WriteConfiguredValue("appearance", "translation_font", EscapeTomlBasicString(font)))
-        return false;
-    g_candidate_translation_font = font;
-    return true;
+    return StoreSetting("appearance", "translation_font", EscapeTomlBasicString(font),
+                        &ImeSettings::candidate_translation_font, font);
 }
 
 int GetConfiguredCandidateTranslationFontSize()
 {
-    return g_candidate_translation_font_size;
+    return CurrentImeSettings()->candidate_translation_font_size;
 }
 
 bool SetConfiguredCandidateTranslationFontSize(int font_size)
@@ -166,10 +149,8 @@ bool SetConfiguredCandidateTranslationFontSize(int font_size)
     // 0 表示自动。
     if (font_size != 0 && (font_size < kCandidateTranslationFontSizeMin || font_size > kCandidateFontSizeMax))
         return false;
-    if (!WriteConfiguredValue("appearance", "translation_font_size", std::to_string(font_size)))
-        return false;
-    g_candidate_translation_font_size = font_size;
-    return true;
+    return StoreSetting("appearance", "translation_font_size", std::to_string(font_size),
+                        &ImeSettings::candidate_translation_font_size, font_size);
 }
 
 namespace
@@ -229,36 +210,33 @@ bool IsValidCandidateTextColor(const std::string &color)
     }
     return true;
 }
-bool SetTextColor(const char *key, const std::string &color, std::string &configured)
+bool SetTextColor(const char *key, const std::string &color, std::string ImeSettings::*configured)
 {
     const std::string normalized = color.empty() ? "auto" : color;
     if (!IsValidCandidateTextColor(normalized))
         return false;
-    if (!WriteConfiguredValue("appearance", key, EscapeTomlBasicString(normalized)))
-        return false;
-    configured = normalized;
-    return true;
+    return StoreSetting("appearance", key, EscapeTomlBasicString(normalized), configured, normalized);
 }
 } // namespace
 
-const std::string &GetConfiguredCandidateTextColor()
+std::string GetConfiguredCandidateTextColor()
 {
-    return g_candidate_text_color;
+    return CurrentImeSettings()->candidate_text_color;
 }
 
 bool SetConfiguredCandidateTextColor(const std::string &color)
 {
-    return SetTextColor("cand_text_color", color, g_candidate_text_color);
+    return SetTextColor("cand_text_color", color, &ImeSettings::candidate_text_color);
 }
 
-const std::string &GetConfiguredFirstCandidateTextColor()
+std::string GetConfiguredFirstCandidateTextColor()
 {
-    return g_first_candidate_text_color;
+    return CurrentImeSettings()->first_candidate_text_color;
 }
 
 bool SetConfiguredFirstCandidateTextColor(const std::string &color)
 {
-    return SetTextColor("first_candidate_text_color", color, g_first_candidate_text_color);
+    return SetTextColor("first_candidate_text_color", color, &ImeSettings::first_candidate_text_color);
 }
 
 bool GetConfiguredFirstCandidateBackground()
@@ -293,22 +271,19 @@ bool GetConfiguredCandidateWindowFixedWidth()
 
 double GetConfiguredCandidateWindowFixedWidthRatio()
 {
-    return g_candidate_window_fixed_width_ratio;
+    return CurrentImeSettings()->candidate_window_fixed_width_ratio;
 }
 
 namespace
 {
 // 屏幕比例存千分之一精度，滑块拖出来的浮点尾巴不进配置文件。写成功后 stored 是存进去的那个值。
-bool WriteScreenRatio(const char *key, double ratio, double &stored)
+bool WriteScreenRatio(const char *key, double ratio, double ImeSettings::*stored)
 {
     const int permille = static_cast<int>(ratio * 1000.0 + 0.5);
     std::string text = std::to_string(permille / 1000) + "." + std::to_string(1000 + permille % 1000).substr(1);
     while (text.size() > 3 && text.back() == '0')
         text.pop_back();
-    if (!WriteConfiguredValue("appearance", key, text))
-        return false;
-    stored = permille / 1000.0;
-    return true;
+    return StoreSetting("appearance", key, text, stored, permille / 1000.0);
 }
 } // namespace
 
@@ -318,7 +293,8 @@ bool SetConfiguredCandidateWindowFixedWidthRatio(double ratio)
     {
         return false;
     }
-    return WriteScreenRatio("candidate_window_fixed_width_ratio", ratio, g_candidate_window_fixed_width_ratio);
+    return WriteScreenRatio("candidate_window_fixed_width_ratio", ratio,
+                            &ImeSettings::candidate_window_fixed_width_ratio);
 }
 
 bool CandidateWindowFixedWidthActive()
@@ -334,7 +310,7 @@ bool GetConfiguredCandidateWindowFixedHeight()
 
 double GetConfiguredCandidateWindowFixedHeightRatio()
 {
-    return g_candidate_window_fixed_height_ratio;
+    return CurrentImeSettings()->candidate_window_fixed_height_ratio;
 }
 
 bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio)
@@ -343,12 +319,13 @@ bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio)
     {
         return false;
     }
-    return WriteScreenRatio("candidate_window_fixed_height_ratio", ratio, g_candidate_window_fixed_height_ratio);
+    return WriteScreenRatio("candidate_window_fixed_height_ratio", ratio,
+                            &ImeSettings::candidate_window_fixed_height_ratio);
 }
 
-const std::string &GetConfiguredCandidateSkin()
+std::string GetConfiguredCandidateSkin()
 {
-    return g_candidate_skin;
+    return CurrentImeSettings()->candidate_skin;
 }
 
 bool SetConfiguredCandidateSkin(const std::string &skin)
@@ -357,12 +334,8 @@ bool SetConfiguredCandidateSkin(const std::string &skin)
     {
         return false;
     }
-    if (!WriteConfiguredValue("appearance", "candidate_skin", EscapeTomlBasicString(skin)))
-    {
-        return false;
-    }
-    g_candidate_skin = skin;
-    return true;
+    return StoreSetting("appearance", "candidate_skin", EscapeTomlBasicString(skin), &ImeSettings::candidate_skin,
+                        skin);
 }
 
 const std::string &GetConfiguredCandidateWindowPreeditStyle()
@@ -375,9 +348,9 @@ bool GetConfiguredCandidateWindowPreeditShuangpinQuanpin()
     return GetConfiguredBool(BoolConfig::CandidateWindowPreeditShuangpinQuanpin);
 }
 
-const std::string &GetConfiguredCandidateAiBadgeStyle()
+std::string GetConfiguredCandidateAiBadgeStyle()
 {
-    return g_candidate_ai_badge_style;
+    return CurrentImeSettings()->candidate_ai_badge_style;
 }
 
 bool SetConfiguredCandidateAiBadgeStyle(const std::string &style)
@@ -386,12 +359,8 @@ bool SetConfiguredCandidateAiBadgeStyle(const std::string &style)
     {
         return false;
     }
-    if (!WriteConfiguredValue("appearance", "candidate_ai_badge_style", EscapeTomlBasicString(style)))
-    {
-        return false;
-    }
-    g_candidate_ai_badge_style = style;
-    return true;
+    return StoreSetting("appearance", "candidate_ai_badge_style", EscapeTomlBasicString(style),
+                        &ImeSettings::candidate_ai_badge_style, style);
 }
 
 const std::string &GetConfiguredSettingsWindowLinger()

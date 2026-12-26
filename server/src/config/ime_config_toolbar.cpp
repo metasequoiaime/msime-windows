@@ -27,50 +27,50 @@ bool GetConfiguredCaretStateIndicatorOnFocus()
     return GetConfiguredBool(BoolConfig::CaretStateIndicatorOnFocus);
 }
 
-const std::string &GetConfiguredCaretStateIndicatorPosition()
+std::string GetConfiguredCaretStateIndicatorPosition()
 {
-    return g_caret_state_indicator_position;
+    return CurrentImeSettings()->caret_state_indicator_position;
 }
 
 bool SetConfiguredCaretStateIndicatorPosition(const std::string &position)
 {
     if (!FanyImeUi::IsValidCaretStatePosition(position))
         return false;
-    if (!WriteConfiguredValue("general", "caret_state_indicator_position", EscapeTomlBasicString(position)))
-        return false;
-    g_caret_state_indicator_position = position;
-    return true;
+    return StoreSetting("general", "caret_state_indicator_position", EscapeTomlBasicString(position),
+                        &ImeSettings::caret_state_indicator_position, position);
 }
 
-const FloatingToolbarItemsConfig &GetConfiguredFloatingToolbarItems()
+FloatingToolbarItemsConfig GetConfiguredFloatingToolbarItems()
 {
-    return g_floating_toolbar_items;
+    return CurrentImeSettings()->floating_toolbar_items;
 }
 
 bool SetConfiguredFloatingToolbarItemEnabled(const std::string &item, bool enabled)
 {
-    bool *target = nullptr;
+    bool FloatingToolbarItemsConfig::*target = nullptr;
     if (item == "fullwidth")
-        target = &g_floating_toolbar_items.fullwidth;
+        target = &FloatingToolbarItemsConfig::fullwidth;
     else if (item == "punctuation")
-        target = &g_floating_toolbar_items.punctuation;
+        target = &FloatingToolbarItemsConfig::punctuation;
     else if (item == "character_set")
-        target = &g_floating_toolbar_items.character_set;
+        target = &FloatingToolbarItemsConfig::character_set;
     else if (item == "emoji")
-        target = &g_floating_toolbar_items.emoji;
+        target = &FloatingToolbarItemsConfig::emoji;
     else if (item == "screen_keyboard")
-        target = &g_floating_toolbar_items.screen_keyboard;
+        target = &FloatingToolbarItemsConfig::screen_keyboard;
     else if (item == "handwriting")
-        target = &g_floating_toolbar_items.handwriting;
+        target = &FloatingToolbarItemsConfig::handwriting;
     else if (item == "settings")
-        target = &g_floating_toolbar_items.settings;
+        target = &FloatingToolbarItemsConfig::settings;
     else
         return false;
 
-    if (!WriteConfiguredValue("general", "floating_toolbar_" + item, enabled ? "true" : "false"))
-        return false;
-    *target = enabled;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("general", "floating_toolbar_" + item, enabled ? "true" : "false"))
+            return false;
+        settings.floating_toolbar_items.*target = enabled;
+        return true;
+    });
 }
 
 namespace
@@ -106,7 +106,7 @@ std::string FormatFloatingToolbarScale(double scale)
 
 double GetConfiguredFloatingToolbarScale()
 {
-    return g_floating_toolbar_scale;
+    return CurrentImeSettings()->floating_toolbar_scale;
 }
 
 bool SetConfiguredFloatingToolbarScale(double scale)
@@ -114,25 +114,21 @@ bool SetConfiguredFloatingToolbarScale(double scale)
     if (scale < kFloatingToolbarScaleMin || scale > kFloatingToolbarScaleMax)
         return false;
     scale = SnapFloatingToolbarScale(scale);
-    if (!WriteConfiguredValue("general", "floating_toolbar_scale", FormatFloatingToolbarScale(scale)))
-        return false;
-    g_floating_toolbar_scale = scale;
-    return true;
+    return StoreSetting("general", "floating_toolbar_scale", FormatFloatingToolbarScale(scale),
+                        &ImeSettings::floating_toolbar_scale, scale);
 }
 
 int GetConfiguredFloatingToolbarFontSize()
 {
-    return g_floating_toolbar_font_size;
+    return CurrentImeSettings()->floating_toolbar_font_size;
 }
 
 bool SetConfiguredFloatingToolbarFontSize(int font_size)
 {
     if (font_size < kFloatingToolbarFontSizeMin || font_size > kFloatingToolbarFontSizeMax)
         return false;
-    if (!WriteConfiguredValue("general", "floating_toolbar_font_size", std::to_string(font_size)))
-        return false;
-    g_floating_toolbar_font_size = font_size;
-    return true;
+    return StoreSetting("general", "floating_toolbar_font_size", std::to_string(font_size),
+                        &ImeSettings::floating_toolbar_font_size, font_size);
 }
 
 bool GetConfiguredFloatingToolbarAutoHide()
@@ -142,17 +138,15 @@ bool GetConfiguredFloatingToolbarAutoHide()
 
 int GetConfiguredFloatingToolbarAutoHideDelay()
 {
-    return g_floating_toolbar_auto_hide_delay;
+    return CurrentImeSettings()->floating_toolbar_auto_hide_delay;
 }
 
 bool SetConfiguredFloatingToolbarAutoHideDelay(int seconds)
 {
     if (seconds < kFloatingToolbarAutoHideDelayMin || seconds > kFloatingToolbarAutoHideDelayMax)
         return false;
-    if (!WriteConfiguredValue("general", "floating_toolbar_auto_hide_delay", std::to_string(seconds)))
-        return false;
-    g_floating_toolbar_auto_hide_delay = seconds;
-    return true;
+    return StoreSetting("general", "floating_toolbar_auto_hide_delay", std::to_string(seconds),
+                        &ImeSettings::floating_toolbar_auto_hide_delay, seconds);
 }
 
 bool GetConfiguredFloatingToolbarShadow()
@@ -162,23 +156,28 @@ bool GetConfiguredFloatingToolbarShadow()
 
 bool GetConfiguredFloatingToolbarPosition(int &x, int &y)
 {
-    if (!g_floating_toolbar_position_valid)
+    const auto settings = CurrentImeSettings();
+    if (!settings->floating_toolbar_position_valid)
         return false;
-    x = g_floating_toolbar_position_x;
-    y = g_floating_toolbar_position_y;
+    x = settings->floating_toolbar_position_x;
+    y = settings->floating_toolbar_position_y;
     return true;
 }
 
 bool SetConfiguredFloatingToolbarPosition(int x, int y)
 {
     // A drag that ends where it started (or a click on the handle) needs no write.
-    if (g_floating_toolbar_position_valid && g_floating_toolbar_position_x == x && g_floating_toolbar_position_y == y)
+    const auto current = CurrentImeSettings();
+    if (current->floating_toolbar_position_valid && current->floating_toolbar_position_x == x &&
+        current->floating_toolbar_position_y == y)
         return true;
-    if (!WriteConfiguredValue("general", "floating_toolbar_position",
-                              "[" + std::to_string(x) + ", " + std::to_string(y) + "]"))
-        return false;
-    g_floating_toolbar_position_valid = true;
-    g_floating_toolbar_position_x = x;
-    g_floating_toolbar_position_y = y;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("general", "floating_toolbar_position",
+                                  "[" + std::to_string(x) + ", " + std::to_string(y) + "]"))
+            return false;
+        settings.floating_toolbar_position_valid = true;
+        settings.floating_toolbar_position_x = x;
+        settings.floating_toolbar_position_y = y;
+        return true;
+    });
 }

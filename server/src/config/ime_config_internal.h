@@ -5,18 +5,23 @@
 // 其他地方不要引用。
 
 #include <Windows.h>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
-#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <vector>
+#include "config/bool_config_items.h"
 #include "config/ime_config.h"
+#include "config/value_config_items.h"
+#include "engine/core/prefix_completion_options.h"
+#include "window/caret_state_indicator_policy.h"
 #include "engine/contracts/multilingual_input.h"
 
 namespace ime_config_detail
@@ -116,137 +121,156 @@ struct ConfigValueUpdate
     std::string value;
 };
 
-// 配置状态：定义与初始化顺序都在 ime_config.cpp。
-extern SchemeType g_input_scheme;
-extern std::string g_input_mode;
 enum class ActiveInputMode
 {
     Configured,
     Chinese,
     Japanese
 };
-// The key thread reads the language without the config lock. These mirror
-// g_input_mode and [keybindings] language_switch_target for those lock-free reads.
-extern std::atomic<bool> g_configured_input_mode_japanese;
+struct ImeSettings
+{
+    ImeSettings();
+
+    std::array<bool, kBoolConfigItems.size()> bool_values{};
+    std::array<std::size_t, kChoiceConfigItems.size()> choice_slots{};
+    std::string session_backend = "legacy";
+    SchemeType input_scheme = SchemeType::Shuangpin;
+    std::string input_mode = "chinese";
+    FanyImeMultilingualInput::Target language_switch_target = FanyImeMultilingualInput::Target::Follow;
+    bool japanese_kana_layout = false;
+    japanese::PreeditStyle japanese_inline_style = japanese::PreeditStyle::Kana;
+    japanese::PreeditStyle japanese_candidate_style = japanese::PreeditStyle::Kana;
+    std::string character_set = "simplified";
+    std::string default_ime_mode = "chinese";
+    bool switch_language_shift_enabled = true;
+    bool switch_language_ctrl_enabled = false;
+    bool switch_language_ctrl_alt_space_enabled = true;
+    bool japanese_shortcut_enabled = false;
+    bool character_set_shortcut_enabled = true;
+    bool commit_pinyin_shift_enter_enabled = true;
+    InputStateShortcutValues input_state_shortcuts;
+    int candidate_page_size = 8;
+    std::string candidate_font = "Noto Sans SC";
+    std::string candidate_english_font = "Segoe UI";
+    std::string candidate_default_font = "Microsoft YaHei";
+    std::vector<std::string> candidate_fallback_fonts = {"Noto Sans SC", "Microsoft YaHei"};
+    int candidate_font_size = 16;
+    int candidate_window_preedit_font_size = 16;
+    std::string candidate_translation_font;
+    int candidate_translation_font_size = 0;
+    bool diagnostic_log_enabled = false;
+    // 统计保留策略（forever|30d|90d|180d|365d），默认永久保留。
+    std::string statistics_retention = "forever";
+    std::string candidate_text_color = "auto";
+    std::string first_candidate_text_color = "auto";
+    std::string shuangpin_schema = "xiaohe";
+    std::string wubi_schema = "wubi86";
+    // 二三候选键：; 与 '、左右 Shift、左右 Ctrl 三组可以同时开。默认都关，升级用户的分号、单引号、Shift 和
+    // Ctrl 保持原样。
+    bool second_third_semicolon_quote = false;
+    std::string shuangpin_preedit_mode = "quanpin";
+    std::string tsf_preedit_style = "raw";
+    // 双拼方案下行内 / 候选窗预编辑显示转换后的全拼（原始按键去掉分词符号），默认关闭。
+    bool tsf_preedit_shuangpin_quanpin = false;
+    bool shuangpin_helpcode_enabled = true;
+    bool shuangpin_helpcode_direct = true;
+    bool shuangpin_helpcode_trigger_backtick = false;
+    bool shuangpin_helpcode_trigger_semicolon = true;
+    bool shuangpin_helpcode_trigger_uppercase = false;
+    bool shuangpin_mid_sentence_helpcode_enabled = false;
+    bool shuangpin_mid_sentence_helpcode_backtick = true;
+    bool shuangpin_mid_sentence_helpcode_semicolon = false;
+    bool shuangpin_mid_sentence_helpcode_uppercase = false;
+    bool shuangpin_direct_helpcode_enabled = false;
+    bool shuangpin_direct_helpcode_slash = true;
+    bool shuangpin_direct_helpcode_uppercase = false;
+    bool shuangpin_direct_helpcode_end_trigger = false;
+    bool quanpin_helpcode_enabled = true;
+    std::string shuangpin_helpcode_schema = "lantian";
+    std::string quanpin_helpcode_schema = "lantian";
+    // Bitmask of FuzzyPinyinRule bits. All off by default so upgrades never change behavior.
+    std::uint32_t fuzzy_pinyin_rules = 0;
+    // Master switch, off by default. It gates GetConfiguredFuzzyPinyinOptions only; the rule
+    // bitmask above keeps its value so temporary disable/enable preserves the user's choices.
+    bool fuzzy_pinyin_enabled = false;
+    // First-enable seed marker: once set, toggling the master switch never rewrites the rule
+    // keys. Internal key — never sent to the settings page; if the template loses it, the
+    // upgrade merge drops it and every user gets re-seeded on the next master-switch flip.
+    bool fuzzy_seeded = false;
+    std::string caret_state_indicator_position = FanyImeUi::kDefaultCaretStatePosition;
+    FloatingToolbarItemsConfig floating_toolbar_items;
+    double floating_toolbar_scale = 1.0;
+    int floating_toolbar_font_size = kFloatingToolbarFontSizeDefault;
+    int floating_toolbar_auto_hide_delay = kFloatingToolbarAutoHideDelayDefault;
+    bool floating_toolbar_position_valid = false;
+    int floating_toolbar_position_x = 0;
+    int floating_toolbar_position_y = 0;
+    bool candidate_translations_enabled = false;
+    bool english_candidate_translations_enabled = false;
+    bool english_candidate_translation_show_pos = true;
+    bool english_candidate_translation_single_sense = false;
+    bool english_candidate_phonetics = false;
+    int english_mixed_input_min_chars = kEnglishMixedInputMinCharsDefault;
+    int english_mixed_input_first_page_count = kEnglishMixedInputFirstPageCountDefault;
+    std::size_t assoc_prefix_completion_min_chars = metasequoia::kPrefixCompletionDefaultMinimumChars;
+    // octagram 语法模型（八股文 .gram）：总开关默认关；模型 id 默认空（空 = 未选择任何模型）。
+    // 奖励权重与六参数不进设置页，供配置文件高级调参；默认对齐万象现行（wanxiang.schema.yaml）。
+    std::string assoc_sentence_collocation_model;
+    double assoc_sentence_collocation_weight = 1.0;
+    int assoc_sentence_collocation_max_length = 6;
+    int assoc_sentence_collocation_min_length = 2;
+    double assoc_sentence_collocation_penalty = -14.0;
+    double assoc_sentence_collocation_non_penalty = -6.0;
+    double assoc_sentence_collocation_weak_penalty = -100.0;
+    double assoc_sentence_collocation_rear_penalty = -18.0;
+    bool radical_mode_enabled = true;
+    std::string date_time_date_format;
+    std::string date_time_time_format;
+    bool clipboard_history_enabled = false;
+    bool language_bar_enabled = true;
+    bool language_bar_show_ime_mode = true;
+    bool language_bar_show_double_single_byte = true;
+    bool language_bar_show_punctuation = true;
+    // DR Dict 词典联动：右键菜单「查词典」与两个查词快捷键，默认全部关闭。
+    bool dr_dict_enabled = false;
+    bool dr_dict_lookup_candidate_hotkey = false;
+    bool paging_minus_equal_enabled = true;
+    bool paging_comma_period_enabled = false;
+    bool paging_brackets_enabled = false;
+    bool paging_tab_enabled = true;
+    bool word_to_character_enabled = false;
+    std::string word_to_character_keys = "brackets";
+    bool enumeration_comma_backslash_enabled = true;
+    bool enumeration_comma_slash_enabled = true;
+    std::string punctuation_lock = "follow";
+    double candidate_window_fixed_width_ratio = kCandidateWindowFixedWidthRatioDefault;
+    double candidate_window_fixed_height_ratio = kCandidateWindowFixedHeightRatioDefault;
+    std::string candidate_skin = "fluent";
+    std::string candidate_ai_badge_style = "robot";
+    std::string theme_mode = "system";
+    VoiceInputConfig voice;
+    AiAssistantConfig ai;
+    TencentTmtConfig tencent_tmt;
+    AliyunMtConfig aliyun_mt;
+    CustomTranslationConfig custom_translation;
+    NiuTransConfig niutrans;
+    BilibiliTranslateConfig bilibili_translate;
+    std::string translation_provider = "tencent";
+    std::string translation_english_target_language = "zh";
+    std::string translation_english_provider = "tencent";
+    bool translation_english_provider_explicit = false;
+    std::shared_ptr<const TranslationConfig> translation = std::make_shared<TranslationConfig>();
+    NetworkProxyConfig network_proxy;
+    FrequencyAdjustmentConfig frequency_adjustment;
+    SyncConfig sync;
+    std::vector<std::string> vim_mode_apps;
+};
+
+std::shared_ptr<const ImeSettings> CurrentImeSettings();
+bool EditImeSettings(const std::function<bool(ImeSettings &)> &edit);
+
 extern std::atomic<ActiveInputMode> g_active_input_mode;
-extern std::atomic<FanyImeMultilingualInput::Target> g_language_switch_target;
-extern std::atomic_bool g_japanese_kana_layout;
-extern std::atomic<japanese::PreeditStyle> g_japanese_inline_style, g_japanese_candidate_style;
-extern std::string g_character_set;
-extern std::string g_default_ime_mode;
-extern bool g_switch_language_shift_enabled;
-extern bool g_switch_language_ctrl_enabled;
-extern bool g_switch_language_ctrl_alt_space_enabled;
-extern std::atomic<bool> g_japanese_shortcut_enabled;
-extern bool g_character_set_shortcut_enabled;
-extern bool g_commit_pinyin_shift_enter_enabled;
-extern InputStateShortcutValues g_input_state_shortcuts;
-extern int g_candidate_page_size;
-extern std::string g_candidate_font;
-extern std::string g_candidate_english_font;
-extern std::string g_candidate_default_font;
-extern std::vector<std::string> g_candidate_fallback_fonts;
-extern int g_candidate_font_size;
-extern int g_candidate_window_preedit_font_size;
-extern std::string g_candidate_translation_font;
-extern int g_candidate_translation_font_size;
-extern std::atomic_bool g_diagnostic_log_enabled;
-extern std::string g_statistics_retention;
-extern std::string g_candidate_text_color;
-extern std::string g_first_candidate_text_color;
-extern std::string g_shuangpin_schema;
-extern std::string g_wubi_schema;
-extern bool g_second_third_semicolon_quote;
-extern std::string g_shuangpin_preedit_mode;
-extern std::string g_tsf_preedit_style;
-extern bool g_tsf_preedit_shuangpin_quanpin;
-extern bool g_shuangpin_helpcode_enabled;
-extern bool g_shuangpin_helpcode_direct;
-extern bool g_shuangpin_helpcode_trigger_backtick;
-extern bool g_shuangpin_helpcode_trigger_semicolon;
-extern bool g_shuangpin_helpcode_trigger_uppercase;
-extern bool g_shuangpin_mid_sentence_helpcode_enabled;
-extern bool g_shuangpin_mid_sentence_helpcode_backtick;
-extern bool g_shuangpin_mid_sentence_helpcode_semicolon;
-extern bool g_shuangpin_mid_sentence_helpcode_uppercase;
-extern bool g_shuangpin_direct_helpcode_enabled;
-extern bool g_shuangpin_direct_helpcode_slash;
-extern bool g_shuangpin_direct_helpcode_uppercase;
-extern bool g_shuangpin_direct_helpcode_end_trigger;
-extern bool g_quanpin_helpcode_enabled;
-extern std::string g_shuangpin_helpcode_schema;
-extern std::string g_quanpin_helpcode_schema;
-extern std::uint32_t g_fuzzy_pinyin_rules;
-extern bool g_fuzzy_pinyin_enabled;
-extern bool g_fuzzy_seeded;
-extern std::string g_caret_state_indicator_position;
-extern FloatingToolbarItemsConfig g_floating_toolbar_items;
-extern double g_floating_toolbar_scale;
-extern int g_floating_toolbar_font_size;
-extern int g_floating_toolbar_auto_hide_delay;
-extern bool g_floating_toolbar_position_valid;
-extern int g_floating_toolbar_position_x;
-extern int g_floating_toolbar_position_y;
-extern bool g_candidate_translations_enabled;
-extern std::atomic_bool g_english_candidate_translations_enabled;
-extern std::atomic_bool g_english_candidate_translation_show_pos;
-extern std::atomic_bool g_english_candidate_translation_single_sense;
-extern std::atomic_bool g_english_candidate_phonetics;
-extern int g_english_mixed_input_min_chars;
-extern int g_english_mixed_input_first_page_count;
-extern std::size_t g_assoc_prefix_completion_min_chars;
-extern std::string g_assoc_sentence_collocation_model;
-extern double g_assoc_sentence_collocation_weight;
-// octagram 六参数（万象现行默认）。不进设置页，供配置文件高级调参。
-extern int g_assoc_sentence_collocation_max_length;
-extern int g_assoc_sentence_collocation_min_length;
-extern double g_assoc_sentence_collocation_penalty;
-extern double g_assoc_sentence_collocation_non_penalty;
-extern double g_assoc_sentence_collocation_weak_penalty;
-extern double g_assoc_sentence_collocation_rear_penalty;
-extern bool g_radical_mode_enabled;
-extern std::mutex g_date_time_format_mutex;
-extern std::string g_date_time_date_format; // guarded by g_date_time_format_mutex
-extern std::string g_date_time_time_format; // guarded by g_date_time_format_mutex
-extern bool g_clipboard_history_enabled;
-extern bool g_language_bar_enabled;
-extern bool g_language_bar_show_ime_mode;
-extern std::atomic<bool> g_dr_dict_enabled;
-extern std::atomic<bool> g_dr_dict_lookup_candidate_hotkey;
-extern bool g_language_bar_show_double_single_byte;
-extern bool g_language_bar_show_punctuation;
-extern bool g_paging_minus_equal_enabled;
-extern bool g_paging_comma_period_enabled;
-extern bool g_paging_brackets_enabled;
-extern bool g_paging_tab_enabled;
-extern bool g_word_to_character_enabled;
-extern std::string g_word_to_character_keys;
-extern bool g_enumeration_comma_backslash_enabled;
-extern bool g_enumeration_comma_slash_enabled;
-extern std::string g_punctuation_lock;
-extern double g_candidate_window_fixed_width_ratio;
-extern double g_candidate_window_fixed_height_ratio;
-extern std::string g_candidate_skin;
-extern std::string g_candidate_ai_badge_style;
-extern std::string g_theme_mode;
-extern std::shared_mutex g_voice_input_mutex;
-extern VoiceInputConfig g_voice_input;
-extern AiAssistantConfig g_ai_assistant;
-extern TencentTmtConfig g_tencent_tmt;
-extern AliyunMtConfig g_aliyun_mt;
-extern CustomTranslationConfig g_custom_translation;
-extern NiuTransConfig g_niutrans;
-extern BilibiliTranslateConfig g_bilibili_translate;
-extern std::string g_translation_provider;
-extern std::string g_translation_english_target_language;
-extern std::string g_translation_english_provider;
-extern bool g_translation_english_provider_explicit;
-extern std::mutex g_network_proxy_mutex;
-extern NetworkProxyConfig g_network_proxy; // guarded by g_network_proxy_mutex
-extern FrequencyAdjustmentConfig g_frequency_adjustment;
-extern std::mutex g_sync_mutex;
-extern SyncConfig g_sync; // guarded by g_sync_mutex
-extern std::filesystem::path g_config_path;
+SchemeType ActiveInputScheme(const ImeSettings &settings);
 
 bool IsHelpcodeSchemaAvailable(const std::string &schema);
 // ime_config_input.cpp：按用户选的行内预编辑样式、「双拼显示全拼」开关和当前方案算出 TSF 实际
@@ -254,11 +278,10 @@ bool IsHelpcodeSchemaAvailable(const std::string &schema);
 void RefreshEffectiveTsfPreeditStyle();
 // ime_config_input.cpp：辅助码设置写成功之后调用。分号此刻成了生效的引导键而二三候选勾着「; 与 '」时，把后者
 // 取消（两者互斥，后改的一方赢）。
-void ReleaseSecondThirdSemicolonForHelpcode();
+void ReleaseSecondThirdSemicolonForHelpcode(ImeSettings &settings);
 // ime_config_shuangpin.cpp：内置方案直接返回 true；自定义方案重新读文件、解析并登记给引擎，
 // 文件缺失或写错时返回 false，调用方据此回落到小鹤。
 bool LoadShuangpinSchema(const std::string &schema);
-VoiceInputConfig SnapshotVoiceInput();
 bool IsValidCandidateSkinId(const std::string &skin);
 bool IsValidCandidateAiBadgeStyle(const std::string &style);
 bool IsValidTranslationTargetLanguage(const std::string &language);
@@ -268,9 +291,9 @@ std::string ResolveAiGenerateProviderId(std::string_view written, const std::str
                                         const std::vector<AiAssistant::AiProvider> &providers);
 // 实现在 ime_config_services.cpp；声明与注释见 ime_config.h 的同名条目。
 bool SetConfiguredAiAssistantProviderValue(std::string_view provider, std::string_view field, const std::string &value);
-// ime_config_services.cpp：按当前各段全局配置重建候选词翻译快照。改动 provider、腾讯云、
+// ime_config_services.cpp：按 settings 里各段配置重建候选词翻译快照。改动 provider、腾讯云、
 // 阿里云、自定义翻译、小牛翻译或 AI 辅助服务商配置的地方，改完都要调一次。
-void PublishTranslationConfig();
+void DeriveTranslationConfig(ImeSettings &settings);
 // 本进程刚把 config.toml 从 replaced_text 写成 written_text 后调用：记下文件身份和新内容的摘要，
 // 免得把自己的写入当成外部变更重载。replaced_text 和上次加载的不一致（写之前别处改过）时不记，
 // 让下一次轮询整份重载。
@@ -296,8 +319,8 @@ bool IsCredentialKey(const std::string &key);
 // 凭证键的 TOML 字面量换成密文字面量；非凭证键、占位符和已加密的值原样返回。DPAPI 失败返回 nullopt。
 std::optional<std::string> ProtectCredentialLiteral(const std::string &key, const std::string &literal);
 void RevealStoredCredentials(toml::table &tbl);
-void LoadBoolConfigItems(const toml::table &tbl);
-void LoadChoiceConfigItems(const toml::table &tbl);
+void LoadBoolConfigItems(const toml::table &tbl, ImeSettings &settings);
+void LoadChoiceConfigItems(const toml::table &tbl, ImeSettings &settings);
 void ProtectPlaintextCredentials();
 
 // ime_config_template.cpp
@@ -318,5 +341,18 @@ uint64_t HashFileContents(const std::filesystem::path &path);
 // ime_config_write.cpp
 bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates);
 bool WriteConfiguredValue(const std::string &section, const std::string &key, const std::string &replacement);
+void AnnounceConfigWrite();
 void NotifyImeServer(UINT windowMessage, const wchar_t *auxMessage, WPARAM wParam = 0);
+
+template <typename Field, typename Value>
+bool StoreSetting(const std::string &section, const std::string &key, const std::string &literal,
+                  Field ImeSettings::*field, const Value &value)
+{
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue(section, key, literal))
+            return false;
+        settings.*field = value;
+        return true;
+    });
+}
 } // namespace ime_config_detail

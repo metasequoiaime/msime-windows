@@ -19,14 +19,14 @@ bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates)
     ConfigFileLock lock;
     if (!lock)
         return false;
-    const std::optional<std::string> original = SafeFile::ReadWholeFile(g_config_path);
+    const std::optional<std::string> original = SafeFile::ReadWholeFile(GetImeConfigPath());
     if (!original)
         return false;
     std::string text = *original;
     std::string salvaged_against;
     if (!TomlTextIsParseable(text))
     {
-        const std::string template_text = ReadFileText(g_config_path.parent_path() / kConfigTemplateFileName);
+        const std::string template_text = ReadFileText(GetImeConfigPath().parent_path() / kConfigTemplateFileName);
         if (!TomlTextIsParseable(template_text))
         {
             return false;
@@ -68,7 +68,7 @@ bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates)
 
     // Write a temp file and rename it so a crash can never leave the user with a truncated config. This only makes the
     // directory entry swap atomic: there is no FlushFileBuffers, so a power loss can still lose the contents.
-    if (!SafeFile::ReplaceFileText(g_config_path, text))
+    if (!SafeFile::ReplaceFileText(GetImeConfigPath(), text))
     {
         return false;
     }
@@ -79,9 +79,9 @@ bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates)
     }
     else
     {
-        SafeFile::ReplaceFileText(g_config_path.parent_path() / kConfigBaselineFileName, salvaged_against);
+        SafeFile::ReplaceFileText(GetImeConfigPath().parent_path() / kConfigBaselineFileName, salvaged_against);
     }
-    NotifyImeServerConfigChanged();
+    AnnounceConfigWrite();
     return true;
 }
 
