@@ -107,7 +107,7 @@ enum class PinyinWordStore
     Unchanged,
     Changed,
 };
-// 造词入库：主库插行、日志记账，日志写不进就撤掉主库那一行；自带连接，任何线程都能调。
+// 造词入库：先记日志、再插主库，日志写不进时主库不动；返回 Failed 时可以原样重试。自带连接，任何线程都能调。
 PinyinWordStore store_pinyin_word(const std::string &main_db_path, const std::string &user_db_path,
                                   const PinyinWord &word, bool permanent, std::int64_t now);
 // 清理超过保留期仍未第二次选用的自动新词。now 由调用方注入，便于测试时间边界。

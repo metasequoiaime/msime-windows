@@ -5,6 +5,7 @@
 #include "engine/contracts/windows_ipc.h"
 #include "engine/local_modes/date_time_query.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
+#include "ipc/retry_dictionary_write.h"
 #include "ipc/traditional_variant_expansion_policy.h"
 
 #include <metasequoia/dictionary_state.h>
@@ -590,6 +591,25 @@ TEST_CASE(TemporaryPinyinWordsNeverDowngradeFormalRowsOrLowerRaisedWeights)
         REQUIRE_EQ(db.scalar_int("SELECT weight FROM tbl_3_b WHERE value='宝民路'"), 10000);
         REQUIRE_EQ(journal.scalar_int("SELECT learning_count FROM user_dictionary_operations WHERE value='宝民路'"), 0);
     }
+
+    // 日志被占住时亲手造词算失败：新词不进主库，临时词不当作已转正。原样重试后，主库重建再回放仍在。
+    const auto make = [&](const char *key, const char *value, bool permanent = true) {
+        return user_dictionary::store_pinyin_word(main, user, {key, "bmx", value}, permanent, now);
+    };
+    REQUIRE(make("bao'min'he", "宝民河", false) == user_dictionary::PinyinWordStore::Changed);
+    auto holder = std::make_unique<TestDatabase>(user_path);
+    holder->exec("BEGIN IMMEDIATE");
+    REQUIRE(make("bao'min'he", "宝民河") == user_dictionary::PinyinWordStore::Failed);
+    TestDatabase words(main_path);
+    REQUIRE(FanyImeIpc::RetryDictionaryWrite(2, [&] {
+        const bool stored = make("bao'min'xin", "宝民心") != user_dictionary::PinyinWordStore::Failed;
+        REQUIRE_EQ(words.scalar_int("SELECT COUNT(*) FROM tbl_3_b WHERE value='宝民心'"), stored ? 1 : 0);
+        holder.reset();
+        return stored;
+    }));
+    words.exec("DELETE FROM tbl_3_b");
+    REQUIRE_EQ(user_dictionary::replay(user, main, test::Utf8(directory.path() / "english.db")).failed, 0);
+    REQUIRE_EQ(words.scalar_int("SELECT COUNT(*) FROM tbl_3_b WHERE value='宝民心'"), 1);
 }
 
 TEST_CASE(TemporaryPinyinExpirySkipsRowsWithoutATableInsteadOfAbortingTheBatch)
