@@ -18,6 +18,7 @@
 #include "CommitCandidateAndContinuePayload.h"
 #include "JapanesePairPunctuation.h"
 #include "MultilineCommit.h"
+#include "OfflineCommitPolicy.h"
 #include "PunctuationCommitText.h"
 #include "FanyDefines.h"
 #include "../../../engine/contracts/preedit_caret_map.h"
@@ -234,6 +235,36 @@ void CMetasequoiaIME::_ClearCreatingWordState()
     GlobalIme::word_for_creating_word.clear();
     GlobalIme::pending_create_word_preedit.clear();
     Global::ZhuyinCandidateListOpen.store(false, std::memory_order_relaxed);
+}
+
+HRESULT CMetasequoiaIME::_HandleOfflineCommit(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch)
+{
+    const bool punctuation = wch != L'\0' && code != VK_DIVIDE && code != VK_DECIMAL &&
+                             _pCompositionProcessorEngine->IsPunctuation(wch) &&
+                             _pCompositionProcessorEngine->GetPunctuationMode(_GetThreadMgr(), _GetClientId()) != FALSE;
+    const std::wstring text = BuildOfflineCommitText(GlobalIme::word_for_creating_word,
+                                                     _pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString(),
+                                                     punctuation ? L'\0' : wch);
+    if (!text.empty())
+    {
+        const std::wstring committed = _ApplyCharacterWidthForCommit(text);
+        CStringRange committedRange;
+        committedRange.Set(committed.c_str(), committed.length());
+        // A refused composition write must never fall back to the current
+        // selection, which may no longer cover the same text.
+        const HRESULT hr = _pComposition ? _SetCompositionTextAndSelection(ec, pContext, &committedRange)
+                                         : _AddCharAndFinalize(ec, pContext, &committedRange, true);
+        if (hr != S_OK)
+        {
+            return hr;
+        }
+        _HandleComplete(ec, pContext);
+    }
+    else if (_IsComposing())
+    {
+        _HandleCancel(ec, pContext);
+    }
+    return punctuation ? _HandleCompositionPunctuation(ec, pContext, code, wch, FANY_IME_NO_REQUEST_ID, {}) : S_OK;
 }
 
 HRESULT CMetasequoiaIME::_HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext)

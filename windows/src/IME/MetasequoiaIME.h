@@ -251,6 +251,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _WriteTextAtSelection(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext);
     void _ClearCreatingWordState();
+    HRESULT _HandleOfflineCommit(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch);
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
                               bool requireConfirmedWrite = false, _Out_opt_ bool *written = nullptr);
     HRESULT _HandleLanguageSwitchMode(TfEditCookie ec, _In_ ITfContext *pContext, UINT code,

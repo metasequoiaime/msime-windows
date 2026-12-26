@@ -14,6 +14,7 @@
 #include "stats_collector.h"
 #include "stats_passthrough.h"
 #include "CaretAnchorPolicy.h"
+#include "OfflineCommitPolicy.h"
 #include "Compartment.h"
 #include "MetasequoiaIMEBaseStructure.h"
 #include <debugapi.h>
@@ -1485,12 +1486,8 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
 
     if (_serverUnavailableFallbackActive)
     {
-        _KEYSTROKE_STATE offlineState = key.keyState;
-        // The English-candidate toggle cannot switch Server modes offline;
-        // it only clears the local composition.
-        if (offlineState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES)
-            offlineState.Function = FUNCTION_CANCEL;
-        if (offlineState.Function == FUNCTION_LANGUAGE_SWITCH_MODE)
+        const auto route = RouteOfflineKey(key.keyState.Function, static_cast<unsigned>(key.wParam));
+        if (route.step == OfflineStep::Fail)
         {
             // Its tail was classified for the projected destination. The
             // language switch cannot run offline, so discard that tail through the
@@ -1498,41 +1495,18 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
             _FailDeferredKey(replayToken, DeferredKeyFailureReason::HostEditRejected);
             return;
         }
-        if (offlineState.Function == FUNCTION_TOGGLE_CHARACTER_SET)
+        if (route.step == OfflineStep::Swallow)
         {
             _CompleteDeferredKeyReplay(replayToken);
             return;
         }
+        _KEYSTROKE_STATE offlineState = key.keyState;
         offlineState.Category = CATEGORY_COMPOSING;
-        switch (offlineState.Function)
-        {
-        case FUNCTION_CONVERT:
-        case FUNCTION_FINALIZE_CANDIDATELIST:
-        case FUNCTION_FINALIZE_CANDIDATELISTForVKReturn:
-        case FUNCTION_SELECT_BY_NUMBER:
-        case FUNCTION_SERVER_CANDIDATE_KEY:
-            // There is no candidate authority offline. Commit exactly the
-            // raw text already held by the TSF composition.
-            offlineState.Function = FUNCTION_FINALIZE_TEXTSTORE;
-            break;
-        case FUNCTION_SERVER_COMPOSITION_REWRITE:
-            // Nothing can rewrite the spelling offline: Backspace deletes one
-            // character, a paging helpcode letter is typed as itself, a guide key
-            // commits the raw text like the other Server keys.
-            offlineState.Function = key.wParam == VK_BACK                    ? FUNCTION_BACKSPACE
-                                    : key.wParam >= 'A' && key.wParam <= 'Z' ? FUNCTION_INPUT
-                                                                             : FUNCTION_FINALIZE_TEXTSTORE;
-            break;
-        case FUNCTION_MOVE_PAGE_UP:
-        case FUNCTION_MOVE_PAGE_DOWN:
-        case FUNCTION_MOVE_PAGE_TOP:
-        case FUNCTION_MOVE_PAGE_BOTTOM:
-            _CompleteDeferredKeyReplay(replayToken);
-            return;
-        default:
-            break;
-        }
-        _InvokeKeyHandler(key.context, static_cast<UINT>(key.wParam), key.translatedWch, static_cast<DWORD>(key.lParam),
+        offlineState.Function = route.function;
+        const WCHAR offlineWch = offlineState.Function == FUNCTION_OFFLINE_COMMIT
+                                     ? OfflineTypedChar(key.translatedWch, key.modifiersDown)
+                                     : key.translatedWch;
+        _InvokeKeyHandler(key.context, static_cast<UINT>(key.wParam), offlineWch, static_cast<DWORD>(key.lParam),
                           offlineState, FANY_IME_NO_REQUEST_ID, {}, 0, 0, 0, replayToken);
         return;
     }
