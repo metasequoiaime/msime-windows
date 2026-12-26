@@ -19,11 +19,13 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 
 ## 可变全局登记
 
+查 `server/src`、`windows/src`、`engine`、`ui` 里命名空间作用域上的可变变量。`server/src/config` 里的全局由单独的一项改动收进设置对象，暂不要求登记（它仍算别处全局的使用方）。第三方与导入副本不查：`engine/voice/platforms`（默认不构建）、`engine/voice/third_party`、`engine/ngram/kenlm`、`engine/ngram/octagram/darts.h`、`engine/utfcpp`、`engine/googlepinyinime-rev`；`test`、`tests`、`third_party`、`examples` 目录也不查。
+
 能消除的全局改成参数、返回值或对象成员。消不掉的允许存在、也允许新增，条件是在 `globals.toml` 里登记：名字、所在文件、是什么、归哪个模块、谁能写、为什么消不掉（`keep`）。同类的可以一组共用说明，名字逐个列。
 
-`remove`（待消除与打算怎么消）只留给 `baseline.json` 里 `global-pending-removal` 记下的存量，个数只许减少。新的全局标成 `remove`、或把别的登记项改成 `remove` 都判红。出路有两条：现在消掉，连登记一起删；或写 `keep`，说明为什么消不掉。消掉一个之后跑 `--update-baseline` 把存量降下来。
+`remove`（待消除与打算怎么消）只留给 `baseline.json` 里 `global-pending-removal` 记下的存量，个数只许减少。新的全局标成 `remove`、或把别的登记项改成 `remove` 都判红。出路有三条：现在消掉，连登记一起删；或写 `keep`，说明为什么消不掉；只是改名的，同一次改动里删掉旧名的登记、新名照样写 `remove`，待消除总数不变即放行。后一种只按名字认：旧名在登记表里一处都不剩、同时多出一个待消除的新名就配成一对，所以换上来的是不是同一个变量要靠评审看。消掉或改名之后跑 `--update-baseline`。
 
-判红的情形：代码里有而没登记；登记了而代码里没有，或文件对不上；头文件里定义、或被 `extern` 声明出去的全局，被 `users` 之外的 `server/src` 文件引用；`users` 里列了不再引用它的文件；登记项缺字段或重复；同一个文件的不同命名空间里有两个同名全局。
+判红的情形：代码里有而没登记；登记了而代码里没有，或文件对不上；头文件里定义、或被 `extern` 声明出去的全局，被 `users` 之外的文件引用（按链接关系找：`server/src` 与 `windows/src` 的全局只看各自目录，`engine` 的全局看 `engine`、`server/src`、`windows/src`，`ui` 的全局看 `ui`、`server/src`）；`users` 里列了不再引用它的文件；登记项缺字段或重复；同一个文件的不同命名空间里有两个同名全局。
 
 ## 规则
 
@@ -41,7 +43,7 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 | `candidate-phase-write` | `candidate_presenter.cpp` 以外写候选窗阶段（`SetCandidateWindowPhase`、`SetPhase`）的地方只减不增，按「文件＋阶段值」计数（换个值也算新增）：窗口线程经 `CandidatePresenter`，`server/src/ipc` 经候选页模块 |
 | `candidate-hide-post` | `server/src/ipc` 里直接投 `WM_HIDE_MAIN_WINDOW` 的地方只减不增（存量一处是候选页的投递层） |
 | `ui-reads-engine-session` | `server/src/window`、`server/src/utils` 不引用 `typing::Session`（以及旧名 `GlobalIme`、`g_inputSession`、`candidate_ui`）：组合、候选列表与引擎会话只归任务线程 |
-| `mutable-global` | 判红：`server/src/ipc`、`server/src/typing`、`server/src/global` 里有没登记的文件级可变全局，或登记表与代码对不上。见下面〈可变全局登记〉，不记基线 |
+| `mutable-global` | 判红：产品代码里有没登记的文件级可变全局，或登记表与代码对不上。见下面〈可变全局登记〉，不记基线 |
 | `global-pending-removal` | 可变全局登记里带 `remove` 的名字只减不增，见下面〈可变全局登记〉 |
 | `tip-guid-copy` | TIP 的 CLSID 与 profile GUID 只写在 `windows/src/Global/Globals.cpp` 和约定的共享头 `engine/contracts/tip_identity.h`（要给别处用时新建）；其他文件里的二进制写法和字符串写法都算副本 |
 | `tab-format-outside-contract` | `server/src/ipc`、`windows/src` 不新增含制表符的宽字符串：制表符分隔的消息格式（组字回复串见 `engine/contracts/creating_word_payload.h`）在 `engine/contracts/` 里定义拼解函数 |
@@ -96,7 +98,7 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 - 出站请求：`curl_easy_init` 的个数不多于同一文件里 `ApplyToCurl` 的个数；`WinHttpOpen` 只在 `network_proxy.cpp`；`InternetOpen`、`URLDownloadToFile` 一律不许。按个数比，分不出是哪一个请求漏了；代理设置藏在共用准备函数里时会误报，在发请求的文件里也直接调一次。原始套接字和 `engine/` 不查。
 - 候选窗阶段：`SetCandidateWindowPhase(`、`SetPhase(` 的调用（紧跟 `void ` 的声明与定义不算）；`candidate_presenter.cpp` 与持有阶段的 `candidate_pages.h` 不查。
 - 界面引用引擎会话：这三个名字的任何出现，注释与字符串不算。
-- 可变全局：命名空间作用域上、没有 `const` / `constexpr` 的变量声明（指向常量的指针仍算可变）。圆括号初始化只认 `name(某个常量.size())` 这一种。结构体定义后直接带出的对象、lambda 初始化、`struct Foo g_x`、`alignas`、`decltype`、带初值的 `extern "C"` 都认。互斥量、条件变量、`once_flag`、`thread_local`、运算符声明、单独一行的宏不算。
+- 可变全局：命名空间作用域上、没有 `const` / `constexpr` 的变量声明（指向常量的指针仍算可变）。圆括号初始化只认 `name(某个常量.size())` 这一种。结构体定义后直接带出的对象、圆括号里带花括号实参的初值、lambda 初始化、`struct Foo g_x`、`alignas`、`decltype`、带初值的 `extern "C"` 都认。互斥量、条件变量、`once_flag`、`thread_local`、运算符声明、单独一行的宏不算。
 - 可变全局的引用：`命名空间::名字`；文件里开着同名命名空间或 `using namespace` 时也认裸名字。`.名字`、`->名字`、字符串、`extern` 声明行不算。没登记为使用方的文件里声明了同名的局部变量、参数或成员时，只认 `::名字` 与 `命名空间::名字`。
 - 手写格式：只认 `L"…"`、`L'…'` 里的 `\t`、`\x09`、`\u0009`、`\011`。窄字符串拼好再转宽、`static_cast<wchar_t>(9)`、引用契约常量自己拼，都查不到。
 - GUID：两个 GUID 的首段，不分大小写。安装脚本 `installer/` 不查。
@@ -120,9 +122,14 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 
 可变全局查不到：
 
-- 函数内的 `static`，包括藏在取值函数后面的那种（例如 `typing::Session()`、候选页快照）；类的静态成员。
+- 函数内的 `static`，包括藏在取值函数后面的那种（例如 `typing::Session()`、候选页快照）。
+- 类里直接写的 `static inline` 成员。类外定义（`int Probe::count = 0;`）查得到，报的名字是 `count`。
+- `thread_local`：不论写在哪一层都不查，输入框端 DLL 里按线程放的管道、缓存和按键状态因此不在登记里。
+- `server/src/config`，以及 `log/`、`installer/` 这些不在检查范围内的目录。
 下面这几种写法查不到，评审时看：
 
+- 类型里带圆括号的 `extern` 声明（`extern std::function<void()> g_x;`）：别的文件引用它时查不到。
+- 不带分号的宏调用（`IMPLEMENT_THING(Foo)`）紧跟着的那一条定义。
 - 别的圆括号初始化写法（`std::atomic<int> x(0);`）；一条语句声明多个变量时只认最后一个。
 - `struct Foo g_x{…};`（带花括号初值的 `struct` 变量）；函数指针；宏里带出的定义；类名与 `class` 之间夹宏的类定义后面直接带出的对象。
 - 同一个文件里声明了同名局部变量、参数或成员，又直接用裸名字访问这个全局。
@@ -131,4 +138,4 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 
 - 谁在写：只记引用的文件，不查写入点的数据流；“谁能写”靠评审核对。取了地址或引用传出去之后的改动看不到。
 - 经命名空间别名（`namespace G = Global;`）引用；经别的头文件带进来的 `using namespace`。
-- `server/src/ipc`、`typing`、`global` 之外的全局（例如 `server/src/window`）。
+- 后缀不是 `.cpp`、`.h` 的源文件。

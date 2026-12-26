@@ -1,5 +1,6 @@
 import re
 import tomllib
+from collections import Counter
 from dataclasses import dataclass
 
 from .globals_scan import file_scope_variables
@@ -13,12 +14,30 @@ NO_BASELINE = (MUTABLE_GLOBAL,)
 PER_FILE = (PENDING_REMOVAL,)
 
 REGISTRY = "scripts/ci/structure_checks/globals.toml"
-SCOPE = ("server/src/ipc", "server/src/typing", "server/src/global")
-USER_SCOPE = "server/src"
+USERS = {
+    "server/src": ("server/src",),
+    "windows/src": ("windows/src",),
+    "engine": ("engine", "server/src", "windows/src"),
+    "ui": ("ui", "server/src"),
+}
+SCOPE = tuple(USERS)
+NOT_DEFINED_HERE = (
+    "server/src/config/",
+    "engine/voice/platforms/",
+    "engine/voice/third_party/",
+    "engine/ngram/kenlm/",
+    "engine/ngram/octagram/darts.h",
+    "engine/utfcpp/",
+    "engine/googlepinyinime-rev/",
+)
+SKIPPED_DIRECTORIES = {"test", "examples"}
 DESCRIPTIONS = ("file", "what", "owner", "writers")
 
 _NAMESPACE = re.compile(r"\bnamespace\s+([\w:]+)\s*\{")
+_GROUP = re.compile(r"^\[\[group\]\]", re.M)
 _STRING = re.compile(r'"(?:\\.|[^"\\\n])*"')
+_WORD = re.compile(r"\w+")
+_EXTERN = re.compile(r'\bextern\s+(?!")[^;(){}=]*?\b(\w+)\s*(?:\[[^\]]*\]\s*)?;')
 
 _QUESTIONS = (
     "先问三句：能不能当参数、返回值或对象成员（能就别做全局，本身不变的声明为 const / constexpr）；"
@@ -43,7 +62,7 @@ class Definition:
 
 def check(root):
     entries, violations = _registry(read(root, REGISTRY))
-    codes = {path: _STRING.sub('""', read_code(root, path)) for path in code_files(root, USER_SCOPE)}
+    sources = _Sources(root)
     definitions, clashes = _definitions(root)
     violations += clashes
     registered = {(entry.file, entry.name): entry for entry in entries}
@@ -52,15 +71,61 @@ def check(root):
             violations.append(_violation(path, definition.line, name, f"文件级可变全局 {name} 没有登记", _QUESTIONS))
     for key, entry in registered.items():
         if key in definitions:
-            violations += _users(entry, definitions[key].namespace.split("::")[-1], codes)
+            violations += _users(entry, definitions[key].namespace.split("::")[-1], sources)
         else:
-            violations.append(_missing(entry, definitions))
+            violations.append(_missing(entry, definitions, registered))
     return violations, []
+
+
+def carry_renames(root, baseline):
+    stock = baseline.get(PENDING_REMOVAL, {}).get(REGISTRY, [])
+    entries, violations = _registry(read(root, REGISTRY))
+    pending = Counter(violation.value for violation in violations if violation.rule == PENDING_REMOVAL)
+    arrived = sorted((pending - Counter(stock)).elements())
+    vanished = sorted((Counter(stock) - Counter(entry.name for entry in entries)).elements())
+    renamed = list(zip(vanished, arrived))
+    if not renamed:
+        return baseline, []
+    names = Counter(stock) - Counter(old for old, _ in renamed) + Counter(new for _, new in renamed)
+    carried = {**baseline, PENDING_REMOVAL: {REGISTRY: sorted(names.elements())}}
+    pairs = "、".join(f"{old} 改为 {new}" for old, new in renamed)
+    return carried, [f"待消除的全局按改名放行（{pairs}），总数不变；请运行 --update-baseline 并提交基线"]
+
+
+class _Sources:
+    def __init__(self, root):
+        self.codes = {path: _STRING.sub('""', read_code(root, path)) for path in _code_files(root, *SCOPE)}
+        self.naming, self.externs = {}, {scope: set() for scope in SCOPE}
+        for path, code in self.codes.items():
+            for word in set(_WORD.findall(code)):
+                self.naming.setdefault(word, []).append(path)
+            self.externs[_scope_of(path)].update(_EXTERN.findall(code))
+
+    def users_of(self, entry):
+        scopes = USERS[_scope_of(entry.file)]
+        exposed = entry.file.endswith(".h") or any(entry.name in self.externs[scope] for scope in scopes)
+        if not exposed:
+            return []
+        return [
+            path for path in self.naming.get(entry.name, ()) if path != entry.file and _scope_of(path) in scopes
+        ]
+
+
+def _scope_of(path):
+    return next(scope for scope in SCOPE if path.startswith(scope + "/"))
+
+
+def _code_files(root, *directories):
+    for path in code_files(root, *directories):
+        if not SKIPPED_DIRECTORIES.intersection(path.split("/")):
+            yield path
 
 
 def _definitions(root):
     definitions, clashes = {}, []
-    for path in code_files(root, *SCOPE):
+    for path in _code_files(root, *SCOPE):
+        if path.startswith(NOT_DEFINED_HERE):
+            continue
         code = read_code(root, path)
         for name, offset in file_scope_variables(code):
             found = Definition(line_of(code, offset), _namespace_at(code, offset))
@@ -89,13 +154,15 @@ def _namespace_at(code, offset):
 
 def _registry(text):
     entries, violations, seen = [], [], set()
-    for group in tomllib.loads(text).get("group", []):
+    starts = [match.start() for match in _GROUP.finditer(text)]
+    for position, group in enumerate(tomllib.loads(text).get("group", [])):
+        start = starts[position] if position < len(starts) else 0
         users = group.get("users", {})
         names = group.get("names", [])
-        line = _line_in_registry(text, names[0]) if names else 1
+        line = _line_in_registry(text, names[0], start) if names else 1
 
         def broken(problem, name=""):
-            where = _line_in_registry(text, name) if name else line
+            where = _line_in_registry(text, name, start) if name else line
             violations.append(_violation(REGISTRY, where, name, f"登记项 {name} {problem}", "按 scripts/ci/structure_checks/README.md〈可变全局登记〉补齐或删掉"))
 
         for field in DESCRIPTIONS:
@@ -110,9 +177,10 @@ def _registry(text):
             if key in seen:
                 broken("重复登记", name)
             seen.add(key)
-            entries.append(Entry(key[0], name, frozenset(users.get(name, ())), _line_in_registry(text, name)))
+            where = _line_in_registry(text, name, start)
+            entries.append(Entry(key[0], name, frozenset(users.get(name, ())), where))
             if group.get("remove"):
-                violations.append(_pending(name, _line_in_registry(text, name)))
+                violations.append(_pending(name, where))
     return entries, violations
 
 
@@ -122,26 +190,25 @@ def _pending(name, line):
         REGISTRY,
         line,
         f"{name} 标成了待消除（remove），待消除的个数只许减少",
-        "两条出路：现在消掉它，连登记一起删；或把 remove 换成 keep，写明它为什么消不掉",
+        "三条出路：现在消掉它，连登记一起删；或把 remove 换成 keep，写明它为什么消不掉；"
+        "只是改了名，就在同一次改动里删掉旧名的登记、新名照样写 remove，待消除总数不变即放行，再运行 --update-baseline 提交基线",
         value=name,
     )
 
 
-def _line_in_registry(text, name):
-    offset = text.find(f'"{name}"')
+def _line_in_registry(text, name, start):
+    offset = text.find(f'"{name}"', start)
     return line_of(text, offset) if offset >= 0 else 1
 
 
-def _users(entry, namespace, codes):
+def _users(entry, namespace, sources):
     declaration = re.compile(rf'\bextern\s+(?!")[^;(){{}}=]*?\b{entry.name}\s*(?:\[[^\]]*\]\s*)?;')
-    exposed = entry.file.endswith(".h") or any(declaration.search(code) for code in codes.values())
     found = {}
-    if exposed:
-        for path, code in codes.items():
-            if path != entry.file:
-                offset = _use(declaration.sub(_blank, code), entry.name, namespace, path in entry.users)
-                if offset is not None:
-                    found[path] = line_of(code, offset)
+    for path in sources.users_of(entry):
+        code = sources.codes[path]
+        offset = _use(declaration.sub(_blank, code), entry.name, namespace, path in entry.users)
+        if offset is not None:
+            found[path] = line_of(code, offset)
     for path in sorted(set(found) - entry.users):
         yield _violation(
             path,
@@ -190,8 +257,8 @@ def _first_reference(code, name, namespace):
     return match.start() if match else None
 
 
-def _missing(entry, definitions):
-    elsewhere = sorted(path for path, name in definitions if name == entry.name)
+def _missing(entry, definitions, registered):
+    elsewhere = sorted(path for path, name in definitions if name == entry.name and (path, name) not in registered)
     problem = f"代码里在 {'、'.join(elsewhere)}" if elsewhere else "代码里没有"
     return _violation(
         REGISTRY,
