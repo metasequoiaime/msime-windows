@@ -1153,6 +1153,34 @@ TEST_CASE(typing_in_r_mode_the_caret_counts_the_prefix_only_on_screen)
     Type(127, "a");
     REQUIRE_EQ(typing::Session().composition().raw_input_with_cases, std::string("Rnihoan"));
     REQUIRE_EQ(typing::Session().composition().caret_position, std::size_t{6});
+    Press(127, VK_END, 0);
+    const Reply erased = PressForReply(127, VK_BACK, 0, FanyImePipeFlags::JapaneseUnitEditKey);
+    const std::string shown = typing::Session().composition().raw_input_with_cases;
+    REQUIRE_EQ(erased.type, Global::DataFromServerMsgType::CompositionRestored);
+    REQUIRE_EQ(shown.front(), 'R');
+    REQUIRE(erased.text == string_to_wstring(shown) + L"\t\t\t" + std::to_wstring(shown.size()));
+}
+
+TEST_CASE(typing_ctrl_digit_commits_the_gloss_of_that_row_not_of_the_highlighted_one)
+{
+    const Typing typing;
+    SetConfiguredCandidateTranslationsEnabled(true);
+    TypeNi(137);
+    const auto &ui = typing::Session().candidate_list().ui;
+    const char *glosses[] = {"first", "second"};
+    FanyNamedPipe::PrepareCandidateList(137, kEpoch);
+    REQUIRE(ui.items.size() >= 2);
+    for (std::size_t row = 0; row < 2; ++row)
+    {
+        const std::string identity = event_listener_detail::TranslationIdentity(
+            {ui.items[row].word, EnglishIme::TranslationDirection::ChineseToEnglish});
+        typing::Session().annotations().StoreGloss(identity, {glosses[row], true});
+    }
+    FanyNamedPipe::PrepareCandidateList(137, kEpoch);
+    Press(137, VK_DOWN, 0);
+    REQUIRE_EQ(ui.selected_index_in_page, 1);
+    RequireReply(PressForReply(137, '1', L'1', FanyImeIpc::kModifierControl),
+                 Global::DataFromServerMsgType::CommitExactText, L"first");
 }
 
 TEST_CASE(typing_shift_enter_learns_the_english_word_and_commits_it)
@@ -1177,6 +1205,7 @@ TEST_CASE(typing_v_mode_takes_enter_and_the_dollar_sign_before_the_generic_paths
     };
     const Case cases[] = {
         {"1+2", VK_RETURN, L'\r', 0, Global::DataFromServerMsgType::Normal, L"3"},
+        {"1+2", VK_RETURN, L'\r', FanyImeIpc::kModifierShift, Global::DataFromServerMsgType::Normal, L"3"},
         {"100", '4', L'$', FanyImeIpc::kModifierShift, Global::DataFromServerMsgType::CommitExactText,
          L"\u58f9\u4f70\u5143\u6574"},
     };
