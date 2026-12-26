@@ -1,5 +1,4 @@
 #include "ipc/event_listener_internal.h"
-#include "config/ime_config.h"
 #include "global/globals.h"
 #include "ipc.h"
 #include "ipc/input_key_policy.h"
@@ -116,7 +115,7 @@ EditFrameKind ChooseEditFrame(const typing::KeystrokeTail &tail, typing::TypingS
             return EditFrameKind::Preedit;
         }
     }
-    else if (IsUiLessMode() && tail.edits && !tail.caret_move && !tail.backspace)
+    else if (IsUiLessMode() && tail.edits && !tail.caret_move)
     {
         return EditFrameKind::UiLessPage;
     }

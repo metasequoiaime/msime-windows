@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ipc/candidate_choice.h"
 #include "ipc/top_commit_hide_ledger.h"
 #include "log/candidate_diag_log.h"
 #include "typing/key_event.h"
@@ -16,8 +17,21 @@
 #include <string>
 #include <variant>
 
+namespace event_listener_detail
+{
+// 不属于当前候选列表的文字的输出形式：繁体字符集下做简转繁，日语方案原样输出。这类文字有只有一条译义时
+// 直接上屏的那条译义、AI 上下文、按键原串。当前候选列表里的某条候选（含译文页上列出的译义）不要用它，
+// 用 CandidateOutputText；造词前缀用 creating_word.prefix_text。
+std::string CandidateTextForOutput(const std::string &text);
+// 按键动作依据的页与界面动作的目标词，规则见 ipc/candidate_choice.h。
+FanyImeIpc::ActingPage ActingCandidatePage();
+} // namespace event_listener_detail
+
 namespace FanyNamedPipe
 {
+// event_listener.cpp
+bool SendUiLessCompositionToClient(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id);
+
 struct Reply
 {
     typing::KeyReply reply;

@@ -9,7 +9,6 @@
 #include "ipc/original_input_candidate_policy.h"
 #include "statistics/stats_candidate_capture.h"
 #include "typing/key_rules.h"
-#include "typing/preedit.h"
 #include "utils/common_utils.h"
 
 #include <algorithm>

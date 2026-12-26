@@ -256,8 +256,6 @@ void EraseBackwardFromCaret(const typing::EraseBackward &erase, RawEdit &edit)
     }
 }
 
-// 翻页后敲的字母进辅助码：输入串改写成「前面的输入 + 末尾段」，记下改写前的串和当时的页，删掉这个辅码时
-// 回得去。改写由 CompositionRestored 带给 TSF。
 void TakeRewrittenSpelling(const std::string &rewritten, RawEdit &edit)
 {
     edit.raw = rewritten;
@@ -266,6 +264,8 @@ void TakeRewrittenSpelling(const std::string &rewritten, RawEdit &edit)
     edit.composition_restored = true;
 }
 
+// 翻页后敲的字母进辅助码：输入串改写成「前面的输入 + 末尾段」，记下改写前的串和当时的页，删掉这个辅码时
+// 回得去。改写由 CompositionRestored 带给 TSF。
 void EnterPagingHelpcode(const std::string &rewritten, RawEdit &edit)
 {
     auto &composition = edit.composition;

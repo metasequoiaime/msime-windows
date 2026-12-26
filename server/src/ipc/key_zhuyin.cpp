@@ -4,7 +4,6 @@
 #include "ipc/key_behaviors.h"
 #include "utils/common_utils.h"
 
-#include <algorithm>
 #include <string>
 
 using namespace event_listener_detail;

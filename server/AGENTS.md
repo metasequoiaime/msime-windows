@@ -14,6 +14,38 @@ Server 当前仍使用引擎的兼容 `InputSession`，尚未迁移公共 `Sessi
 辅助码筛选与候选提示都按会话配置，禁止用全局默认码表驱动活动会话。
 `RuntimePaths::legacy()` 在适配器创建时捕获现有安装布局；完整资源包和用户数据代际切换仍待接入。
 
+## 按键处理：加输入方案与加行为
+
+一颗键先由规则认出含义（`typing::KeyMeaning`，「这颗键在这里要做什么」），再由对应的 `Perform` 执行。加输入方案只写规则；现有含义做不到时才加行为。
+
+| 位置 | 内容 |
+|---|---|
+| `src/typing/key_rules*.cpp` | 规则、整理步骤的条件。先读这里 |
+| `src/typing/key_predicates.h`、`.cpp` | 「这是不是某种键」的判断 |
+| `src/typing/key_meaning.h` | 含义和它们的参数 |
+| `src/ipc/event_listener_keys.cpp` 的 `kKeySteps` | 规则的先后次序，只此一处 |
+| `src/ipc/key_*.cpp` | 执行 |
+
+规则是纯函数：只看传进来的请求和快照，不取 `typing::Session()`，不读配置，不向客户端发东西。
+
+**加一种输入方案**，以注音的 `key_rules_zhuyin.cpp` 为样子：
+
+1. 新建 `src/typing/key_rules_<方案>.cpp`，写一条规则。当前方案不是它时返回 `std::nullopt`。
+2. 在 `key_rules.h` 声明这条规则，在 `kKeySteps` 里登一行，并把 `steps` 的个数加一。排在前面的规则先认键，排在通用规则前面才能接走回车、标点这些键。
+3. 两份 `CMakeLists.txt`（本目录和 `tests/`）加上新文件。
+4. 规则要问引擎的新问题时，在 `key_snapshot.h` 加一个值，在 `TakeKeySnapshot` 里取。
+
+`src/ipc/key_*.cpp` 不用改。TSF 端要吃哪些键是另一件事，见 `windows/` 与 `engine/contracts/`。
+
+**加一种行为**：
+
+1. 先看现有含义加一个参数够不够，例如翻页和移高亮的差别都在 `Browse` 的字段里。
+2. 不够时在 `key_meaning.h` 加一个结构，并列进 `KeyMeaning`。
+3. 在 `src/ipc/key_behaviors.h` 声明 `Perform` 重载，在 `key_*.cpp` 实现。参数列表要对得上 `event_listener_keys.cpp` 里某个 `Run` 模板，对不上编译不过。
+4. 让规则返回它。执行代码里不判断当前是哪种方案，差别做成含义的参数。
+
+**补用例**：`tests/src/test_key_rules.cpp` 用 `Press` 造一颗键、`Typed` 造快照，断言认出的含义，不起会话。新规则和已有规则认同一颗键时，在 `test_key_order.cpp` 加一条守住先后。
+
 ## vcpkg_installed 的解析
 
 `CMakeLists.txt` 引用 `vcpkg_installed` 的地方（头文件目录、`sqlite3.dll` 拷贝）全部走 `${CMAKE_BINARY_DIR}`。

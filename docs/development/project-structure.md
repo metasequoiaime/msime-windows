@@ -16,6 +16,8 @@ Windows 端的全部一方源码都在本仓，一次 clone 就能拿到完整�
 | [`vendor/`](../../vendor/) | submodule：opencc 与 cpp-pinyin 两个第三方依赖 |
 | `scripts/`、`tests/`、`docs/`、`product-lock.json` | 产品级构建脚本、组合验证、文档与外部输入清单 |
 
+加一种输入方案或一种按键行为要改哪些文件，见 [server/AGENTS.md](../../server/AGENTS.md#按键处理加输入方案与加行为)。
+
 ## 引擎在仓内
 
 `engine/` 源自 [MSIME-Engine](https://github.com/metasequoiaime/MSIME-Engine)，现在是本仓的一等组件，和 `server/`、`windows/` 平级，并按 Windows 做了专门化。来源提交和裁剪清单见 [`engine/UPSTREAM.md`](../../engine/UPSTREAM.md)。要为 Windows 改引擎就直接改，引擎和调用它的代码在同一个 PR 里评审；`product-lock.json` 也不再锁引擎，只记录构建时下载的词库。

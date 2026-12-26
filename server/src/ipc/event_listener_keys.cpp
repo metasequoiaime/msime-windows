@@ -1,26 +1,14 @@
 // 按键处理：解码与准备、取快照、次序表、以及 HandleImeKey 出口。
 #include "ipc/event_listener_internal.h"
 #include <Windows.h>
-#include <string>
-#include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <utility>
-#include "ipc.h"
-#include "ipc/candidate_text_policy.h"
-#include "ipc/input_key_policy.h"
 #include "ipc/key_behaviors.h"
-#include "engine/contracts/mid_sentence_helpcode.h"
 #include "engine/contracts/temporary_japanese_input.h"
-#include "defines/defines.h"
-#include "defines/globals.h"
-#include "utils/common_utils.h"
-#include "global/globals.h"
 #include "config/ime_config.h"
-#include "session/session_factory.h"
 #include "log/candidate_diag_log.h"
+#include "typing/key_predicates.h"
 #include "typing/key_rules.h"
-#include "typing/preedit.h"
 
 using namespace event_listener_detail;
 
