@@ -5,7 +5,7 @@ run-name: ${{ inputs.test_signing && 'SignPath test signing' || 'Release' }}
 #
 # The whole cycle runs inside the one run that the original push started. land-release-pr.sh merges with GITHUB_TOKEN, whose pushes do not start workflow runs, so the merge cannot produce a second Release run queued behind this one on the concurrency group.
 #
-# This spends code signing signatures on every releasable merge to main -- one per payload EXE/DLL plus one for the installer, so roughly fifteen per release rather than one. The certificate allows 3000 signatures a month, so the quota is still not what constrains this; what it spends is release hygiene -- see docs/product-release.md.
+# This spends code signing signatures on every releasable merge to main -- one per payload EXE/DLL plus one for the installer, so roughly fifteen per release rather than one. The certificate allows 3000 signatures a month, so the quota is still not what constrains this; what it spends is release hygiene -- see docs/development/product-release.md.
 #
 # workflow_dispatch either repairs an existing draft or tests SignPath with the selected commit.
 # Test signing uses the same build and packaging steps, but never creates or publishes a release.

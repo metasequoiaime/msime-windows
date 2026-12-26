@@ -4,7 +4,7 @@
 
 `product-lock.json` 只覆盖仍来自仓外的输入，现在只剩词库 Release 的 source commit 和每个产物的 SHA256。辅助码在 `engine/helpcode/`，引擎本身也已内嵌，两者都由这个提交钉住，不再单列。
 
-引擎没有 `repositories` 条目是刻意的：它不再有 gitlink，清单里写一个上游 commit 就等于声称这棵树仍等于上游，而第一个 Windows 专门化的改动落地时这句话就假了，也没有任何 CI 能发现。来源改记在 [engine/UPSTREAM.md](../engine/UPSTREAM.md)。
+引擎没有 `repositories` 条目是刻意的：它不再有 gitlink，清单里写一个上游 commit 就等于声称这棵树仍等于上游，而第一个 Windows 专门化的改动落地时这句话就假了，也没有任何 CI 能发现。来源改记在 [engine/UPSTREAM.md](../../engine/UPSTREAM.md)。
 
 发布任务不解析 `main` 或 `latest`。递归 submodule（opencc、cpp-pinyin）沿固定 gitlink 检出，不执行 `git submodule update --remote`。
 
@@ -33,7 +33,7 @@ python scripts/product_lock.py validate
 
 **真正花掉的是发布节奏本身。** 自动链条一旦起跑就没有人工落点，「把若干修复攒成一个版本」和「这次不值得发」这类判断必须发生在它起跑之前。`develop` 就是这个落点：日常修复合进 `develop` 不产生任何版本，攒够一批再一次性提升到 `main`，那批提交会落在同一次 push 上、合成同一个版本。要让某次提升完全不递增版本，把提交类型写成 `chore:` / `docs:` / `refactor:` / `test:` 即可。
 
-为什么发版决定点放在这次提升上，见[记录](../.agents/notes/implemented/build-release/release-decided-by-promotion-to-main.md)。
+为什么发版决定点放在这次提升上，见[记录](../../.agents/notes/implemented/build-release/release-decided-by-promotion-to-main.md)。
 
 **排队。** Release runs 按 `concurrency: release-${{ github.ref }}` 串行且不取消。一轮完整的自动发布 = 等 release PR 的 CI（十几分钟）+ 构建签名打包（二十分钟上下）。向 `main` 提升的频率高于这个节奏时队列只会越排越长，每个排队的 run 到头来都发一个版本。真出现这种情况，该调的是提升节奏或提交类型，不是把 `cancel-in-progress` 打开——那会在发布中途砍掉 run，留下挂着半个产物的 draft。
 
@@ -50,7 +50,7 @@ python scripts/product_lock.py fetch-dictionaries --staging-root /tmp/msime-prod
 
 ## 发布链条
 
-对外发布走 `.github/workflows/release.yml`，产出的就是历来挂在本仓 Release 上的 `MetasequoiaIME_Setup_v<版本>.exe`。本地测试打包见 [CONTRIBUTING.md](../CONTRIBUTING.md#打一个可安装的包)。
+对外发布走 `.github/workflows/release.yml`，产出的就是历来挂在本仓 Release 上的 `MetasequoiaIME_Setup_v<版本>.exe`。本地测试打包见 [CONTRIBUTING.md](../../CONTRIBUTING.md#打一个可安装的包)。
 
 版本号由 release-please 管理，真源是根目录的 `version.txt`。**从 `main` 往后是全自动的**：把 `develop` 合进 `main`，只要这批提交里有 `fix:` 或 `feat:`，最后就会有一个签好名的安装包挂在 Release 上，中间没有任何一步等人。发版的决定点因此是那次提升本身——合进 `develop` 不产生版本号，也不消耗签名额度。
 
@@ -74,7 +74,7 @@ python scripts/product_lock.py fetch-dictionaries --staging-root /tmp/msime-prod
 | 自动构建 | push | `--prerelease` | `v<版本>-beta（自动构建）`，说明里带提示；稳定 tag 保留为 draft |
 | 发布 | `workflow_dispatch` | `--prerelease=false --latest` | `v<版本>` |
 
-GitHub 没有自定义频道，只有 Latest / Pre-release / Draft 三种状态，所以这里用 `prerelease` 标志承载「自动、未经挑选」，而不是承载「内测」。产品仍在内测这件事写在 release 说明和 [docs/installation.md](installation.md) 里——那才是该做稳定性声明的地方，而这个标志同时还得用来分隔频道，兼不了两份职责。
+GitHub 没有自定义频道，只有 Latest / Pre-release / Draft 三种状态，所以这里用 `prerelease` 标志承载「自动、未经挑选」，而不是承载「内测」。产品仍在内测这件事写在 release 说明和 [docs/guide/installation.md](../guide/installation.md) 里——那才是该做稳定性声明的地方，而这个标志同时还得用来分隔频道，兼不了两份职责。
 
 ## 版本资源
 
@@ -115,7 +115,7 @@ release workflow 里的每一段 shell 都抽在 `scripts/ci/` 下，workflow �
 
 ## 词库输入
 
-词库不在 CI 里现建，从产品锁指定仓库的 `dict-*` release 下载并校验 SHA256。**建库流水线不在本仓**——它随引擎的专门化一并裁掉了（见 [engine/UPSTREAM.md](../engine/UPSTREAM.md)）；换发布源要在 `product_lock.py` 里明确评审，不是改个 tag 就能悄悄完成的事。词库改了要先在上游把新词库发布出来，再发 Windows 版本；通过 `scripts/product_lock.py refresh --dictionary-tag <tag>` 更新产品锁并评审摘要变更；发布构建不能临时覆盖词库版本。
+词库不在 CI 里现建，从产品锁指定仓库的 `dict-*` release 下载并校验 SHA256。**建库流水线不在本仓**——它随引擎的专门化一并裁掉了（见 [engine/UPSTREAM.md](../../engine/UPSTREAM.md)）；换发布源要在 `product_lock.py` 里明确评审，不是改个 tag 就能悄悄完成的事。词库改了要先在上游把新词库发布出来，再发 Windows 版本；通过 `scripts/product_lock.py refresh --dictionary-tag <tag>` 更新产品锁并评审摘要变更；发布构建不能临时覆盖词库版本。
 
 ## 签名
 

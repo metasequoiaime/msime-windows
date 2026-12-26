@@ -401,7 +401,7 @@ VisualPtr BuildSyncPage(PageContext &context)
     // 开关与快照选项
     //
     // sync.auto_upload_minutes 的配置键已留好，但后台定时上传还没接（归档构建在设置进程里，
-    // 设置窗口一关就停的上传不叫自动上传，见 docs/user-data-sync.md）。接上之前不在界面上
+    // 设置窗口一关就停的上传不叫自动上传，见 docs/development/user-data-sync.md）。接上之前不在界面上
     // 露出这一项：用户选了「每天一次」就会以为有了定期备份。
     {
         page.AddSection(MakeRows(

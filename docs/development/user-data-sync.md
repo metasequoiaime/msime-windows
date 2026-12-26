@@ -4,7 +4,7 @@
 
 ## 备份与同步
 
-设置 → 高级里的「导出用户数据」是一个完整的 ZIP 快照，导出时输入法继续运行，导入时先整包校验再停 Server，用于换机迁移和手动留底，每次都是整体覆盖。同步按数据域合并，原因见[记录](../.agents/notes/implemented/data-config/sync-merges-by-data-domain.md)。
+设置 → 高级里的「导出用户数据」是一个完整的 ZIP 快照，导出时输入法继续运行，导入时先整包校验再停 Server，用于换机迁移和手动留底，每次都是整体覆盖。同步按数据域合并，原因见[记录](../../.agents/notes/implemented/data-config/sync-merges-by-data-domain.md)。
 
 ## 数据域与合并规则
 

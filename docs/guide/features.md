@@ -320,22 +320,22 @@ Server 启动时会同时启动 Watchdog。服务意外退出后，Watchdog 会�
 
 ## 软件截图
 
-<img src="images/candidate-window-1.png" width="750">
+<img src="../images/candidate-window-1.png" width="750">
 
-<img src="images/candidate-window-2.png" width="750">
+<img src="../images/candidate-window-2.png" width="750">
 
-<img src="images/candidate-window-3.png" width="750">
+<img src="../images/candidate-window-3.png" width="750">
 
-<img src="images/candidate-window-4.png" width="750">
+<img src="../images/candidate-window-4.png" width="750">
 
-<img src="images/candidate-window-5.png" width="750">
+<img src="../images/candidate-window-5.png" width="750">
 
-<img src="images/candidate-window-6.png" width="750">
+<img src="../images/candidate-window-6.png" width="750">
 
 <!-- 暗色 -->
 
-<img src="images/settings-dark.png" width="780">
+<img src="../images/settings-dark.png" width="780">
 
 <!-- 亮色 -->
 
-<img src="images/settings-light.png" width="780">
+<img src="../images/settings-light.png" width="780">

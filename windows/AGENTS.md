@@ -1,6 +1,6 @@
 # AGENTS.md — windows
 
-组织级约定见 [组织 AGENTS.md](https://github.com/metasequoiaime/.github/blob/main/AGENTS.md)，组件边界见[仓库根 AGENTS.md](../AGENTS.md#组件之间的边界)，发版见 [docs/product-release.md](../docs/product-release.md)。本文件只规定 TSF 前端本身：COM / 焦点 / 线程、注册和本目录的构建。路径都相对于 `windows/`。
+组织级约定见 [组织 AGENTS.md](https://github.com/metasequoiaime/.github/blob/main/AGENTS.md)，组件边界见[仓库根 AGENTS.md](../AGENTS.md#组件之间的边界)，发版见 [docs/development/product-release.md](../docs/development/product-release.md)。本文件只规定 TSF 前端本身：COM / 焦点 / 线程、注册和本目录的构建。路径都相对于 `windows/`。
 
 ## 本目录地图
 
@@ -148,7 +148,7 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
 - **ICO 一律用 `scripts/convert-png-to-ico.ps1` 生成**（SVG 或大 PNG 都能直接喂），不要手敲
   `magick ... icon:auto-resize=256,128,64,48,32,24,16`：那组尺寸缺 20/28/36/40/44，任务栏和 Win+Space 在
   125%/175% 等缩放下会拿相邻帧缩放而发虚；SVG 不先加 `-background none` 会得到白底。源文件（SVG）与 ICO
-  同目录一起提交，生成后看一眼 16/24/32 帧。细节见 [docs/windows-tsf-dev.md](../docs/windows-tsf-dev.md#图标资源ico的制作)。
+  同目录一起提交，生成后看一眼 16/24/32 帧。细节见 [docs/development/windows-tsf-dev.md](../docs/development/windows-tsf-dev.md#图标资源ico的制作)。
 - 语言配置（profile）图标：安装器把 `image/msime.ico` 装成 DLL 上一级目录的 `MetasequoiaImeTip.ico`，
   `RegisterProfiles` 发现它就注册这个固定路径，否则退回 DLL 内嵌的 `IDIS_METASEQUOIAIME`。不要改回总是
   注册 DLL 路径：版本目录每次升级都变，任务栏会在换目录时取图标失败，改显示「简体」直到资源管理器重启。
@@ -176,7 +176,7 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
 - 生产日志不得记录用户原始按键、预编辑、候选词或提交文本。性能与 IPC 诊断记录耗时、请求 ID、
   token、状态和错误码即可；调试日志也应尽量避免持久化用户输入。
 - 诊断日志在 `%LOCALAPPDATA%\metasequoiaime\logs\`（`水杉IME诊断日志-tsf-*.log`，Server 每次重启新建），
-  开关是 `Global::TsfDiagnosticLogEnabled`；字段说明见 [docs/windows-tsf-dev.md](../docs/windows-tsf-dev.md)。
+  开关是 `Global::TsfDiagnosticLogEnabled`；字段说明见 [docs/development/windows-tsf-dev.md](../docs/development/windows-tsf-dev.md)。
 
 ## 生成文件与配置真源
 
@@ -206,7 +206,7 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
 
 ## 构建与验证
 
-本地快速验证 DLL 改动、查看诊断日志见 [docs/windows-tsf-dev.md](../docs/windows-tsf-dev.md)。
+本地快速验证 DLL 改动、查看诊断日志见 [docs/development/windows-tsf-dev.md](../docs/development/windows-tsf-dev.md)。
 
 环境：Windows、Visual Studio 2026、CMake 3.25+、vcpkg、Python 3.10+；首次准备：
 

@@ -16,4 +16,4 @@ Status: implemented
 
 ## 相关
 
-合并规则见 [`docs/user-data-sync.md`](../../../../docs/user-data-sync.md#数据域与合并规则)。
+合并规则见 [`docs/development/user-data-sync.md`](../../../../docs/development/user-data-sync.md#数据域与合并规则)。

@@ -5,7 +5,7 @@
 
 ## 背景
 
-收进这个模块的原因和考虑过的备选见[记录](../.agents/notes/implemented/architecture/candidate-pages-own-publishing.md)。
+收进这个模块的原因和考虑过的备选见[记录](../../.agents/notes/implemented/architecture/candidate-pages-own-publishing.md)。
 
 ## 模块
 
@@ -114,7 +114,7 @@ public:
 
 1. **已渲染页是交互的唯一真相。** `Commit*` 只解析当前输入、`Painted` 回显过的页；`CandidateChoice` 自带页快照，上屏、调频、造词不得再读 worker 的最新 `items`。没有当前页可用时（首帧尚未画出或 UI-less 宿主）才用已发布页，避免丢键。
 2. **发布不可变、代次单调。** `Publish/Show/Update` 只发布不可变 `CandidatePage`。
-3. **异步结果到了就画。** 混输、重排、云/AI、译文的 `Update` 不设合并窗口、不限每个 input 的帧数；要不要重画由调用方判断（内容没变的回包在调用方就返回，重查只在可见首屏变化时请求显示）。不设合并窗口的原因见[记录](../.agents/notes/implemented/input-behavior/paint-async-candidates-on-arrival.md)。
+3. **异步结果到了就画。** 混输、重排、云/AI、译文的 `Update` 不设合并窗口、不限每个 input 的帧数；要不要重画由调用方判断（内容没变的回包在调用方就返回，重查只在可见首屏变化时请求显示）。不设合并窗口的原因见[记录](../../.agents/notes/implemented/input-behavior/paint-async-candidates-on-arrival.md)。
 4. **首帧立即。** `Show` 先发布再请求显示。
 5. **latch 只冻结已渲染页。** 界面线程用 `NoteInteraction` 记下代次，任务线程在处理下一个任务前 `TakeInteraction`；仅当它等于画出的代次且窗口在屏上时冻结；生效后异步 `Update` 丢弃，直到新 input 的页发布或隐藏。
 6. **键盘选词有界等待，鼠标不等待。** `CommitSlot/Highlighted` 只在当前页尚未画出、窗口可见且非 UI-less 时最多等 80ms；等待前先请求一帧。超时仍提交已渲染页；没有可用的已渲染页时才提交已发布页。`CommitAt` 不等待。

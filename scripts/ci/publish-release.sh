@@ -6,7 +6,7 @@
 # can coexist: v0.6.2-beta is the automatic build, while v0.6.2 remains the stable draft.
 #
 # The prerelease flag means "automatic and uncurated" here, not "beta". The product being 内测 is
-# stated in the notes and in docs/installation.md.
+# stated in the notes and in docs/guide/installation.md.
 #
 # Requires GH_TOKEN, GH_REPO, TAG_NAME, ASSET_PATH, ASSET_NAME, ASSET_SHA256, SIGNING_ENABLED,
 # DICTIONARY_TAG, PRODUCT_MANIFEST, RELEASE_TRIGGER and TARGET_SHA.

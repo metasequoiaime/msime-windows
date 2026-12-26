@@ -16,4 +16,4 @@ Status: implemented
 
 ## 相关
 
-现行不变量见 [`docs/candidate-pages.md`](../../../../docs/candidate-pages.md#不变量)。
+现行不变量见 [`docs/development/candidate-pages.md`](../../../../docs/development/candidate-pages.md#不变量)。

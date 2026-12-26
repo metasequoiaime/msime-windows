@@ -46,6 +46,9 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 | `tip-guid-copy` | TIP 的 CLSID 与 profile GUID 只写在 `windows/src/Global/Globals.cpp` 和约定的共享头 `engine/contracts/tip_identity.h`（要给别处用时新建）；其他文件里的二进制写法和字符串写法都算副本 |
 | `tab-format-outside-contract` | `server/src/ipc`、`windows/src` 不新增含制表符的宽字符串：制表符分隔的消息格式（组字回复串见 `engine/contracts/creating_word_payload.h`）在 `engine/contracts/` 里定义拼解函数 |
 | `candidate-source-list` | `server/src`、`engine` 里手列三种以上 `CandidateSource` 做分类的地方只减不增（一条语句里的比较或花括号列表、一个 `switch` 的 `case`）；分类问 `engine/core/candidate_traits.h`。存量是按来源分发的 `switch` 和只有一处在问的判断。分成几条语句的 `if` 链查不到 |
+| `doc-link-broken` | 判红：仓内 Markdown 的相对链接指向存在的文件（大小写一致），指向 Markdown 的锚点对得上标题。不记基线 |
+| `doc-not-indexed` | 判红：`docs/` 及子目录下的每份 `.md` 在同目录的 `README.md` 里有链接，子目录的 `README.md` 在上一层的 `README.md` 里有链接。不记基线 |
+| `doc-at-docs-root` | 判红：`docs/` 第一层只许有 `docs_layout.py` 里 `AT_DOCS_ROOT` 列的文件，理由见 [docs/AGENTS.md](../../../docs/AGENTS.md#第一层)。不记基线 |
 | `diagnostic-log-raw-key` | 判红：`server/src`、`windows/src` 不往诊断日志写虚拟键码、字符或扫描码，按键经 `engine/contracts/diagnostic_key_label.h` 的 `FanyImeDiagnosticKey::Label` 换成类别或功能键名再记。不记基线 |
 
 有意的例外写在规则源码里并注明原因：改名前的旧键在 `config_keys.py` 的 `LEGACY_KEYS`，快照与分发的不对称在 `settings_bridge.py` 的 `SNAPSHOT_ONLY`、`DISPATCH_ONLY`。
@@ -97,6 +100,15 @@ python -B -m unittest discover -s scripts/ci -p "test_*.py"   # 规则的自测
 - 可变全局的引用：`命名空间::名字`；文件里开着同名命名空间或 `using namespace` 时也认裸名字。`.名字`、`->名字`、字符串、`extern` 声明行不算。没登记为使用方的文件里声明了同名的局部变量、参数或成员时，只认 `::名字` 与 `命名空间::名字`。
 - 手写格式：只认 `L"…"`、`L'…'` 里的 `\t`、`\x09`、`\u0009`、`\011`。窄字符串拼好再转宽、`static_cast<wchar_t>(9)`、引用契约常量自己拼，都查不到。
 - GUID：两个 GUID 的首段，不分大小写。安装脚本 `installer/` 不查。
+
+文档链接认得：
+
+- 行内链接与图片、引用式定义、`<a>` `<img>` `<source>` 的 `href` / `src`；代码块、行内代码、HTML 注释里的不算。
+- 锚点按 GitHub 的规则从 `#` 标题生成（含重复标题的编号），加上 HTML 的 `id` / `name`。
+- 第三方副本（`third_party`、`kenlm`、`utfcpp`、`googlepinyinime-rev`、`vendor`）和 `CHANGELOG.md` 不查；带协议的链接不查。
+- 放过：`===` / `---` 下划线式标题生成的锚点（链过去会判红，改用 `#` 标题）。
+
+链接的解析在 `markdown_links.py`，`scripts/move-doc.py` 用的是同一份。
 
 诊断日志键值认得：
 

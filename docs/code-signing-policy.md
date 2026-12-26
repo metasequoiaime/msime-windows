@@ -45,7 +45,7 @@ This is the process every SignPath-signed release goes through.
 3. The [release workflow](../.github/workflows/release.yml) runs in GitHub Actions: release-please opens and tests the release pull request, merges it, creates a draft release, then builds every component from source at that commit. When the release is signed through SignPath (the repository variable `WINDOWS_SIGNING_PROVIDER` is `signpath`), every job that leads up to a signing request runs on a GitHub-hosted runner; none runs on a machine the project controls. Only a release signed with the project's own certificate is built on the project's self-hosted release runner, and such a release does not carry the SignPath Foundation certificate.
 4. The workflow refuses to build a commit that is not in the history of `main`, submits the payload binaries and then the installer to SignPath as two signing requests, each of which an approver must approve, attaches a [build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) to the installer, and publishes the release with the installer's SHA256.
 
-Dictionaries are not built in CI. They are downloaded from the release pinned in [`product-lock.json`](../product-lock.json) and verified against the SHA256 recorded there. See [product-release.md](product-release.md) for the full release design.
+Dictionaries are not built in CI. They are downloaded from the release pinned in [`product-lock.json`](../product-lock.json) and verified against the SHA256 recorded there. See [product-release.md](development/product-release.md) for the full release design.
 
 ## Privacy policy
 
