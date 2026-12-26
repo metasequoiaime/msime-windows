@@ -103,5 +103,5 @@ TEST_CASE(key_rules_zhuyin_list_navigation_only_moves_over_what_is_shown)
     const auto settle = [](const auto &, auto &) {};
     const auto meaning = FanyNamedPipe::InterpretKey(Press(VK_DOWN, 0), snapshot, settle);
     const auto &browse = std::get<typing::Browse>(meaning);
-    REQUIRE(!browse.reads_back && !browse.highlight_expands && !browse.timed && !browse.arms_paging_helpcode);
+    REQUIRE(!browse.reads_back && !browse.highlight_expands && !browse.arms_paging_helpcode);
 }

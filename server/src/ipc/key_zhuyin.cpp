@@ -111,9 +111,7 @@ KeyOutcome Perform(const typing::FeedZhuyin &meaning, const typing::KeyRequest &
             input_before_key.size() > session.composition().raw_input_with_cases.size()
                 ? (input_before_key.size() - session.composition().raw_input_with_cases.size())
                 : 0;
-        SessionOutlets().reply.SendToTsfWorkerThreadClientViaNamedpipe(
-            client_id, activation_epoch, Global::DataFromServerMsgTypeToTsfWorkerThread::CommitCandidateAndContinue,
-            std::to_wstring(consumed_chars) + L"\t" + string_to_wstring(auto_committed));
+        PushCommitAndContinue(origin, consumed_chars, string_to_wstring(auto_committed), nullptr);
     }
 
     if (now_list_open)

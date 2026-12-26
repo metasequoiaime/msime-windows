@@ -43,7 +43,7 @@ std::optional<KeyMeaning> InterpretZhuyinKey(const KeyRequest &request, const Ke
         const bool shift_down = (key.modifiers & FanyImeZhuyin::kModShift) != 0;
         const auto browse = [](CandidateMove move, int offset, UINT reply_type) {
             Browse list{move, offset, reply_type};
-            list.reads_back = list.highlight_expands = list.timed = false;
+            list.reads_back = list.highlight_expands = false;
             return list;
         };
         if (raw_keycode == VK_UP)

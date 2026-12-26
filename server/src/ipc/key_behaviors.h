@@ -59,10 +59,8 @@ inline double ElapsedMilliseconds(KeyLatencyClock::time_point start,
 // 不得出现按键、候选词、预编辑或提交文本。
 struct ScopedKeyStage
 {
-    ScopedKeyStage(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id, const wchar_t *stage,
-                   bool timed = true)
-        : client_id_(client_id), activation_epoch_(activation_epoch), request_id_(request_id), stage_(stage),
-          stopped_(!timed)
+    ScopedKeyStage(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id, const wchar_t *stage)
+        : client_id_(client_id), activation_epoch_(activation_epoch), request_id_(request_id), stage_(stage)
     {
     }
 
@@ -168,6 +166,12 @@ KeyOutcome Perform(const typing::AppendSymbol &meaning, const typing::KeyRequest
 KeyOutcome Perform(const typing::ForwardToEngine &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
                    typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides);
 
+bool PushCommitAndContinue(const KeyOrigin &origin, std::size_t consumed, const std::wstring &text,
+                           FanyImeIpc::TopCommitHideLedger *hide_ledger);
+std::optional<KeyOutcome> AutoCommitUniqueWubiCode(const KeyOrigin &origin, typing::TypingSession &session,
+                                                   FanyImeIpc::TopCommitHideLedger &top_commit_hides);
+std::optional<KeyOutcome> TopCommitWubiCode(char letter, const KeyOrigin &origin, typing::TypingSession &session,
+                                            FanyImeIpc::TopCommitHideLedger &top_commit_hides);
 std::optional<KeyOutcome> FinishKeystroke(const typing::KeystrokeTail &tail, const KeyOrigin &origin,
                                           typing::TypingSession &session,
                                           FanyImeIpc::TopCommitHideLedger &top_commit_hides,

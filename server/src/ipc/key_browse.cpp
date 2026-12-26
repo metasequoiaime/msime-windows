@@ -67,14 +67,13 @@ namespace
 KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const KeyOrigin &origin, typing::TypingSession &session)
 {
     const auto [client_id, activation_epoch, request_id] = origin;
-    const bool timed = meaning.timed;
     auto &ui = session.candidate_list().ui;
     bool refresh = false;
     if (meaning.move == typing::CandidateMove::Page)
     {
         // Keyboard paging keeps the in-page selection where it is; the wheel
         // path in WorkerThread is the one that restarts it at the top.
-        ScopedKeyStage move_page_nav{client_id, activation_epoch, request_id, L"handle-candidates", timed};
+        ScopedKeyStage move_page_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
         refresh = MoveCandidatePage(meaning.offset) != PageMoveResult::Unchanged;
         if (refresh && meaning.arms_minus_guard)
             session.composition().japanese_minus_guard = true;
@@ -87,7 +86,7 @@ KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const KeyOrigin &ori
             (ui.is_selection_at_last_candidate() ||
              (ui.is_selection_at_current_page_end() && ui.is_next_page_partial_last_page())))
         {
-            ScopedKeyStage expand_nav{client_id, activation_epoch, request_id, L"handle-candidates", timed};
+            ScopedKeyStage expand_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
             ExpandCandidatesKeepingPagePosition();
         }
         refresh = ui.move_selection(meaning.offset);
@@ -102,7 +101,7 @@ KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const KeyOrigin &ori
 
     if (IsUiLessMode())
     {
-        ScopedKeyStage show_nav_uiless{client_id, activation_epoch, request_id, L"handle-candidates", timed};
+        ScopedKeyStage show_nav_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
         if (refresh)
         {
             RefreshCandidatePageUi(false);
@@ -119,11 +118,10 @@ KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const KeyOrigin &ori
         }
         return UiLessPage{};
     }
-    return Reply{meaning.reply_type, std::nullopt, [client_id, activation_epoch, request_id, refresh, timed] {
+    return Reply{meaning.reply_type, std::nullopt, [client_id, activation_epoch, request_id, refresh] {
                      if (refresh)
                      {
-                         ScopedKeyStage refresh_nav{client_id, activation_epoch, request_id, L"handle-candidates",
-                                                    timed};
+                         ScopedKeyStage refresh_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
                          RefreshCandidatePageUi(true);
                      }
                  }};

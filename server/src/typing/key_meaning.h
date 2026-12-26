@@ -149,7 +149,6 @@ struct Browse
     bool arms_paging_helpcode = false;
     bool reads_back = true;
     bool highlight_expands = true;
-    bool timed = true;
 };
 
 struct AppendSymbol

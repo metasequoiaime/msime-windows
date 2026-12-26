@@ -69,14 +69,10 @@
   "settings-table-key-handwritten": {},
   "tab-format-outside-contract": {
     "server/src/ipc/key_commit.cpp": [
-      "L\"1\\t\" + bracket))"
+      "std::to_wstring(consumed) + L\"\\t\" + text))"
     ],
     "server/src/ipc/key_finish.cpp": [
-      "edit_frame = Reply{Global::DataFromServerMsgType::UiLessComposition, L\"\\t\"};",
-      "return std::to_wstring(kWubiCompleteCodeLength) + L\"\\t\" + text;"
-    ],
-    "server/src/ipc/key_zhuyin.cpp": [
-      "std::to_wstring(consumed_chars) + L\"\\t\" + string_to_wstring(auto_committed));"
+      "edit_frame = Reply{Global::DataFromServerMsgType::UiLessComposition, L\"\\t\"};"
     ],
     "windows/src/IPC/CommitCandidateAndContinuePayload.h": [
       "const std::size_t tab = payload.find(L'\\t');"
