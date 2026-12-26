@@ -59,8 +59,10 @@ inline double ElapsedMilliseconds(KeyLatencyClock::time_point start,
 // 不得出现按键、候选词、预编辑或提交文本。
 struct ScopedKeyStage
 {
-    ScopedKeyStage(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id, const wchar_t *stage)
-        : client_id_(client_id), activation_epoch_(activation_epoch), request_id_(request_id), stage_(stage)
+    ScopedKeyStage(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id, const wchar_t *stage,
+                   bool timed = true)
+        : client_id_(client_id), activation_epoch_(activation_epoch), request_id_(request_id), stage_(stage),
+          stopped_(!timed)
     {
     }
 
@@ -152,8 +154,6 @@ KeyOutcome Perform(const typing::SelectZhuyin &meaning, const typing::KeyRequest
                    typing::TypingSession &session);
 KeyOutcome Perform(const typing::FeedZhuyin &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
                    typing::TypingSession &session);
-KeyOutcome Perform(const typing::BrowseZhuyinList &meaning, const typing::KeyRequest &request,
-                   typing::TypingSession &session);
 KeyOutcome Perform(const typing::CancelCreatingWord &meaning, const typing::KeyRequest &request,
                    typing::TypingSession &session);
 KeyOutcome Perform(const typing::ResetComposition &meaning, const typing::KeyRequest &request);
@@ -174,7 +174,6 @@ std::optional<KeyOutcome> FinishKeystroke(const typing::KeystrokeTail &tail, con
                                           bool client_supports_restore = false, bool composition_restored = false,
                                           bool retreat_backspace_shape_before_key = false);
 void PublishCaretMove(const KeyOrigin &origin, typing::TypingSession &session, bool client_supports_restore);
-KeyOutcome AnswerUiLessBrowse(bool refresh, typing::TypingSession &session);
 
 bool ApplyCompositionEditKey(const typing::KeyRequest &request, UINT keycode, WCHAR wch, UINT modifiers_down,
                              bool client_supports_restore, bool &composition_restored);

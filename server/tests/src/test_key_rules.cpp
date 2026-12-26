@@ -95,3 +95,13 @@ TEST_CASE(key_rules_decoding_turns_numpad_and_slot_keys_into_digits)
     REQUIRE(second.key.keycode == '2' && second.key.wch == 0 && second.key.modifiers == 0);
     REQUIRE(Means<typing::Select>(second, Typed("V1")));
 }
+
+TEST_CASE(key_rules_zhuyin_list_navigation_only_moves_over_what_is_shown)
+{
+    auto snapshot = Typed("su", SchemeType::Zhuyin);
+    snapshot.zhuyin_list_open = true;
+    const auto settle = [](const auto &, auto &) {};
+    const auto meaning = FanyNamedPipe::InterpretKey(Press(VK_DOWN, 0), snapshot, settle);
+    const auto &browse = std::get<typing::Browse>(meaning);
+    REQUIRE(!browse.reads_back && !browse.highlight_expands && !browse.timed && !browse.arms_paging_helpcode);
+}

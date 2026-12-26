@@ -41,15 +41,20 @@ std::optional<KeyMeaning> InterpretZhuyinKey(const KeyRequest &request, const Ke
     if (action == FanyImeZhuyin::KeyAction::NavigateList && was_list_open)
     {
         const bool shift_down = (key.modifiers & FanyImeZhuyin::kModShift) != 0;
+        const auto browse = [](CandidateMove move, int offset, UINT reply_type) {
+            Browse list{move, offset, reply_type};
+            list.reads_back = list.highlight_expands = list.timed = false;
+            return list;
+        };
         if (raw_keycode == VK_UP)
-            return BrowseZhuyinList{CandidateMove::Highlight, -1, FanyImeReplyType::MoveSelectionPrevious};
+            return browse(CandidateMove::Highlight, -1, FanyImeReplyType::MoveSelectionPrevious);
         if (raw_keycode == VK_DOWN)
-            return BrowseZhuyinList{CandidateMove::Highlight, 1, FanyImeReplyType::MoveSelectionNext};
+            return browse(CandidateMove::Highlight, 1, FanyImeReplyType::MoveSelectionNext);
         if (raw_keycode == VK_PRIOR || (raw_keycode == VK_TAB && shift_down))
-            return BrowseZhuyinList{CandidateMove::Page, -1, FanyImeReplyType::MovePagePrevious};
+            return browse(CandidateMove::Page, -1, FanyImeReplyType::MovePagePrevious);
         if (raw_keycode == VK_NEXT || raw_keycode == VK_TAB)
-            return BrowseZhuyinList{CandidateMove::Page, 1, FanyImeReplyType::MovePageNext};
-        return BrowseZhuyinList{CandidateMove::None, 0, FanyImeReplyType::NavigationIgnored};
+            return browse(CandidateMove::Page, 1, FanyImeReplyType::MovePageNext);
+        return browse(CandidateMove::None, 0, FanyImeReplyType::NavigationIgnored);
     }
     if (action == FanyImeZhuyin::KeyAction::SelectByNumber && was_list_open)
     {

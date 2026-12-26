@@ -55,31 +55,6 @@ KeyOutcome Perform(const typing::CommitZhuyin &meaning, const typing::KeyRequest
     return NoReply{"空闲时的注音 Shift 标点不回帧"};
 }
 
-KeyOutcome Perform(const typing::BrowseZhuyinList &meaning, const typing::KeyRequest &, typing::TypingSession &session)
-{
-    auto &ui = session.candidate_list().ui;
-    bool refresh = false;
-    if (meaning.move == typing::CandidateMove::Highlight)
-    {
-        ui.begin_selection();
-        refresh = ui.move_selection(meaning.offset);
-    }
-    else if (meaning.move == typing::CandidateMove::Page)
-    {
-        refresh = MoveCandidatePage(meaning.offset) != PageMoveResult::Unchanged;
-    }
-    if (IsUiLessMode())
-    {
-        return AnswerUiLessBrowse(refresh, session);
-    }
-    return Reply{meaning.reply_type, std::nullopt, [refresh] {
-                     if (refresh)
-                     {
-                         RefreshCandidatePageUi(true);
-                     }
-                 }};
-}
-
 KeyOutcome Perform(const typing::SelectZhuyin &meaning, const typing::KeyRequest &, const KeyOrigin &origin,
                    typing::TypingSession &session)
 {

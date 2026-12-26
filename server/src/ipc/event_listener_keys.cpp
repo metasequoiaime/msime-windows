@@ -529,11 +529,6 @@ bool ApplyCompositionEditKey(const typing::KeyRequest &request, UINT keycode, WC
 }
 } // namespace FanyNamedPipe
 
-namespace
-{
-
-} // namespace
-
 namespace FanyNamedPipe
 {
 struct ScopedServerKeyLatency

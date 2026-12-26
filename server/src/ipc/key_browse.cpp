@@ -62,38 +62,20 @@ void PrepareJapaneseCandidatePage(SettleScope &scope)
         EnsureCandidatePageForComposition(scope.origin.client_id, scope.origin.activation_epoch);
 }
 
-KeyOutcome AnswerUiLessBrowse(bool refresh, typing::TypingSession &session)
+namespace
 {
-    auto &ui = session.candidate_list().ui;
-    if (refresh)
-    {
-        RefreshCandidatePageUi(false);
-    }
-    else
-    {
-        EnsureCandidatePageReady();
-    }
-    // Prefer selection index in page for host-drawn lists.
-    if (!ui.page_words.empty())
-    {
-        ui.selected_index_in_page =
-            std::clamp(ui.selected_index_in_page, 0, static_cast<int>(ui.page_words.size()) - 1);
-    }
-    return UiLessPage{};
-}
-
-KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
-                             typing::TypingSession &session)
+KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const KeyOrigin &origin, typing::TypingSession &session)
 {
     const auto [client_id, activation_epoch, request_id] = origin;
+    const bool timed = meaning.timed;
     auto &ui = session.candidate_list().ui;
     bool refresh = false;
     if (meaning.move == typing::CandidateMove::Page)
     {
         // Keyboard paging keeps the in-page selection where it is; the wheel
         // path in WorkerThread is the one that restarts it at the top.
-        ScopedKeyStage move_page_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
-        refresh = FanyNamedPipe::MoveCandidatePage(meaning.offset) != PageMoveResult::Unchanged;
+        ScopedKeyStage move_page_nav{client_id, activation_epoch, request_id, L"handle-candidates", timed};
+        refresh = MoveCandidatePage(meaning.offset) != PageMoveResult::Unchanged;
         if (refresh && meaning.arms_minus_guard)
             session.composition().japanese_minus_guard = true;
     }
@@ -101,10 +83,11 @@ KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const typing::KeyReq
     {
         // 要在下面的扩展之前标记：扩展得按「已开始选词」只追加，不能重排已显示的候选。
         ui.begin_selection();
-        if (meaning.offset > 0 && (ui.is_selection_at_last_candidate() ||
-                                   (ui.is_selection_at_current_page_end() && ui.is_next_page_partial_last_page())))
+        if (meaning.highlight_expands && meaning.offset > 0 &&
+            (ui.is_selection_at_last_candidate() ||
+             (ui.is_selection_at_current_page_end() && ui.is_next_page_partial_last_page())))
         {
-            ScopedKeyStage expand_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
+            ScopedKeyStage expand_nav{client_id, activation_epoch, request_id, L"handle-candidates", timed};
             ExpandCandidatesKeepingPagePosition();
         }
         refresh = ui.move_selection(meaning.offset);
@@ -119,34 +102,53 @@ KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const typing::KeyReq
 
     if (IsUiLessMode())
     {
-        ScopedKeyStage show_nav_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
-        return AnswerUiLessBrowse(refresh, session);
+        ScopedKeyStage show_nav_uiless{client_id, activation_epoch, request_id, L"handle-candidates", timed};
+        if (refresh)
+        {
+            RefreshCandidatePageUi(false);
+        }
+        else
+        {
+            EnsureCandidatePageReady();
+        }
+        // Prefer selection index in page for host-drawn lists.
+        if (!ui.page_words.empty())
+        {
+            ui.selected_index_in_page =
+                std::clamp(ui.selected_index_in_page, 0, static_cast<int>(ui.page_words.size()) - 1);
+        }
+        return UiLessPage{};
     }
-    return Reply{meaning.reply_type, std::nullopt, [client_id, activation_epoch, request_id, refresh] {
+    return Reply{meaning.reply_type, std::nullopt, [client_id, activation_epoch, request_id, refresh, timed] {
                      if (refresh)
                      {
-                         ScopedKeyStage refresh_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
+                         ScopedKeyStage refresh_nav{client_id, activation_epoch, request_id, L"handle-candidates",
+                                                    timed};
                          RefreshCandidatePageUi(true);
                      }
                  }};
 }
+} // namespace
 
 KeyOutcome Perform(const typing::Browse &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
                    typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
 {
     const auto [client_id, activation_epoch, request_id] = origin;
-    typing::KeystrokeTail tail;
-    tail.lookup = meaning.forward_to_engine;
-    if (meaning.forward_to_engine)
+    if (meaning.reads_back)
     {
-        ScopedKeyStage engine_forward{client_id, activation_epoch, request_id, L"handle-engine"};
-        session.Engine()->handle_key(request.key.keycode, request.key.modifiers, request.key.wch);
+        typing::KeystrokeTail tail;
+        tail.lookup = meaning.forward_to_engine;
+        if (meaning.forward_to_engine)
+        {
+            ScopedKeyStage engine_forward{client_id, activation_epoch, request_id, L"handle-engine"};
+            session.Engine()->handle_key(request.key.keycode, request.key.modifiers, request.key.wch);
+        }
+        if (auto outcome = FinishKeystroke(tail, origin, session, top_commit_hides))
+        {
+            return std::move(*outcome);
+        }
     }
-    if (auto outcome = FinishKeystroke(tail, origin, session, top_commit_hides))
-    {
-        return std::move(*outcome);
-    }
-    return TurnCandidatePage(meaning, request, origin, session);
+    return TurnCandidatePage(meaning, origin, session);
 }
 
 // A literal character that would otherwise be swallowed as a candidate-navigation
@@ -171,11 +173,11 @@ KeyOutcome Perform(const typing::AppendSymbol &meaning, const typing::KeyRequest
     bool composition_restored = false;
     if (!ApplyCompositionEditKey(request, keycode, meaning.symbol, request.key.modifiers, true, composition_restored))
     {
-        return TurnCandidatePage(meaning.otherwise, request, origin, session);
+        return TurnCandidatePage(meaning.otherwise, origin, session);
     }
     if (composition_restored)
     {
-        return TurnCandidatePage(meaning.otherwise, request, origin, session);
+        return TurnCandidatePage(meaning.otherwise, origin, session);
     }
 
     // PrepareCandidateList emits the same single fallback for an unsplittable

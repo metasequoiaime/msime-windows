@@ -147,19 +147,15 @@ struct Browse
     bool forward_to_engine = false;
     bool arms_minus_guard = false;
     bool arms_paging_helpcode = false;
+    bool reads_back = true;
+    bool highlight_expands = true;
+    bool timed = true;
 };
 
 struct AppendSymbol
 {
     WCHAR symbol;
     Browse otherwise;
-};
-
-struct BrowseZhuyinList
-{
-    CandidateMove move;
-    int offset;
-    UINT reply_type;
 };
 
 struct CancelCreatingWord
@@ -180,5 +176,5 @@ struct ForwardToEngine
 using KeyMeaning = std::variant<SwitchLanguage, ToggleEnglish, ToggleCharacterSet, LookUpHighlighted, CommitGloss,
                                 EditKana, StartBracketList, CommitText, CommitHighlighted, Decline, CommitPunctuation,
                                 CommitZhuyin, SelectZhuyin, FeedZhuyin, Select, Edit, AppendSymbol, Browse,
-                                BrowseZhuyinList, CancelCreatingWord, ResetComposition, ForwardToEngine>;
+                                CancelCreatingWord, ResetComposition, ForwardToEngine>;
 } // namespace typing
