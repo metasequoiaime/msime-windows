@@ -128,6 +128,7 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
 - TSF 激活/停用与窗口瞬时失焦不是同一事件。切换到别的输入法使用 `ClientDeactivated`；宿主内部
   的临时焦点变化使用 suspended/reset 流程。Excel 单元格编辑、浏览器和 Windows Text Input Host
   对焦点的处理不同，修改时都要回归。
+- 重新激活会话（`RequireNamedpipeFocusActivation`）、别的进程或别的线程认领会话，都会让 Server 从空开始：还留着的组字要经 `_EndCompositionBeforeSessionRestart` 原样留字并结束，见[决策记录](../.agents/notes/implemented/input-behavior/end-composition-on-session-restart.md)。
 - 候选 presenter teardown 时要先隐藏并清除**当前 Server 会话**，同时防止旧 cleanup 消息清掉
   新 composition 的候选；保留现有 session-active 与 async-cleanup 防护。
 - Server 不可用时只能提交 TSF 已确定拥有的本地原始输入。没有候选权威时不要猜测候选文本；空格、数字、

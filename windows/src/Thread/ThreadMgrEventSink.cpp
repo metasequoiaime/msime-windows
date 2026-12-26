@@ -113,7 +113,12 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
         {
             _DebugCompositionRecovery(L"focus-document-mismatch", ownerHr);
             // The composition belongs to another document; the pipes are fine.
-            _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync);
+            if (!_threadFocusDeparture.TakeServerCopyLost(!Global::g_connected ||
+                                                          NamedpipeSessionTakenByAnotherThread()) ||
+                !_EndCompositionBeforeSessionRestart())
+            {
+                _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync);
+            }
         }
         if (compositionDocumentMgr)
         {
@@ -180,6 +185,7 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
         _ClearSmartPunctuationAction();
         Global::g_connected = true;
         RequireNamedpipeFocusActivation();
+        _EndCompositionBeforeSessionRestart();
         PostMessage(_msgWndHandle, WM_ConnectNamedpipe, 0, 0);
         _focusLostToWindowsTextInputHost = false;
     }

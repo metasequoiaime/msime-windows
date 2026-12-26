@@ -223,6 +223,8 @@ void CALLBACK FlushTsfDiagnosticLogs(PTP_CALLBACK_INSTANCE instance, PVOID conte
 // deactivate/reactivate cycle.
 std::atomic<UINT> nextLocalSessionResetToken{0};
 std::atomic<UINT> nextWorkerPipeGeneration{0};
+std::atomic<uint64_t> latestSessionClaim{0};
+thread_local uint64_t ownSessionClaim = 0;
 
 uint64_t NextProtocolId(uint64_t &counter)
 {
@@ -760,6 +762,11 @@ void InvalidateNamedpipeWorkerGeneration()
     {
         boundWorkerPipeGeneration->store(NextAtomicNonzeroToken(nextWorkerPipeGeneration), std::memory_order_release);
     }
+}
+
+bool NamedpipeSessionTakenByAnotherThread()
+{
+    return latestSessionClaim.load() != ownSessionClaim;
 }
 
 void RequireNamedpipeFocusActivation()
@@ -1506,6 +1513,14 @@ bool SendToNamedpipe(bool *deliveryAmbiguous = nullptr)
         // result channel has already disappeared.
         RequestNamedpipeReconnect();
         return false;
+    }
+
+    if (packet.event_type == FanyImePipeEventType::ClientActivated ||
+        packet.event_type == FanyImePipeEventType::KeyEvent ||
+        packet.event_type == FanyImePipeEventType::InputStateAction ||
+        packet.event_type == FanyImePipeEventType::FocusRestored)
+    {
+        ownSessionClaim = latestSessionClaim.fetch_add(1) + 1;
     }
 
     DWORD bytesWritten = 0;

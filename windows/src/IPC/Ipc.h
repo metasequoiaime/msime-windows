@@ -55,6 +55,7 @@ UINT BeginNamedpipeLocalSessionReset();
 void InvalidateNamedpipeWorkerGeneration();
 void MarkNamedpipeFocusLost();
 void RequireNamedpipeFocusActivation();
+bool NamedpipeSessionTakenByAnotherThread();
 void MarkNamedpipeSessionDirty();
 bool MarkNamedpipeSessionDirtyForOwner(_In_ const void *owner);
 bool EnsureNamedpipeFocusSessionActivated();

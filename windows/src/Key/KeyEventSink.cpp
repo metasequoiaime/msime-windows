@@ -802,6 +802,7 @@ STDAPI CMetasequoiaIME::OnSetFocus(BOOL fForeground)
     {
         Global::g_connected = true;
         RequireNamedpipeFocusActivation();
+        _EndCompositionBeforeSessionRestart();
         PostOwnerMessageWithSyncFallback(_msgWndHandle, WM_ConnectNamedpipe);
     }
 
