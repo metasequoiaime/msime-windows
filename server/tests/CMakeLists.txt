@@ -352,6 +352,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_template.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_theme.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_toml.cpp"
+    "${CMAKE_SOURCE_DIR}/src/utils/safe_file.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_table.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_toolbar.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_write.cpp"
