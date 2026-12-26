@@ -381,3 +381,28 @@ TEST_CASE(ai_assistant_stop_cancels_active_transfer)
     REQUIRE(stopped);
     REQUIRE(callbacks == 0);
 }
+
+TEST_CASE(ai_assistant_stop_wakes_a_worker_that_is_about_to_sleep)
+{
+    std::promise<void> about_to_sleep;
+    std::promise<void> may_sleep;
+    const auto sleep_allowed = may_sleep.get_future().share();
+    std::atomic<bool> held{false};
+    AiAssistant::testing::SetBeforeSleepHook([&] {
+        if (held.exchange(true))
+            return;
+        about_to_sleep.set_value();
+        sleep_allowed.wait();
+    });
+    AiAssistant::Start([](const std::string &, const std::string &, uint64_t) {});
+    about_to_sleep.get_future().wait();
+    auto stopping = std::async(std::launch::async, [] { AiAssistant::Stop(); });
+    (void)stopping.wait_for(200ms);
+    may_sleep.set_value();
+    const bool stopped = stopping.wait_for(5s) == std::future_status::ready;
+    if (!stopped)
+        AiAssistant::OnInputChanged({}, ++g_ai_generation);
+    stopping.get();
+    AiAssistant::testing::SetBeforeSleepHook({});
+    REQUIRE(stopped);
+}

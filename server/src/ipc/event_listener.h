@@ -105,4 +105,5 @@ void EnqueueToolbarLanguageToggleTask(bool from_ime_enabled);
 // Finishes the learning writes still queued (frequency adjustments, entered English words) and
 // stops their thread. Call after the worker thread has been joined, so nothing posts new writes.
 void ShutdownDictionaryWriter();
+void RequestShutdown();
 } // namespace FanyNamedPipe

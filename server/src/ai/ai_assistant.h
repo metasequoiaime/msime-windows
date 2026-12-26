@@ -26,6 +26,7 @@ void OnInputChanged(Request request, std::uint64_t generation);
 namespace testing
 {
 void SetAfterFetchHook(std::function<void(const std::string &)> hook);
-}
+void SetBeforeSleepHook(std::function<void()> hook);
+} // namespace testing
 #endif
 } // namespace AiAssistant
