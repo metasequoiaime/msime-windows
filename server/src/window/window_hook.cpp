@@ -221,7 +221,6 @@ void OnWinEvent(HWND hwnd, DWORD event)
 
     hwnd = GetForegroundWindow();
     bool nowFullscreen = CheckFullscreen(hwnd);
-    // bool wasFullscreen = g_fullscreen_states[hwnd];
 
     if (nowFullscreen)
     {
@@ -258,6 +257,4 @@ void OnWinEvent(HWND hwnd, DWORD event)
     {
         ScheduleFloatingToolbarForegroundReconcile();
     }
-
-    // g_fullscreen_states[hwnd] = nowFullscreen;
 }

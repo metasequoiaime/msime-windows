@@ -24,11 +24,6 @@
 #include "../Config/HostSettings.h"
 #include "../Key/SensitiveInputScope.h"
 
-static thread_local HANDLE hMapFile = nullptr;
-static thread_local void *pBuf = nullptr;
-static thread_local FanyImeSharedMemoryData *sharedData = nullptr;
-static thread_local bool canUseSharedMemory = false;
-
 static thread_local HANDLE hPipe = nullptr;
 static thread_local uint32_t negotiatedServerCapabilities = 0;
 static thread_local HANDLE hFromServerPipe = nullptr;
@@ -836,75 +831,6 @@ bool MarkNamedpipeSessionDirtyForOwner(const void *owner)
     return true;
 }
 
-int InitIpc()
-{
-    // The live protocol is named-pipe-only. Keep the legacy mapping open for
-    // ABI compatibility, but never advertise or select it for new traffic.
-    canUseSharedMemory = false;
-    sharedData = nullptr;
-    pBuf = nullptr;
-
-    //
-    // Shared memory, open here
-    //
-    hMapFile = OpenFileMappingW( //
-        FILE_MAP_ALL_ACCESS,     //
-        FALSE,                   //
-        FANY_IME_SHARED_MEMORY   //
-    );
-
-    //
-    // Shared memory is not available, try to use namedpipe
-    //
-    InitNamedpipe();
-
-    if (!hMapFile)
-    {
-        // Error handling
-        canUseSharedMemory = false;
-
-        // TODO: Log error
-
-        return 0;
-    }
-
-    pBuf = MapViewOfFile(    //
-        hMapFile,            //
-        FILE_MAP_ALL_ACCESS, //
-        0,                   //
-        0,                   //
-        BUFFER_SIZE          //
-    );                       //
-
-    if (!pBuf)
-    {
-        CloseHandle(hMapFile);
-        hMapFile = nullptr;
-        sharedData = nullptr;
-        canUseSharedMemory = false;
-        return 0;
-    }
-
-    sharedData = static_cast<FanyImeSharedMemoryData *>(pBuf);
-
-    return 0;
-}
-
-bool TryReadCandidatePageFromSharedMemory(std::wstring *candidatePage)
-{
-    if (candidatePage == nullptr || sharedData == nullptr)
-    {
-        return false;
-    }
-    candidatePage->assign(sharedData->candidate_string);
-    return !candidatePage->empty();
-}
-
-int InitNamedpipe()
-{
-    return ConnectToAllNamedpipe();
-}
-
 int ConnectToAllNamedpipe()
 {
     if (!TryOpenClientPipe(hFromServerPipe, FANY_IME_TO_TSF_NAMED_PIPE, FanyImePipeRole::ToTsf))
@@ -936,30 +862,12 @@ int ConnectToTsfNamedpipe()
     return TryOpenClientPipe(hFromServerPipe, FANY_IME_TO_TSF_NAMED_PIPE, FanyImePipeRole::ToTsf) ? 1 : 0;
 }
 
-int CloseIpc()
+void CloseIpc()
 {
     //
     // Namedpipe
     //
     CloseNamedpipe();
-    const int result = canUseSharedMemory ? 0 : -1;
-
-    //
-    // Shared memory
-    //
-    if (pBuf)
-    {
-        UnmapViewOfFile(pBuf);
-        pBuf = nullptr;
-    }
-    sharedData = nullptr;
-
-    if (hMapFile)
-    {
-        CloseHandle(hMapFile);
-        hMapFile = nullptr;
-    }
-    canUseSharedMemory = false;
 
     //
     // Events
@@ -976,8 +884,6 @@ int CloseIpc()
             CloseHandle(hEvent);
         }
     }
-
-    return result;
 }
 
 int CloseNamedpipe()

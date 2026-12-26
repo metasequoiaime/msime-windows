@@ -819,11 +819,6 @@ STDAPI CMetasequoiaIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClient
         Global::IsVSCodeLike = true;
     }
     */
-    // Set up IPC(named pipe)
-    // InitIpc();
-    // TODO: 去掉共享内存，只保留命名管道
-    // InitNamedpipe();
-
     if (!_InitThreadMgrEventSink())
     {
         goto ExitError;
