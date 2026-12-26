@@ -23,4 +23,4 @@ Status: implemented
 
 ## 相关
 
-接口与不变量见 [`docs/candidate-pages.md`](../../../../docs/candidate-pages.md)。
+接口与不变量见 [`docs/development/candidate-pages.md`](../../../../docs/development/candidate-pages.md)。

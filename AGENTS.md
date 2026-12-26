@@ -16,12 +16,12 @@
 | 改控件库 `msimeui`（`ui/`） | [ui/AGENTS.md](ui/AGENTS.md) |
 | 新增或改配置项、改出厂默认值 | 下面〈组件之间的边界〉、[docs/spec.md 的配置升级](docs/spec.md#配置升级)、[server/AGENTS.md](server/AGENTS.md) |
 | 增改 IPC 消息 | [engine/contracts/README.md](engine/contracts/README.md)、[windows/AGENTS.md 的 IPC 协议](windows/AGENTS.md#ipc-协议单一契约) |
-| 打包、签名、发版、改产品锁 | [docs/product-release.md](docs/product-release.md)、[installer/README.md](installer/README.md) |
+| 打包、签名、发版、改产品锁 | [docs/development/product-release.md](docs/development/product-release.md)、[installer/README.md](installer/README.md) |
 | 构建、提交前检查 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 查现行的跨组件规则和术语 | [docs/spec.md](docs/spec.md)、[docs/glossary.md](docs/glossary.md) |
 | 写文档或决策记录 | [docs/AGENTS.md](docs/AGENTS.md) |
 
-改一个组件之前先确认它有没有自己的 AGENTS.md，那份比本文件更具体。有的工具不会自动读子目录里的这份文件，要自己打开。各目录放什么见 [docs/project-structure.md](docs/project-structure.md)。
+改一个组件之前先确认它有没有自己的 AGENTS.md，那份比本文件更具体。有的工具不会自动读子目录里的这份文件，要自己打开。各目录放什么见 [docs/development/project-structure.md](docs/development/project-structure.md)。
 
 ## 分支与提交
 
@@ -53,7 +53,7 @@ Windows 端的全部一方源码在本仓。**合仓改变的是仓库数量，�
 
 ## 产品输入清单
 
-`product-lock.json` 只记录仍来自仓外的输入：词库 Release 的 tag、source commit 和每个产物的 SHA256。引擎、Server、GUI 框架、安装器和辅助码是本仓的目录，不在清单里。发布构建不能临时覆盖词库版本。怎么更新、为什么这样固定见 [docs/product-release.md](docs/product-release.md)。
+`product-lock.json` 只记录仍来自仓外的输入：词库 Release 的 tag、source commit 和每个产物的 SHA256。引擎、Server、GUI 框架、安装器和辅助码是本仓的目录，不在清单里。发布构建不能临时覆盖词库版本。怎么更新、为什么这样固定见 [docs/development/product-release.md](docs/development/product-release.md)。
 
 ## 决策记录
 

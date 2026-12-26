@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from . import boundaries, config_keys, diagnostic_log, globals_registry, settings_bridge
+from . import boundaries, config_keys, diagnostic_log, docs_layout, globals_registry, settings_bridge
 from .report import (
     RuleErrors,
     distribution,
@@ -16,7 +16,7 @@ from .report import (
 )
 from .sources import MissingSource, last_read
 
-CHECKS = (config_keys, settings_bridge, boundaries, globals_registry, diagnostic_log)
+CHECKS = (config_keys, settings_bridge, boundaries, globals_registry, diagnostic_log, docs_layout)
 BASELINE = "scripts/ci/structure_checks/baseline.json"
 
 

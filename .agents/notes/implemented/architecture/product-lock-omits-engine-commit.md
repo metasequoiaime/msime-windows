@@ -16,4 +16,4 @@ Status: implemented
 
 ## 相关
 
-现行的产品输入规则见 [`docs/product-release.md`](../../../../docs/product-release.md)。
+现行的产品输入规则见 [`docs/development/product-release.md`](../../../../docs/development/product-release.md)。

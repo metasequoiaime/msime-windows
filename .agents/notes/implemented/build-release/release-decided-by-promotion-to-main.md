@@ -18,4 +18,4 @@ Status: implemented
 
 ## 相关
 
-现行发版节奏与链条见 [`docs/product-release.md`](../../../../docs/product-release.md#发布节奏)。
+现行发版节奏与链条见 [`docs/development/product-release.md`](../../../../docs/development/product-release.md#发布节奏)。

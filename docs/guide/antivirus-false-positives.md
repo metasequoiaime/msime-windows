@@ -17,7 +17,7 @@
 
 ## 三条通道的签名差异
 
-三条通道的证书由 [`installer/README.md`](../installer/README.md#三个通道怎么选) 维护，签名策略见 [`code-signing-policy.md`](code-signing-policy.md)。
+三条通道的证书由 [`installer/README.md`](../../installer/README.md#三个通道怎么选) 维护，签名策略见 [`code-signing-policy.md`](../code-signing-policy.md)。
 
 | | 正式发布 | Nightly | Dev build |
 |---|---|---|---|
@@ -132,7 +132,7 @@ Get-AuthenticodeSignature 'C:\Program Files\metasequoiaime\server\MetasequoiaIme
 
 | 通道 | 建议 |
 |---|---|
-| 正式发布 | 路径 + 签名者身份都合适。签名者可能随发布渠道切换（例如迁到 SignPath），换证书后需要更新排除项，以 [`code-signing-policy.md`](code-signing-policy.md) 和 Release 说明为准。 |
+| 正式发布 | 路径 + 签名者身份都合适。签名者可能随发布渠道切换（例如迁到 SignPath），换证书后需要更新排除项，以 [`code-signing-policy.md`](../code-signing-policy.md) 和 Release 说明为准。 |
 | Nightly | 路径 + 固定自签名证书的签名者身份。证书 3 年有效，换发时才需要更新。 |
 | Dev build | 只用路径。证书每次构建都换，签名者身份排除很快失效，不值得维护。 |
 

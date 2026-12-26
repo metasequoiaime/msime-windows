@@ -45,7 +45,7 @@ Copy-Item windows\build64-release\Release\MetasequoiaImeTsf.dll $dir\
 
 ### 可选的输入法图标（Win+Space 里那个）
 
-语言配置（profile）图标的机制见 [windows/AGENTS.md](../windows/AGENTS.md#资源注册与日志)。新增一款可选图标：
+语言配置（profile）图标的机制见 [windows/AGENTS.md](../../windows/AGENTS.md#资源注册与日志)。新增一款可选图标：
 
 1. 把源文件和用上面脚本生成的 ICO 放进 `windows/image/profile-icons/`，文件名 `<id>.svg` / `<id>.ico`，`id` 只用小写字母、数字和连字符；
 2. 在 `server/src/settings/profile_icon.cpp` 的 `Builtins()` 里加一行 `{id, 显示名, L"profile-icons/<id>.ico"}`；

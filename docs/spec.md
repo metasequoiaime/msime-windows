@@ -9,9 +9,9 @@
 | TSF 侧收发消息的规则 | [windows/AGENTS.md〈IPC 协议〉](../windows/AGENTS.md#ipc-协议单一契约) |
 | 按键处理失败时用户看到什么 | [windows/AGENTS.md〈按键失败〉](../windows/AGENTS.md#按键失败不回放) |
 | 全拼分表命名 | [engine/AGENTS.md〈全拼分表命名〉](../engine/AGENTS.md#全拼分表命名跨仓硬约定) |
-| 用户数据的合并规则 | [user-data-sync.md〈数据域与合并规则〉](user-data-sync.md#数据域与合并规则) |
+| 用户数据的合并规则 | [user-data-sync.md〈数据域与合并规则〉](development/user-data-sync.md#数据域与合并规则) |
 | 数据目录的解析与安装卸载时的处理 | [installer/README.md〈数据目录〉](../installer/README.md#数据目录) |
-| 产品输入怎么固定 | [product-release.md](product-release.md) |
+| 产品输入怎么固定 | [product-release.md](development/product-release.md) |
 
 ## 配置升级
 

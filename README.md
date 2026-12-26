@@ -16,7 +16,7 @@
 ## 下载与安装
 
 - **安装包**：[Releases](https://github.com/metasequoiaime/MSIME-Windows/releases)，或[官网下载页](https://msime.app/download/)
-- **安装步骤与常见问题**：[docs/installation.md](docs/installation.md)
+- **安装步骤与常见问题**：[docs/guide/installation.md](docs/guide/installation.md)
 
 安装后用 `Win + 空格` 切换到水杉输入法。如果切换不过去、Server 反复退出或设置窗口一闪即关，多半是缺少 Visual C++ 2015–2022 Redistributable（**x64**），处理办法见安装文档的常见问题。
 
@@ -41,8 +41,8 @@ Issue 已经逐条核过并按可接手程度打了标签，可以直接筛：
 
 ## 文档
 
-- [功能说明](docs/features.md)：功能简介、各功能的用法与软件截图
-- [项目结构](docs/project-structure.md)：目录职责与引擎来源
+- [功能说明](docs/guide/features.md)：功能简介、各功能的用法与软件截图
+- [项目结构](docs/development/project-structure.md)：目录职责与引擎来源
 - [文档索引](docs/README.md)：全部开发文档与决策记录
 
 ## 代码签名策略
