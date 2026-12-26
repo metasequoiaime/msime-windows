@@ -203,12 +203,12 @@ TEST_CASE(config_round_trips_under_non_ascii_profile_path)
         InitImeConfig();
         REQUIRE(fs::exists(data_dir / L"config.toml"));
 
-        REQUIRE_EQ(GetConfiguredInputStateShortcuts()[2], std::string("Ctrl+Period"));
+        REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[2]), std::string("Ctrl+Period"));
         for (const std::string binding : {"Ctrl+Shift+Period", "Ctrl+Comma", ""})
         {
             REQUIRE(SetConfiguredInputStateShortcut(2, binding));
             InitImeConfig();
-            REQUIRE_EQ(GetConfiguredInputStateShortcuts()[2], binding);
+            REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[2]), binding);
         }
         const auto before_invalid_hotkey = ReadText(data_dir / L"config.toml");
         REQUIRE(!SetConfiguredInputStateShortcut(2, "Ctrl+Shift+KeyF"));
@@ -216,7 +216,7 @@ TEST_CASE(config_round_trips_under_non_ascii_profile_path)
         REQUIRE(!SetConfiguredInputStateShortcut(2, "Alt+KeyJ"));
         REQUIRE(!SetConfiguredInputStateShortcut(2, "Alt+Shift+KeyJ"));
         REQUIRE_EQ(ReadText(data_dir / L"config.toml"), before_invalid_hotkey);
-        REQUIRE_EQ(GetConfiguredInputStateShortcuts()[2], std::string());
+        REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[2]), std::string());
         auto manual_config = before_invalid_hotkey;
         const std::string empty_binding = "toggle_punctuation = \"\"";
         const auto binding_position = manual_config.find(empty_binding);
@@ -224,19 +224,19 @@ TEST_CASE(config_round_trips_under_non_ascii_profile_path)
         manual_config.replace(binding_position, empty_binding.size(), "toggle_punctuation = true");
         WriteText(data_dir / L"config.toml", manual_config);
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredInputStateShortcuts()[2], std::string("!invalid"));
+        REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[2]), std::string("!invalid"));
         REQUIRE(SetConfiguredInputStateShortcut(2, "Ctrl+Period"));
         for (const std::size_t index : {0u, 1u, 2u})
         {
             const std::string original = GetConfiguredInputStateShortcuts()[index];
             REQUIRE(SetConfiguredInputStateShortcut(index, ""));
             InitImeConfig();
-            REQUIRE_EQ(GetConfiguredInputStateShortcuts()[index], std::string());
+            REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[index]), std::string());
             REQUIRE(!SetConfiguredInputStateShortcut(index, "Alt+KeyJ"));
             REQUIRE(!SetConfiguredInputStateShortcut(index, "Alt+Shift+KeyJ"));
             REQUIRE(SetConfiguredInputStateShortcut(index, "Ctrl+Shift+KeyG"));
             InitImeConfig();
-            REQUIRE_EQ(GetConfiguredInputStateShortcuts()[index], std::string("Ctrl+Shift+KeyG"));
+            REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[index]), std::string("Ctrl+Shift+KeyG"));
             REQUIRE(SetConfiguredInputStateShortcut(index, original));
         }
         REQUIRE(!SetConfiguredInputStateShortcut(2, "Ctrl+Shift+Space"));
@@ -911,9 +911,9 @@ TEST_CASE(ai_provider_configuration_round_trips_without_mixing_credentials)
     {
         ScopedConfigLocation location(unique_root);
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredAiAssistant().endpoints.at("deepseek"),
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().endpoints.at("deepseek")),
                    std::string("https://deepseek.example.test/chat/completions"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("deepseek"), std::string("custom-deepseek"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("deepseek")), std::string("custom-deepseek"));
 
         REQUIRE(SetConfiguredAiAssistantString("provider", "openai"));
         REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("test-openai"));
@@ -927,9 +927,9 @@ TEST_CASE(ai_provider_configuration_round_trips_without_mixing_credentials)
         REQUIRE(SetConfiguredAiAssistantString("endpoint", "https://openai.example.test/v1/chat/completions"));
         REQUIRE(SetConfiguredAiAssistantString("model", "custom-openai"));
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredAiAssistant().endpoints.at("openai"),
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().endpoints.at("openai")),
                    std::string("https://openai.example.test/v1/chat/completions"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("openai"), std::string("custom-openai"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("openai")), std::string("custom-openai"));
 
         REQUIRE(SetConfiguredAiAssistantString("provider", "deepseek"));
         REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("test-deepseek"));
@@ -953,9 +953,9 @@ TEST_CASE(ai_provider_configuration_round_trips_without_mixing_credentials)
         REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("test-custom"));
         REQUIRE_EQ(GetConfiguredAiAssistant().endpoint, std::string("https://custom.example.test/v1/chat/completions"));
         REQUIRE_EQ(GetConfiguredAiAssistant().model, std::string("custom-model"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().endpoints.at("custom"),
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().endpoints.at("custom")),
                    std::string("https://custom.example.test/v1/chat/completions"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("custom"), std::string("custom-model"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("custom")), std::string("custom-model"));
 
         REQUIRE(SetConfiguredAiAssistantString("provider", "openai"));
         REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("test-openai"));
@@ -1017,7 +1017,7 @@ TEST_CASE(ai_provider_default_values_are_not_pinned_into_slots)
         REQUIRE_EQ(stored("model_openai"), std::string());
         REQUIRE(SetConfiguredAiAssistantString("endpoint", ""));
         REQUIRE_EQ(GetConfiguredAiAssistant().endpoint, defaults.endpoints.at("openai"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().endpoints.at("openai"), defaults.endpoints.at("openai"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().endpoints.at("openai")), defaults.endpoints.at("openai"));
         InitImeConfig();
         REQUIRE_EQ(GetConfiguredAiAssistant().endpoint, defaults.endpoints.at("openai"));
         REQUIRE_EQ(GetConfiguredAiAssistant().model, defaults.models.at("openai"));
@@ -1045,8 +1045,8 @@ TEST_CASE(ai_provider_retired_default_model_follows_new_default)
         const AiAssistantConfig defaults;
         InitImeConfig();
         REQUIRE_EQ(GetConfiguredAiAssistant().model, defaults.models.at("groq"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("groq"), defaults.models.at("groq"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("moonshot"), std::string("kimi-k3"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("groq")), defaults.models.at("groq"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("moonshot")), std::string("kimi-k3"));
         REQUIRE_EQ(VoiceInput::ResolvePolishModel(GetConfiguredVoiceInput()), defaults.models.at("groq"));
     }
     fs::remove_all(unique_root, ec);

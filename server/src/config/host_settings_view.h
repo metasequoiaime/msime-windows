@@ -36,7 +36,7 @@ void AcceptHostSpellings(toml::table &config);
 
 FanyImeHostSettings::Settings BuildHostSettings();
 
-void PublishLoadedHostSettings(const std::string &configText);
+void PublishLoadedHostSettings();
 
 void RepublishHostSettings();
 

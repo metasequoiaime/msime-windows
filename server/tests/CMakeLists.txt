@@ -302,6 +302,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_non_ascii_path.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_host_settings_view.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_rules.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_snapshot.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_table_parity.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_table_values.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_collocation_model.cpp"

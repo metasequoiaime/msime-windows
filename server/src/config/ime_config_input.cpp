@@ -26,17 +26,17 @@ using namespace ime_config_detail;
 
 SchemeType GetConfiguredInputScheme()
 {
-    return g_input_scheme;
+    return CurrentImeSettings()->input_scheme;
 }
 
 SchemeType GetConfiguredActiveInputScheme()
 {
-    return GetActiveInputMode() == "japanese" ? SchemeType::JapaneseRomaji : g_input_scheme;
+    return ActiveInputScheme(*CurrentImeSettings());
 }
 
 std::string GetConfiguredInputSchemeName()
 {
-    switch (g_input_scheme)
+    switch (CurrentImeSettings()->input_scheme)
     {
     case SchemeType::Quanpin:
         return "quanpin";
@@ -57,11 +57,11 @@ bool SetConfiguredInputScheme(const std::string &scheme)
     {
         return false;
     }
-    if (!WriteConfiguredValue("input", "schema", EscapeTomlBasicString(scheme)))
+    if (!StoreSetting("input", "schema", EscapeTomlBasicString(scheme), &ImeSettings::input_scheme,
+                      ParseScheme(scheme)))
     {
         return false;
     }
-    g_input_scheme = ParseScheme(scheme);
     RefreshEffectiveTsfPreeditStyle();
     NotifyImeServerInputSchemeChanged();
     return true;
@@ -73,9 +73,9 @@ bool IsZhuyinDictionaryAvailable()
     return std::filesystem::is_regular_file(metasequoia::data_file_path(metasequoia::zhuyin::kDefaultFilename), ec);
 }
 
-const std::string &GetConfiguredCharacterSet()
+std::string GetConfiguredCharacterSet()
 {
-    return g_character_set;
+    return CurrentImeSettings()->character_set;
 }
 
 bool SetConfiguredCharacterSet(const std::string &character_set)
@@ -84,11 +84,11 @@ bool SetConfiguredCharacterSet(const std::string &character_set)
     {
         return false;
     }
-    if (!WriteConfiguredValue("input", "character_set", EscapeTomlBasicString(character_set)))
+    if (!StoreSetting("input", "character_set", EscapeTomlBasicString(character_set), &ImeSettings::character_set,
+                      character_set))
     {
         return false;
     }
-    g_character_set = character_set;
     // Marshal toolbar refreshes to their owner thread. Settings
     // in a separate process reaches the same refresh through ConfigChanged.
     NotifyImeServer(WM_REFRESH_CHARACTER_SET, L"ConfigChanged");
@@ -97,15 +97,22 @@ bool SetConfiguredCharacterSet(const std::string &character_set)
 
 bool GetConfiguredJapaneseShortcutEnabled()
 {
-    return g_japanese_shortcut_enabled.load();
+    return CurrentImeSettings()->japanese_shortcut_enabled;
 }
 bool SetConfiguredJapaneseShortcutEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("keybindings", "toggle_japanese_ctrl_shift_r", enabled ? "true" : "false"))
+    bool was_enabled = false;
+    const bool stored = EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("keybindings", "toggle_japanese_ctrl_shift_r", enabled ? "true" : "false"))
+            return false;
+        was_enabled = settings.japanese_shortcut_enabled;
+        settings.japanese_shortcut_enabled = enabled;
+        return true;
+    });
+    if (!stored)
         return false;
     // Without the shortcut or a Chinese-Japanese target nothing can switch back, so drop the runtime language.
-    if (g_japanese_shortcut_enabled.exchange(enabled) && !enabled &&
-        GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::Follow)
+    if (was_enabled && !enabled && GetConfiguredLanguageSwitchTarget() == FanyImeMultilingualInput::Target::Follow)
     {
         g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
         RefreshEffectiveTsfPreeditStyle();
@@ -115,33 +122,29 @@ bool SetConfiguredJapaneseShortcutEnabled(bool enabled)
 
 bool GetConfiguredCharacterSetShortcutEnabled()
 {
-    return g_character_set_shortcut_enabled;
+    return CurrentImeSettings()->character_set_shortcut_enabled;
 }
 
 bool SetConfiguredCharacterSetShortcutEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("keybindings", "toggle_character_set_ctrl_shift_f", enabled ? "true" : "false"))
-        return false;
-    g_character_set_shortcut_enabled = enabled;
-    return true;
+    return StoreSetting("keybindings", "toggle_character_set_ctrl_shift_f", enabled ? "true" : "false",
+                        &ImeSettings::character_set_shortcut_enabled, enabled);
 }
 
 bool GetConfiguredPinyinCommitShortcutEnabled()
 {
-    return g_commit_pinyin_shift_enter_enabled;
+    return CurrentImeSettings()->commit_pinyin_shift_enter_enabled;
 }
 
 bool SetConfiguredPinyinCommitShortcutEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("keybindings", "commit_pinyin_shift_enter", enabled ? "true" : "false"))
-        return false;
-    g_commit_pinyin_shift_enter_enabled = enabled;
-    return true;
+    return StoreSetting("keybindings", "commit_pinyin_shift_enter", enabled ? "true" : "false",
+                        &ImeSettings::commit_pinyin_shift_enter_enabled, enabled);
 }
 
-const std::string &GetConfiguredDefaultImeMode()
+std::string GetConfiguredDefaultImeMode()
 {
-    return g_default_ime_mode;
+    return CurrentImeSettings()->default_ime_mode;
 }
 
 bool SetConfiguredDefaultImeMode(const std::string &mode)
@@ -150,12 +153,7 @@ bool SetConfiguredDefaultImeMode(const std::string &mode)
     {
         return false;
     }
-    if (!WriteConfiguredValue("input", "default_ime_mode", EscapeTomlBasicString(mode)))
-    {
-        return false;
-    }
-    g_default_ime_mode = mode;
-    return true;
+    return StoreSetting("input", "default_ime_mode", EscapeTomlBasicString(mode), &ImeSettings::default_ime_mode, mode);
 }
 
 bool IsConfiguredImeModeScopeGlobal()
@@ -165,52 +163,40 @@ bool IsConfiguredImeModeScopeGlobal()
 
 bool GetConfiguredSwitchLanguageShiftEnabled()
 {
-    return g_switch_language_shift_enabled;
+    return CurrentImeSettings()->switch_language_shift_enabled;
 }
 
 bool SetConfiguredSwitchLanguageShiftEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("keybindings", "switch_language_shift", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_switch_language_shift_enabled = enabled;
-    return true;
+    return StoreSetting("keybindings", "switch_language_shift", enabled ? "true" : "false",
+                        &ImeSettings::switch_language_shift_enabled, enabled);
 }
 
 bool GetConfiguredSwitchLanguageCtrlEnabled()
 {
-    return g_switch_language_ctrl_enabled;
+    return CurrentImeSettings()->switch_language_ctrl_enabled;
 }
 
 bool SetConfiguredSwitchLanguageCtrlEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("keybindings", "switch_language_ctrl", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_switch_language_ctrl_enabled = enabled;
-    return true;
+    return StoreSetting("keybindings", "switch_language_ctrl", enabled ? "true" : "false",
+                        &ImeSettings::switch_language_ctrl_enabled, enabled);
 }
 
 bool GetConfiguredSwitchLanguageCtrlAltSpaceEnabled()
 {
-    return g_switch_language_ctrl_alt_space_enabled;
+    return CurrentImeSettings()->switch_language_ctrl_alt_space_enabled;
 }
 
 bool SetConfiguredSwitchLanguageCtrlAltSpaceEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("keybindings", "switch_language_ctrl_alt_space", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_switch_language_ctrl_alt_space_enabled = enabled;
-    return true;
+    return StoreSetting("keybindings", "switch_language_ctrl_alt_space", enabled ? "true" : "false",
+                        &ImeSettings::switch_language_ctrl_alt_space_enabled, enabled);
 }
 
-const InputStateShortcutValues &GetConfiguredInputStateShortcuts()
+InputStateShortcutValues GetConfiguredInputStateShortcuts()
 {
-    return g_input_state_shortcuts;
+    return CurrentImeSettings()->input_state_shortcuts;
 }
 
 bool SetConfiguredInputStateShortcut(std::size_t index, const std::string &binding)
@@ -218,21 +204,23 @@ bool SetConfiguredInputStateShortcut(std::size_t index, const std::string &bindi
     using namespace FanyImeInputStateShortcuts;
     if (index >= Definitions.size())
         return false;
-    if (!Validate(index, binding, InputStateShortcutViews(g_input_state_shortcuts)).empty() ||
-        !WriteConfiguredValue("keybindings", std::string(Definitions[index].key), EscapeTomlBasicString(binding)))
-        return false;
-    g_input_state_shortcuts[index] = binding;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!Validate(index, binding, InputStateShortcutViews(settings.input_state_shortcuts)).empty() ||
+            !WriteConfiguredValue("keybindings", std::string(Definitions[index].key), EscapeTomlBasicString(binding)))
+            return false;
+        settings.input_state_shortcuts[index] = binding;
+        return true;
+    });
 }
 
-const std::string &GetConfiguredShuangpinSchema()
+std::string GetConfiguredShuangpinSchema()
 {
-    return g_shuangpin_schema;
+    return CurrentImeSettings()->shuangpin_schema;
 }
 
 bool IsConfiguredShuangpinSemicolonFinal()
 {
-    return ShuangpinProfileUsesSemicolonFinal(GetShuangpinProfile(g_shuangpin_schema));
+    return ShuangpinProfileUsesSemicolonFinal(GetShuangpinProfile(CurrentImeSettings()->shuangpin_schema));
 }
 
 bool SetConfiguredShuangpinSchema(const std::string &schema)
@@ -241,17 +229,13 @@ bool SetConfiguredShuangpinSchema(const std::string &schema)
     {
         return false;
     }
-    if (!WriteConfiguredValue("input", "shuangpin_schema", EscapeTomlBasicString(schema)))
-    {
-        return false;
-    }
-    g_shuangpin_schema = schema;
-    return true;
+    return StoreSetting("input", "shuangpin_schema", EscapeTomlBasicString(schema), &ImeSettings::shuangpin_schema,
+                        schema);
 }
 
-const std::string &GetConfiguredWubiSchema()
+std::string GetConfiguredWubiSchema()
 {
-    return g_wubi_schema;
+    return CurrentImeSettings()->wubi_schema;
 }
 
 bool SetConfiguredWubiSchema(const std::string &schema)
@@ -260,12 +244,7 @@ bool SetConfiguredWubiSchema(const std::string &schema)
     {
         return false;
     }
-    if (!WriteConfiguredValue("input", "wubi_schema", EscapeTomlBasicString(schema)))
-    {
-        return false;
-    }
-    g_wubi_schema = schema;
-    return true;
+    return StoreSetting("input", "wubi_schema", EscapeTomlBasicString(schema), &ImeSettings::wubi_schema, schema);
 }
 
 const std::string &GetConfiguredWubiZMode()
@@ -327,93 +306,118 @@ namespace
 {
 // 末尾引导键此刻有没有用：末尾辅助码是引导键式（开着、不是紧跟式、没被直接辅助码盖住），或直接辅助码下开了
 // 用引导键进入末尾辅助码。与设置页 EndTriggerKeysInUse 同一个判断。
-bool EndHelpcodeLeaderKeysInUse()
+bool EndHelpcodeLeaderKeysInUse(const ImeSettings &settings)
 {
-    return (g_shuangpin_helpcode_enabled && !g_shuangpin_helpcode_direct && !g_shuangpin_direct_helpcode_enabled) ||
-           (g_shuangpin_direct_helpcode_enabled && g_shuangpin_direct_helpcode_end_trigger);
+    return (settings.shuangpin_helpcode_enabled && !settings.shuangpin_helpcode_direct &&
+            !settings.shuangpin_direct_helpcode_enabled) ||
+           (settings.shuangpin_direct_helpcode_enabled && settings.shuangpin_direct_helpcode_end_trigger);
 }
 
-bool MidHelpcodeLeaderKeysInUse()
+bool MidHelpcodeLeaderKeysInUse(const ImeSettings &settings)
 {
-    return g_shuangpin_mid_sentence_helpcode_enabled && !g_shuangpin_direct_helpcode_enabled;
+    return settings.shuangpin_mid_sentence_helpcode_enabled && !settings.shuangpin_direct_helpcode_enabled;
+}
+
+bool SemicolonHelpcodeLeaderInUse(const ImeSettings &settings)
+{
+    return (EndHelpcodeLeaderKeysInUse(settings) && settings.shuangpin_helpcode_trigger_semicolon) ||
+           (MidHelpcodeLeaderKeysInUse(settings) && settings.shuangpin_mid_sentence_helpcode_semicolon);
 }
 } // namespace
 
 bool IsConfiguredSemicolonHelpcodeLeaderInUse()
 {
-    return (EndHelpcodeLeaderKeysInUse() && g_shuangpin_helpcode_trigger_semicolon) ||
-           (MidHelpcodeLeaderKeysInUse() && g_shuangpin_mid_sentence_helpcode_semicolon);
+    return SemicolonHelpcodeLeaderInUse(*CurrentImeSettings());
 }
 
 namespace ime_config_detail
 {
-void ReleaseSecondThirdSemicolonForHelpcode()
+void ReleaseSecondThirdSemicolonForHelpcode(ImeSettings &settings)
 {
     // 辅助码的设置刚写成功；这一步失败时两边都开着，运行时引导键优先（见 FormatCandidateSelectKeysWorkerPayload）。
-    if (g_second_third_semicolon_quote && IsConfiguredSemicolonHelpcodeLeaderInUse() &&
+    if (settings.second_third_semicolon_quote && SemicolonHelpcodeLeaderInUse(settings) &&
         WriteConfiguredValue("input", "second_third_semicolon_quote", "false"))
     {
-        g_second_third_semicolon_quote = false;
+        settings.second_third_semicolon_quote = false;
     }
 }
 } // namespace ime_config_detail
 
+namespace
+{
+bool StoreHelpcodeSwitch(const char *key, bool ImeSettings::*field, bool enabled)
+{
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("helpcode", key, enabled ? "true" : "false"))
+            return false;
+        settings.*field = enabled;
+        ReleaseSecondThirdSemicolonForHelpcode(settings);
+        return true;
+    });
+}
+} // namespace
+
 bool GetConfiguredSecondThirdSemicolonQuote()
 {
-    return g_second_third_semicolon_quote;
+    return CurrentImeSettings()->second_third_semicolon_quote;
 }
 
 bool SetConfiguredSecondThirdSemicolonQuote(bool enabled)
 {
-    // 与分号引导键互斥：勾上时把此刻生效的分号引导键（末尾、句中哪边占着就撤哪边）一起取消，一次写入。末尾
-    // 一侧哪怕因此一个引导键都不剩也照撤，同句中引导键抢走末尾最后一个键的规则（SetHelpcodeTrigger）。
-    const bool release_end = enabled && EndHelpcodeLeaderKeysInUse() && g_shuangpin_helpcode_trigger_semicolon;
-    const bool release_mid = enabled && MidHelpcodeLeaderKeysInUse() && g_shuangpin_mid_sentence_helpcode_semicolon;
-    std::vector<ConfigValueUpdate> updates;
-    updates.push_back({"input", "second_third_semicolon_quote", enabled ? "true" : "false"});
-    if (release_end)
-        updates.push_back({"helpcode", "shuangpin_helpcode_trigger_semicolon", "false"});
-    if (release_mid)
-        updates.push_back({"helpcode", "shuangpin_mid_sentence_helpcode_semicolon", "false"});
-    if (!WriteConfiguredValues(updates))
-    {
-        return false;
-    }
-    g_second_third_semicolon_quote = enabled;
-    if (release_end)
-        g_shuangpin_helpcode_trigger_semicolon = false;
-    if (release_mid)
-        g_shuangpin_mid_sentence_helpcode_semicolon = false;
-    return true;
+    return EditImeSettings([enabled](ImeSettings &settings) {
+        // 与分号引导键互斥：勾上时把此刻生效的分号引导键（末尾、句中哪边占着就撤哪边）一起取消，一次写入。末尾
+        // 一侧哪怕因此一个引导键都不剩也照撤，同句中引导键抢走末尾最后一个键的规则（SetHelpcodeTrigger）。
+        const bool release_end =
+            enabled && EndHelpcodeLeaderKeysInUse(settings) && settings.shuangpin_helpcode_trigger_semicolon;
+        const bool release_mid =
+            enabled && MidHelpcodeLeaderKeysInUse(settings) && settings.shuangpin_mid_sentence_helpcode_semicolon;
+        std::vector<ConfigValueUpdate> updates;
+        updates.push_back({"input", "second_third_semicolon_quote", enabled ? "true" : "false"});
+        if (release_end)
+            updates.push_back({"helpcode", "shuangpin_helpcode_trigger_semicolon", "false"});
+        if (release_mid)
+            updates.push_back({"helpcode", "shuangpin_mid_sentence_helpcode_semicolon", "false"});
+        if (!WriteConfiguredValues(updates))
+        {
+            return false;
+        }
+        settings.second_third_semicolon_quote = enabled;
+        if (release_end)
+            settings.shuangpin_helpcode_trigger_semicolon = false;
+        if (release_mid)
+            settings.shuangpin_mid_sentence_helpcode_semicolon = false;
+        return true;
+    });
 }
 
 std::wstring FormatCandidateSelectKeysWorkerPayload()
 {
     // 日语模式的候选键、注音的选字表各有自己的一套，二三候选键不进去。
-    const SchemeType scheme = GetConfiguredActiveInputScheme();
+    const auto settings = CurrentImeSettings();
+    const SchemeType scheme = ActiveInputScheme(*settings);
     FanyImeCandidateSelectKeys::Selection selection;
     if (scheme != SchemeType::JapaneseRomaji && scheme != SchemeType::Zhuyin)
     {
-        selection = {g_second_third_semicolon_quote, GetConfiguredBool(BoolConfig::SecondThirdShift),
+        selection = {settings->second_third_semicolon_quote, GetConfiguredBool(BoolConfig::SecondThirdShift),
                      GetConfiguredBool(BoolConfig::SecondThirdCtrl)};
     }
     // 全拼的单引号是隔音符（xi'an），另开了开关才让给第三候选。
     const bool quote_allowed = scheme != SchemeType::Quanpin || GetConfiguredBool(BoolConfig::QuanpinQuoteSelectsThird);
     unsigned flags = FanyImeCandidateSelectKeys::FlagsFor(selection, quote_allowed);
     // 设置里两者互斥；手改配置两边都开着时，双拼下分号归辅助码引导键，单引号照旧选第三候选。
-    if (scheme == SchemeType::Shuangpin && IsConfiguredSemicolonHelpcodeLeaderInUse())
+    if (scheme == SchemeType::Shuangpin && SemicolonHelpcodeLeaderInUse(*settings))
         flags &= ~FanyImeCandidateSelectKeys::kSemicolon;
     return std::wstring(1, FanyImeCandidateSelectKeys::PayloadFor<wchar_t>(flags));
 }
 
-const std::string &GetConfiguredShuangpinPreeditMode()
+std::string GetConfiguredShuangpinPreeditMode()
 {
-    return g_shuangpin_preedit_mode;
+    return CurrentImeSettings()->shuangpin_preedit_mode;
 }
 
-const std::string &GetConfiguredTsfPreeditStyle()
+std::string GetConfiguredTsfPreeditStyle()
 {
-    return g_tsf_preedit_style;
+    return CurrentImeSettings()->tsf_preedit_style;
 }
 
 bool SetConfiguredTsfPreeditStyle(const std::string &style)
@@ -422,27 +426,27 @@ bool SetConfiguredTsfPreeditStyle(const std::string &style)
     {
         return false;
     }
-    if (!WriteConfiguredValue("appearance", "tsf_preedit_style", EscapeTomlBasicString(style)))
+    if (!StoreSetting("appearance", "tsf_preedit_style", EscapeTomlBasicString(style), &ImeSettings::tsf_preedit_style,
+                      style))
     {
         return false;
     }
-    g_tsf_preedit_style = style;
     RefreshEffectiveTsfPreeditStyle();
     return true;
 }
 
 bool GetConfiguredTsfPreeditShuangpinQuanpin()
 {
-    return g_tsf_preedit_shuangpin_quanpin;
+    return CurrentImeSettings()->tsf_preedit_shuangpin_quanpin;
 }
 
 bool SetConfiguredTsfPreeditShuangpinQuanpin(bool enabled)
 {
-    if (!WriteConfiguredValue("appearance", "tsf_preedit_shuangpin_quanpin", enabled ? "true" : "false"))
+    if (!StoreSetting("appearance", "tsf_preedit_shuangpin_quanpin", enabled ? "true" : "false",
+                      &ImeSettings::tsf_preedit_shuangpin_quanpin, enabled))
     {
         return false;
     }
-    g_tsf_preedit_shuangpin_quanpin = enabled;
     RefreshEffectiveTsfPreeditStyle();
     return true;
 }
@@ -454,46 +458,35 @@ void RefreshEffectiveTsfPreeditStyle()
     // 原始按键样式下 TSF 自己显示按键缓冲，从不等 Server 的预编辑；双拼要显示转换后的全拼、
     // 或注音要显示转换后的繁体中文与未完注音符号（如「你好ㄇㄚ」而非原始 ASCII「su3cl3」）时，
     // 强制让 TSF 按分词样式等 Server 回包（见 BuildTsfPreedit）。
-    const SchemeType active_scheme = GetConfiguredActiveInputScheme();
-    const bool shuangpin_quanpin =
-        g_tsf_preedit_shuangpin_quanpin && g_tsf_preedit_style == "raw" && active_scheme == SchemeType::Shuangpin;
+    const auto settings = CurrentImeSettings();
+    const SchemeType active_scheme = ActiveInputScheme(*settings);
+    const bool shuangpin_quanpin = settings->tsf_preedit_shuangpin_quanpin && settings->tsf_preedit_style == "raw" &&
+                                   active_scheme == SchemeType::Shuangpin;
     const bool zhuyin_server_preedit = active_scheme == SchemeType::Zhuyin;
     GlobalSettings::setTsfPreeditStyle((shuangpin_quanpin || zhuyin_server_preedit)
                                            ? std::string(GlobalSettings::TsfPreeditStyle::Pinyin)
-                                           : g_tsf_preedit_style);
+                                           : settings->tsf_preedit_style);
 }
 } // namespace ime_config_detail
 
 bool GetConfiguredShuangpinHelpcodeEnabled()
 {
-    return g_shuangpin_helpcode_enabled;
+    return CurrentImeSettings()->shuangpin_helpcode_enabled;
 }
 
 bool SetConfiguredShuangpinHelpcodeEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("helpcode", "shuangpin_helpcode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_shuangpin_helpcode_enabled = enabled;
-    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
-    return true;
+    return StoreHelpcodeSwitch("shuangpin_helpcode", &ImeSettings::shuangpin_helpcode_enabled, enabled);
 }
 
 bool GetConfiguredShuangpinHelpcodeDirect()
 {
-    return g_shuangpin_helpcode_direct;
+    return CurrentImeSettings()->shuangpin_helpcode_direct;
 }
 
 bool SetConfiguredShuangpinHelpcodeDirect(bool enabled)
 {
-    if (!WriteConfiguredValue("helpcode", "shuangpin_helpcode_direct", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_shuangpin_helpcode_direct = enabled;
-    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
-    return true;
+    return StoreHelpcodeSwitch("shuangpin_helpcode_direct", &ImeSettings::shuangpin_helpcode_direct, enabled);
 }
 
 namespace
@@ -502,9 +495,9 @@ namespace
 struct HelpcodeTriggerPair
 {
     const char *end_key;
-    bool *end_value;
+    bool ImeSettings::*end_value;
     const char *mid_key;
-    bool *mid_value;
+    bool ImeSettings::*mid_value;
 };
 
 HelpcodeTriggerPair HelpcodeTriggerKeys(char trigger)
@@ -512,21 +505,21 @@ HelpcodeTriggerPair HelpcodeTriggerKeys(char trigger)
     switch (trigger)
     {
     case '`':
-        return {"shuangpin_helpcode_trigger_backtick", &g_shuangpin_helpcode_trigger_backtick,
-                "shuangpin_mid_sentence_helpcode_backtick", &g_shuangpin_mid_sentence_helpcode_backtick};
+        return {"shuangpin_helpcode_trigger_backtick", &ImeSettings::shuangpin_helpcode_trigger_backtick,
+                "shuangpin_mid_sentence_helpcode_backtick", &ImeSettings::shuangpin_mid_sentence_helpcode_backtick};
     case ';':
-        return {"shuangpin_helpcode_trigger_semicolon", &g_shuangpin_helpcode_trigger_semicolon,
-                "shuangpin_mid_sentence_helpcode_semicolon", &g_shuangpin_mid_sentence_helpcode_semicolon};
+        return {"shuangpin_helpcode_trigger_semicolon", &ImeSettings::shuangpin_helpcode_trigger_semicolon,
+                "shuangpin_mid_sentence_helpcode_semicolon", &ImeSettings::shuangpin_mid_sentence_helpcode_semicolon};
     default:
-        return {"shuangpin_helpcode_trigger_uppercase", &g_shuangpin_helpcode_trigger_uppercase,
-                "shuangpin_mid_sentence_helpcode_uppercase", &g_shuangpin_mid_sentence_helpcode_uppercase};
+        return {"shuangpin_helpcode_trigger_uppercase", &ImeSettings::shuangpin_helpcode_trigger_uppercase,
+                "shuangpin_mid_sentence_helpcode_uppercase", &ImeSettings::shuangpin_mid_sentence_helpcode_uppercase};
     }
 }
 
-int CountEndHelpcodeTriggers()
+int CountEndHelpcodeTriggers(const ImeSettings &settings)
 {
-    return int(g_shuangpin_helpcode_trigger_backtick) + int(g_shuangpin_helpcode_trigger_semicolon) +
-           int(g_shuangpin_helpcode_trigger_uppercase);
+    return int(settings.shuangpin_helpcode_trigger_backtick) + int(settings.shuangpin_helpcode_trigger_semicolon) +
+           int(settings.shuangpin_helpcode_trigger_uppercase);
 }
 
 // 勾选或取消一个触发键（end 为 true 是末尾辅助码一侧）。两侧互斥：勾上时另一侧有同一个键就一并取消，哪怕
@@ -534,55 +527,65 @@ int CountEndHelpcodeTriggers()
 // 一个。一次写入，失败时内存不动。
 bool SetHelpcodeTrigger(char trigger, bool end, bool enabled)
 {
-    const HelpcodeTriggerPair keys = HelpcodeTriggerKeys(trigger);
-    const char *key = end ? keys.end_key : keys.mid_key;
-    bool *value = end ? keys.end_value : keys.mid_value;
-    const char *other_key = end ? keys.mid_key : keys.end_key;
-    bool *other_value = end ? keys.mid_value : keys.end_value;
-    config_rules::HelpcodeTriggerRequest request;
-    request.end_side = end;
-    request.enabled = enabled;
-    request.current = *value;
-    request.other = *other_value;
-    request.end_trigger_count = CountEndHelpcodeTriggers();
-    const std::optional<config_rules::HelpcodeTriggerChange> change = config_rules::PlanHelpcodeTriggerChange(request);
-    if (!change)
-    {
-        return false;
-    }
-    std::vector<ConfigValueUpdate> updates;
-    updates.push_back({"helpcode", key, enabled ? "true" : "false"});
-    if (change->release_other)
-    {
-        updates.push_back({"helpcode", other_key, "false"});
-    }
-    if (!WriteConfiguredValues(updates))
-    {
-        return false;
-    }
-    *value = enabled;
-    if (change->release_other)
-    {
-        *other_value = false;
-    }
-    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        const HelpcodeTriggerPair keys = HelpcodeTriggerKeys(trigger);
+        const char *key = end ? keys.end_key : keys.mid_key;
+        bool &value = settings.*(end ? keys.end_value : keys.mid_value);
+        const char *other_key = end ? keys.mid_key : keys.end_key;
+        bool &other_value = settings.*(end ? keys.mid_value : keys.end_value);
+        config_rules::HelpcodeTriggerRequest request;
+        request.end_side = end;
+        request.enabled = enabled;
+        request.current = value;
+        request.other = other_value;
+        request.end_trigger_count = CountEndHelpcodeTriggers(settings);
+        const std::optional<config_rules::HelpcodeTriggerChange> change =
+            config_rules::PlanHelpcodeTriggerChange(request);
+        if (!change)
+        {
+            return false;
+        }
+        std::vector<ConfigValueUpdate> updates;
+        updates.push_back({"helpcode", key, enabled ? "true" : "false"});
+        if (change->release_other)
+        {
+            updates.push_back({"helpcode", other_key, "false"});
+        }
+        if (!WriteConfiguredValues(updates))
+        {
+            return false;
+        }
+        value = enabled;
+        if (change->release_other)
+        {
+            other_value = false;
+        }
+        ReleaseSecondThirdSemicolonForHelpcode(settings);
+        return true;
+    });
 }
 
-bool EndHelpcodeIndirectActive()
+bool EndHelpcodeIndirectActive(const ImeSettings &settings)
 {
-    return g_shuangpin_helpcode_enabled && !g_shuangpin_helpcode_direct && !g_shuangpin_direct_helpcode_enabled;
+    return settings.shuangpin_helpcode_enabled && !settings.shuangpin_helpcode_direct &&
+           !settings.shuangpin_direct_helpcode_enabled;
 }
 
-bool MidSentenceHelpcodeIndirectActive()
+bool MidSentenceHelpcodeIndirectActive(const ImeSettings &settings)
 {
-    return g_shuangpin_mid_sentence_helpcode_enabled && !g_shuangpin_direct_helpcode_enabled;
+    return settings.shuangpin_mid_sentence_helpcode_enabled && !settings.shuangpin_direct_helpcode_enabled;
+}
+
+bool MidSentenceHelpcodeUppercaseActive(const ImeSettings &settings)
+{
+    // 与反引号、分号同一套门控：直接辅助码接管辅码时句中辅助码的触发键都不生效。
+    return MidSentenceHelpcodeIndirectActive(settings) && settings.shuangpin_mid_sentence_helpcode_uppercase;
 }
 } // namespace
 
 bool GetConfiguredShuangpinHelpcodeTriggerBacktick()
 {
-    return g_shuangpin_helpcode_trigger_backtick;
+    return CurrentImeSettings()->shuangpin_helpcode_trigger_backtick;
 }
 
 bool SetConfiguredShuangpinHelpcodeTriggerBacktick(bool enabled)
@@ -592,7 +595,7 @@ bool SetConfiguredShuangpinHelpcodeTriggerBacktick(bool enabled)
 
 bool GetConfiguredShuangpinHelpcodeTriggerSemicolon()
 {
-    return g_shuangpin_helpcode_trigger_semicolon;
+    return CurrentImeSettings()->shuangpin_helpcode_trigger_semicolon;
 }
 
 bool SetConfiguredShuangpinHelpcodeTriggerSemicolon(bool enabled)
@@ -602,7 +605,7 @@ bool SetConfiguredShuangpinHelpcodeTriggerSemicolon(bool enabled)
 
 bool GetConfiguredShuangpinHelpcodeTriggerUppercase()
 {
-    return g_shuangpin_helpcode_trigger_uppercase;
+    return CurrentImeSettings()->shuangpin_helpcode_trigger_uppercase;
 }
 
 bool SetConfiguredShuangpinHelpcodeTriggerUppercase(bool enabled)
@@ -612,18 +615,21 @@ bool SetConfiguredShuangpinHelpcodeTriggerUppercase(bool enabled)
 
 bool IsConfiguredEndHelpcodeTrigger(wchar_t ch)
 {
-    if (!EndHelpcodeIndirectActive() || (ch != L'`' && ch != L';'))
+    const auto settings = CurrentImeSettings();
+    if (!EndHelpcodeIndirectActive(*settings) || (ch != L'`' && ch != L';'))
     {
         return false;
     }
     const HelpcodeTriggerPair keys = HelpcodeTriggerKeys(static_cast<char>(ch));
-    return *keys.end_value && !(MidSentenceHelpcodeIndirectActive() && *keys.mid_value);
+    return (*settings).*keys.end_value &&
+           !(MidSentenceHelpcodeIndirectActive(*settings) && (*settings).*keys.mid_value);
 }
 
 bool IsConfiguredEndHelpcodeUppercaseTrigger()
 {
-    return EndHelpcodeIndirectActive() && g_shuangpin_helpcode_trigger_uppercase &&
-           !IsConfiguredMidSentenceHelpcodeUppercaseTrigger();
+    const auto settings = CurrentImeSettings();
+    return EndHelpcodeIndirectActive(*settings) && settings->shuangpin_helpcode_trigger_uppercase &&
+           !MidSentenceHelpcodeUppercaseActive(*settings);
 }
 
 std::wstring FormatEndHelpcodeTriggersWorkerPayload()
@@ -637,33 +643,35 @@ std::wstring FormatEndHelpcodeTriggersWorkerPayload()
 
 bool GetConfiguredShuangpinMidSentenceHelpcodeEnabled()
 {
-    return g_shuangpin_mid_sentence_helpcode_enabled;
+    return CurrentImeSettings()->shuangpin_mid_sentence_helpcode_enabled;
 }
 
 bool SetConfiguredShuangpinMidSentenceHelpcodeEnabled(bool enabled)
 {
     // 句中辅助码与直接辅助码互斥：开这个就先关掉那个，设置页随回推的配置快照一起更新。先关后开，
     // 写到一半失败时最多两个都关着，不会出现两个都开着。
-    if (config_rules::HelpcodeModesConflict(enabled, g_shuangpin_direct_helpcode_enabled))
-    {
-        if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode", "false"))
+    return EditImeSettings([enabled](ImeSettings &settings) {
+        if (config_rules::HelpcodeModesConflict(enabled, settings.shuangpin_direct_helpcode_enabled))
+        {
+            if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode", "false"))
+            {
+                return false;
+            }
+            settings.shuangpin_direct_helpcode_enabled = false;
+        }
+        if (!WriteConfiguredValue("helpcode", "shuangpin_mid_sentence_helpcode", enabled ? "true" : "false"))
         {
             return false;
         }
-        g_shuangpin_direct_helpcode_enabled = false;
-    }
-    if (!WriteConfiguredValue("helpcode", "shuangpin_mid_sentence_helpcode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_shuangpin_mid_sentence_helpcode_enabled = enabled;
-    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
-    return true;
+        settings.shuangpin_mid_sentence_helpcode_enabled = enabled;
+        ReleaseSecondThirdSemicolonForHelpcode(settings);
+        return true;
+    });
 }
 
 bool GetConfiguredShuangpinMidSentenceHelpcodeBacktick()
 {
-    return g_shuangpin_mid_sentence_helpcode_backtick;
+    return CurrentImeSettings()->shuangpin_mid_sentence_helpcode_backtick;
 }
 
 bool SetConfiguredShuangpinMidSentenceHelpcodeBacktick(bool enabled)
@@ -673,7 +681,7 @@ bool SetConfiguredShuangpinMidSentenceHelpcodeBacktick(bool enabled)
 
 bool GetConfiguredShuangpinMidSentenceHelpcodeSemicolon()
 {
-    return g_shuangpin_mid_sentence_helpcode_semicolon;
+    return CurrentImeSettings()->shuangpin_mid_sentence_helpcode_semicolon;
 }
 
 bool SetConfiguredShuangpinMidSentenceHelpcodeSemicolon(bool enabled)
@@ -683,7 +691,7 @@ bool SetConfiguredShuangpinMidSentenceHelpcodeSemicolon(bool enabled)
 
 bool GetConfiguredShuangpinMidSentenceHelpcodeUppercase()
 {
-    return g_shuangpin_mid_sentence_helpcode_uppercase;
+    return CurrentImeSettings()->shuangpin_mid_sentence_helpcode_uppercase;
 }
 
 bool SetConfiguredShuangpinMidSentenceHelpcodeUppercase(bool enabled)
@@ -693,9 +701,7 @@ bool SetConfiguredShuangpinMidSentenceHelpcodeUppercase(bool enabled)
 
 bool IsConfiguredMidSentenceHelpcodeUppercaseTrigger()
 {
-    // 与反引号、分号同一套门控：直接辅助码接管辅码时句中辅助码的触发键都不生效。
-    return g_shuangpin_mid_sentence_helpcode_enabled && g_shuangpin_mid_sentence_helpcode_uppercase &&
-           !g_shuangpin_direct_helpcode_enabled;
+    return MidSentenceHelpcodeUppercaseActive(*CurrentImeSettings());
 }
 
 std::wstring FormatMidSentenceHelpcodeUppercaseWorkerPayload()
@@ -708,88 +714,91 @@ std::wstring FormatMidSentenceHelpcodeUppercaseWorkerPayload()
 
 bool GetConfiguredShuangpinDirectHelpcodeEnabled()
 {
-    return g_shuangpin_direct_helpcode_enabled;
+    return CurrentImeSettings()->shuangpin_direct_helpcode_enabled;
 }
 
 bool SetConfiguredShuangpinDirectHelpcodeEnabled(bool enabled)
 {
     // 与句中辅助码互斥，规则同 SetConfiguredShuangpinMidSentenceHelpcodeEnabled。
-    if (config_rules::HelpcodeModesConflict(g_shuangpin_mid_sentence_helpcode_enabled, enabled))
-    {
-        if (!WriteConfiguredValue("helpcode", "shuangpin_mid_sentence_helpcode", "false"))
+    return EditImeSettings([enabled](ImeSettings &settings) {
+        if (config_rules::HelpcodeModesConflict(settings.shuangpin_mid_sentence_helpcode_enabled, enabled))
+        {
+            if (!WriteConfiguredValue("helpcode", "shuangpin_mid_sentence_helpcode", "false"))
+            {
+                return false;
+            }
+            settings.shuangpin_mid_sentence_helpcode_enabled = false;
+        }
+        if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode", enabled ? "true" : "false"))
         {
             return false;
         }
-        g_shuangpin_mid_sentence_helpcode_enabled = false;
-    }
-    if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_shuangpin_direct_helpcode_enabled = enabled;
-    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
-    return true;
+        settings.shuangpin_direct_helpcode_enabled = enabled;
+        ReleaseSecondThirdSemicolonForHelpcode(settings);
+        return true;
+    });
 }
 
 bool GetConfiguredShuangpinDirectHelpcodeSlash()
 {
-    return g_shuangpin_direct_helpcode_slash;
+    return CurrentImeSettings()->shuangpin_direct_helpcode_slash;
 }
 
 bool SetConfiguredShuangpinDirectHelpcodeSlash(bool enabled)
 {
-    // 至少留一个：设置页取消不掉最后一个，这里同样不收。
-    if (!config_rules::KeepsOneKey(enabled, g_shuangpin_direct_helpcode_uppercase))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode_slash", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_shuangpin_direct_helpcode_slash = enabled;
-    return true;
+    return EditImeSettings([enabled](ImeSettings &settings) {
+        // 至少留一个：设置页取消不掉最后一个，这里同样不收。
+        if (!config_rules::KeepsOneKey(enabled, settings.shuangpin_direct_helpcode_uppercase))
+        {
+            return false;
+        }
+        if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode_slash", enabled ? "true" : "false"))
+        {
+            return false;
+        }
+        settings.shuangpin_direct_helpcode_slash = enabled;
+        return true;
+    });
 }
 
 bool GetConfiguredShuangpinDirectHelpcodeUppercase()
 {
-    return g_shuangpin_direct_helpcode_uppercase;
+    return CurrentImeSettings()->shuangpin_direct_helpcode_uppercase;
 }
 
 bool SetConfiguredShuangpinDirectHelpcodeUppercase(bool enabled)
 {
-    if (!config_rules::KeepsOneKey(enabled, g_shuangpin_direct_helpcode_slash))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode_uppercase", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_shuangpin_direct_helpcode_uppercase = enabled;
-    return true;
+    return EditImeSettings([enabled](ImeSettings &settings) {
+        // 至少留一个：设置页取消不掉最后一个，这里同样不收。
+        if (!config_rules::KeepsOneKey(enabled, settings.shuangpin_direct_helpcode_slash))
+        {
+            return false;
+        }
+        if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode_uppercase", enabled ? "true" : "false"))
+        {
+            return false;
+        }
+        settings.shuangpin_direct_helpcode_uppercase = enabled;
+        return true;
+    });
 }
 
 bool GetConfiguredShuangpinDirectHelpcodeEndTrigger()
 {
-    return g_shuangpin_direct_helpcode_end_trigger;
+    return CurrentImeSettings()->shuangpin_direct_helpcode_end_trigger;
 }
 
 bool SetConfiguredShuangpinDirectHelpcodeEndTrigger(bool enabled)
 {
-    if (!WriteConfiguredValue("helpcode", "shuangpin_direct_helpcode_end_trigger", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_shuangpin_direct_helpcode_end_trigger = enabled;
-    ime_config_detail::ReleaseSecondThirdSemicolonForHelpcode();
-    return true;
+    return StoreHelpcodeSwitch("shuangpin_direct_helpcode_end_trigger",
+                               &ImeSettings::shuangpin_direct_helpcode_end_trigger, enabled);
 }
 
 bool IsConfiguredDirectHelpcodeEndTriggerActive()
 {
-    return g_shuangpin_direct_helpcode_enabled && g_shuangpin_direct_helpcode_end_trigger &&
-           GetConfiguredActiveInputScheme() == SchemeType::Shuangpin;
+    const auto settings = CurrentImeSettings();
+    return settings->shuangpin_direct_helpcode_enabled && settings->shuangpin_direct_helpcode_end_trigger &&
+           ActiveInputScheme(*settings) == SchemeType::Shuangpin;
 }
 
 bool IsConfiguredDirectHelpcodeEndTriggerKey(wchar_t ch)
@@ -798,7 +807,9 @@ bool IsConfiguredDirectHelpcodeEndTriggerKey(wchar_t ch)
     {
         return false;
     }
-    return ch == L'`' ? g_shuangpin_helpcode_trigger_backtick : ch == L';' && g_shuangpin_helpcode_trigger_semicolon;
+    const auto settings = CurrentImeSettings();
+    return ch == L'`' ? settings->shuangpin_helpcode_trigger_backtick
+                      : ch == L';' && settings->shuangpin_helpcode_trigger_semicolon;
 }
 
 std::wstring FormatDirectHelpcodeEndTriggerWorkerPayload()
@@ -810,20 +821,22 @@ std::wstring FormatDirectHelpcodeEndTriggerWorkerPayload()
 
 std::wstring FormatDirectHelpcodeWorkerPayload()
 {
+    const auto settings = CurrentImeSettings();
     const bool enabled =
-        g_shuangpin_direct_helpcode_enabled && GetConfiguredActiveInputScheme() == SchemeType::Shuangpin;
-    return std::wstring(1, FanyImeDirectHelpcode::PayloadFor(enabled, g_shuangpin_direct_helpcode_slash));
+        settings->shuangpin_direct_helpcode_enabled && ActiveInputScheme(*settings) == SchemeType::Shuangpin;
+    return std::wstring(1, FanyImeDirectHelpcode::PayloadFor(enabled, settings->shuangpin_direct_helpcode_slash));
 }
 
 bool IsConfiguredMidSentenceHelpcodeTrigger(wchar_t ch)
 {
     // 直接辅助码开着时引擎不收反引号段（两套辅码会把同一个音节约束两遍），触发键跟着失效。
-    if (!g_shuangpin_mid_sentence_helpcode_enabled || g_shuangpin_direct_helpcode_enabled)
+    const auto settings = CurrentImeSettings();
+    if (!MidSentenceHelpcodeIndirectActive(*settings))
     {
         return false;
     }
-    return (ch == L'`' && g_shuangpin_mid_sentence_helpcode_backtick) ||
-           (ch == L';' && g_shuangpin_mid_sentence_helpcode_semicolon);
+    return (ch == L'`' && settings->shuangpin_mid_sentence_helpcode_backtick) ||
+           (ch == L';' && settings->shuangpin_mid_sentence_helpcode_semicolon);
 }
 
 std::wstring FormatMidSentenceHelpcodeWorkerPayload()
@@ -841,34 +854,28 @@ std::wstring FormatMidSentenceHelpcodeSemicolonWorkerPayload()
                : L"0";
 }
 
-const std::string &GetConfiguredShuangpinHelpcodeSchema()
+std::string GetConfiguredShuangpinHelpcodeSchema()
 {
-    return g_shuangpin_helpcode_schema;
+    return CurrentImeSettings()->shuangpin_helpcode_schema;
 }
 
 bool SetConfiguredShuangpinHelpcodeSchema(const std::string &schema)
 {
     if (!IsHelpcodeSchemaAvailable(schema))
         return false;
-    if (!WriteConfiguredValue("helpcode", "shuangpin_helpcode_schema", EscapeTomlBasicString(schema)))
-        return false;
-    g_shuangpin_helpcode_schema = schema;
-    return true;
+    return StoreSetting("helpcode", "shuangpin_helpcode_schema", EscapeTomlBasicString(schema),
+                        &ImeSettings::shuangpin_helpcode_schema, schema);
 }
 
 bool GetConfiguredQuanpinHelpcodeEnabled()
 {
-    return g_quanpin_helpcode_enabled;
+    return CurrentImeSettings()->quanpin_helpcode_enabled;
 }
 
 bool SetConfiguredQuanpinHelpcodeEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("helpcode", "quanpin_helpcode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_quanpin_helpcode_enabled = enabled;
-    return true;
+    return StoreSetting("helpcode", "quanpin_helpcode", enabled ? "true" : "false",
+                        &ImeSettings::quanpin_helpcode_enabled, enabled);
 }
 
 namespace
@@ -893,18 +900,18 @@ std::optional<BoolConfig> PagingHelpcodeItemFor(unsigned group)
 }
 
 // 这一组翻页键本身开着没有（general.paging_*）。翻页关掉的组，翻页触发辅助码也就无从谈起。
-bool PagingGroupEnabled(unsigned group)
+bool PagingGroupEnabled(const ImeSettings &settings, unsigned group)
 {
     switch (group)
     {
     case FanyImePagingHelpcode::kMinusEqual:
-        return g_paging_minus_equal_enabled;
+        return settings.paging_minus_equal_enabled;
     case FanyImePagingHelpcode::kCommaPeriod:
-        return g_paging_comma_period_enabled;
+        return settings.paging_comma_period_enabled;
     case FanyImePagingHelpcode::kBrackets:
-        return g_paging_brackets_enabled;
+        return settings.paging_brackets_enabled;
     case FanyImePagingHelpcode::kTab:
-        return g_paging_tab_enabled;
+        return settings.paging_tab_enabled;
     case FanyImePagingHelpcode::kPageUpDown:
         return GetConfiguredBool(BoolConfig::PagingPageUpDown);
     default:
@@ -929,10 +936,11 @@ unsigned GetConfiguredPagingHelpcodeActiveGroups()
 {
     // 双拼要有辅码可筛：双拼辅助码（末尾、句中触发方式都不影响）或万象式直接辅助码开着；全拼要开着全拼辅助码。
     // 与末尾、句中辅助码的触发键各自独立，不参与它们的互斥分配。
-    const SchemeType scheme = GetConfiguredActiveInputScheme();
-    const bool helpcode_available = scheme == SchemeType::Shuangpin
-                                        ? g_shuangpin_helpcode_enabled || g_shuangpin_direct_helpcode_enabled
-                                    : scheme == SchemeType::Quanpin ? g_quanpin_helpcode_enabled
+    const auto settings = CurrentImeSettings();
+    const SchemeType scheme = ActiveInputScheme(*settings);
+    const bool helpcode_available = scheme == SchemeType::Shuangpin ? settings->shuangpin_helpcode_enabled ||
+                                                                          settings->shuangpin_direct_helpcode_enabled
+                                    : scheme == SchemeType::Quanpin ? settings->quanpin_helpcode_enabled
                                                                     : false;
     if (!helpcode_available)
     {
@@ -943,7 +951,7 @@ unsigned GetConfiguredPagingHelpcodeActiveGroups()
          {FanyImePagingHelpcode::kMinusEqual, FanyImePagingHelpcode::kCommaPeriod, FanyImePagingHelpcode::kBrackets,
           FanyImePagingHelpcode::kTab, FanyImePagingHelpcode::kPageUpDown})
     {
-        if (GetConfiguredPagingHelpcodeGroup(group) && PagingGroupEnabled(group))
+        if (GetConfiguredPagingHelpcodeGroup(group) && PagingGroupEnabled(*settings, group))
         {
             groups |= group;
         }
@@ -989,7 +997,7 @@ bool GetConfiguredQuanpinAutocorrectMarker()
 
 bool GetConfiguredFuzzyPinyinEnabled()
 {
-    return g_fuzzy_pinyin_enabled;
+    return CurrentImeSettings()->fuzzy_pinyin_enabled;
 }
 
 bool SetConfiguredFuzzyPinyinEnabled(bool enabled)
@@ -998,43 +1006,46 @@ bool SetConfiguredFuzzyPinyinEnabled(bool enabled)
     // 任何翻动只写总开关一个键，用户修剪过的选择在临时停用/恢复间原样保留。不能拿
     // 「规则位全零」当首次信号——用户故意全部取消勾选后位图同样是零，无标记会把每次
     // 开启都误判成首次启用，反复改写用户的空选择。
-    if (enabled && !g_fuzzy_seeded)
-    {
-        std::vector<ConfigValueUpdate> updates;
-        updates.reserve(std::size(kFuzzyPinyinRuleKeys) + 2);
-        updates.push_back({"input", "fuzzy_pinyin", "true"});
-        updates.push_back({"input", "fuzzy_seeded", "true"});
-        for (const auto &entry : kFuzzyPinyinRuleKeys)
-            updates.push_back({"input", entry.key, "true"});
-        // 一次批量写：WriteConfiguredValues 走单文件临时改名，无部分失败态。
-        if (!WriteConfiguredValues(updates))
+    return EditImeSettings([enabled](ImeSettings &settings) {
+        if (enabled && !settings.fuzzy_seeded)
+        {
+            std::vector<ConfigValueUpdate> updates;
+            updates.reserve(std::size(kFuzzyPinyinRuleKeys) + 2);
+            updates.push_back({"input", "fuzzy_pinyin", "true"});
+            updates.push_back({"input", "fuzzy_seeded", "true"});
+            for (const auto &entry : kFuzzyPinyinRuleKeys)
+                updates.push_back({"input", entry.key, "true"});
+            // 一次批量写：WriteConfiguredValues 走单文件临时改名，无部分失败态。
+            if (!WriteConfiguredValues(updates))
+                return false;
+            settings.fuzzy_pinyin_enabled = true;
+            settings.fuzzy_seeded = true;
+            for (const auto &entry : kFuzzyPinyinRuleKeys)
+                settings.fuzzy_pinyin_rules |= static_cast<std::uint32_t>(entry.rule);
+            return true;
+        }
+        if (!WriteConfiguredValue("input", "fuzzy_pinyin", enabled ? "true" : "false"))
             return false;
-        g_fuzzy_pinyin_enabled = true;
-        g_fuzzy_seeded = true;
-        for (const auto &entry : kFuzzyPinyinRuleKeys)
-            g_fuzzy_pinyin_rules |= static_cast<std::uint32_t>(entry.rule);
+        settings.fuzzy_pinyin_enabled = enabled;
         return true;
-    }
-    if (!WriteConfiguredValue("input", "fuzzy_pinyin", enabled ? "true" : "false"))
-        return false;
-    g_fuzzy_pinyin_enabled = enabled;
-    return true;
+    });
 }
 
 // The master switch is gated here and nowhere else: sessions see all-zero rules while it is
 // off, and the cached rule bits survive the toggle so re-enabling restores the prior choice.
 metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinOptions()
 {
+    const auto settings = CurrentImeSettings();
     metasequoia::FuzzyPinyinOptions options;
-    if (g_fuzzy_pinyin_enabled)
-        options.rules = g_fuzzy_pinyin_rules;
+    if (settings->fuzzy_pinyin_enabled)
+        options.rules = settings->fuzzy_pinyin_rules;
     return options;
 }
 
 metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinRuleStates()
 {
     metasequoia::FuzzyPinyinOptions options;
-    options.rules = g_fuzzy_pinyin_rules;
+    options.rules = CurrentImeSettings()->fuzzy_pinyin_rules;
     return options;
 }
 
@@ -1052,28 +1063,28 @@ bool SetConfiguredFuzzyPinyinRule(const std::string &key, bool enabled)
     if (!entry)
         return false;
     const auto bit = static_cast<std::uint32_t>(entry->rule);
-    if (!WriteConfiguredValue("input", entry->key, enabled ? "true" : "false"))
-        return false;
-    if (enabled)
-        g_fuzzy_pinyin_rules |= bit;
-    else
-        g_fuzzy_pinyin_rules &= ~bit;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("input", entry->key, enabled ? "true" : "false"))
+            return false;
+        if (enabled)
+            settings.fuzzy_pinyin_rules |= bit;
+        else
+            settings.fuzzy_pinyin_rules &= ~bit;
+        return true;
+    });
 }
 
-const std::string &GetConfiguredQuanpinHelpcodeSchema()
+std::string GetConfiguredQuanpinHelpcodeSchema()
 {
-    return g_quanpin_helpcode_schema;
+    return CurrentImeSettings()->quanpin_helpcode_schema;
 }
 
 bool SetConfiguredQuanpinHelpcodeSchema(const std::string &schema)
 {
     if (!IsHelpcodeSchemaAvailable(schema))
         return false;
-    if (!WriteConfiguredValue("helpcode", "quanpin_helpcode_schema", EscapeTomlBasicString(schema)))
-        return false;
-    g_quanpin_helpcode_schema = schema;
-    return true;
+    return StoreSetting("helpcode", "quanpin_helpcode_schema", EscapeTomlBasicString(schema),
+                        &ImeSettings::quanpin_helpcode_schema, schema);
 }
 
 std::vector<CustomHelpcodeSchemaInfo> GetCustomHelpcodeSchemas()
@@ -1097,9 +1108,10 @@ std::string GetCustomHelpcodeDirectory()
 bool IsConfiguredShuangpinHelpcodeHintShown()
 {
     // shuangpin_helpcode 只管末尾辅助码；只开句中辅助码（引导键或直接）时同样要在候选上看辅码。
+    const auto settings = CurrentImeSettings();
     return GetConfiguredBool(BoolConfig::ShowSpHelpcodeInCandidateWindow) &&
-           (g_shuangpin_helpcode_enabled || g_shuangpin_mid_sentence_helpcode_enabled ||
-            g_shuangpin_direct_helpcode_enabled);
+           (settings->shuangpin_helpcode_enabled || settings->shuangpin_mid_sentence_helpcode_enabled ||
+            settings->shuangpin_direct_helpcode_enabled);
 }
 
 bool GetConfiguredShowQuanpinHelpcodeInCandidateWindow()
@@ -1107,9 +1119,9 @@ bool GetConfiguredShowQuanpinHelpcodeInCandidateWindow()
     return GetConfiguredBool(BoolConfig::ShowQpHelpcodeInCandidateWindow);
 }
 
-const std::string &GetConfiguredInputMode()
+std::string GetConfiguredInputMode()
 {
-    return g_input_mode;
+    return CurrentImeSettings()->input_mode;
 }
 
 bool SetConfiguredInputMode(const std::string &mode)
@@ -1118,12 +1130,10 @@ bool SetConfiguredInputMode(const std::string &mode)
     {
         return false;
     }
-    if (!WriteConfiguredValue("input", "mode", EscapeTomlBasicString(mode)))
+    if (!StoreSetting("input", "mode", EscapeTomlBasicString(mode), &ImeSettings::input_mode, mode))
     {
         return false;
     }
-    g_input_mode = mode;
-    g_configured_input_mode_japanese.store(mode == "japanese", std::memory_order_relaxed);
     // Choosing a language in settings is where the next language switch starts
     // from; the target setting itself is independent of it.
     g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
@@ -1134,17 +1144,25 @@ bool SetConfiguredInputMode(const std::string &mode)
 
 FanyImeMultilingualInput::Target GetConfiguredLanguageSwitchTarget()
 {
-    return g_language_switch_target.load(std::memory_order_relaxed);
+    return CurrentImeSettings()->language_switch_target;
 }
 
 bool SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target target)
 {
-    if (!WriteConfiguredValue("keybindings", "language_switch_target",
-                              EscapeTomlBasicString(FanyImeMultilingualInput::TargetConfigName(target))))
+    bool changed = false;
+    const bool stored = EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("keybindings", "language_switch_target",
+                                  EscapeTomlBasicString(FanyImeMultilingualInput::TargetConfigName(target))))
+            return false;
+        changed = settings.language_switch_target != target;
+        settings.language_switch_target = target;
+        return true;
+    });
+    if (!stored)
     {
         return false;
     }
-    if (g_language_switch_target.exchange(target, std::memory_order_relaxed) != target)
+    if (changed)
     {
         g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
     }
@@ -1163,9 +1181,7 @@ const std::string &GetActiveInputMode()
     case ActiveInputMode::Japanese:
         return japanese;
     default:
-        // Never hand out g_input_mode itself: a config reload on another
-        // thread may reassign it while the key thread compares the result.
-        return g_configured_input_mode_japanese.load(std::memory_order_relaxed) ? japanese : chinese;
+        return CurrentImeSettings()->input_mode == "japanese" ? japanese : chinese;
     }
 }
 
@@ -1187,7 +1203,7 @@ bool SetActiveInputMode(const std::string &mode, bool direct_shortcut)
 const std::string &GetConfiguredJapaneseSchema()
 {
     static const std::string romaji = "romaji", kana = "jis_kana";
-    return g_japanese_kana_layout.load() ? kana : romaji;
+    return CurrentImeSettings()->japanese_kana_layout ? kana : romaji;
 }
 
 bool GetConfiguredJapaneseEditByKana()
@@ -1207,18 +1223,18 @@ bool GetConfiguredJapaneseBracketCandidates()
 
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window)
 {
-    return (candidate_window ? g_japanese_candidate_style : g_japanese_inline_style).load();
+    const auto settings = CurrentImeSettings();
+    return candidate_window ? settings->japanese_candidate_style : settings->japanese_inline_style;
 }
 
 bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value)
 {
     const auto style = japanese::ParsePreeditStyle(value);
-    if (japanese::PreeditStyleName(style) != value ||
-        !WriteConfiguredValue("input", candidate_window ? "japanese_candidate_style" : "japanese_inline_style",
-                              EscapeTomlBasicString(value)))
-        return false;
-    (candidate_window ? g_japanese_candidate_style : g_japanese_inline_style).store(style);
-    return true;
+    return japanese::PreeditStyleName(style) == value &&
+           StoreSetting("input", candidate_window ? "japanese_candidate_style" : "japanese_inline_style",
+                        EscapeTomlBasicString(value),
+                        candidate_window ? &ImeSettings::japanese_candidate_style : &ImeSettings::japanese_inline_style,
+                        style);
 }
 
 bool SetConfiguredJapaneseSchema(const std::string &schema)
@@ -1227,43 +1243,49 @@ bool SetConfiguredJapaneseSchema(const std::string &schema)
     {
         return false;
     }
-    if (!WriteConfiguredValue("input", "japanese_schema", EscapeTomlBasicString(schema)))
+    if (!StoreSetting("input", "japanese_schema", EscapeTomlBasicString(schema), &ImeSettings::japanese_kana_layout,
+                      schema == "jis_kana"))
     {
         return false;
     }
-    g_japanese_kana_layout.store(schema == "jis_kana");
     NotifyImeServerInputSchemeChanged();
     return true;
 }
 
-const FrequencyAdjustmentConfig &GetConfiguredFrequencyAdjustment()
+FrequencyAdjustmentConfig GetConfiguredFrequencyAdjustment()
 {
-    return g_frequency_adjustment;
+    return CurrentImeSettings()->frequency_adjustment;
 }
 
 bool SetConfiguredFrequencyAdjustmentString(const std::string &key, const std::string &value)
 {
     if ((key != "mode" && key != "wubi_mode" && key != "japanese_mode") ||
-        (value != "disabled" && value != "pin" && value != "halve" && value != "linear" && value != "promote") ||
-        !WriteConfiguredValue("frequency_adjustment", key, EscapeTomlBasicString(value)))
+        (value != "disabled" && value != "pin" && value != "halve" && value != "linear" && value != "promote"))
         return false;
-    if (key == "japanese_mode")
-        g_frequency_adjustment.japanese_mode = value;
-    else if (key == "wubi_mode")
-        g_frequency_adjustment.wubi_mode = value;
-    else
-        g_frequency_adjustment.mode = value;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("frequency_adjustment", key, EscapeTomlBasicString(value)))
+            return false;
+        if (key == "japanese_mode")
+            settings.frequency_adjustment.japanese_mode = value;
+        else if (key == "wubi_mode")
+            settings.frequency_adjustment.wubi_mode = value;
+        else
+            settings.frequency_adjustment.mode = value;
+        return true;
+    });
 }
 
 bool SetConfiguredFrequencyAdjustmentInt(const std::string &key, int value)
 {
-    if ((key != "trigger_count" && key != "linear_step") || value < 1 || value > 10 ||
-        !WriteConfiguredValue("frequency_adjustment", key, std::to_string(value)))
+    if ((key != "trigger_count" && key != "linear_step") || value < 1 || value > 10)
         return false;
-    if (key == "trigger_count")
-        g_frequency_adjustment.trigger_count = value;
-    else
-        g_frequency_adjustment.linear_step = value;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("frequency_adjustment", key, std::to_string(value)))
+            return false;
+        if (key == "trigger_count")
+            settings.frequency_adjustment.trigger_count = value;
+        else
+            settings.frequency_adjustment.linear_step = value;
+        return true;
+    });
 }
