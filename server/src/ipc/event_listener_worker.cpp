@@ -1,6 +1,7 @@
 // 任务队列与任务线程：Task 定义、WorkerThread 的分发循环，以及各个 Enqueue* 入口。
 #include "ipc/event_listener_internal.h"
 #include <Windows.h>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <ctime>
@@ -32,6 +33,7 @@
 #include "english/english_ime.h"
 #include "config/ime_config.h"
 #include "conversion/chinese_converter.h"
+#include "ipc/deferred_writes.h"
 #include "ipc/traditional_variant_choice_journal.h"
 #include "ipc/traditional_variant_expansion_policy.h"
 #include "window/window_hook.h"
@@ -125,6 +127,21 @@ void ApplyDateTimeCandidateUiAction(FanyNamedPipe::TaskType type, const WordItem
 // activation can arrive with nowhere to deliver it. Held here until the window
 // creation path can replay it.
 std::atomic_bool g_deferred_client_activation{false};
+
+// 造完词紧接着打的键要能看到新词：按键前最多等这么久让写线程落库。期限从投递起算，不随按键累加；
+// 它必须远小于输入框端等上屏回复的 1.5 秒。
+constexpr std::chrono::milliseconds kPhraseWriteGrace{500};
+
+// 新词至少要输入它的字数那么多个字母才可能出现（每个音节至少一个字母）；长词前缀补全能在打完之前就给出它，
+// 补全的首选字数最少可以配成 3。
+constexpr std::size_t kLongWordCompletionMinimumChars = 3;
+constexpr int kPhraseWriteAttempts = 3;
+
+FanyImeIpc::DeferredWrites &PhraseWrites()
+{
+    static FanyImeIpc::DeferredWrites writes(kPhraseWriteGrace);
+    return writes;
+}
 } // namespace
 
 namespace FanyNamedPipe
@@ -173,8 +190,6 @@ struct Task
     uint64_t mixed_generation = 0;
     std::string session_pinyin;
     std::string session_word;
-    bool session_pinyin_is_canonical = false;
-    bool session_phrase_permanent = false;
     std::shared_ptr<IInputSession> phrase_session;
     int candidate_one_based_index = 0;
     // 右键菜单与删除快捷键：动作发起时画在屏上的那一页的代次，0 表示从没画出过。
@@ -499,6 +514,11 @@ void WorkerThread()
             CAND_DIAG_LOGF(L"task ImeKeyEvent dispatch request={} key={} epoch={}", task.pipe_data.request_id,
                            FanyImeDiagnosticKey::Label(task.pipe_data.keycode, task.pipe_data.wch),
                            task.activation_epoch);
+            {
+                const auto engine = typing::Session().Engine();
+                // 这个键最多让输入再长一个字母。
+                PhraseWrites().Settle(engine ? engine->get_pinyin_sequence().size() + 1 : SIZE_MAX);
+            }
             HandleImeKey(task.client_id, task.activation_epoch, task.pipe_data.request_id, top_commit_hides);
             break;
         }
@@ -606,15 +626,7 @@ void WorkerThread()
 
         case TaskType::StoreUserPhrase: {
             const auto session = task.phrase_session;
-            if (task.session_pinyin_is_canonical)
-            {
-                session->store_user_phrase_from_canonical_pinyin(task.session_pinyin, task.session_word,
-                                                                 task.session_phrase_permanent);
-            }
-            else
-            {
-                session->store_user_phrase(task.session_pinyin, task.session_word);
-            }
+            session->store_user_phrase(task.session_pinyin, task.session_word);
             session->reset_cache();
             break;
         }
@@ -848,6 +860,8 @@ void WorkerThread()
         case TaskType::UiDeleteCandidate:
         case TaskType::UiFixCandidatePosition:
         case TaskType::UiClearCandidatePosition: {
+            // 这几个动作会改正在造的同一个词；造词排在后面落库会把删掉的词插回来。
+            PhraseWrites().SettleAll();
             WordItem item;
             const auto target = typing::Session().Engine() ? UiActionCandidate(task.candidate_painted_generation,
                                                                                task.candidate_one_based_index)
@@ -1095,6 +1109,7 @@ void WorkerThread()
         }
 
         case TaskType::ResetInputSessionCache: {
+            PhraseWrites().SettleFinished();
             const auto session = PersistentInputSession();
             if (session)
             {
@@ -1288,25 +1303,6 @@ void EnqueueMixedCandidates(MixedCandidates::Result result, const std::string &i
     pipe_queueCv.notify_one();
 }
 
-void EnqueueStoreUserPhraseTask(const std::string &pinyin, const std::string &word, bool pinyin_is_canonical,
-                                bool permanent)
-{
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::StoreUserPhrase;
-        task.session_pinyin = pinyin;
-        task.session_word = word;
-        task.session_pinyin_is_canonical = pinyin_is_canonical;
-        task.session_phrase_permanent = permanent;
-        // A language switch can replace the active language session before this
-        // queued learning task runs. Store into the session that chose the word.
-        task.phrase_session = PersistentInputSession();
-        PushTaskLocked(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
 // Learning writes (frequency adjustments, entered English words) run on their own low-priority
 // thread. On the worker they sat in the same FIFO as the keystrokes: every commit and fsync of the
 // user journal -- plus msime.db once a pick crosses the trigger count -- was paid before the next
@@ -1349,6 +1345,37 @@ SerialTaskRunner &DictionaryWriter()
     return writer.runner;
 }
 } // namespace
+
+void EnqueueStoreUserPhraseTask(const std::string &pinyin, const std::string &word, bool pinyin_is_canonical,
+                                bool permanent)
+{
+    // A language switch can replace the active language session before the write
+    // lands. Store into the session that chose the word.
+    const auto session = PersistentInputSession();
+    if (auto write = session->deferred_user_phrase_write(pinyin, word, pinyin_is_canonical, permanent))
+    {
+        const auto characters = static_cast<std::size_t>(utf8::distance(word.begin(), word.end()));
+        DictionaryWriter().Post(PhraseWrites().Track(
+            [write = std::move(write)] {
+                // 主库可能正被设置页导入词库占着写锁。
+                (void)FanyImeIpc::RetryDictionaryWrite(kPhraseWriteAttempts, write);
+                EnqueueResetInputSessionCacheTask();
+            },
+            [session] { session->reset_cache(); }, std::min(characters, kLongWordCompletionMinimumChars)));
+        return;
+    }
+    // 没有拼音词库的方案（日文罗马字等）经引擎自己的入库路径写，只能留在按键线程上。
+    {
+        std::lock_guard lock(queueMutex);
+        Task task;
+        task.type = TaskType::StoreUserPhrase;
+        task.session_pinyin = pinyin;
+        task.session_word = word;
+        task.phrase_session = session;
+        PushTaskLocked(std::move(task));
+    }
+    pipe_queueCv.notify_one();
+}
 
 // The candidates are copied because the page moves on before the write runs. Called from the
 // worker thread only, which is also what serializes the replay guard.
