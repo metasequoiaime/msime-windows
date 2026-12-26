@@ -190,6 +190,7 @@ TEST_CASE(host_settings_each_switch_moves_only_its_own_field_in_every_accepted_s
         {"dr_dict", "enabled", "true", &Settings::dr_dict_enabled, true},
         {"dr_dict", "lookup_candidate_ctrl_shift_enter", "1", &Settings::dr_dict_lookup_candidate, true},
         {"general", "english_candidate_translations", "true", &Settings::english_candidate_translations, true},
+        {"input", "tab_jumps_out_of_pair", "\"True\"", &Settings::tab_jumps_out_of_pair, true},
         {"input", "default_ime_mode", "\"English\"", &Settings::default_english, true},
     };
     ScopedConfigDirectory directory;

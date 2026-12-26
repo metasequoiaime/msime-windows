@@ -327,6 +327,43 @@ WCHAR CMetasequoiaIME::_GetFollowingDocumentChar(TfEditCookie ec, _In_ ITfContex
     return following;
 }
 
+WCHAR CMetasequoiaIME::_GetCharAfterInput(TfEditCookie ec, _In_ ITfContext *pContext)
+{
+    if (pContext == nullptr)
+    {
+        return 0;
+    }
+    if (_pComposition == nullptr)
+    {
+        // The arrow key that follows would only collapse a selection.
+        TF_SELECTION selection = {};
+        ULONG fetched = 0;
+        if (pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched) != S_OK || fetched != 1 ||
+            selection.range == nullptr)
+        {
+            return 0;
+        }
+        BOOL empty = FALSE;
+        const bool caretOnly = SUCCEEDED(selection.range->IsEmpty(ec, &empty)) && empty;
+        selection.range->Release();
+        return caretOnly ? _GetFollowingDocumentChar(ec, pContext) : 0;
+    }
+
+    ITfRange *range = nullptr;
+    if (FAILED(_pComposition->GetRange(&range)) || range == nullptr)
+    {
+        return 0;
+    }
+    WCHAR buffer[2] = {};
+    ULONG got = 0;
+    LONG shifted = 0;
+    const bool read = SUCCEEDED(range->Collapse(ec, TF_ANCHOR_END)) &&
+                      SUCCEEDED(SafeRangeShiftEnd(range, ec, 1, &shifted)) && shifted == 1 &&
+                      SUCCEEDED(SafeRangeGetText(range, ec, 0, buffer, 1, &got)) && got == 1;
+    range->Release();
+    return read ? buffer[0] : 0;
+}
+
 WCHAR CMetasequoiaIME::_GetPrecedingCharForSmartPunctuation(TfEditCookie ec, _In_ ITfContext *pContext)
 {
     if (_smartPunctuationShadowValid)
@@ -679,13 +716,18 @@ bool CMetasequoiaIME::_TryStepOverPairedPunctuation(TfEditCookie ec, _In_ ITfCon
         return false;
     }
 
+    _FinishPairStepOver();
+    return true;
+}
+
+void CMetasequoiaIME::_FinishPairStepOver()
+{
     _pairedPunctuationStack.pop_back();
     // Nothing is committed on this path, so any pending smart-punctuation
     // action now describes a commit the user has stepped past.
     _ClearSmartPunctuationAction();
     _InvalidateSmartPunctuationShadow();
     _QueuePairedPunctuationCaretMove(1);
-    return true;
 }
 
 bool CMetasequoiaIME::_IsPairedJapaneseBracketComposition()
@@ -833,10 +875,15 @@ HRESULT CMetasequoiaIME::_CommitBracketTextWithPairs(TfEditCookie ec, _In_ ITfCo
     return S_OK;
 }
 
-void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code)
+void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code, bool isEaten, KEYSTROKE_FUNCTION function)
 {
     if (_pairedPunctuationStack.empty() && _pendingPairedCaretDelta == 0)
     {
+        return;
+    }
+    if (function == FUNCTION_JUMP_OUT_OF_PAIR)
+    {
+        // The jump itself still needs the pair it was claimed for.
         return;
     }
 
@@ -860,6 +907,8 @@ void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code)
     case VK_INSERT:
     case VK_RETURN:
     case VK_ESCAPE:
+        if (FanyPairedPunctuation::KeepsPairStackWhenEaten(code, isEaten))
+            return;
         // Anything that moves the caret or deletes text breaks the invariant
         // that the closing half sits immediately to the right of the caret. A
         // still-deferred caret move was computed against that invariant too, so
@@ -1308,7 +1357,7 @@ void CMetasequoiaIME::_NoteKeyForSmartPunctuation(UINT code, WCHAR wch, bool isE
     // Self-generated caret moves never reach here: the sinks bail out on the
     // extra-info marker before noting the key, so stepping over a pair does not
     // clear the very stack it is walking.
-    _NoteKeyForPairedPunctuation(code);
+    _NoteKeyForPairedPunctuation(code, isEaten, function);
 
     // The two intercept keys must survive until the edit session reads them:
     // the space that converts the last Chinese punctuation, and the punctuation

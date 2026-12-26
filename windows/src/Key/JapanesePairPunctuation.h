@@ -86,6 +86,37 @@ inline constexpr bool KeepsPairStackInCandidateSession(std::uint32_t key, bool c
     }
 }
 
+// Keys that delete text, break the line or cancel. One the IME claimed edits the
+// spelling, never the document, so correcting a typo inside a pair keeps it
+// tracked. Being in a composition is not enough: behind the deferred queue the
+// real composition can lag a key that is on its way to the document.
+inline constexpr bool KeepsPairStackWhenEaten(std::uint32_t key, bool eaten)
+{
+    switch (key)
+    {
+    case 0x08: // VK_BACK
+    case 0x0D: // VK_RETURN
+    case 0x1B: // VK_ESCAPE
+    case 0x2E: // VK_DELETE
+        return eaten;
+    default:
+        return false;
+    }
+}
+
+// Bare Tab only; `modifiers` is Shift 1, Ctrl 2, Alt 4.
+inline constexpr bool IsJumpOutKey(std::uint32_t key, std::uint32_t modifiers)
+{
+    return key == 0x09 && (modifiers & 0b111u) == 0;
+}
+
+// Tab indents and moves between fields, so unlike the closing key an unreadable
+// document is never taken on trust.
+inline constexpr bool CanJumpOut(wchar_t trackedClosing, wchar_t following)
+{
+    return trackedClosing != 0 && following == trackedClosing;
+}
+
 enum class BracketTextAction
 {
     Write,

@@ -181,6 +181,11 @@ bool GetConfiguredPairedPunctuationEnabled()
     return GetConfiguredBool(BoolConfig::PairedPunctuation);
 }
 
+bool GetConfiguredTabJumpsOutOfPairEnabled()
+{
+    return GetConfiguredBool(BoolConfig::TabJumpsOutOfPair);
+}
+
 bool GetConfiguredFullwidthFollowsLanguage()
 {
     return GetConfiguredBool(BoolConfig::FullwidthFollowsLanguage);

@@ -92,5 +92,26 @@ int main()
         return code;
     if (const int code = expect(!CanStepOver(L'」', L'あ', false), 28))
         return code;
+
+    // 改拼音的退格、回车、Esc 保留配对；交给应用的会改文档，不保留。
+    for (const std::uint32_t key : {0x08u, 0x0Du, 0x1Bu, 0x2Eu})
+    {
+        if (const int code = expect(KeepsPairStackWhenEaten(key, true) && !KeepsPairStackWhenEaten(key, false), 29))
+            return code;
+    }
+    if (const int code = expect(!KeepsPairStackWhenEaten(0x2D, true), 30)) // VK_INSERT
+        return code;
+
+    if (const int code = expect(IsJumpOutKey(0x09, 0) && !IsJumpOutKey(0x20, 0), 31))
+        return code;
+    for (const std::uint32_t modifier : {1u, 2u, 4u})
+    {
+        if (const int code = expect(!IsJumpOutKey(0x09, modifier), 32))
+            return code;
+    }
+    if (const int code = expect(CanJumpOut(L'”', L'”') && !CanJumpOut(L'”', L'’'), 33))
+        return code;
+    if (const int code = expect(!CanJumpOut(L'”', 0) && !CanJumpOut(0, 0), 34))
+        return code;
     return 0;
 }

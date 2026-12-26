@@ -381,6 +381,8 @@ smart_punctuation_direct_letter = false
 smart_punctuation_repeat_to_chinese = false
 # 成对标点补全：输入左侧符号时自动补全右侧符号，并将光标置于中间
 paired_punctuation = true
+# 按 Tab 跳出成对标点：光标右边是自动补全的右侧符号时，按 Tab 跳到它后面；需先开启 paired_punctuation
+tab_jumps_out_of_pair = false
 # 按语言记忆全半角：开启后切到中文/日文时使用各自记忆值（默认都是半角），英文保持半角；
 # 在输入中按 Ctrl+Shift+Space 会修改当前语言的记忆
 fullwidth_follows_language = false

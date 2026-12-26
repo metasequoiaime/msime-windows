@@ -30,6 +30,7 @@
 #include "../../../engine/contracts/dictionary_lookup_keys.h"
 #include "KeyEventSinkInternal.h"
 #include "JisKanaKey.h"
+#include "JapanesePairPunctuation.h"
 #include "VimMode.h"
 
 using namespace key_event_sink_detail;
@@ -111,6 +112,37 @@ bool ResolveSensitiveInputField(CMetasequoiaIME *textService, ITfContext *contex
         context->RequestEditSession(clientId, session, TF_ES_SYNC | TF_ES_READ, &sessionResult);
     session->Release();
     return SUCCEEDED(requestResult) && SUCCEEDED(sessionResult) && sensitive;
+}
+
+class CCharAfterInputEditSession : public CEditSessionBase
+{
+  public:
+    CCharAfterInputEditSession(CMetasequoiaIME *textService, ITfContext *context, WCHAR *following)
+        : CEditSessionBase(textService, context), following_(following)
+    {
+    }
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec) override
+    {
+        *following_ = _pTextService->_GetCharAfterInput(ec, _pContext);
+        return S_OK;
+    }
+
+  private:
+    WCHAR *following_;
+};
+
+WCHAR ReadCharAfterInput(CMetasequoiaIME *textService, ITfContext *context, TfClientId clientId)
+{
+    WCHAR following = 0;
+    auto *session = new (std::nothrow) CCharAfterInputEditSession(textService, context, &following);
+    if (!session)
+        return 0;
+    HRESULT sessionResult = E_FAIL;
+    const HRESULT requestResult =
+        context->RequestEditSession(clientId, session, TF_ES_SYNC | TF_ES_READ, &sessionResult);
+    session->Release();
+    return SUCCEEDED(requestResult) && SUCCEEDED(sessionResult) ? following : 0;
 }
 
 void ApplyVimModeEscape(CCompositionProcessorEngine *engine, ITfThreadMgr *threadMgr, TfClientId clientId, WPARAM key,
@@ -619,6 +651,16 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
             return TRUE;
         }
 
+        if (!isInputInProgress && _CanJumpOutOfPair(pContext, *pCodeOut, shortcutModifiers))
+        {
+            if (pKeyState)
+            {
+                pKeyState->Category = CATEGORY_COMPOSING;
+                pKeyState->Function = FUNCTION_JUMP_OUT_OF_PAIR;
+            }
+            return TRUE;
+        }
+
         // Reversible smart punctuation: a space right after a committed Chinese
         // punctuation converts it, and the punctuation key that produced an
         // ASCII conversion reverts it. The state already carries the focus and
@@ -683,6 +725,37 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
     }
 
     return isTouchKeyboardSpecialKeys;
+}
+
+bool CMetasequoiaIME::_CanJumpOutOfPair(_In_ ITfContext *pContext, UINT code, UINT modifiers)
+{
+    if (!FanyPairedPunctuation::IsJumpOutKey(code, modifiers) || pContext == nullptr ||
+        _pairedPunctuationStack.empty() || !Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) ||
+        Global::IsPairedPunctuationExcludedProcess(Global::current_process_name) ||
+        !HostSettings::SwitchLanguageHotkeys().switches.tab_jumps_out_of_pair)
+    {
+        return false;
+    }
+    const PairedPunctuationEntry top = _pairedPunctuationStack.back();
+    return _IsFocusSessionCurrent(top.focusToken, pContext) &&
+           FanyPairedPunctuation::CanJumpOut(top.closing, ReadCharAfterInput(this, pContext, _tfClientId));
+}
+
+void CMetasequoiaIME::_JumpOutOfPair(_In_ ITfContext *pContext)
+{
+    // A queued Tab was claimed before the keys ahead of it took effect. It can
+    // no longer be handed back, so when the pair is gone it is dropped.
+    if (_IsComposing())
+    {
+        // The key ahead selected only part of the input; the pair still holds.
+        return;
+    }
+    if (!_CanJumpOutOfPair(pContext, VK_TAB, 0))
+    {
+        _ClearPairedPunctuationStack();
+        return;
+    }
+    _FinishPairStepOver();
 }
 
 //+---------------------------------------------------------------------------
@@ -1268,6 +1341,13 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                         KeystrokeState.Function, 1, _IsComposing(),
                         _pCompositionProcessorEngine ? _pCompositionProcessorEngine->GetVirtualKeyLength() : 0, S_FALSE,
                         deferredReplayToken);
+        return KeyDownDispatchResult::Complete;
+    }
+
+    // Local caret move. A Tab queued behind other keys runs from the drain instead.
+    if (*pIsEaten && KeystrokeState.Function == FUNCTION_JUMP_OUT_OF_PAIR)
+    {
+        _JumpOutOfPair(pContext);
         return KeyDownDispatchResult::Complete;
     }
 
