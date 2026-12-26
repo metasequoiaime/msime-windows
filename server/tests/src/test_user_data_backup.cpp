@@ -1,6 +1,7 @@
 #include "settings/user_data_backup.h"
 
 #include "settings/zip_archive.h"
+#include "tests/includes/scoped_default_journal_directory.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 
@@ -1214,4 +1215,56 @@ TEST_CASE(user_data_backup_merging_keeps_local_statistics)
     REQUIRE_EQ(std::string(reinterpret_cast<const char *>(sqlite3_column_text(statement, 0))), std::string("local"));
     sqlite3_finalize(statement);
     sqlite3_close(db);
+}
+
+TEST_CASE(user_data_backup_import_replaces_a_user_dictionary_that_holds_nothing)
+{
+    Workspace workspace("import-over-empty-journal");
+    const auto archive = workspace.root / "backup.zip";
+    const std::string schema =
+        "CREATE TABLE user_dictionary_operations(dictionary TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,"
+        "operation TEXT NOT NULL,weight INTEGER NOT NULL DEFAULT 0,display TEXT NOT NULL DEFAULT '',"
+        "user_inserted INTEGER NOT NULL DEFAULT 0,weight_edited INTEGER NOT NULL DEFAULT 0,"
+        "updated_at INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(dictionary,key,value));"
+        "CREATE TABLE fixed_candidate_positions(context_key TEXT,entry_key TEXT,value TEXT,position INTEGER);";
+    const auto run = [](const fs::path &path, const std::string &sql) {
+        sqlite3 *db = nullptr;
+        REQUIRE(sqlite3_open(test::Utf8(path).c_str(), &db) == SQLITE_OK);
+        const int result = sqlite3_exec(db, ("PRAGMA journal_mode=WAL;" + sql).c_str(), nullptr, nullptr, nullptr);
+        sqlite3_close(db);
+        REQUIRE(result == SQLITE_OK);
+    };
+
+    const fs::path remote_db = workspace.root / "remote.db";
+    run(remote_db, schema + "INSERT INTO fixed_candidate_positions VALUES('shi''jie','shi''jie','世界',1);");
+    std::string message;
+    {
+        user_data_zip::Writer writer(archive);
+        user_data_zip::Entry config_entry;
+        REQUIRE(writer.AddBytes("config.toml", "[appearance]\ntheme_mode = \"light\"\n", message, &config_entry));
+        user_data_zip::Entry journal_entry;
+        REQUIRE(writer.AddFile("msime_user.db", remote_db, message, &journal_entry));
+        REQUIRE(writer.AddBytes("manifest.json", SerializeManifest({config_entry, journal_entry}), message));
+        REQUIRE(writer.Finish(message));
+    }
+
+    const SettingsUserDataBackup::Context destination = MakeContext(workspace.root / "destination");
+    WriteFile(destination.data_dir / "config.toml", "[appearance]\ntheme_mode = \"dark\"\n");
+    const fs::path local_db = destination.data_dir / "msime_user.db";
+    const ScopedDefaultJournalDirectory settings_process(destination.data_dir);
+    user_dictionary::open_default_user_database();
+    REQUIRE(fs::is_regular_file(local_db));
+
+    auto state = std::make_shared<HookState>();
+    RequireOk(SettingsUserDataBackup::Import(destination, archive, MakeHooks(state), message), message);
+
+    sqlite3 *db = nullptr;
+    REQUIRE(sqlite3_open(test::Utf8(local_db).c_str(), &db) == SQLITE_OK);
+    sqlite3_stmt *stmt = nullptr;
+    REQUIRE(sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM fixed_candidate_positions", -1, &stmt, nullptr) == SQLITE_OK);
+    REQUIRE(sqlite3_step(stmt) == SQLITE_ROW);
+    const int rows = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    sqlite3_close(db);
+    REQUIRE_EQ(rows, 1);
 }

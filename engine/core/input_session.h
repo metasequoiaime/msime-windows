@@ -287,6 +287,10 @@ class InputSession
     int store_user_phrase(std::string pinyin, std::string word);
     // permanent：用户在造词模式里亲手造的词，直接正式入库；默认按自动新词临时保留。
     int store_user_phrase_from_canonical_pinyin(std::string pinyin, std::string word, bool permanent = false);
+    // 造词入库的延后写：在本线程校验，返回的任务只碰词库与日志，可以在任何线程上跑；写完由调用方 reset_cache。
+    // canonical 为假时按当前拼音方案解读 pinyin；当前方案没有拼音词库时返回空任务。
+    std::function<bool()> deferred_user_phrase_write(std::string pinyin, std::string word, bool canonical,
+                                                     bool permanent);
     // 混输组合里五笔与拼音候选共存，删除必须由调用方指明候选自己的方案，不能按会话方案。
     int remove_candidate(std::string pinyin, std::string word, SchemeType scheme);
     int cache_dynamic_candidate(const std::string &pinyin, const std::string &word, CandidateSource source);

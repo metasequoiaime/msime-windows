@@ -28,6 +28,9 @@ struct DictionaryMergeReport
     int latin_words = 0;       // 从远端补进或更新的字母词（user_latin_words，并集合并）
 };
 
+// 所有表都没有行的用户词库里没有任何个人数据（后台一启动就建出空库），恢复备份时按不存在处理。
+bool UserDictionaryHoldsNoData(const std::filesystem::path &database_path);
+
 // 把 remote 里的用户词库日志合并进 local。两边都是 msime_user.db 的路径。
 // 合并是单向的（remote -> local），调用方负责在合并后回放日志到 msime.db。
 // 两个文件都必须存在且结构可识别；否则返回 false 并给出原因。

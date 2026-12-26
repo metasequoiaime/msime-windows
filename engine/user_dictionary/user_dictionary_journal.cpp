@@ -26,6 +26,7 @@
 #include "../local_modes/local_database.h"
 #include "../neural/json.h"
 #include "../quanpin/latin_words.h"
+#include "../quanpin/quanpin_query.h"
 #include "../quanpin/quanpin_utils.h"
 
 namespace user_dictionary
@@ -598,6 +599,11 @@ void close_default_user_database()
     metasequoia::local_modes::close_cached_local_databases();
 }
 
+void open_default_user_database()
+{
+    (void)acquire_database(default_user_db_path());
+}
+
 bool enable_write_ahead_log(const std::string &db_path)
 {
     auto db = open_database(db_path, SQLITE_OPEN_READWRITE);
@@ -1153,6 +1159,53 @@ bool promote_temporary_pinyin_word(const std::string &main_db_path, const std::s
                                    const std::string &key, const std::string &value)
 {
     return settle_temporary_pinyin_word(main_db_path, user_db_path, key, value, true);
+}
+
+PinyinWordStore store_pinyin_word(const std::string &main_db_path, const std::string &user_db_path,
+                                  const PinyinWord &word, const bool permanent, const std::int64_t now)
+{
+    auto database = open_database(main_db_path, SQLITE_OPEN_READWRITE);
+    if (!database)
+        return PinyinWordStore::Failed;
+    sqlite3_busy_timeout(database.get(), quanpin::kDictionaryBusyTimeoutMs);
+    const std::string table = quanpin::build_table_name(quanpin::split_segments(word.key));
+    const auto run = [&](const std::string &sql, std::optional<std::int64_t> weight, bool with_jp) {
+        auto stmt = prepare(database.get(), sql);
+        int index = 0;
+        if (!stmt || !bind_text(stmt.get(), ++index, word.key) || !bind_text(stmt.get(), ++index, word.value))
+            return SQLITE_ERROR;
+        if (with_jp && !bind_text(stmt.get(), ++index, word.jp))
+            return SQLITE_ERROR;
+        if (weight && sqlite3_bind_int64(stmt.get(), ++index, *weight) != SQLITE_OK)
+            return SQLITE_ERROR;
+        return sqlite3_step(stmt.get());
+    };
+    if (run("SELECT 1 FROM " + table + " WHERE key=?1 AND value=?2", std::nullopt, false) == SQLITE_ROW)
+    {
+        // 已经在词库里。亲手造出的词如果还是一个临时自动新词，就地转正。
+        const bool promoted =
+            permanent && promote_temporary_pinyin_word(main_db_path, user_db_path, word.key, word.value);
+        return promoted ? PinyinWordStore::Changed : PinyinWordStore::Unchanged;
+    }
+    const std::int64_t weight = permanent ? kFormalPinyinWordWeight : kTemporaryPinyinWordWeight;
+    if (run("INSERT INTO " + table + "(key,value,jp,weight) VALUES(?1,?2,?3,?4)", weight, true) != SQLITE_DONE)
+        return PinyinWordStore::Failed;
+    if (permanent)
+    {
+        (void)record_user_insert(user_db_path, DictionaryKind::Pinyin, word.key, word.value, kFormalPinyinWordWeight);
+        return PinyinWordStore::Changed;
+    }
+    std::int64_t main_weight = kTemporaryPinyinWordWeight;
+    if (!record_automatic_pinyin_insert(user_db_path, word.key, word.value, now, &main_weight))
+    {
+        // 日志写不进就不留这一行：主库里有、日志里没有的词下次装新词库时会无声消失，也永远不会过期。
+        (void)run("DELETE FROM " + table + " WHERE key=?1 AND value=?2", std::nullopt, false);
+        return PinyinWordStore::Failed;
+    }
+    // 日志里已是正式词条（主库被重建过、少了这一行）：主库这一行按日志记的正式权重写，不留成临时权重。
+    if (main_weight != kTemporaryPinyinWordWeight)
+        (void)run("UPDATE " + table + " SET weight=?3 WHERE key=?1 AND value=?2", main_weight, false);
+    return PinyinWordStore::Changed;
 }
 
 int expire_temporary_pinyin_words(const std::string &main_db_path, const std::string &user_db_path,

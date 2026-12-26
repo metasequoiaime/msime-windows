@@ -698,6 +698,10 @@ std::unique_ptr<SentenceModel> SentenceModel::load(const std::vector<std::uint8_
         }
         return model;
     }
+    catch (const std::bad_alloc &)
+    {
+        throw;
+    }
     catch (const std::exception &)
     {
         return nullptr;
@@ -1179,8 +1183,10 @@ std::vector<double> SentenceModel::score_sentences(const std::string &context,
         std::lock_guard<std::mutex> lock(cache_mutex_);
         if (cached_tokens_ != head)
         {
+            // Both or neither: an allocation failing between the two would pair a cache with other tokens.
+            std::vector<std::uint32_t> tokens = head;
             cached_prefix_ = build_prefix(head);
-            cached_tokens_ = head;
+            cached_tokens_ = std::move(tokens);
         }
         std::vector<float> hidden = forward(flat, batch, width, &cached_prefix_, nullptr);
         scored = target_log_probs(hidden, batch * width, targets);

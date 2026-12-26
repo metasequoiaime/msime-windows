@@ -11,14 +11,52 @@
 // amp * sin(0.37 * (j + 1) + 1.3 * k)，LayerNorm 增益（ln1/ln2）为 1 + 该值，k 是下面 kTensors 的序号，
 // j 是张量内的行主序下标。改公式或幅度就得重新生成期望值。
 
+#include "neural/neural_decoder.h"
 #include "neural/sentence_model.h"
 
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <new>
 #include <string>
 #include <vector>
+
+namespace
+{
+// 非零时，本程序里这么大及以上的分配失败，模拟提交额度耗尽。
+std::size_t refuse_allocations_from = 0;
+int refused_allocations = 0;
+int out_of_memory_reports = 0;
+} // namespace
+
+void *operator new(std::size_t size)
+{
+    if (refuse_allocations_from != 0 && size >= refuse_allocations_from)
+    {
+        ++refused_allocations;
+        throw std::bad_alloc();
+    }
+    if (void *memory = std::malloc(size == 0 ? 1 : size))
+    {
+        return memory;
+    }
+    throw std::bad_alloc();
+}
+
+void operator delete(void *memory) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete(void *memory, std::size_t) noexcept
+{
+    std::free(memory);
+}
 
 namespace
 {
@@ -199,6 +237,54 @@ int main()
             expect(model->knows("") && model->known_characters("").empty(),
                    "vocabulary filter: an empty text is readable and stays empty");
         }
+    }
+
+    // 模型申请不到内存：不抛出去、每次放弃报一次；隔 5 分钟才再试，一共 3 次。
+    {
+        const std::vector<std::uint8_t> bytes = build_model("");
+        const std::filesystem::path file = std::filesystem::temp_directory_path() / "msime_oom_model.safetensors";
+        std::ofstream(file, std::ios::binary)
+            .write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        const std::string path = file.string();
+        neural::set_sentence_model_out_of_memory_handler([]() noexcept { ++out_of_memory_reports; });
+        bool threw = false;
+        const std::chrono::steady_clock::time_point start{};
+        const auto at = [&](int minutes) { return start + std::chrono::minutes(minutes); };
+        const neural::LazySentenceModel lazy(path);
+        const std::filesystem::path exhausted_file =
+            std::filesystem::temp_directory_path() / "msime_oom_always.safetensors";
+        std::filesystem::copy_file(file, exhausted_file, std::filesystem::copy_options::overwrite_existing);
+        const std::string exhausted = exhausted_file.string();
+        const std::filesystem::path broken_file =
+            std::filesystem::temp_directory_path() / "msime_oom_broken.safetensors";
+        std::ofstream(broken_file, std::ios::binary) << "broken";
+        const std::string broken = broken_file.string();
+        try
+        {
+            refuse_allocations_from = bytes.size();
+            expect(lazy.get(at(0)) == nullptr, "out of memory: the model is reported as unavailable");
+            for (const int minutes : {0, 5, 10})
+            {
+                expect(neural::shared_sentence_model(exhausted, at(minutes)) == nullptr, "out of memory: unavailable");
+            }
+            refuse_allocations_from = 0;
+            expect(lazy.get(at(4)) == nullptr, "out of memory: not retried before the interval");
+            expect(lazy.get(at(5)) != nullptr, "out of memory: loaded once memory is back and the interval has passed");
+            expect(neural::shared_sentence_model(exhausted, at(60)) == nullptr, "out of memory: attempts are capped");
+            expect(neural::shared_sentence_model(broken, at(0)) == nullptr, "broken model: unavailable");
+            std::filesystem::copy_file(file, broken_file, std::filesystem::copy_options::overwrite_existing);
+            expect(neural::shared_sentence_model(broken, at(60)) == nullptr, "broken model: never retried");
+        }
+        catch (const std::bad_alloc &)
+        {
+            threw = true;
+        }
+        refuse_allocations_from = 0;
+        expect(!threw, "out of memory: the neural model must not throw");
+        expect(out_of_memory_reports == 4, "out of memory: one report for every load given up");
+        std::filesystem::remove(file);
+        std::filesystem::remove(exhausted_file);
+        std::filesystem::remove(broken_file);
     }
 
     if (failures != 0)

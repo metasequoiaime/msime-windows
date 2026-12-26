@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/user_dictionary/user_dictionary_journal.h"
+#include "ipc/retry_dictionary_write.h"
 #include "ipc/traditional_variant_choice_policy.h"
 
 #include <functional>
@@ -31,12 +32,7 @@ inline constexpr int kVariantChoiceWriteAttempts = 3;
  */
 template <typename Write> bool RetryVariantChoiceWrite(Write &&write)
 {
-    for (int attempt = 0; attempt < kVariantChoiceWriteAttempts; ++attempt)
-    {
-        if (write())
-            return true;
-    }
-    return false;
+    return RetryDictionaryWrite(kVariantChoiceWriteAttempts, write);
 }
 
 /**

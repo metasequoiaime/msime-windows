@@ -405,14 +405,15 @@ std::string EngineInputSession::pending_suffix() const
     return session_.pending_suffix();
 }
 
+std::function<bool()> EngineInputSession::deferred_user_phrase_write(std::string pinyin, std::string word,
+                                                                     bool canonical, bool permanent)
+{
+    return session_.deferred_user_phrase_write(std::move(pinyin), std::move(word), canonical, permanent);
+}
+
 int EngineInputSession::store_user_phrase(std::string pinyin, std::string word)
 {
     return session_.store_user_phrase(pinyin, word);
-}
-
-int EngineInputSession::store_user_phrase_from_canonical_pinyin(std::string pinyin, std::string word, bool permanent)
-{
-    return session_.store_user_phrase_from_canonical_pinyin(pinyin, word, permanent);
 }
 
 int EngineInputSession::remove_candidate(std::string pinyin, std::string word, SchemeType scheme)

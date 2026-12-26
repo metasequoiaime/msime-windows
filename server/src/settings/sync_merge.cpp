@@ -392,6 +392,38 @@ std::string LoadOrCreateDeviceId(const std::filesystem::path &data_dir, std::str
     return generated;
 }
 
+bool UserDictionaryHoldsNoData(const std::filesystem::path &database_path)
+{
+    std::string message;
+    const DbHandle database = OpenDatabase(database_path, SQLITE_OPEN_READWRITE, message);
+    if (!database)
+        return false;
+    // 任何一步查不清都当成有数据，走合并，由合并去报错。
+    std::vector<std::string> tables;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(database.get(),
+                           "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", -1, &stmt,
+                           nullptr) != SQLITE_OK)
+        return false;
+    int step = SQLITE_DONE;
+    while ((step = sqlite3_step(stmt)) == SQLITE_ROW)
+        tables.emplace_back(reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0)));
+    sqlite3_finalize(stmt);
+    if (step != SQLITE_DONE)
+        return false;
+    for (const std::string &table : tables)
+    {
+        const std::string sql = "SELECT 1 FROM \"" + table + "\" LIMIT 1";
+        if (sqlite3_prepare_v2(database.get(), sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK)
+            return false;
+        step = sqlite3_step(stmt);
+        sqlite3_finalize(stmt);
+        if (step != SQLITE_DONE)
+            return false;
+    }
+    return true;
+}
+
 bool MergeUserDictionary(const std::filesystem::path &local_db, const std::filesystem::path &remote_db,
                          DictionaryMergeReport &report, std::string &message)
 {

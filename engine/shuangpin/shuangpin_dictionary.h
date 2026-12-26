@@ -23,6 +23,7 @@
 #include <vector>
 #include <unordered_map>
 #include <string>
+#include "../user_dictionary/user_dictionary_journal.h"
 #include <sqlite3.h>
 #include <memory>
 #include <optional>
@@ -68,6 +69,7 @@ class ShuangpinDictionary
     std::vector<WordItem> generate_for_creating_word(const std::string code);
     int create_word(std::string pinyin, std::string word);
     int create_word_from_quanpin(std::string pinyin, std::string word);
+    static std::optional<user_dictionary::PinyinWord> prepare_word(const std::string &quanpin_pinyin, std::string word);
     // 一次到顶
     int update_weight_by_word(std::string word);
     // 一次到顶
@@ -203,28 +205,20 @@ class ShuangpinDictionary
         const std::string &help_codes                //
     );
     std::vector<WordItem> select_complete_data(sqlite3 *target_db, const std::string &sql_str);
-    int check_data(sqlite3 *target_db, const std::string &sql_str);
-    int insert_data(sqlite3 *target_db, const std::string &sql_str);
     int update_data(sqlite3 *target_db, const std::string &sql_str);
-    int delete_data(sqlite3 *target_db, const std::string &sql_str);
     std::vector<WordItem> query_from_quanpin_database(const std::string &pinyin_sequence,
                                                       const std::string &pinyin_segmentation);
     std::vector<WordItem> query_initial_from_quanpin_database(const std::string &code, int limit);
     std::string normalize_shuangpin_to_quanpin_segmentation(const std::string &pinyin) const;
     std::string normalize_shuangpin_to_quanpin_input(const std::string &pinyin) const;
     std::string build_quanpin_sql_for_creating_word(const std::string &pinyin) const;
-    std::string build_quanpin_sql_for_checking_word(const std::string &key, const std::string &value) const;
-    std::string build_quanpin_sql_for_inserting_word(const std::string &key, const std::string &jp,
-                                                     const std::string &value) const;
     std::string build_quanpin_sql_for_updating_word(const std::string &word) const;
     std::string build_quanpin_sql_for_updating_word(std::string pinyin, const std::string &word) const;
     // The caller has already resolved the input (raw shuangpin or canonical
     // quanpin) to a canonical quanpin key before reaching this helper.  Do
     // not normalize it as shuangpin again: canonical keys are database keys,
     // not user input.
-    std::string build_quanpin_sql_for_deleting_canonical_word(const std::string &canonical_pinyin,
-                                                              const std::string &word) const;
-    bool do_validate(std::string key, std::string jp, std::string value) const;
+    static bool do_validate(std::string key, std::string jp, std::string value);
 
   private:
     // Lock
