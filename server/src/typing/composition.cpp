@@ -186,7 +186,7 @@ void Composition::ApplyReadout(const EngineReadout &readout, const CompositionCo
             // aligned, including their caret coordinates.
             segmented_pinyin.insert(0, 1, 'R');
             raw_input_with_cases.insert(0, 1, 'R');
-            ++caret_position;
+            caret_position = CaretAfterReadout(caret_position, true);
         }
         // Keep preedit identical to the typed special-mode sequence.
         if (TypedTextModeActive(raw_input_with_cases, context.v_mode_trigger))

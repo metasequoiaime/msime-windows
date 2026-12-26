@@ -19,6 +19,7 @@ struct ClientCapabilities
     bool japanese_bracket_candidates = false;
     bool japanese_mode_shortcut = false;
     bool language_switch_request = false;
+    bool language_switch_target = false;
     bool input_state_shortcuts = false;
     bool composition_restore = false;
     bool caret_state_indicator = false;

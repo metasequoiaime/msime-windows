@@ -90,15 +90,14 @@ bool PostDictionaryLookup(std::wstring word)
 
 // Ctrl+Shift+Enter：在 DR Dict 里查高亮候选。
 // 查得到词时，效果等于先按 Esc 退出输入再打开词典：清掉组合、什么也不上屏。必须在弹窗抢走焦点之前清，
-// 否则宿主失焦时会把还挂着的预编辑当成文字留下。清法与造词态 Esc 相同（HandleCreatingWordEscape）：
+// 否则宿主失焦时会把还挂着的预编辑当成文字留下。清法与造词态 Esc 相同：
 // ClearState，回空负载的 CompositionRestored，TSF 据此取消组合。
 // 没有可查的词（开关关着时 TSF 读到的配置比这里新或旧的那一瞬、没有候选）就什么也不动，回 NavigationIgnored：
 // TSF 已经吃了这颗键，必须给一条既不上屏也不补标点的回复，不能落进下面的普通回车分支把预编辑上屏。
 // 查预编辑（Ctrl+Alt+Enter）不走这里，见 HandleDictionaryPreeditLookupFromHook。
-KeyOutcome Perform(const typing::LookUpHighlighted &, const typing::KeyRequest &, const KeyOrigin &origin,
+KeyOutcome Perform(const typing::LookUpHighlighted &, const typing::KeyRequest &request, const KeyOrigin &,
                    const typing::CandidateList &list)
 {
-    const uint64_t client_id = origin.client_id;
     std::wstring word;
     if (GetConfiguredDrDictLookupCandidateHotkey() && !list.ui.items.empty())
     {
@@ -116,7 +115,7 @@ KeyOutcome Perform(const typing::LookUpHighlighted &, const typing::KeyRequest &
         return Reply{Global::DataFromServerMsgType::NavigationIgnored};
     }
     // 不认 CompositionRestored 的旧 TSF 没法让它取消组合，只能保留组合、回空。
-    if (SessionOutlets().reply.ClientNegotiatedCompositionRestore(client_id))
+    if (request.client.composition_restore)
     {
         ClearState();
         return Reply{Global::DataFromServerMsgType::CompositionRestored, FanyImeCreatingWord::Format({{}, {}, {}, 0})};

@@ -27,6 +27,7 @@ typing::ClientCapabilities ReadClientCapabilities(uint64_t client_id)
     client.japanese_bracket_candidates = reply.ClientNegotiatedJapaneseBracketCandidates(client_id);
     client.japanese_mode_shortcut = reply.ClientNegotiatedJapaneseModeShortcut(client_id);
     client.language_switch_request = reply.ClientNegotiatedLanguageSwitchRequest(client_id);
+    client.language_switch_target = reply.ClientNegotiatedLanguageSwitchTarget(client_id);
     client.input_state_shortcuts = reply.ClientNegotiatedInputStateShortcuts(client_id);
     client.composition_restore = reply.ClientNegotiatedCompositionRestore(client_id);
     client.caret_state_indicator = reply.ClientNegotiatedCaretStateIndicator(client_id);
@@ -195,40 +196,32 @@ struct ScopedServerKeyLatency
 
 namespace
 {
-struct KeyStepTable
-{
-    KeyStep steps[17];
-    typing::KeyMeaning (*last)(const typing::KeyRequest &, const typing::KeySnapshot &);
+constexpr KeyStep kKeySteps[] = {
+    &typing::InterpretSwitchKey,
+    &typing::InterpretLookupKey,
+    KeySettle{&typing::LeavesSubPage, &LeaveSubPage},
+    &typing::InterpretJapaneseSpecialKey,
+    KeySettle{&typing::PreparesJapaneseCandidatePage, &PrepareJapaneseCandidatePage},
+    &typing::InterpretJapaneseCandidateKey,
+    KeySettle{&typing::DropsBracketList, &DropBracketList},
+    KeySettle{&typing::NormalizesRModeCaret, &NormalizeRModeCaret},
+    &typing::InterpretZhuyinKey,
+    &typing::InterpretVModeKey,
+    &typing::InterpretEnterKey,
+    &typing::InterpretSpecialModeKey,
+    &typing::InterpretCancelKey,
+    &typing::InterpretPunctuationKey,
+    &typing::InterpretSelectionKey,
+    &typing::InterpretEditKey,
+    &typing::InterpretBrowseKey,
 };
-
-constexpr KeyStepTable kKeySteps{
-    {
-        &typing::InterpretSwitchKey,
-        &typing::InterpretLookupKey,
-        KeySettle{&typing::LeavesSubPage, &LeaveSubPage},
-        &typing::InterpretJapaneseSpecialKey,
-        KeySettle{&typing::PreparesJapaneseCandidatePage, &PrepareJapaneseCandidatePage},
-        &typing::InterpretJapaneseCandidateKey,
-        KeySettle{&typing::DropsBracketList, &DropBracketList},
-        KeySettle{&typing::NormalizesRModeCaret, &NormalizeRModeCaret},
-        &typing::InterpretZhuyinKey,
-        &typing::InterpretVModeKey,
-        &typing::InterpretEnterKey,
-        &typing::InterpretSpecialModeKey,
-        &typing::InterpretCancelKey,
-        &typing::InterpretPunctuationKey,
-        &typing::InterpretSelectionKey,
-        &typing::InterpretEditKey,
-        &typing::InterpretBrowseKey,
-    },
-    &typing::InterpretForwardedKey,
-};
+constexpr auto kLastKeyRule = &typing::InterpretForwardedKey;
 } // namespace
 
 typing::KeyMeaning InterpretKey(const typing::KeyRequest &request, typing::KeySnapshot &snapshot,
                                 const std::function<void(const KeySettle &, typing::KeySnapshot &)> &settle)
 {
-    for (const KeyStep &step : kKeySteps.steps)
+    for (const KeyStep &step : kKeySteps)
     {
         if (const KeyRule *rule = std::get_if<KeyRule>(&step))
         {
@@ -242,7 +235,7 @@ typing::KeyMeaning InterpretKey(const typing::KeyRequest &request, typing::KeySn
             settle(*pending, snapshot);
         }
     }
-    return kKeySteps.last(request, snapshot);
+    return kLastKeyRule(request, snapshot);
 }
 
 namespace
@@ -296,9 +289,8 @@ auto Run(const Meaning &meaning,
 } // namespace
 
 static KeyOutcome ProcessImeKey(const FanyImeNamedpipeData &packet, const KeyOrigin &origin,
-                                FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+                                typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
 {
-    typing::TypingSession &session = typing::Session();
     typing::KeyRequest request = typing::DecodeKeyPacket(packet);
     BeginKey(request, origin.client_id, origin.activation_epoch, session);
     typing::KeyProgress progress;
@@ -316,13 +308,14 @@ static KeyOutcome ProcessImeKey(const FanyImeNamedpipeData &packet, const KeyOri
     return std::visit([&run](const auto &chosen) -> KeyOutcome { return Run(chosen, run); }, meaning);
 }
 
-static void Answer(const KeyOutcome &outcome, uint64_t client_id, uint64_t activation_epoch, uint64_t request_id)
+static void Answer(const KeyOutcome &outcome, typing::TypingSession &session, uint64_t client_id,
+                   uint64_t activation_epoch, uint64_t request_id)
 {
     if (const auto *frame = std::get_if<Reply>(&outcome))
     {
         if (frame->text)
         {
-            typing::Session().candidate_list().ui.selected_text = *frame->text;
+            session.candidate_list().ui.selected_text = *frame->text;
         }
         SendCurrentDataToClient(client_id, activation_epoch, request_id, frame->reply);
         if (frame->then)
@@ -344,7 +337,8 @@ void HandleImeKey(const FanyImeNamedpipeData &packet, uint64_t client_id, uint64
                   uint64_t request_id, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
 {
     const ScopedServerKeyLatency latency{client_id, activation_epoch, request_id};
-    Answer(ProcessImeKey(packet, {client_id, activation_epoch, request_id}, top_commit_hides), client_id,
-           activation_epoch, request_id);
+    typing::TypingSession &session = typing::Session();
+    Answer(ProcessImeKey(packet, {client_id, activation_epoch, request_id}, session, top_commit_hides), session,
+           client_id, activation_epoch, request_id);
 }
 } // namespace FanyNamedPipe

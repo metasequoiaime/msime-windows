@@ -347,6 +347,18 @@ void ApplyRawToEngine(const RawEdit &edit, bool caret_resegmentation)
     }
     composition.raw_input_with_cases = edit.raw;
 }
+void TypeLetterKey(const typing::TypeLetter &letter, const typing::KeyRequest &request, RawEdit &edit)
+{
+    const auto snapshot = FanyNamedPipe::TakeKeySnapshot(edit.session, request, edit.client_supports_restore);
+    if (const auto rewritten = typing::PagingHelpcodeRewrite(request, snapshot))
+    {
+        EnterPagingHelpcode(*rewritten, edit);
+    }
+    else
+    {
+        InsertAtCaret(letter.value, edit);
+    }
+}
 } // namespace
 
 namespace FanyNamedPipe
@@ -374,40 +386,31 @@ bool ApplyCompositionChange(const typing::CompositionChange &change, const typin
         return edit.composition_restored;
     }
 
-    std::optional<typing::CompositionChange> typed = change;
-    if (std::holds_alternative<typing::TypeKey>(change))
-    {
-        typed = typing::TypedKeyChange(request, TakeKeySnapshot(session, request, client_supports_restore));
-    }
-    if (!typed)
-    {
-        return false;
-    }
-    if (const auto *erase = std::get_if<typing::EraseBackward>(&*typed))
+    if (const auto *erase = std::get_if<typing::EraseBackward>(&change))
     {
         EraseBackwardFromCaret(*erase, edit);
     }
-    else if (std::holds_alternative<typing::EraseForward>(*typed))
+    else if (std::holds_alternative<typing::EraseForward>(change))
     {
         if (composition.caret_position < edit.raw.size())
         {
             edit.raw.erase(composition.caret_position, 1);
         }
     }
-    else if (const auto *paging = std::get_if<typing::RewritePagingHelpcode>(&*typed))
-    {
-        EnterPagingHelpcode(paging->raw, edit);
-    }
-    else if (const auto *end = std::get_if<typing::RewriteEndTrigger>(&*typed))
+    else if (const auto *end = std::get_if<typing::RewriteEndTrigger>(&change))
     {
         EnterEndHelpcode(end->raw, edit);
     }
-    else if (const auto *insert = std::get_if<typing::InsertChar>(&*typed))
+    else if (const auto *insert = std::get_if<typing::InsertChar>(&change))
     {
         if (!InsertAtCaret(insert->value, edit))
         {
             return edit.composition_restored;
         }
+    }
+    else if (const auto *letter = std::get_if<typing::TypeLetter>(&change))
+    {
+        TypeLetterKey(*letter, request, edit);
     }
     ApplyRawToEngine(edit, caret_resegmentation);
     return edit.composition_restored;

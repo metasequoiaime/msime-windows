@@ -47,18 +47,14 @@ enum class CaretTarget
     End,
 };
 
-struct TypeKey
+struct TypeLetter
 {
+    char value;
 };
 
 struct InsertChar
 {
     char value;
-};
-
-struct RewritePagingHelpcode
-{
-    std::string raw;
 };
 
 struct RewriteEndTrigger
@@ -83,7 +79,13 @@ struct EraseForward
 };
 
 using CompositionChange =
-    std::variant<TypeKey, InsertChar, RewritePagingHelpcode, RewriteEndTrigger, MoveCaret, EraseBackward, EraseForward>;
+    std::variant<TypeLetter, InsertChar, RewriteEndTrigger, MoveCaret, EraseBackward, EraseForward>;
+
+struct SymbolInput
+{
+    CompositionChange change;
+    bool skips_preedit_reply = false;
+};
 
 struct EditKana
 {
@@ -149,21 +151,6 @@ struct Select
     bool read_back = true;
 };
 
-struct KeystrokeTail
-{
-    std::optional<char> wubi_letter;
-    bool at_wubi_code_end = false;
-    bool lookup = true;
-    bool restores_frame = false;
-    bool sends_preedit = false;
-    bool edits = false;
-    bool caret_move = false;
-    bool backspace = false;
-    bool deletes = false;
-    bool bracket_committed = false;
-    bool client_supports_restore = false;
-};
-
 struct Edit
 {
     enum class Kind
@@ -177,7 +164,10 @@ struct Edit
     std::optional<SpecialMode> enter;
     bool reverse_input = false;
     bool arrow_moves_caret = false;
-    KeystrokeTail tail;
+    bool lookup = true;
+    bool restores_frame = false;
+    bool skips_preedit_reply = false;
+    bool bracket_committed = false;
 };
 
 enum class CandidateMove

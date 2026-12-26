@@ -87,6 +87,11 @@ bool IsManualPinyinSeparatorKey(const KeyRequest &request, const KeySnapshot &sn
            snapshot.scheme != SchemeType::Wubi && (snapshot.has_pinyin_sequence || snapshot.temporary_japanese_mode);
 }
 
+bool IsMicrosoftShuangpinIngKeyAtTypingCaret(const KeyRequest &request, const KeySnapshot &snapshot)
+{
+    return IsMicrosoftShuangpinIngKeyAt(request, snapshot, ClassificationCaret(snapshot));
+}
+
 bool IsMicrosoftShuangpinIngKey(const KeyRequest &request, const KeySnapshot &snapshot)
 {
     return IsMicrosoftShuangpinIngKeyAt(request, snapshot, (std::min)(snapshot.caret, snapshot.raw.size()));
@@ -244,7 +249,7 @@ bool IsHorizontalArrowKey(const KeyRequest &request, const KeySnapshot &snapshot
            (request.key.modifiers & 0b00000111u) == 0 && !snapshot.ui_less && request.client.composition_restore;
 }
 
-// 横排候选的左右键在这里决定是移高亮还是移光标（规则见 ShouldArrowMoveCandidateSelection）。要在下面 R 模式
+// 横排候选的左右键在这里决定是移高亮还是移光标（规则见 ShouldArrowMoveCandidateSelection）。要在 NormalizeRModeCaret
 // 把光标换回引擎坐标之前判断：此刻光标和 raw_input_with_cases 都还是含 R 前缀的显示坐标，串尾的含义一致。
 bool ArrowMovesSelection(const KeyRequest &request, const KeySnapshot &snapshot)
 {

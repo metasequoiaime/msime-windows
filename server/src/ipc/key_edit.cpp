@@ -28,20 +28,20 @@ namespace FanyNamedPipe
 //     task and the caret-arrow path);
 //   - otherwise rebuild from the engine -- the old page holds the pre-frame
 //     items -- and re-highlight the restored pick.
-void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activation_epoch)
+void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activation_epoch, typing::TypingSession &session)
 {
     // One-shot: consume it even when this outcome hides instead of rebuilding, so
     // a position recorded on a page that no longer exists cannot leak into a
     // later frame.
     const typing::RestoredSelectionHighlight restored_highlight =
-        typing::Session().composition().take_restored_selection_highlight();
-    if (typing::Session().composition().raw_input_with_cases.empty())
+        session.composition().take_restored_selection_highlight();
+    if (session.composition().raw_input_with_cases.empty())
     {
         HideCandidateWindowAndDropItems();
         return;
     }
-    if (FanyImeIpc::IsCaretPrefixEmpty(typing::Session().Engine()->prefix_end(),
-                                       typing::Session().Engine()->get_pinyin_sequence_with_cases().size()))
+    if (FanyImeIpc::IsCaretPrefixEmpty(session.Engine()->prefix_end(),
+                                       session.Engine()->get_pinyin_sequence_with_cases().size()))
     {
         HideCandidateWindowAndDropItems();
         PushUiLessCandidatesToOwner();
@@ -58,8 +58,8 @@ void PublishRestoredCompositionCandidates(uint64_t client_id, uint64_t activatio
         // pick and the retraction) does not, and the recorded position would land
         // on an unrelated candidate -- apply it only after the prefixes match.
         const std::string rebuilt_page_prefix = FanyImeIpc::NormalizeCandidatePagePrefix(
-            typing::Session().Engine()->get_pinyin_sequence_with_cases(), typing::Session().Engine()->prefix_end());
-        auto &ui = typing::Session().candidate_list().ui;
+            session.Engine()->get_pinyin_sequence_with_cases(), session.Engine()->prefix_end());
+        auto &ui = session.candidate_list().ui;
         if (rebuilt_page_prefix == restored_highlight.page_prefix && ui.item_total_count > 0 && ui.page_size > 0)
         {
             const int position = std::min(restored_highlight.absolute_index, ui.item_total_count - 1);
@@ -138,7 +138,9 @@ KeyOutcome Perform(const typing::EditKana &meaning, const typing::KeyRequest &re
                                                     string_to_wstring(state.creating_word.prefix_text),
                                                     {},
                                                     state.caret_position}),
-                 [client_id, activation_epoch] { PublishRestoredCompositionCandidates(client_id, activation_epoch); }};
+                 [client_id, activation_epoch, &session] {
+                     PublishRestoredCompositionCandidates(client_id, activation_epoch, session);
+                 }};
 }
 
 KeyOutcome Perform(const typing::StartBracketList &meaning, const typing::KeyRequest &, const KeyOrigin &origin,
@@ -175,7 +177,9 @@ KeyOutcome Perform(const typing::StartBracketList &meaning, const typing::KeyReq
         Global::DataFromServerMsgType::CompositionRestored,
         FanyImeCreatingWord::Format(
             {string_to_wstring(raw), string_to_wstring(composition.creating_word.prefix_text), {}, std::nullopt}),
-        [client_id, activation_epoch] { PublishRestoredCompositionCandidates(client_id, activation_epoch); }};
+        [client_id, activation_epoch, &session] {
+            PublishRestoredCompositionCandidates(client_id, activation_epoch, session);
+        }};
 }
 
 void NormalizeRModeCaret(SettleScope &scope)

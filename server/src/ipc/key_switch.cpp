@@ -53,7 +53,7 @@ KeyOutcome Perform(const typing::ToggleCharacterSet &meaning, const typing::KeyR
     return NoReply{"简繁切换不改组合"};
 }
 
-KeyOutcome Perform(const typing::SwitchLanguage &meaning, const typing::KeyRequest &, const KeyOrigin &origin,
+KeyOutcome Perform(const typing::SwitchLanguage &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
                    typing::TypingSession &session)
 {
     using FanyImeMultilingualInput::Mode;
@@ -73,7 +73,7 @@ KeyOutcome Perform(const typing::SwitchLanguage &meaning, const typing::KeyReque
             GetConfiguredJapaneseShortcutEnabled() ? !requester_japanese : GetActiveInputMode() == "japanese";
         destination = japanese ? Mode::Japanese : Mode::Chinese;
     }
-    else if (SessionOutlets().reply.ClientNegotiatedLanguageSwitchTarget(client_id))
+    else if (request.client.language_switch_target)
     {
         destination = FanyImeMultilingualInput::DestinationForTarget(requester_ime_enabled, requester_japanese,
                                                                      GetConfiguredLanguageSwitchTarget(),

@@ -34,7 +34,7 @@ std::optional<KeyMeaning> InterpretBrowseKey(const KeyRequest &request, const Ke
 KeyMeaning InterpretForwardedKey(const KeyRequest &request, const KeySnapshot &snapshot);
 char CompositionLetter(UINT keycode, WCHAR wch);
 std::optional<std::string> PagingHelpcodeRewrite(const KeyRequest &request, const KeySnapshot &snapshot);
-std::optional<CompositionChange> TypedKeyChange(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<SymbolInput> SymbolKeyInput(const KeyRequest &request, const KeySnapshot &snapshot);
 
 // key_rules_zhuyin.cpp
 std::optional<KeyMeaning> InterpretZhuyinKey(const KeyRequest &request, const KeySnapshot &snapshot);

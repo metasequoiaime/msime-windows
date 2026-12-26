@@ -14,6 +14,7 @@ bool IsJapaneseDisabledPagingKey(const KeyRequest &request, const KeySnapshot &s
 std::size_t ClassificationCaret(const KeySnapshot &snapshot);
 bool IsManualPinyinSeparatorKey(const KeyRequest &request, const KeySnapshot &snapshot);
 bool IsMicrosoftShuangpinIngKey(const KeyRequest &request, const KeySnapshot &snapshot);
+bool IsMicrosoftShuangpinIngKeyAtTypingCaret(const KeyRequest &request, const KeySnapshot &snapshot);
 bool AsksDirectHelpcodeSlash(const KeyRequest &request, const KeySnapshot &snapshot);
 bool IsDirectHelpcodeSlashKey(const KeyRequest &request, const KeySnapshot &snapshot);
 bool IsDateTimeInputKey(const KeyRequest &request, const KeySnapshot &snapshot);

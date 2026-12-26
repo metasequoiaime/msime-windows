@@ -17,6 +17,48 @@
 
 namespace typing
 {
+std::optional<SymbolInput> SymbolKeyInput(const KeyRequest &request, const KeySnapshot &snapshot)
+{
+    if (IsManualPinyinSeparatorKey(request, snapshot))
+    {
+        return SymbolInput{InsertChar{'\''}};
+    }
+    if (IsMicrosoftShuangpinIngKey(request, snapshot))
+    {
+        return SymbolInput{InsertChar{';'}};
+    }
+    if (IsMidSentenceHelpcodeMarkerKey(request, snapshot))
+    {
+        return SymbolInput{InsertChar{'`'}, true};
+    }
+    if (IsEndHelpcodeMarkerKey(request, snapshot))
+    {
+        return SymbolInput{InsertChar{FanyImeMidSentenceHelpcode::kEndMarker}, true};
+    }
+    if (AsksDirectHelpcodeEndTriggerPrefix(request, snapshot) && snapshot.direct_end_trigger_prefix)
+    {
+        if (IsMicrosoftShuangpinIngKeyAtTypingCaret(request, snapshot))
+        {
+            return SymbolInput{InsertChar{';'}, true};
+        }
+        return SymbolInput{
+            RewriteEndTrigger{*snapshot.direct_end_trigger_prefix + FanyImeMidSentenceHelpcode::kEndMarker}, true};
+    }
+    if (IsDirectHelpcodeSlashKey(request, snapshot))
+    {
+        return SymbolInput{InsertChar{'/'}, true};
+    }
+    if (IsJapaneseLongVowelKey(request, snapshot))
+    {
+        return SymbolInput{InsertChar{'-'}};
+    }
+    if (IsDateTimeInputKey(request, snapshot) || IsVModeInputKey(request, snapshot))
+    {
+        return SymbolInput{InsertChar{static_cast<char>(request.key.wch)}};
+    }
+    return std::nullopt;
+}
+
 namespace
 {
 bool IsCommitWithHighlightedCandidatePunctuationInCandidateMode(const KeyRequest &request, const KeySnapshot &snapshot)
@@ -89,27 +131,19 @@ std::optional<Edit> EditFor(const KeyRequest &request, const KeySnapshot &snapsh
     const bool letter = keycode >= 'A' && keycode <= 'Z';
     const bool separator = IsManualPinyinSeparatorKey(request, snapshot);
     const bool microsoft_ing = IsMicrosoftShuangpinIngKey(request, snapshot);
-    // 句中辅助码与末尾辅助码（间接）的引导键在这之后的判断里待遇相同：只进输入串。
-    const bool helpcode_marker =
-        IsMidSentenceHelpcodeMarkerKey(request, snapshot) || IsEndHelpcodeMarkerKey(request, snapshot);
-    // 直接辅助码下用引导键进入末尾辅助码：改写得了就当编辑键改写输入串；改写不了时照旧当标点，TSF 等的回帧
-    // 就是标点那一帧。
-    const bool end_trigger =
-        AsksDirectHelpcodeEndTriggerPrefix(request, snapshot) && snapshot.direct_end_trigger_prefix.has_value();
     // V 模式的数字和 . + - * / ( )：只进输入串，不选词、不翻页、不当标点。字母选词走 V 模式的
     // IsSelectionLetter 分支，不进组合编辑。
     const bool typed_symbol = IsDateTimeInputKey(request, snapshot) || IsVModeInputKey(request, snapshot);
     // 日语模式下 '-' 是长音符输入键，既不翻页也不做词转字。
     const bool long_vowel = IsJapaneseLongVowelKey(request, snapshot);
-    if (!(caret_move || keycode == VK_BACK || keycode == VK_DELETE || letter || separator || microsoft_ing ||
-          helpcode_marker || IsDirectHelpcodeSlashKey(request, snapshot) || end_trigger || long_vowel || typed_symbol))
+    const std::optional<SymbolInput> symbol = SymbolKeyInput(request, snapshot);
+    if (!(caret_move || keycode == VK_BACK || keycode == VK_DELETE || letter || symbol))
     {
         return std::nullopt;
     }
 
     const bool supports_restore = request.client.composition_restore;
     Edit edit;
-    edit.tail.client_supports_restore = supports_restore;
     if (keycode == VK_BACK)
         edit.change = EraseBackward{FanyImeIpc::IsSegmentBackspaceKey(keycode, request.key.modifiers),
                                     IsJapaneseInputMode(request, snapshot)};
@@ -120,30 +154,23 @@ std::optional<Edit> EditFor(const KeyRequest &request, const KeySnapshot &snapsh
                                 FanyImeIpc::IsSegmentCaretKey(keycode, request.key.modifiers)};
     else if (keycode == VK_HOME || keycode == VK_END)
         edit.change = MoveCaret{keycode == VK_HOME ? CaretTarget::Start : CaretTarget::End};
+    else if (letter && request.paging_helpcode_rewrite)
+        edit.change = TypeLetter{CompositionLetter(keycode, request.key.wch)};
+    else if (letter)
+        edit.change = InsertChar{CompositionLetter(keycode, request.key.wch)};
+    else
+        edit.change = symbol->change;
     edit.arrow_moves_caret = snapshot.progress.horizontal_arrow_key;
-    edit.tail.edits = true;
-    if (letter && !snapshot.english_input_mode)
-    {
-        edit.tail.wubi_letter = CompositionLetter(keycode, request.key.wch);
-    }
-    // 顶字要的是「插入之前」的原始串长度与光标位置：ApplyCompositionChange 会把第五个字母插进
-    // 本地 raw 并把光标推到 5，之后再问就分不清「用户又敲了一个字母」和「本来就停在别处」。引擎
-    // 随后会把 raw 裁回四码，这个快照是唯一能区分两者的地方（raw 长 4 且光标
-    // 在末尾 = 用户正在往后打，不是回来改码）。
-    edit.tail.at_wubi_code_end =
-        snapshot.raw.size() == kWubiCompleteCodeLength && snapshot.caret == snapshot.raw.size();
-    edit.tail.lookup = !IsPagingKey(request, snapshot) && !IsSelectionKey(request, snapshot);
+    edit.lookup = !IsPagingKey(request, snapshot) && !IsSelectionKey(request, snapshot);
     // 翻页键触发辅助码：打了标记的字母和退格 TSF 不自己改缓冲，等这一帧照着重建。进了辅助码、回到翻页时的页，
     // 还是照常插入或删一个字符，都回同一种帧，候选随它重建（回到那一页时由 restored_selection_highlight 定位）。
-    edit.tail.restores_frame =
+    edit.restores_frame =
         (request.paging_helpcode_rewrite && supports_restore && !snapshot.ui_less && (letter || keycode == VK_BACK)) ||
         (snapshot.japanese_candidate_key && long_vowel && supports_restore);
-    edit.tail.sends_preedit =
-        FanyImeIpc::ShouldSendCompositionReply(letter, separator, microsoft_ing, long_vowel, typed_symbol);
-    edit.tail.caret_move = caret_move;
-    edit.tail.backspace = keycode == VK_BACK;
-    edit.tail.deletes = keycode == VK_BACK || keycode == VK_DELETE;
-    edit.tail.bracket_committed = snapshot.progress.letter_committed_bracket;
+    edit.skips_preedit_reply =
+        symbol && symbol->skips_preedit_reply &&
+        !FanyImeIpc::ShouldSendCompositionReply(letter, separator, microsoft_ing, long_vowel, typed_symbol);
+    edit.bracket_committed = snapshot.progress.letter_committed_bracket;
     if (snapshot.temporary_japanese_mode && keycode == VK_BACK && snapshot.raw.empty() &&
         !snapshot.has_selection_history)
     {
@@ -238,55 +265,6 @@ std::optional<std::string> PagingHelpcodeRewrite(const KeyRequest &request, cons
     // 辅码不分大小写，一律记成小写：大写字母在句中/末尾辅助码的大写触发里另有意思，记成小写两侧解析才不会分叉。
     const char letter = CompositionLetter(request.key.keycode, request.key.wch);
     return *snapshot.paging_helpcode_prefix + static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
-}
-
-std::optional<CompositionChange> TypedKeyChange(const KeyRequest &request, const KeySnapshot &snapshot)
-{
-    const UINT keycode = request.key.keycode;
-    const WCHAR wch = request.key.wch;
-    if (const auto rewritten = PagingHelpcodeRewrite(request, snapshot))
-    {
-        return RewritePagingHelpcode{*rewritten};
-    }
-    if (keycode >= 'A' && keycode <= 'Z')
-    {
-        return InsertChar{CompositionLetter(keycode, wch)};
-    }
-    if (keycode == VK_OEM_7 && wch == L'\'')
-    {
-        return InsertChar{'\''};
-    }
-    if (IsMicrosoftShuangpinIngKey(request, snapshot))
-    {
-        return InsertChar{';'};
-    }
-    if (IsMidSentenceHelpcodeMarkerKey(request, snapshot))
-    {
-        return InsertChar{'`'};
-    }
-    if (IsEndHelpcodeMarkerKey(request, snapshot))
-    {
-        return InsertChar{FanyImeMidSentenceHelpcode::kEndMarker};
-    }
-    if (const auto &prefix = snapshot.direct_end_trigger_prefix)
-    {
-        return RewriteEndTrigger{*prefix + FanyImeMidSentenceHelpcode::kEndMarker};
-    }
-    if (IsDirectHelpcodeSlashKey(request, snapshot))
-    {
-        return InsertChar{'/'};
-    }
-    if (IsJapaneseLongVowelKey(request, snapshot))
-    {
-        return InsertChar{'-'};
-    }
-    // Page-boundary minus and its Shift variant become literal input; Shift+= becomes a literal plus.
-    if ((keycode == VK_OEM_MINUS && (wch == L'-' || wch == L'_')) || (keycode == VK_OEM_PLUS && wch == L'+') ||
-        IsDateTimeInputKey(request, snapshot) || IsVModeInputKey(request, snapshot))
-    {
-        return InsertChar{static_cast<char>(wch)};
-    }
-    return std::nullopt;
 }
 
 std::optional<KeyMeaning> InterpretSwitchKey(const KeyRequest &request, const KeySnapshot &snapshot)
@@ -485,13 +463,8 @@ std::optional<KeyMeaning> InterpretPunctuationKey(const KeyRequest &request, con
         request.settings.word_to_character && !v_mode_input && !JapaneseKeyTurnsPage(request, snapshot),
         request.settings.word_to_character_minus_equal, long_vowel);
     const bool punctuation =
-        direction != 0 ||
-        (!IsManualPinyinSeparatorKey(request, snapshot) && !IsMicrosoftShuangpinIngKey(request, snapshot) &&
-         !IsMidSentenceHelpcodeMarkerKey(request, snapshot) && !IsEndHelpcodeMarkerKey(request, snapshot) &&
-         !IsDirectHelpcodeSlashKey(request, snapshot) &&
-         !(AsksDirectHelpcodeEndTriggerPrefix(request, snapshot) && snapshot.direct_end_trigger_prefix) &&
-         !IsDateTimeInputKey(request, snapshot) && !v_mode_input &&
-         IsCommitWithHighlightedCandidatePunctuationInCandidateMode(request, snapshot));
+        direction != 0 || (!SymbolKeyInput(request, snapshot) &&
+                           IsCommitWithHighlightedCandidatePunctuationInCandidateMode(request, snapshot));
     if (!punctuation)
     {
         return std::nullopt;
@@ -591,7 +564,8 @@ std::optional<KeyMeaning> InterpretBrowseKey(const KeyRequest &request, const Ke
     // MoveCandidatePage would otherwise swallow it as a page turn. Hosts that
     // cannot apply the frame fall through to the ordinary paging path.
     if (settings.paging_minus_equal && FanyImeIpc::IsShiftedPagingSymbolKey(keycode, key.wch, key.modifiers) &&
-        !snapshot.raw.empty() && snapshot.caret + (snapshot.temporary_japanese_mode ? 1 : 0) >= snapshot.raw.size() &&
+        !snapshot.raw.empty() &&
+        CaretAfterReadout(snapshot.caret, snapshot.temporary_japanese_mode) >= snapshot.raw.size() &&
         !snapshot.english_input_mode && !snapshot.ui_less && !IsJapaneseInputMode(request, snapshot) &&
         !snapshot.special_mode_composition && !snapshot.sub_page_active && request.client.composition_restore)
     {

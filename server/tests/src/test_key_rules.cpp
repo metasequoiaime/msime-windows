@@ -121,15 +121,47 @@ TEST_CASE(key_rules_control_turns_backspace_and_arrows_into_unit_edits)
     REQUIRE(std::get<typing::MoveCaret>(change(VK_END, control)).by_unit == false);
 }
 
-TEST_CASE(key_rules_typed_keys_rewrite_the_spelling_only_when_the_engine_offers_one)
+TEST_CASE(key_rules_a_tagged_letter_becomes_a_paging_helpcode_only_when_the_engine_offers_one)
 {
     auto letter = Press('A', L'a');
     letter.paging_helpcode_rewrite = true;
     auto snapshot = Typed("ni", SchemeType::Shuangpin);
     snapshot.paging_helpcode_armed_raw = "ni";
     snapshot.page_index = 1;
-    REQUIRE(std::get<typing::InsertChar>(*typing::TypedKeyChange(letter, snapshot)).value == 'a');
+    REQUIRE(!typing::PagingHelpcodeRewrite(letter, snapshot));
     snapshot.paging_helpcode_prefix = "ni'";
-    REQUIRE(std::get<typing::RewritePagingHelpcode>(*typing::TypedKeyChange(letter, snapshot)).raw == "ni'a");
-    REQUIRE(!typing::TypedKeyChange(Press(VK_OEM_2, L'/'), snapshot));
+    REQUIRE(*typing::PagingHelpcodeRewrite(letter, snapshot) == "ni'a");
+}
+
+TEST_CASE(key_rules_every_symbol_key_names_what_it_writes)
+{
+    const auto writes = [](const typing::KeyRequest &request, const typing::KeySnapshot &snapshot) {
+        const typing::SymbolInput input = *typing::SymbolKeyInput(request, snapshot);
+        return std::pair{std::get<typing::InsertChar>(input.change).value, input.skips_preedit_reply};
+    };
+    auto shuangpin = Typed("ni", SchemeType::Shuangpin);
+    REQUIRE((writes(Press(VK_OEM_7, L'\''), shuangpin) == std::pair{'\'', false}));
+    auto semicolon = Press(VK_OEM_1, L';');
+    semicolon.settings.shuangpin_semicolon_final = true;
+    REQUIRE((writes(semicolon, Typed("n", SchemeType::Shuangpin)) == std::pair{';', false}));
+    auto backtick = Press(VK_OEM_3, L'`');
+    backtick.settings.mid_sentence_helpcode_trigger = true;
+    shuangpin.accepts_mid_sentence_helpcode_marker = true;
+    REQUIRE((writes(backtick, shuangpin) == std::pair{'`', true}));
+    backtick.settings.mid_sentence_helpcode_trigger = false;
+    backtick.settings.end_helpcode_trigger = true;
+    shuangpin.accepts_end_helpcode_marker = true;
+    REQUIRE((writes(backtick, shuangpin) == std::pair{FanyImeMidSentenceHelpcode::kEndMarker, true}));
+    auto guide = Press(VK_OEM_3, L'`');
+    guide.direct_end_trigger_rewrite = true;
+    guide.client.composition_restore = true;
+    shuangpin.direct_end_trigger_prefix = "ni";
+    REQUIRE(std::get<typing::RewriteEndTrigger>(typing::SymbolKeyInput(guide, shuangpin)->change).raw == "ni|");
+    shuangpin.accepts_direct_helpcode_slash = true;
+    REQUIRE((writes(Press(VK_OEM_2, L'/'), shuangpin) == std::pair{'/', true}));
+    auto minus = Press(VK_OEM_MINUS, L'-');
+    minus.settings.japanese_input_mode = true;
+    REQUIRE((writes(minus, Typed("a", SchemeType::JapaneseRomaji)) == std::pair{'-', false}));
+    REQUIRE((writes(Press('1', L'1'), Typed("v")) == std::pair{'1', false}));
+    REQUIRE(!typing::SymbolKeyInput(Press(VK_OEM_2, L'/'), Typed("ni")));
 }

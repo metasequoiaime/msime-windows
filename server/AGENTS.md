@@ -28,14 +28,21 @@ Server 当前仍使用引擎的兼容 `InputSession`，尚未迁移公共 `Sessi
 
 规则是纯函数：只看传进来的请求和快照，不取 `typing::Session()`，不读配置，不向客户端发东西。
 
-**加一种输入方案**，以注音的 `key_rules_zhuyin.cpp` 为样子：
+**加一种输入方案**，分三种，先看它属于哪一种。
+
+通用含义够用（敲字母和符号改输入串，由通用规则选词、翻页、上屏）。执行代码不用改：
 
 1. 新建 `src/typing/key_rules_<方案>.cpp`，写一条规则。当前方案不是它时返回 `std::nullopt`。
-2. 在 `key_rules.h` 声明这条规则，在 `kKeySteps` 里登一行，并把 `steps` 的个数加一。排在前面的规则先认键，排在通用规则前面才能接走回车、标点这些键。
+2. 在 `key_rules.h` 声明这条规则，在 `kKeySteps` 里登一行。排在前面的规则先认键，排在通用规则前面才能接走回车、标点这些键。
 3. 两份 `CMakeLists.txt`（本目录和 `tests/`）加上新文件。
 4. 规则要问引擎的新问题时，在 `key_snapshot.h` 加一个值，在 `TakeKeySnapshot` 里取。
+5. 方案要让某个符号键进输入串时，只在 `key_rules.cpp` 的 `SymbolKeyInput` 加一项；收键、标点上屏的排除和插入都问它。TSF 不等这颗键的回帧时，这一项写 `true`。
 
-`src/ipc/key_*.cpp` 不用改。TSF 端要吃哪些键是另一件事，见 `windows/` 与 `engine/contracts/`。
+引擎自己管上屏与列表（像注音）：上面几步之外，在 `key_meaning.h` 加含义，在 `key_behaviors.h` 声明 `Perform`，新建一个 `src/ipc/key_<方案>.cpp`。样子见 `key_rules_zhuyin.cpp` 和 `key_zhuyin.cpp`。
+
+定长编码自动上屏（像五笔）：上一种之外，改通用的编辑执行：`EditFor` 产出的 `Edit`、`key_finish.cpp` 里 `Perform(Edit)` 回读之后的判断、`key_commit.cpp`。
+
+TSF 端要吃哪些键是另一件事，见 `windows/` 与 `engine/contracts/`。
 
 **加一种行为**：
 

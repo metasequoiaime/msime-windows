@@ -7,7 +7,7 @@ using namespace event_listener_detail;
 namespace FanyNamedPipe
 {
 // 混输里的「📅日期」入口：把候选框换成这组的全部格式（顺序与 Shift+T 模式同一份），空格/数字键
-// 照常选一条上屏，其它键先换回原来那一屏（见 HandleImeKey）。
+// 照常选一条上屏，其它键先换回原来那一屏（见 LeavesSubPage）。
 bool EnterDateTimeCandidatePage(const std::string &keyword)
 {
     if (IsCandidateSubPageActive())
@@ -40,14 +40,15 @@ void RebuildDateTimeCandidatePage()
 // 里的候选还是原来那批，所以这里直接把存下来的 items / 页码 / 高亮位放回去。子页期间切过字形时，
 // 放回的列表还是按旧字形展开的写法，要按当前字形换写法，显示与上屏才跟得上切换。随后这颗按键
 // 继续走它本来的流程，就像子页从来没出现过一样。
-void LeaveSubPage(SettleScope &)
+void LeaveSubPage(SettleScope &scope)
 {
-    if (!typing::Session().candidate_list().ExitSubPage())
+    auto &list = scope.session.candidate_list();
+    if (!list.ExitSubPage())
     {
         return;
     }
     RefreshCandidatePageUi(false);
-    if (typing::Session().candidate_list().CharacterSet() != GetConfiguredCharacterSet())
+    if (list.CharacterSet() != GetConfiguredCharacterSet())
         RespellCandidatesForCharacterSetChange();
 }
 
@@ -124,21 +125,20 @@ KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const KeyOrigin &ori
 } // namespace
 
 KeyOutcome Perform(const typing::Browse &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
-                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+                   typing::TypingSession &session)
 {
     const auto [client_id, activation_epoch, request_id] = origin;
     if (meaning.reads_back)
     {
-        typing::KeystrokeTail tail;
-        tail.lookup = meaning.forward_to_engine;
         if (meaning.forward_to_engine)
         {
             ScopedKeyStage engine_forward{client_id, activation_epoch, request_id, L"handle-engine"};
             session.Engine()->handle_key(request.key.keycode, request.key.modifiers, request.key.wch);
         }
-        if (auto outcome = FinishKeystroke(tail, origin, session, top_commit_hides))
+        ReadBackComposition(session);
+        if (meaning.forward_to_engine)
         {
-            return std::move(*outcome);
+            UpdateAsyncLookups(origin, session);
         }
     }
     return TurnCandidatePage(meaning, origin, session);
@@ -150,16 +150,11 @@ KeyOutcome Perform(const typing::Browse &meaning, const typing::KeyRequest &requ
 // showing the typed string, and Space commits exactly that string.
 // Only hosts that negotiated composition restore can apply the frame.
 KeyOutcome Perform(const typing::AppendSymbol &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
-                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+                   typing::TypingSession &session)
 {
     const uint64_t client_id = origin.client_id;
     const uint64_t activation_epoch = origin.activation_epoch;
-    typing::KeystrokeTail tail;
-    tail.lookup = false;
-    if (auto outcome = FinishKeystroke(tail, origin, session, top_commit_hides))
-    {
-        return std::move(*outcome);
-    }
+    ReadBackComposition(session);
     // Reuse the ordinary edit-key path so the engine sequence, the literal-input
     // flag, wubi truncation and the caret rule all match a normal typed letter.
     ApplyCompositionChange(typing::InsertChar{static_cast<char>(meaning.symbol)}, request, session, true);

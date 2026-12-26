@@ -13,29 +13,51 @@ using namespace event_listener_detail;
 
 namespace
 {
-// Paging / selection must not bump async generations or re-apply cached
-// cloud/AI results (that previously reset page_index and re-cached duplicates).
-void UpdateAsyncLookups(const FanyNamedPipe::KeyOrigin &origin, typing::TypingSession &session)
+struct EditedComposition
 {
-    const auto [client_id, activation_epoch, request_id] = origin;
-    const auto cloud_query_state = session.Engine()->get_cloud_query_state();
-    if (!session.english_input_mode() &&
-        !IsSpecialModeCompositionActive(session.Engine()->get_pinyin_sequence_with_cases()) &&
-        cloud_query_state.should_query)
-    {
-        FanyNamedPipe::ScopedKeyStage cloud_query{client_id, activation_epoch, request_id, L"handle-async-query"};
-        UpdateCloudInput(cloud_query_state.query_text, client_id, activation_epoch);
-    }
+    bool composition_restored = false;
+    bool retreat_shape_before_key = false;
+};
 
-    const bool ai_eligible = !session.english_input_mode() &&
-                             !IsSpecialModeCompositionActive(session.Engine()->get_pinyin_sequence_with_cases()) &&
-                             (session.Engine()->current_scheme_type() == SchemeType::Quanpin ||
-                              session.Engine()->current_scheme_type() == SchemeType::Shuangpin) &&
-                             session.Engine()->is_all_complete_pure_pinyin() &&
-                             !session.Engine()->has_active_helpcode() && !session.composition().creating_word.active;
-    FanyNamedPipe::ScopedKeyStage ai_query{client_id, activation_epoch, request_id, L"handle-async-query"};
-    UpdateAiInput(ai_eligible ? session.Engine()->get_pinyin_segmentation() : std::string{}, client_id,
-                  activation_epoch);
+bool MovesCaret(const typing::Edit &edit)
+{
+    return std::holds_alternative<typing::MoveCaret>(edit.change);
+}
+
+bool SendsPreedit(const typing::Edit &edit)
+{
+    const bool types_text = std::holds_alternative<typing::TypeLetter>(edit.change) ||
+                            std::holds_alternative<typing::InsertChar>(edit.change) ||
+                            std::holds_alternative<typing::RewriteEndTrigger>(edit.change);
+    return types_text && !edit.skips_preedit_reply;
+}
+
+std::optional<char> TypedLetter(const typing::CompositionChange &change)
+{
+    if (const auto *letter = std::get_if<typing::TypeLetter>(&change))
+    {
+        return letter->value;
+    }
+    const auto *insert = std::get_if<typing::InsertChar>(&change);
+    if (insert && ((insert->value >= 'a' && insert->value <= 'z') || (insert->value >= 'A' && insert->value <= 'Z')))
+    {
+        return insert->value;
+    }
+    return std::nullopt;
+}
+
+// 顶字要的是「插入之前」的原始串长度与光标位置：ApplyCompositionChange 会把第五个字母插进
+// 本地 raw 并把光标推到 5，之后再问就分不清「用户又敲了一个字母」和「本来就停在别处」。引擎
+// 随后会把 raw 裁回四码，改串之前这一刻是唯一能区分两者的地方（raw 长 4 且光标
+// 在末尾 = 用户正在往后打，不是回来改码）。
+bool AtWubiCodeEnd(typing::TypingSession &session)
+{
+    if (!session.Engine())
+    {
+        return false;
+    }
+    const std::size_t size = session.Engine()->get_pinyin_sequence_with_cases().size();
+    return size == typing::kWubiCompleteCodeLength && session.composition().caret_position == size;
 }
 
 enum class EditFrameKind
@@ -48,24 +70,26 @@ enum class EditFrameKind
     CaretOnly,
 };
 
-EditFrameKind ChooseEditFrame(const typing::KeystrokeTail &tail, typing::TypingSession &session,
-                              const FanyNamedPipe::EditedComposition &edited)
+EditFrameKind ChooseEditFrame(const typing::Edit &meaning, bool client_supports_restore, typing::TypingSession &session,
+                              const EditedComposition &edited)
 {
+    const bool backspace = std::holds_alternative<typing::EraseBackward>(meaning.change);
+    const bool deletes = backspace || std::holds_alternative<typing::EraseForward>(meaning.change);
     // The shape the key leaves behind: a Backspace that keeps the creating word
     // alive still owes the client's hold a frame even when nothing was restored
     // (a plain deletion behind the edit lock, or a no-op).
     const bool retreat_backspace_shape_after_key =
-        tail.backspace && FanyImeIpc::HasRetreatBackspaceShape(session.composition().creating_word.active,
-                                                               IsUiLessMode(), tail.client_supports_restore);
+        backspace && FanyImeIpc::HasRetreatBackspaceShape(session.composition().creating_word.active, IsUiLessMode(),
+                                                          client_supports_restore);
 
-    if (tail.restores_frame)
+    if (meaning.restores_frame)
     {
         return EditFrameKind::Restored;
     }
     //
     // 普通的拼音字符，发送 preedit 到 TSF 端
     //
-    if (tail.sends_preedit)
+    if (SendsPreedit(meaning))
     {
         if (IsUiLessMode())
         {
@@ -77,7 +101,7 @@ EditFrameKind ChooseEditFrame(const typing::KeystrokeTail &tail, typing::TypingS
                    ? EditFrameKind::Preedit
                    : EditFrameKind::None;
     }
-    if (tail.deletes || edited.composition_restored)
+    if (deletes || edited.composition_restored)
     {
         if (IsUiLessMode())
         {
@@ -115,25 +139,26 @@ EditFrameKind ChooseEditFrame(const typing::KeystrokeTail &tail, typing::TypingS
             return EditFrameKind::Preedit;
         }
     }
-    else if (IsUiLessMode() && tail.edits && !tail.caret_move)
+    else if (IsUiLessMode() && !MovesCaret(meaning))
     {
         return EditFrameKind::UiLessPage;
     }
-    if (!tail.caret_move)
+    if (!MovesCaret(meaning))
     {
         return EditFrameKind::None;
     }
     return IsUiLessMode() ? EditFrameKind::UiLessPage : EditFrameKind::CaretOnly;
 }
 
-std::optional<FanyNamedPipe::KeyOutcome> AnswerEditFrame(EditFrameKind kind, const typing::KeystrokeTail &tail,
+std::optional<FanyNamedPipe::KeyOutcome> AnswerEditFrame(EditFrameKind kind, const typing::Edit &meaning,
+                                                         bool client_supports_restore,
                                                          const FanyNamedPipe::KeyOrigin &origin,
                                                          typing::TypingSession &session)
 {
     using namespace FanyNamedPipe;
     const auto [client_id, activation_epoch, request_id] = origin;
     const auto show_window_after_bracket = [client_id, activation_epoch, request_id,
-                                            letter_committed_bracket = tail.bracket_committed] {
+                                            letter_committed_bracket = meaning.bracket_committed] {
         if (!letter_committed_bracket)
         {
             return;
@@ -154,12 +179,11 @@ std::optional<FanyNamedPipe::KeyOutcome> AnswerEditFrame(EditFrameKind kind, con
                      BuildCreateWordPipePayload(session.composition().raw_input_with_cases,
                                                 session.composition().creating_word.prefix_text,
                                                 session.composition().caret_position),
-                     [origin, &session, is_caret_move = tail.caret_move,
-                      client_supports_restore = tail.client_supports_restore] {
+                     [origin, &session, is_caret_move = MovesCaret(meaning), client_supports_restore] {
                          {
                              ScopedKeyStage publish_restored{origin.client_id, origin.activation_epoch,
                                                              origin.request_id, L"handle-candidates"};
-                             PublishRestoredCompositionCandidates(origin.client_id, origin.activation_epoch);
+                             PublishRestoredCompositionCandidates(origin.client_id, origin.activation_epoch, session);
                          }
                          if (is_caret_move)
                          {
@@ -178,7 +202,7 @@ std::optional<FanyNamedPipe::KeyOutcome> AnswerEditFrame(EditFrameKind kind, con
         ClearState();
         return Reply{Global::DataFromServerMsgType::UiLessComposition, L"\t"};
     case EditFrameKind::CaretOnly:
-        PublishCaretMove(origin, session, tail.client_supports_restore);
+        PublishCaretMove(origin, session, client_supports_restore);
         return NoReply{"移光标由 TSF 自己完成"};
     case EditFrameKind::None:
         show_window_after_bracket();
@@ -190,6 +214,31 @@ std::optional<FanyNamedPipe::KeyOutcome> AnswerEditFrame(EditFrameKind kind, con
 
 namespace FanyNamedPipe
 {
+// Paging / selection must not bump async generations or re-apply cached
+// cloud/AI results (that previously reset page_index and re-cached duplicates).
+void UpdateAsyncLookups(const KeyOrigin &origin, typing::TypingSession &session)
+{
+    const auto [client_id, activation_epoch, request_id] = origin;
+    const auto cloud_query_state = session.Engine()->get_cloud_query_state();
+    if (!session.english_input_mode() &&
+        !IsSpecialModeCompositionActive(session.Engine()->get_pinyin_sequence_with_cases()) &&
+        cloud_query_state.should_query)
+    {
+        ScopedKeyStage cloud_query{client_id, activation_epoch, request_id, L"handle-async-query"};
+        UpdateCloudInput(cloud_query_state.query_text, client_id, activation_epoch);
+    }
+
+    const bool ai_eligible = !session.english_input_mode() &&
+                             !IsSpecialModeCompositionActive(session.Engine()->get_pinyin_sequence_with_cases()) &&
+                             (session.Engine()->current_scheme_type() == SchemeType::Quanpin ||
+                              session.Engine()->current_scheme_type() == SchemeType::Shuangpin) &&
+                             session.Engine()->is_all_complete_pure_pinyin() &&
+                             !session.Engine()->has_active_helpcode() && !session.composition().creating_word.active;
+    ScopedKeyStage ai_query{client_id, activation_epoch, request_id, L"handle-async-query"};
+    UpdateAiInput(ai_eligible ? session.Engine()->get_pinyin_segmentation() : std::string{}, client_id,
+                  activation_epoch);
+}
+
 void PublishCaretMove(const KeyOrigin &origin, typing::TypingSession &session, bool client_supports_restore)
 {
     const auto [client_id, activation_epoch, request_id] = origin;
@@ -225,39 +274,9 @@ void PublishCaretMove(const KeyOrigin &origin, typing::TypingSession &session, b
     }
 }
 
-std::optional<KeyOutcome> FinishKeystroke(const typing::KeystrokeTail &tail, const KeyOrigin &origin,
-                                          typing::TypingSession &session,
-                                          FanyImeIpc::TopCommitHideLedger &top_commit_hides,
-                                          const EditedComposition &edited)
+void ReadBackComposition(typing::TypingSession &session)
 {
     session.composition().ApplyReadout(ReadCompositionEngine(), CurrentCompositionContext());
-
-    if (tail.wubi_letter)
-    {
-        if (auto outcome = AutoCommitUniqueWubiCode(origin, session, top_commit_hides))
-        {
-            return outcome;
-        }
-        if (tail.at_wubi_code_end)
-        {
-            if (auto outcome = TopCommitWubiCode(*tail.wubi_letter, origin, session, top_commit_hides))
-            {
-                return outcome;
-            }
-        }
-    }
-
-    //
-    // 先判断要不要触发云联想
-    // 判断依据：
-    //  - 拼音序列长度是偶数
-    //  - 最后一个字符不是大写字母
-    //
-    if (tail.lookup)
-    {
-        UpdateAsyncLookups(origin, session);
-    }
-    return AnswerEditFrame(ChooseEditFrame(tail, session, edited), tail, origin, session);
 }
 
 KeyOutcome Perform(const typing::Edit &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
@@ -276,6 +295,8 @@ KeyOutcome Perform(const typing::Edit &meaning, const typing::KeyRequest &reques
         session.composition().EnterMode(typing::SpecialMode::TemporaryJapanese);
     }
 
+    const bool client_supports_restore = request.client.composition_restore;
+    const bool at_wubi_code_end = AtWubiCodeEnd(session);
     EditedComposition edited;
     if (meaning.kind == typing::Edit::Kind::DropTemporaryPrefix)
     {
@@ -288,19 +309,46 @@ KeyOutcome Perform(const typing::Edit &meaning, const typing::KeyRequest &reques
         // reply below can still answer a Backspace that ends the word (the post-key
         // shape is gone by then, and the hold would otherwise burn its full timeout).
         edited.retreat_shape_before_key =
-            meaning.tail.backspace &&
+            std::holds_alternative<typing::EraseBackward>(meaning.change) &&
             FanyImeIpc::HasRetreatBackspaceShape(session.composition().creating_word.active, IsUiLessMode(),
-                                                 meaning.tail.client_supports_restore);
+                                                 client_supports_restore);
         ScopedKeyStage engine_edit{client_id, activation_epoch, request_id, L"handle-engine"};
-        edited.composition_restored =
-            ApplyCompositionChange(meaning.change, request, session, meaning.tail.client_supports_restore);
+        edited.composition_restored = ApplyCompositionChange(meaning.change, request, session, client_supports_restore);
         // 横排候选左右键移的是光标：TSF 不再自己移，等 CompositionRestored 里的光标（原地不动也要回这一帧）。
         if (meaning.arrow_moves_caret)
         {
             edited.composition_restored = true;
         }
     }
-    if (auto outcome = FinishKeystroke(meaning.tail, origin, session, top_commit_hides, edited))
+    ReadBackComposition(session);
+
+    if (const auto letter = TypedLetter(meaning.change); letter && !session.english_input_mode())
+    {
+        if (auto outcome = AutoCommitUniqueWubiCode(origin, session, top_commit_hides))
+        {
+            return std::move(*outcome);
+        }
+        if (at_wubi_code_end)
+        {
+            if (auto outcome = TopCommitWubiCode(*letter, origin, session, top_commit_hides))
+            {
+                return std::move(*outcome);
+            }
+        }
+    }
+
+    //
+    // 先判断要不要触发云联想
+    // 判断依据：
+    //  - 拼音序列长度是偶数
+    //  - 最后一个字符不是大写字母
+    //
+    if (meaning.lookup)
+    {
+        UpdateAsyncLookups(origin, session);
+    }
+    const EditFrameKind frame = ChooseEditFrame(meaning, client_supports_restore, session, edited);
+    if (auto outcome = AnswerEditFrame(frame, meaning, client_supports_restore, origin, session))
     {
         return std::move(*outcome);
     }
@@ -308,7 +356,7 @@ KeyOutcome Perform(const typing::Edit &meaning, const typing::KeyRequest &reques
 }
 
 KeyOutcome Perform(const typing::ForwardToEngine &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
-                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+                   typing::TypingSession &session)
 {
     const auto [client_id, activation_epoch, request_id] = origin;
     const typing::KeyEvent &key = request.key;
@@ -319,10 +367,8 @@ KeyOutcome Perform(const typing::ForwardToEngine &meaning, const typing::KeyRequ
     ScopedKeyStage engine_forward{client_id, activation_epoch, request_id, L"handle-engine"};
     session.Engine()->handle_key(key.keycode, key.modifiers, key.wch);
     engine_forward.Stop();
-    if (auto outcome = FinishKeystroke({}, origin, session, top_commit_hides))
-    {
-        return std::move(*outcome);
-    }
+    ReadBackComposition(session);
+    UpdateAsyncLookups(origin, session);
     return NoReply{"其余的键 TSF 不等回复"};
 }
 
@@ -333,17 +379,12 @@ KeyOutcome Perform(const typing::ForwardToEngine &meaning, const typing::KeyRequ
 // 空格和数字键可能会触发造词，如果数字键上屏的汉字字符串所对应的拼音比实际的拼音要短的话，
 // 那么，就可能会触发造词事件，那么，就要适时改变候选框的状态
 KeyOutcome Perform(const typing::Select &meaning, const typing::KeyRequest &, const KeyOrigin &origin,
-                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+                   typing::TypingSession &session)
 {
     const auto [client_id, activation_epoch, request_id] = origin;
     if (meaning.read_back)
     {
-        typing::KeystrokeTail tail;
-        tail.lookup = false;
-        if (auto outcome = FinishKeystroke(tail, origin, session, top_commit_hides))
-        {
-            return std::move(*outcome);
-        }
+        ReadBackComposition(session);
     }
     ScopedKeyStage select{client_id, activation_epoch, request_id, L"handle-selection"};
     const typing::KeyReply selected =
