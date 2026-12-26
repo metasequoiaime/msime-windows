@@ -29,7 +29,17 @@ bool IsHorizontalArrowKey(const KeyRequest &request, const KeySnapshot &snapshot
 bool ArrowMovesSelection(const KeyRequest &request, const KeySnapshot &snapshot);
 bool LeavesSubPage(const KeyRequest &request, const KeySnapshot &snapshot);
 bool DropsBracketList(const KeyRequest &request, const KeySnapshot &snapshot);
-KeyMeaning InterpretRemainingPath(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretVModeKey(const KeyRequest &request, const KeySnapshot &snapshot);
+bool ConvertsShuangpinOnEnter(const KeyRequest &request, const KeySnapshot &snapshot);
+bool LearnsEnteredWord(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretEnterKey(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretSpecialModeKey(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretCancelKey(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretPunctuationKey(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretSelectionKey(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretEditKey(const KeyRequest &request, const KeySnapshot &snapshot);
+std::optional<KeyMeaning> InterpretBrowseKey(const KeyRequest &request, const KeySnapshot &snapshot);
+KeyMeaning InterpretForwardedKey(const KeyRequest &request, const KeySnapshot &snapshot);
 char CompositionLetter(UINT keycode, WCHAR wch);
 bool IsCandidateNavigationKeycode(UINT keycode);
 bool IsCandidateNavigationKey(const KeyRequest &request, const KeySnapshot &snapshot);
@@ -51,21 +61,6 @@ bool AsksEndHelpcodeMarker(const KeyRequest &request, const KeySnapshot &snapsho
 bool AsksDirectHelpcodeEndTriggerPrefix(const KeyRequest &request, const KeySnapshot &snapshot);
 bool AsksPagingHelpcodePrefix(const KeyRequest &request, const KeySnapshot &snapshot);
 
-struct KeyKinds
-{
-    bool paging = false;
-    bool selection = false;
-    bool caret_move = false;
-    bool composition_edit = false;
-    bool commit_punctuation = false;
-    bool forward_to_engine = false;
-    int word_character_direction = 0;
-    bool manual_pinyin_separator = false;
-    bool microsoft_shuangpin_ing = false;
-    bool japanese_long_vowel = false;
-    bool date_time_input = false;
-    bool v_mode_input = false;
-};
-
-KeyKinds ClassifyKey(const KeyRequest &request, const KeySnapshot &snapshot, bool arrow_moves_selection);
+// key_rules_zhuyin.cpp
+std::optional<KeyMeaning> InterpretZhuyinKey(const KeyRequest &request, const KeySnapshot &snapshot);
 } // namespace typing

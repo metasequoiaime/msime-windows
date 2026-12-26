@@ -51,6 +51,8 @@ struct KeySettings
     bool jianpin_mode = false;
     bool y_mode = false;
     bool r_mode = false;
+    bool escape_keeps_selected_word = false;
+    bool paging_helpcode_key = false;
     bool shuangpin_semicolon_final = false;
     bool shuangpin_direct_helpcode = false;
     bool mid_sentence_helpcode_trigger = false;

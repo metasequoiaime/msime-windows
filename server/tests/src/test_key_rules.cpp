@@ -1,3 +1,4 @@
+#include "ipc/key_behaviors.h"
 #include "tests/includes/test_framework.h"
 #include "typing/key_rules.h"
 
@@ -29,26 +30,25 @@ typing::KeySnapshot Typed(std::string raw, SchemeType scheme = SchemeType::Quanp
     return snapshot;
 }
 
-std::string Kinds(const typing::KeyRequest &request, const typing::KeySnapshot &snapshot)
+template <typename Meaning> bool Means(const typing::KeyRequest &request, typing::KeySnapshot snapshot)
 {
-    const typing::KeyKinds kinds = typing::ClassifyKey(request, snapshot, false);
-    return std::string(kinds.composition_edit ? "E" : "") + (kinds.selection ? "S" : "") + (kinds.paging ? "P" : "") +
-           (kinds.commit_punctuation ? "M" : "");
+    const auto settle = [](const auto &, auto &) {};
+    return std::holds_alternative<Meaning>(FanyNamedPipe::InterpretKey(request, snapshot, settle));
 }
 } // namespace
 
 TEST_CASE(key_rules_digits_and_operators_belong_to_v_mode_and_date_time)
 {
-    REQUIRE(Kinds(Press('2', L'2'), Typed("V1")) == "E");
-    REQUIRE(Kinds(Press(VK_OEM_PLUS, L'+'), Typed("V1")) == "EP" &&
-            Kinds(Press(VK_OEM_MINUS, L'-'), Typed("V1")) == "EP");
-    REQUIRE(Kinds(Press('2', L'2'), Typed("ni")) == "S");
+    REQUIRE(Means<typing::Edit>(Press('2', L'2'), Typed("V1")));
+    REQUIRE(Means<typing::Edit>(Press(VK_OEM_PLUS, L'+'), Typed("V1")) &&
+            Means<typing::Edit>(Press(VK_OEM_MINUS, L'-'), Typed("V1")));
+    REQUIRE(Means<typing::Select>(Press('2', L'2'), Typed("ni")));
     auto date = Press('2', L'2');
-    REQUIRE(Kinds(date, Typed("T1")) == "E");
+    REQUIRE(Means<typing::Edit>(date, Typed("T1")));
     date = Press(VK_OEM_1, L':');
-    REQUIRE(Kinds(date, Typed("T")) == "M");
+    REQUIRE(Means<typing::CommitPunctuation>(date, Typed("T")));
     date.settings.date_time_input = true;
-    REQUIRE(Kinds(date, Typed("T")) == "E");
+    REQUIRE(Means<typing::Edit>(date, Typed("T")));
 }
 
 TEST_CASE(key_rules_first_japanese_page_takes_minus_as_long_vowel)
@@ -57,32 +57,32 @@ TEST_CASE(key_rules_first_japanese_page_takes_minus_as_long_vowel)
     request.settings.japanese_input_mode = true;
     auto snapshot = Typed("ra", SchemeType::JapaneseRomaji);
     snapshot.japanese_candidate_key = true;
-    REQUIRE(Kinds(request, snapshot) == "E");
+    REQUIRE(Means<typing::Edit>(request, snapshot));
     snapshot.page_index = 1;
-    REQUIRE(Kinds(request, snapshot) == "P");
+    REQUIRE(Means<typing::Browse>(request, snapshot));
 }
 
 TEST_CASE(key_rules_semicolon_and_guide_keys_follow_the_spelling)
 {
     auto ing = Press(VK_OEM_1, L';');
     ing.settings.shuangpin_semicolon_final = true;
-    REQUIRE(Kinds(ing, Typed("b", SchemeType::Shuangpin)) == "E");
-    REQUIRE(Kinds(ing, Typed("ba", SchemeType::Shuangpin)) == "M");
+    REQUIRE(Means<typing::Edit>(ing, Typed("b", SchemeType::Shuangpin)));
+    REQUIRE(Means<typing::CommitPunctuation>(ing, Typed("ba", SchemeType::Shuangpin)));
     auto guide = Press(VK_OEM_3, L'`');
     guide.settings.mid_sentence_helpcode_trigger = true;
     auto snapshot = Typed("ni", SchemeType::Shuangpin);
-    REQUIRE(Kinds(guide, snapshot) == "M");
+    REQUIRE(Means<typing::CommitPunctuation>(guide, snapshot));
     snapshot.accepts_mid_sentence_helpcode_marker = true;
-    REQUIRE(Kinds(guide, snapshot) == "E");
+    REQUIRE(Means<typing::Edit>(guide, snapshot));
 }
 
 TEST_CASE(key_rules_comma_pages_only_when_its_switch_is_on)
 {
     auto comma = Press(VK_OEM_COMMA, L',');
-    REQUIRE(Kinds(comma, Typed("ni")) == "M");
+    REQUIRE(Means<typing::CommitPunctuation>(comma, Typed("ni")));
     comma.settings.paging_comma_period = true;
-    REQUIRE(Kinds(comma, Typed("ni")) == "P");
-    REQUIRE(Kinds(comma, Typed("")) == "PM");
+    REQUIRE(Means<typing::Browse>(comma, Typed("ni")));
+    REQUIRE(Means<typing::ResetComposition>(comma, Typed("")));
 }
 
 TEST_CASE(key_rules_decoding_turns_numpad_and_slot_keys_into_digits)
@@ -90,8 +90,8 @@ TEST_CASE(key_rules_decoding_turns_numpad_and_slot_keys_into_digits)
     const auto numpad = Press(VK_NUMPAD3, L'3', FanyImePipeFlags::UiLess | FanyImePipeFlags::SensitiveField);
     REQUIRE(numpad.key.keycode == '3' && numpad.raw_keycode == VK_NUMPAD3 && numpad.key.modifiers == 0);
     REQUIRE(numpad.sensitive_field && !numpad.paging_helpcode_rewrite);
-    REQUIRE(Kinds(numpad, Typed("ni")) == "S");
+    REQUIRE(Means<typing::Select>(numpad, Typed("ni")));
     const auto second = Press(VK_OEM_1, L';', FanyImePipeFlags::CandidateSlotSelect | 1u);
     REQUIRE(second.key.keycode == '2' && second.key.wch == 0 && second.key.modifiers == 0);
-    REQUIRE(Kinds(second, Typed("V1")) == "S");
+    REQUIRE(Means<typing::Select>(second, Typed("V1")));
 }

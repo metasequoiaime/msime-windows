@@ -26,6 +26,14 @@ struct KeySnapshot
     bool creating_word_active = false;
     std::string creating_word_prefix;
     bool has_selection_history = false;
+    bool any_mode_entered = false;
+    bool special_mode_composition = false;
+    bool has_generated_candidates = false;
+    std::size_t item_count = 0;
+    bool zhuyin_list_open = false;
+    bool caps_lock_on = false;
+    bool all_complete_pure_pinyin = false;
+    std::string quanpin;
     bool has_engine = false;
     SchemeType scheme = SchemeType::Quanpin;
     bool has_pinyin_sequence = false;

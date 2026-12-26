@@ -61,4 +61,129 @@ void PrepareJapaneseCandidatePage(SettleScope &scope)
     scope.progress.japanese_page_ready =
         EnsureCandidatePageForComposition(scope.origin.client_id, scope.origin.activation_epoch);
 }
+
+KeyOutcome AnswerUiLessBrowse(bool refresh, typing::TypingSession &session)
+{
+    auto &ui = session.candidate_list().ui;
+    if (refresh)
+    {
+        RefreshCandidatePageUi(false);
+    }
+    else
+    {
+        EnsureCandidatePageReady();
+    }
+    // Prefer selection index in page for host-drawn lists.
+    if (!ui.page_words.empty())
+    {
+        ui.selected_index_in_page =
+            std::clamp(ui.selected_index_in_page, 0, static_cast<int>(ui.page_words.size()) - 1);
+    }
+    return UiLessPage{};
+}
+
+KeyOutcome TurnCandidatePage(const typing::Browse &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                             typing::TypingSession &session)
+{
+    const auto [client_id, activation_epoch, request_id] = origin;
+    auto &ui = session.candidate_list().ui;
+    bool refresh = false;
+    if (meaning.move == typing::CandidateMove::Page)
+    {
+        // Keyboard paging keeps the in-page selection where it is; the wheel
+        // path in WorkerThread is the one that restarts it at the top.
+        ScopedKeyStage move_page_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
+        refresh = FanyNamedPipe::MoveCandidatePage(meaning.offset) != PageMoveResult::Unchanged;
+        if (refresh && meaning.arms_minus_guard)
+            session.composition().japanese_minus_guard = true;
+    }
+    else if (meaning.move == typing::CandidateMove::Highlight)
+    {
+        // 要在下面的扩展之前标记：扩展得按「已开始选词」只追加，不能重排已显示的候选。
+        ui.begin_selection();
+        if (meaning.offset > 0 && (ui.is_selection_at_last_candidate() ||
+                                   (ui.is_selection_at_current_page_end() && ui.is_next_page_partial_last_page())))
+        {
+            ScopedKeyStage expand_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
+            ExpandCandidatesKeepingPagePosition();
+        }
+        refresh = ui.move_selection(meaning.offset);
+    }
+
+    // 翻页键触发辅助码：开着的翻页键记下此刻的输入串，之后的字母进不进辅助码看输入串还是不是这一串、当前在不在
+    // 第一页（见 PagingHelpcodeRewrite）。翻回第一页不用清：那时页码就把它挡住了，再往后翻又能接着用。
+    if (meaning.arms_paging_helpcode)
+    {
+        session.composition().paging_helpcode_armed_raw = session.Engine()->get_pinyin_sequence_with_cases();
+    }
+
+    if (IsUiLessMode())
+    {
+        ScopedKeyStage show_nav_uiless{client_id, activation_epoch, request_id, L"handle-candidates"};
+        return AnswerUiLessBrowse(refresh, session);
+    }
+    return Reply{meaning.reply_type, std::nullopt, [client_id, activation_epoch, request_id, refresh] {
+                     if (refresh)
+                     {
+                         ScopedKeyStage refresh_nav{client_id, activation_epoch, request_id, L"handle-candidates"};
+                         RefreshCandidatePageUi(true);
+                     }
+                 }};
+}
+
+KeyOutcome Perform(const typing::Browse &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+{
+    const auto [client_id, activation_epoch, request_id] = origin;
+    typing::KeystrokeTail tail;
+    tail.lookup = meaning.forward_to_engine;
+    if (meaning.forward_to_engine)
+    {
+        ScopedKeyStage engine_forward{client_id, activation_epoch, request_id, L"handle-engine"};
+        session.Engine()->handle_key(request.key.keycode, request.key.modifiers, request.key.wch);
+    }
+    if (auto outcome = FinishKeystroke(tail, origin, session, top_commit_hides))
+    {
+        return std::move(*outcome);
+    }
+    return TurnCandidatePage(meaning, request, origin, session);
+}
+
+// A literal character that would otherwise be swallowed as a candidate-navigation
+// key becomes part of the raw spelling. The engine cannot split a spelling that
+// carries it, so the candidate list collapses to the single fallback entry
+// showing the typed string, and Space commits exactly that string.
+// Only hosts that negotiated composition restore can apply the frame.
+KeyOutcome Perform(const typing::AppendSymbol &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
+{
+    const uint64_t client_id = origin.client_id;
+    const uint64_t activation_epoch = origin.activation_epoch;
+    typing::KeystrokeTail tail;
+    tail.lookup = false;
+    if (auto outcome = FinishKeystroke(tail, origin, session, top_commit_hides))
+    {
+        return std::move(*outcome);
+    }
+    // Reuse the ordinary edit-key path so the engine sequence, the literal-input
+    // flag, wubi truncation and the caret rule all match a normal typed letter.
+    const UINT keycode = meaning.symbol == L'+' ? VK_OEM_PLUS : VK_OEM_MINUS;
+    bool composition_restored = false;
+    if (!ApplyCompositionEditKey(request, keycode, meaning.symbol, request.key.modifiers, true, composition_restored))
+    {
+        return TurnCandidatePage(meaning.otherwise, request, origin, session);
+    }
+    if (composition_restored)
+    {
+        return TurnCandidatePage(meaning.otherwise, request, origin, session);
+    }
+
+    // PrepareCandidateList emits the same single fallback for an unsplittable
+    // spelling, so later rebuilds keep the entry instead of dropping it right
+    // before Space.
+    PrepareCandidateList(client_id, activation_epoch);
+    return Reply{Global::DataFromServerMsgType::CompositionRestored,
+                 BuildCreateWordPipePayload(session.Engine()->get_pinyin_sequence_with_cases(),
+                                            session.composition().creating_word.word)};
+}
 } // namespace FanyNamedPipe

@@ -91,5 +91,19 @@ TEST_CASE(key_order_every_key_ends_with_a_meaning)
     auto snapshot = Japanese("Rni");
     snapshot.temporary_japanese_mode = true;
     const auto walked = Walk(Press('A', L'a'), snapshot);
-    REQUIRE(walked.first == "caret " && std::holds_alternative<typing::RemainingPath>(walked.second));
+    REQUIRE(walked.first == "caret " && std::holds_alternative<typing::Edit>(walked.second));
+    REQUIRE(std::holds_alternative<typing::ForwardToEngine>(Walk(Press(VK_F2, 0), snapshot).second));
+}
+
+TEST_CASE(key_order_zhuyin_and_mode_triggers_answer_before_the_general_rows)
+{
+    auto snapshot = Japanese("");
+    snapshot.scheme = SchemeType::Zhuyin;
+    REQUIRE(std::holds_alternative<typing::FeedZhuyin>(Walk(Press(VK_ESCAPE, 0), snapshot).second));
+    snapshot.scheme = SchemeType::Quanpin;
+    auto request = Press('U', L'U', 1u);
+    request.settings.radical_mode = true;
+    const auto walked = Walk(request, snapshot);
+    const auto *edit = std::get_if<typing::Edit>(&walked.second);
+    REQUIRE(edit && edit->enter == typing::SpecialMode::Radical);
 }

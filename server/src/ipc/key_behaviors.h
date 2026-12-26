@@ -144,6 +144,37 @@ KeyOutcome Perform(const typing::CommitText &meaning, const typing::KeyRequest &
 KeyOutcome Perform(const typing::CommitHighlighted &meaning, const typing::KeyRequest &request,
                    const typing::TypingSession &session);
 KeyOutcome Perform(const typing::Decline &meaning, const typing::KeyRequest &request, typing::Composition &composition);
+KeyOutcome Perform(const typing::CommitPunctuation &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session);
+KeyOutcome Perform(const typing::CommitZhuyin &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session);
+KeyOutcome Perform(const typing::SelectZhuyin &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session);
+KeyOutcome Perform(const typing::FeedZhuyin &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session);
+KeyOutcome Perform(const typing::BrowseZhuyinList &meaning, const typing::KeyRequest &request,
+                   typing::TypingSession &session);
+KeyOutcome Perform(const typing::CancelCreatingWord &meaning, const typing::KeyRequest &request,
+                   typing::TypingSession &session);
+KeyOutcome Perform(const typing::ResetComposition &meaning, const typing::KeyRequest &request);
+KeyOutcome Perform(const typing::Select &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides);
+KeyOutcome Perform(const typing::Edit &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides);
+KeyOutcome Perform(const typing::Browse &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides);
+KeyOutcome Perform(const typing::AppendSymbol &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides);
+KeyOutcome Perform(const typing::ForwardToEngine &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
+                   typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides);
+
+std::optional<KeyOutcome> FinishKeystroke(const typing::KeystrokeTail &tail, const KeyOrigin &origin,
+                                          typing::TypingSession &session,
+                                          FanyImeIpc::TopCommitHideLedger &top_commit_hides,
+                                          bool client_supports_restore = false, bool composition_restored = false,
+                                          bool retreat_backspace_shape_before_key = false);
+void PublishCaretMove(const KeyOrigin &origin, typing::TypingSession &session, bool client_supports_restore);
+KeyOutcome AnswerUiLessBrowse(bool refresh, typing::TypingSession &session);
 
 bool ApplyCompositionEditKey(const typing::KeyRequest &request, UINT keycode, WCHAR wch, UINT modifiers_down,
                              bool client_supports_restore, bool &composition_restored);
