@@ -19,6 +19,7 @@
 #include "ai/ai_assistant.h"
 #include "english/english_ime.h"
 #include "mixed/mixed_candidates.h"
+#include "engine/neural/neural_decoder.h"
 #include "engine/neural/rescore_worker.h"
 #include "engine/contracts/assets/assets.h"
 #include "engine/core/runtime_paths.h"
@@ -138,6 +139,16 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     {
         spdlog::warn("Failed to restore MEMORY_PRIORITY_NORMAL (Win32 error {})", priority_result.memory_error);
     }
+
+    neural::set_sentence_model_out_of_memory_handler([]() noexcept {
+        try
+        {
+            DIAG_LOGF(L"neural model skipped: out of memory, typing continues without it");
+        }
+        catch (...)
+        {
+        }
+    });
 
     // Initialize config
     InitImeConfig();

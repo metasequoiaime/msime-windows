@@ -24,6 +24,7 @@
 // does not have to be enabled for display: in that mode the lattice is only an internal candidate
 // generator and the user sees the neural model's pick.
 
+#include <chrono>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -56,8 +57,17 @@ std::string last_characters(const std::string &text, std::size_t count);
 
 // Loads (once, process-wide) and returns the model at `path`, or nullptr if it is missing or
 // invalid. The returned pointer is owned by the cache and lives for the process; a failed load is
-// remembered so it is not retried on every keystroke.
-const SentenceModel *shared_sentence_model(const std::string &path);
+// remembered so it is not retried on every keystroke. The one exception is running out of memory, which can pass:
+// such a load is tried again once kOutOfMemoryRetryInterval has gone by, kOutOfMemoryLoadAttempts times in all.
+const SentenceModel *shared_sentence_model(
+    const std::string &path, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+
+inline constexpr std::chrono::minutes kOutOfMemoryRetryInterval{5};
+inline constexpr int kOutOfMemoryLoadAttempts = 3;
+
+// Called each time a load is given up because the memory for it could not be allocated. The engine has no log of its
+// own.
+void set_sentence_model_out_of_memory_handler(void (*handler)() noexcept);
 
 // A handle that defers shared_sentence_model() until the model is first asked for. The two models
 // together are ~34 MB of heap once loaded; resolving them in the dictionary constructors paid for
@@ -71,12 +81,11 @@ class LazySentenceModel
     {
     }
 
-    const SentenceModel *get() const
+    const SentenceModel *get(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) const
     {
-        if (!resolved_)
+        if (model_ == nullptr && !path_.empty())
         {
-            model_ = path_.empty() ? nullptr : shared_sentence_model(path_);
-            resolved_ = true;
+            model_ = shared_sentence_model(path_, now);
         }
         return model_;
     }
@@ -84,7 +93,6 @@ class LazySentenceModel
   private:
     std::string path_;
     mutable const SentenceModel *model_ = nullptr;
-    mutable bool resolved_ = false;
 };
 
 // The order `sentences` should be shown in, as indices into it.
