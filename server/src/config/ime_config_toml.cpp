@@ -2,6 +2,7 @@
 #include "config/ime_config_internal.h"
 #include <Windows.h>
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -22,6 +23,30 @@ std::string Trim(std::string value)
     }
     const auto last = value.find_last_not_of(" \t\r");
     return value.substr(first, last - first + 1);
+}
+
+std::string TrimSectionLine(std::string line)
+{
+    if (line.compare(0, 3, "\xEF\xBB\xBF") == 0)
+        line.erase(0, 3);
+    return Trim(std::move(line));
+}
+
+bool LooksLikeBrokenSectionHeader(const std::string &trimmed)
+{
+    std::string name = trimmed.substr(0, trimmed.find('#'));
+    bool bracketed = false;
+    for (const std::string bracket : {"[", "]", "\xE3\x80\x90", "\xE3\x80\x91", "\xEF\xBC\xBB", "\xEF\xBC\xBD"})
+    {
+        for (size_t at = name.find(bracket); at != std::string::npos; at = name.find(bracket))
+        {
+            name.erase(at, bracket.size());
+            bracketed = true;
+        }
+    }
+    name = Trim(name);
+    return bracketed && !name.empty() &&
+           std::all_of(name.begin(), name.end(), [](unsigned char ch) { return std::isalnum(ch) || ch == '_'; });
 }
 
 size_t FindTomlValueEnd(const std::string &line, size_t value_begin)
@@ -65,15 +90,7 @@ size_t FindTomlValueEnd(const std::string &line, size_t value_begin)
 
 size_t FindTomlValueEndInText(const std::string &text, size_t value_begin);
 
-void ClearReadOnlyAttribute(const std::filesystem::path &path)
-{
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_READONLY) == 0)
-    {
-        return;
-    }
-    SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
-}
+const char *const kUnknownSection = "\x02";
 
 bool IsWellFormedValue(std::string literal)
 {
@@ -178,7 +195,7 @@ bool ReplaceTomlValuePreservingFormatting(std::string &text, const std::string &
         const size_t newline = text.find('\n', line_begin);
         const size_t line_end = newline == std::string::npos ? text.size() : newline;
         const std::string line = text.substr(line_begin, line_end - line_begin);
-        const std::string trimmed = Trim(line);
+        const std::string trimmed = TrimSectionLine(line);
 
         if (!trimmed.empty() && trimmed.front() == '[')
         {
@@ -222,7 +239,7 @@ bool InsertTomlValuePreservingFormatting(std::string &text, const std::string &s
     {
         const size_t newline = text.find('\n', line_begin);
         const size_t line_end = newline == std::string::npos ? text.size() : newline;
-        const std::string trimmed = Trim(text.substr(line_begin, line_end - line_begin));
+        const std::string trimmed = TrimSectionLine(text.substr(line_begin, line_end - line_begin));
         if (trimmed.compare(0, section_header.size(), section_header) == 0)
         {
             const std::string rest = Trim(trimmed.substr(section_header.size()));
@@ -308,26 +325,6 @@ bool WriteFileBytes(const std::filesystem::path &path, const std::string &text)
     return static_cast<bool>(output);
 }
 
-bool WriteFileTextAtomically(const std::filesystem::path &path, const std::string &text)
-{
-    std::filesystem::path temp_path = path;
-    temp_path += L".tmp";
-    ClearReadOnlyAttribute(path);
-    ClearReadOnlyAttribute(temp_path);
-    if (!WriteFileBytes(temp_path, text))
-    {
-        return false;
-    }
-    if (MoveFileExW(temp_path.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-    {
-        return true;
-    }
-    const bool replaced = WriteFileBytes(path, text);
-    std::error_code error;
-    std::filesystem::remove(temp_path, error);
-    return replaced;
-}
-
 bool TomlTextIsParseable(const std::string &text)
 {
     if (text.empty())
@@ -354,7 +351,7 @@ void ForEachTomlAssignment(const std::string &text, const TomlAssignmentVisitor 
         const size_t newline = text.find('\n', line_begin);
         const size_t line_end = newline == std::string::npos ? text.size() : newline;
         const std::string line = text.substr(line_begin, line_end - line_begin);
-        const std::string trimmed = Trim(line);
+        const std::string trimmed = TrimSectionLine(line);
         size_t next_line_begin = newline == std::string::npos ? text.size() : newline + 1;
 
         if (!trimmed.empty() && trimmed.front() == '[')
@@ -365,6 +362,8 @@ void ForEachTomlAssignment(const std::string &text, const TomlAssignmentVisitor 
         else if (!trimmed.empty() && trimmed.front() != '#')
         {
             const size_t equals = line.find('=');
+            if (equals == std::string::npos && LooksLikeBrokenSectionHeader(trimmed))
+                section = kUnknownSection;
             const std::string key = equals == std::string::npos ? std::string() : Trim(line.substr(0, equals));
             const size_t value_offset =
                 equals == std::string::npos ? std::string::npos : line.find_first_not_of(" \t", equals + 1);

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "capped_log_file.h"
 #include "config/ime_config.h"
 #include "diagnostic_log_naming.h"
 #include "msime_version.h"
@@ -27,7 +28,7 @@ constexpr unsigned kMaxNameAttempts = 100;
 struct ChannelState
 {
     bool resolved = false;
-    std::wstring path;
+    DiagnosticLog::CappedLogFile file;
 };
 
 std::mutex g_log_mutex;
@@ -81,55 +82,6 @@ const std::wstring &ResolveLogDirectoryUnlocked()
     return g_log_directory;
 }
 
-bool RotateIfOversizedUnlocked(const std::wstring &path)
-{
-    WIN32_FILE_ATTRIBUTE_DATA attributes{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attributes))
-        return false;
-    const unsigned long long size =
-        (static_cast<unsigned long long>(attributes.nFileSizeHigh) << 32) | attributes.nFileSizeLow;
-    if (size < kMaxLogBytes)
-        return false;
-
-    const std::wstring previous = path + L".1";
-    DeleteFileW(previous.c_str());
-    return MoveFileW(path.c_str(), previous.c_str()) != FALSE;
-}
-
-std::wstring Timestamp()
-{
-    SYSTEMTIME now{};
-    GetLocalTime(&now);
-    wchar_t buffer[40]{};
-    swprintf_s(buffer, L"%04u-%02u-%02u %02u:%02u:%02u.%03u", static_cast<unsigned>(now.wYear),
-               static_cast<unsigned>(now.wMonth), static_cast<unsigned>(now.wDay), static_cast<unsigned>(now.wHour),
-               static_cast<unsigned>(now.wMinute), static_cast<unsigned>(now.wSecond),
-               static_cast<unsigned>(now.wMilliseconds));
-    return buffer;
-}
-
-void AppendRecordUnlocked(const std::wstring &path, const std::wstring &line)
-{
-    const std::wstring record = Timestamp() + L" [p" + std::to_wstring(GetCurrentProcessId()) + L":t" +
-                                std::to_wstring(GetCurrentThreadId()) + L"] " + line + L"\r\n";
-    const std::string utf8 = wstring_to_string(record);
-
-    HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return;
-    if (GetLastError() != ERROR_ALREADY_EXISTS)
-    {
-        const char bom[] = "\xEF\xBB\xBF";
-        DWORD written = 0;
-        WriteFile(file, bom, 3, &written, nullptr);
-    }
-
-    DWORD written = 0;
-    WriteFile(file, utf8.data(), static_cast<DWORD>(utf8.size()), &written, nullptr);
-    CloseHandle(file);
-}
-
 std::wstring SessionHeaderLine()
 {
     const std::wstring server_state = GetConfiguredDiagnosticLogEnabled() ? L"on" : L"off";
@@ -170,22 +122,22 @@ void PruneOldLogsUnlocked(const std::wstring &directory)
         if (excess == 0)
             break;
         const std::wstring path = directory + L"\\" + name;
-        if (path == g_server_channel.path || path == g_tsf_channel.path)
+        if (path == g_server_channel.file.path() || path == g_tsf_channel.file.path())
             continue;
         if (DeleteFileW(path.c_str()))
             --excess;
     }
 }
 
-std::wstring ResolveChannelPathUnlocked(ChannelState &state, const wchar_t *channel)
+void OpenChannelUnlocked(ChannelState &state, const wchar_t *channel)
 {
     if (state.resolved)
-        return state.path;
+        return;
     state.resolved = true;
 
     const std::wstring &directory = ResolveLogDirectoryUnlocked();
     if (directory.empty())
-        return state.path;
+        return;
 
     SYSTEMTIME now{};
     GetLocalTime(&now);
@@ -194,28 +146,19 @@ std::wstring ResolveChannelPathUnlocked(ChannelState &state, const wchar_t *chan
         const std::wstring candidate = directory + L"\\" + DiagnosticLogNaming::FileNameFor(channel, now, sequence);
         if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES)
         {
-            state.path = candidate;
+            state.file = DiagnosticLog::CappedLogFile(candidate, kMaxLogBytes);
             break;
         }
     }
-    if (state.path.empty())
-        return state.path;
-
-    PruneOldLogsUnlocked(directory);
-    return state.path;
+    if (!state.file.path().empty())
+        PruneOldLogsUnlocked(directory);
 }
 
 void WriteToChannelUnlocked(ChannelState &state, const wchar_t *channel, const std::wstring &line)
 {
-    const bool opening = !state.resolved;
-    const std::wstring path = ResolveChannelPathUnlocked(state, channel);
-    if (path.empty())
-        return;
-    // A rotated file starts empty, so it needs the session header again.
-    const bool rotated = RotateIfOversizedUnlocked(path);
-    if (opening || rotated)
-        AppendRecordUnlocked(path, SessionHeaderLine());
-    AppendRecordUnlocked(path, line);
+    OpenChannelUnlocked(state, channel);
+    if (!state.file.path().empty())
+        state.file.Append(line, SessionHeaderLine);
 }
 } // namespace
 

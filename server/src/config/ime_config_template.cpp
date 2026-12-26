@@ -1,11 +1,13 @@
 // 升级时以安装包出厂模板为骨架重建用户配置：模板合并、凭证兜底重放、损坏配置的留证与抢救，
 // 以及旧 ACP 乱码目录的配置找回。
 #include "config/ime_config_internal.h"
+#include "utils/safe_file.h"
 #include <fmt/xchar.h>
 #include <Windows.h>
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <system_error>
@@ -243,6 +245,21 @@ bool IsSendingSwitchShippedOn(const std::string &section, const std::string &key
     return (section == "voice_input" && key == "polish_text") || (section == "general" && key == "cloud_candidates");
 }
 
+bool IsSendingSwitch(const std::string &section, const std::string &key)
+{
+    static const std::string translations = "candidate_translations";
+    return key == "enabled" || key == "cloud_candidates" || key == "polish_text" ||
+           (section == "voice_input" && key == "voice_input") ||
+           (key.size() >= translations.size() &&
+            key.compare(key.size() - translations.size(), translations.size(), translations) == 0);
+}
+
+bool IsUnsafeToGuess(const std::string &section, const std::string &key)
+{
+    return IsCredentialKey(key) || IsDestinationSetting(section, key) || IsSendingSwitch(section, key) ||
+           key.find("endpoint") != std::string::npos || key == "webdav_url" || key == "proxy_server";
+}
+
 struct SalvagedConfig
 {
     std::map<std::string, std::string> values;
@@ -258,9 +275,26 @@ SalvagedConfig SalvageTomlValues(const std::string &user_text,
     BlankUndecodableComments(text);
     SalvagedConfig salvaged;
     std::set<std::string> candidates;
+    struct Assigned
+    {
+        std::string written;
+        size_t end;
+    };
+    std::map<std::string, Assigned> previous;
+    std::set<std::string> conflicting;
     ForEachTomlAssignment(
         text, [&](const std::string &section, const std::string &key, size_t value_begin, size_t value_end) {
             const std::string id = MakeTomlAssignmentId(section, key);
+            const std::string written = original.substr(value_begin, value_end - value_begin);
+            const auto [last, first_time] = previous.try_emplace(id, Assigned{written, value_end});
+            if (!first_time)
+            {
+                const bool on_the_next_line =
+                    std::count(text.begin() + last->second.end, text.begin() + value_begin, '\n') == 1;
+                if (!on_the_next_line && last->second.written != written && IsUnsafeToGuess(section, key))
+                    conflicting.insert(id);
+                last->second = {written, value_end};
+            }
             const bool quoted = text[value_begin] == '"' || text[value_begin] == '\'';
             const std::string literal = (quoted ? original : text).substr(value_begin, value_end - value_begin);
             const size_t rest = text.find_first_not_of(" \t\r", value_end);
@@ -277,6 +311,11 @@ SalvagedConfig SalvageTomlValues(const std::string &user_text,
             else
                 candidates.insert(id);
         });
+    for (const std::string &id : conflicting)
+    {
+        salvaged.values.erase(id);
+        candidates.insert(id);
+    }
     for (const auto &entry : baseline_values.empty() ? template_values : baseline_values)
     {
         const size_t separator = entry.first.find('\x01');
@@ -293,9 +332,9 @@ SalvagedConfig SalvageTomlValues(const std::string &user_text,
         const size_t separator = id.find('\x01');
         const std::string section = id.substr(0, separator);
         const std::string key = id.substr(separator + 1);
-        salvaged.values[id] = IsDestinationSetting(section, key)       ? "\"\""
-                              : IsSendingSwitchShippedOn(section, key) ? "false"
-                                                                       : stock->second;
+        const bool switched_off =
+            IsSendingSwitchShippedOn(section, key) || (conflicting.count(id) != 0 && IsSendingSwitch(section, key));
+        salvaged.values[id] = IsDestinationSetting(section, key) ? "\"\"" : switched_off ? "false" : stock->second;
         salvaged.lost.insert(id);
     }
     return salvaged;
@@ -361,19 +400,64 @@ void CloseWhatLostItsSetting(std::string &text, const std::set<std::string> &los
 }
 
 // 把一份解析不过的 config.toml 原样留证到 config.toml.corrupt-<时间戳>，方便事后排查到底是什么
-// 字符破坏了 TOML，也给用户一个手工找回的机会。备份失败不影响后续流程。
-void BackupCorruptConfig(const std::string &corrupt_text)
+// 字符破坏了 TOML，也给用户一个手工找回的机会。
+bool BackupCorruptConfig(const std::string &corrupt_text)
 {
+    static const std::wstring prefix = L"config.toml.corrupt-";
+    std::error_code error;
+    for (std::filesystem::directory_iterator entry(g_config_path.parent_path(), error), end; !error && entry != end;
+         entry.increment(error))
+    {
+        if (entry->path().filename().wstring().rfind(prefix, 0) == 0 &&
+            SafeFile::ReadWholeFile(entry->path()) == corrupt_text)
+            return true;
+    }
+
     SYSTEMTIME now{};
     GetLocalTime(&now);
-    const std::wstring name = fmt::format(L"config.toml.corrupt-{:04}{:02}{:02}-{:02}{:02}{:02}", now.wYear, now.wMonth,
-                                          now.wDay, now.wHour, now.wMinute, now.wSecond);
-    WriteFileBytes(g_config_path.parent_path() / name, corrupt_text);
+    const std::wstring name = fmt::format(L"{}{:04}{:02}{:02}-{:02}{:02}{:02}", prefix, now.wYear, now.wMonth, now.wDay,
+                                          now.wHour, now.wMinute, now.wSecond);
+    constexpr int kNamesPerSecond = 10;
+    for (int attempt = 0; attempt < kNamesPerSecond; ++attempt)
+    {
+        const std::filesystem::path path =
+            g_config_path.parent_path() / (attempt == 0 ? name : fmt::format(L"{}-{}", name, attempt));
+        if (std::filesystem::exists(path, error))
+            continue;
+        if (WriteFileBytes(path, corrupt_text))
+            return true;
+        std::filesystem::remove(path, error);
+        return false;
+    }
+    return false;
 }
 } // namespace
 
 namespace ime_config_detail
 {
+bool NeedsSalvage(const std::string &text)
+{
+    std::error_code error;
+    return !text.empty() || (std::filesystem::exists(g_config_path, error) &&
+                             std::filesystem::exists(g_config_path.parent_path() / kConfigBaselineFileName, error));
+}
+
+SalvagedCorruptConfig BackUpAndSalvageConfig(const std::string &corrupt_text, const std::string &template_text)
+{
+    const bool backed_up = corrupt_text.empty() || BackupCorruptConfig(corrupt_text);
+    const std::map<std::string, std::string> baseline_values =
+        ParseTomlAssignments(ReadFileText(g_config_path.parent_path() / kConfigBaselineFileName));
+    const auto [salvaged_values, lost] =
+        SalvageTomlValues(corrupt_text, ParseTomlAssignments(template_text), baseline_values);
+    std::string salvaged = MergeTomlIntoTemplate(template_text, salvaged_values, baseline_values);
+    CloseWhatLostItsSetting(salvaged, lost);
+    if (!TomlTextIsParseable(salvaged))
+        salvaged = ReapplyRealCredentials(template_text, salvaged_values);
+    if (!TomlTextIsParseable(salvaged))
+        salvaged = template_text;
+    return {backed_up, std::move(salvaged)};
+}
+
 void RecoverLegacyAcpMangledConfig()
 {
     const std::filesystem::path data_dir = g_config_path.parent_path();
@@ -402,7 +486,12 @@ void RecoverLegacyAcpMangledConfig()
         return;
     }
 
-    const std::string real_text = ReadFileText(g_config_path);
+    const std::optional<std::string> real = SafeFile::ReadWholeFile(g_config_path);
+    if (!real)
+    {
+        return;
+    }
+    const std::string &real_text = *real;
     const std::string template_text = ReadFileText(data_dir / kConfigTemplateFileName);
     const bool real_unusable = !TomlTextIsParseable(real_text);
     const bool real_is_stock = !template_text.empty() && real_text == template_text;
@@ -412,7 +501,7 @@ void RecoverLegacyAcpMangledConfig()
         return;
     }
 
-    if (!WriteFileTextAtomically(g_config_path, mangled_text))
+    if (!SafeFile::ReplaceFileText(g_config_path, mangled_text))
     {
         return;
     }
@@ -423,7 +512,7 @@ void RecoverLegacyAcpMangledConfig()
         const std::string baseline_text = ReadFileText(mangled_baseline);
         if (!baseline_text.empty())
         {
-            WriteFileTextAtomically(data_dir / kConfigBaselineFileName, baseline_text);
+            SafeFile::ReplaceFileText(data_dir / kConfigBaselineFileName, baseline_text);
         }
     }
 }
@@ -445,50 +534,24 @@ void SyncConfigWithInstalledTemplate()
     }
 
     const std::filesystem::path baseline_path = data_dir / kConfigBaselineFileName;
-    std::error_code exists_error;
-    const bool config_exists = std::filesystem::is_regular_file(g_config_path, exists_error);
-    const auto config_size =
-        config_exists ? std::filesystem::file_size(g_config_path, exists_error) : std::uintmax_t{0};
-    const std::string user_text = ReadFileText(g_config_path);
+    const std::optional<std::string> user = SafeFile::ReadWholeFile(g_config_path);
+    if (!user)
+    {
+        return;
+    }
+    const std::string &user_text = *user;
     if (!TomlTextIsParseable(user_text))
     {
-        if (config_exists && config_size > 0 && user_text.empty())
-        {
-            // 文件在、非空，却读出空串：多半是读取失败而非真的空，绝不能拿模板覆盖。
-            return;
-        }
         // 走到这里：config.toml 存在、非空，但解析不过（上次写入被打断留下半截文件，或某个值里混入了
         // 破坏 TOML 的字符）。旧逻辑直接拿模板覆盖，等于把用户全部配置——尤其是 API token——清零，
         // 这正是「更新后 token 又要重填」的根因。改为：先备份坏文件留证，再逐行抢救出可识别的赋值重放
         // 到新模板上；只丢解析不了的那几个赋值；万一整体结果仍解析不过，
         // 也只回退到「模板 + 重放凭证」，保住最难重填的 token。
-        if (config_exists && config_size > 0)
+        const std::string repaired =
+            NeedsSalvage(user_text) ? BackUpAndSalvageConfig(user_text, template_text).text : template_text;
+        if (SafeFile::ReplaceFileText(g_config_path, repaired))
         {
-            BackupCorruptConfig(user_text);
-            const std::map<std::string, std::string> baseline_values =
-                ParseTomlAssignments(ReadFileText(baseline_path));
-            const auto [salvaged_values, lost] =
-                SalvageTomlValues(user_text, ParseTomlAssignments(template_text), baseline_values);
-            std::string salvaged = MergeTomlIntoTemplate(template_text, salvaged_values, baseline_values);
-            CloseWhatLostItsSetting(salvaged, lost);
-            if (TomlTextIsParseable(salvaged))
-            {
-                if (WriteFileTextAtomically(g_config_path, salvaged))
-                {
-                    WriteFileTextAtomically(baseline_path, template_text);
-                }
-                return;
-            }
-            const std::string fallback = ReapplyRealCredentials(template_text, salvaged_values);
-            if (TomlTextIsParseable(fallback) && WriteFileTextAtomically(g_config_path, fallback))
-            {
-                WriteFileTextAtomically(baseline_path, template_text);
-                return;
-            }
-        }
-        if (WriteFileTextAtomically(g_config_path, template_text))
-        {
-            WriteFileTextAtomically(baseline_path, template_text);
+            SafeFile::ReplaceFileText(baseline_path, template_text);
         }
         return;
     }
@@ -506,9 +569,9 @@ void SyncConfigWithInstalledTemplate()
         return;
     }
 
-    if (WriteFileTextAtomically(g_config_path, merged))
+    if (SafeFile::ReplaceFileText(g_config_path, merged))
     {
-        WriteFileTextAtomically(baseline_path, template_text);
+        SafeFile::ReplaceFileText(baseline_path, template_text);
     }
 }
 } // namespace ime_config_detail

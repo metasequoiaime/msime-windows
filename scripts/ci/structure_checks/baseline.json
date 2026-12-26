@@ -43,8 +43,7 @@
   "config-key-not-in-template": {},
   "config-parsed-outside-module": {
     "server/src/clipboard/clipboard_history.cpp": [
-      "in_utility = is_section(line, \"[utility]\");",
-      "in_utility = trimmed == \"[utility]\";"
+      "return close != std::string::npos && \"[\" + TrimCopy(trimmed.substr(1, close - 1)) + \"]\" == \"[utility]\";"
     ]
   },
   "config-table-enum-name": {},

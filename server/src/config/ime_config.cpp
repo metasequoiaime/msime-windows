@@ -548,8 +548,13 @@ uint64_t HashFileContents(const std::filesystem::path &path)
     return HashText(ReadFileText(path));
 }
 
-void RememberConfigWriteTime(const std::string &written_text)
+void RememberConfigWrite(const std::string &replaced_text, const std::string &written_text)
 {
+    {
+        std::lock_guard lock(g_config_state_mutex);
+        if (g_config_last_content_hash != HashText(replaced_text))
+            return;
+    }
     // 写入方刚把 written_text 原子替换进去，直接用它算摘要，不必再整读一遍文件。
     // 替换后到这里之间若有外部写入，身份会对上新文件而摘要对不上，由 30 秒的摘要复核捡回。
     RememberConfigSnapshot(ReadConfigFileIdentity(g_config_path), written_text);
