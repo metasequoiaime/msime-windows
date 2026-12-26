@@ -624,6 +624,7 @@ set(HANDWRITING_EXECUTABLE_NAME "MetasequoiaImeHandwritingPanel")
 add_executable(${HANDWRITING_EXECUTABLE_NAME} WIN32
     "./src/handwriting-panel/HandwritingPanel.cpp"
     "./src/handwriting-panel/HandwritingPanel.h"
+    "./src/handwriting-panel/handwriting_delivery.h"
     "./src/handwriting-panel/main.cpp"
     "./src/handwriting-panel/handwriting_panel.rc"
     "./src/handwriting-panel/resource.h"

@@ -489,6 +489,14 @@ LRESULT Window::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
     {
+    case WM_MOUSEACTIVATE:
+        if ((extendedWindowStyle_ & WS_EX_NOACTIVATE) != 0 ||
+            (hwnd_ && (GetWindowLongPtrW(hwnd_, GWL_EXSTYLE) & WS_EX_NOACTIVATE) != 0))
+        {
+            return MA_NOACTIVATE;
+        }
+        break;
+
     case WM_LBUTTONDOWN:
     // A class with CS_DBLCLKS turns every second click into this; it is still a press.
     case WM_LBUTTONDBLCLK:

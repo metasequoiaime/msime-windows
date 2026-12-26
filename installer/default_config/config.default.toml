@@ -722,6 +722,14 @@ theme_mode = "dark"
 background_img = "" # 默认是空，没有背景图片
 
 #
+# Handwriting
+# 手写识别板
+#
+[handwriting]
+# 点选识别结果时的动作，可选："commit"（直接上屏到当前输入框）, "copy"（仅复制到剪贴板）
+select_action = "commit"
+
+#
 # Utility
 # 实用功能
 #

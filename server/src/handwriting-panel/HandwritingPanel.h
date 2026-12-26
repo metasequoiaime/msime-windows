@@ -1,8 +1,10 @@
 #pragma once
 
+#include "handwriting_delivery.h"
 #include "msimeui/Layout.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace msimeui
@@ -26,7 +28,10 @@ class HandwritingPanel final : public Visual
   private:
     void RebuildLayout();
     void Recognize();
-    void CopyCandidate(size_t index);
+    void SelectCandidate(size_t index);
+    bool CopyTextToClipboard(std::wstring_view text) const;
+    bool HasExternalTargetWindow() const;
+    HandwritingDelivery::SelectAction ReadSelectAction() const;
     size_t HitCandidate(const PointF &point) const;
     void Clear();
 
