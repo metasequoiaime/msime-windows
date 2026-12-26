@@ -349,6 +349,11 @@ void ApplyRawToEngine(const RawEdit &edit, bool caret_resegmentation)
 }
 void TypeLetterKey(const typing::TypeLetter &letter, const typing::KeyRequest &request, RawEdit &edit)
 {
+    if (!request.paging_helpcode_rewrite)
+    {
+        InsertAtCaret(letter.value, edit);
+        return;
+    }
     const auto snapshot = FanyNamedPipe::TakeKeySnapshot(edit.session, request, edit.client_supports_restore);
     if (const auto rewritten = typing::PagingHelpcodeRewrite(request, snapshot))
     {

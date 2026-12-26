@@ -44,6 +44,10 @@ std::optional<SymbolInput> SymbolKeyInput(const KeyRequest &request, const KeySn
         return SymbolInput{
             RewriteEndTrigger{*snapshot.direct_end_trigger_prefix + FanyImeMidSentenceHelpcode::kEndMarker}, true};
     }
+    if (IsDateTimeInputKey(request, snapshot) || IsVModeInputKey(request, snapshot))
+    {
+        return SymbolInput{InsertChar{static_cast<char>(request.key.wch)}};
+    }
     if (IsDirectHelpcodeSlashKey(request, snapshot))
     {
         return SymbolInput{InsertChar{'/'}, true};
@@ -51,10 +55,6 @@ std::optional<SymbolInput> SymbolKeyInput(const KeyRequest &request, const KeySn
     if (IsJapaneseLongVowelKey(request, snapshot))
     {
         return SymbolInput{InsertChar{'-'}};
-    }
-    if (IsDateTimeInputKey(request, snapshot) || IsVModeInputKey(request, snapshot))
-    {
-        return SymbolInput{InsertChar{static_cast<char>(request.key.wch)}};
     }
     return std::nullopt;
 }
@@ -129,14 +129,11 @@ std::optional<Edit> EditFor(const KeyRequest &request, const KeySnapshot &snapsh
     const bool caret_move = ((keycode == VK_LEFT || keycode == VK_RIGHT) && !snapshot.progress.arrow_moves_selection) ||
                             keycode == VK_HOME || keycode == VK_END;
     const bool letter = keycode >= 'A' && keycode <= 'Z';
-    const bool separator = IsManualPinyinSeparatorKey(request, snapshot);
-    const bool microsoft_ing = IsMicrosoftShuangpinIngKey(request, snapshot);
-    // V 模式的数字和 . + - * / ( )：只进输入串，不选词、不翻页、不当标点。字母选词走 V 模式的
-    // IsSelectionLetter 分支，不进组合编辑。
-    const bool typed_symbol = IsDateTimeInputKey(request, snapshot) || IsVModeInputKey(request, snapshot);
     // 日语模式下 '-' 是长音符输入键，既不翻页也不做词转字。
     const bool long_vowel = IsJapaneseLongVowelKey(request, snapshot);
-    const std::optional<SymbolInput> symbol = SymbolKeyInput(request, snapshot);
+    // V 模式的数字和 . + - * / ( )：只进输入串，不选词、不翻页、不当标点。字母选词走 V 模式的
+    // IsSelectionLetter 分支，不进组合编辑。
+    const std::optional<SymbolInput> symbol = letter ? std::nullopt : SymbolKeyInput(request, snapshot);
     if (!(caret_move || keycode == VK_BACK || keycode == VK_DELETE || letter || symbol))
     {
         return std::nullopt;
@@ -154,10 +151,8 @@ std::optional<Edit> EditFor(const KeyRequest &request, const KeySnapshot &snapsh
                                 FanyImeIpc::IsSegmentCaretKey(keycode, request.key.modifiers)};
     else if (keycode == VK_HOME || keycode == VK_END)
         edit.change = MoveCaret{keycode == VK_HOME ? CaretTarget::Start : CaretTarget::End};
-    else if (letter && request.paging_helpcode_rewrite)
-        edit.change = TypeLetter{CompositionLetter(keycode, request.key.wch)};
     else if (letter)
-        edit.change = InsertChar{CompositionLetter(keycode, request.key.wch)};
+        edit.change = TypeLetter{CompositionLetter(keycode, request.key.wch)};
     else
         edit.change = symbol->change;
     edit.arrow_moves_caret = snapshot.progress.horizontal_arrow_key;
@@ -167,9 +162,7 @@ std::optional<Edit> EditFor(const KeyRequest &request, const KeySnapshot &snapsh
     edit.restores_frame =
         (request.paging_helpcode_rewrite && supports_restore && !snapshot.ui_less && (letter || keycode == VK_BACK)) ||
         (snapshot.japanese_candidate_key && long_vowel && supports_restore);
-    edit.skips_preedit_reply =
-        symbol && symbol->skips_preedit_reply &&
-        !FanyImeIpc::ShouldSendCompositionReply(letter, separator, microsoft_ing, long_vowel, typed_symbol);
+    edit.skips_preedit_reply = symbol && symbol->skips_preedit_reply;
     edit.bracket_committed = snapshot.progress.letter_committed_bracket;
     if (snapshot.temporary_japanese_mode && keycode == VK_BACK && snapshot.raw.empty() &&
         !snapshot.has_selection_history)

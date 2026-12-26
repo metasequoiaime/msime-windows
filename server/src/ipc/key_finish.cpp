@@ -38,11 +38,6 @@ std::optional<char> TypedLetter(const typing::CompositionChange &change)
     {
         return letter->value;
     }
-    const auto *insert = std::get_if<typing::InsertChar>(&change);
-    if (insert && ((insert->value >= 'a' && insert->value <= 'z') || (insert->value >= 'A' && insert->value <= 'Z')))
-    {
-        return insert->value;
-    }
     return std::nullopt;
 }
 

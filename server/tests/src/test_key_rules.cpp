@@ -163,5 +163,10 @@ TEST_CASE(key_rules_every_symbol_key_names_what_it_writes)
     minus.settings.japanese_input_mode = true;
     REQUIRE((writes(minus, Typed("a", SchemeType::JapaneseRomaji)) == std::pair{'-', false}));
     REQUIRE((writes(Press('1', L'1'), Typed("v")) == std::pair{'1', false}));
+    auto date_slash = Press(VK_OEM_2, L'/');
+    date_slash.settings.date_time_input = true;
+    auto date = Typed("T2026", SchemeType::Shuangpin);
+    date.accepts_direct_helpcode_slash = true;
+    REQUIRE((writes(date_slash, date) == std::pair{'/', false}));
     REQUIRE(!typing::SymbolKeyInput(Press(VK_OEM_2, L'/'), Typed("ni")));
 }
