@@ -737,8 +737,17 @@ bool CMetasequoiaIME::_CanJumpOutOfPair(_In_ ITfContext *pContext, UINT code, UI
         return false;
     }
     const PairedPunctuationEntry top = _pairedPunctuationStack.back();
-    return _IsFocusSessionCurrent(top.focusToken, pContext) &&
-           FanyPairedPunctuation::CanJumpOut(top.closing, ReadCharAfterInput(this, pContext, _tfClientId));
+    if (!_IsFocusSessionCurrent(top.focusToken, pContext))
+    {
+        return false;
+    }
+    // The transitory flag tells the terminal itself from a text box in its
+    // settings page, which can be read and has to confirm like any other.
+    TF_STATUS status = {};
+    const bool trustTracked = !top.requiresReadback && Global::IsTerminalProcess(Global::current_process_name) &&
+                              SUCCEEDED(pContext->GetStatus(&status)) && (status.dwStaticFlags & TF_SS_TRANSITORY) != 0;
+    return FanyPairedPunctuation::CanJumpOut(top.closing, ReadCharAfterInput(this, pContext, _tfClientId),
+                                             trustTracked);
 }
 
 void CMetasequoiaIME::_JumpOutOfPair(_In_ ITfContext *pContext)

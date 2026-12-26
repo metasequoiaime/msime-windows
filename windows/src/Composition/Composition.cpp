@@ -936,6 +936,16 @@ void CMetasequoiaIME::_NoteKeyForPairedPunctuation(UINT code, bool isEaten, KEYS
         break;
     }
 
+    const UINT modifiers = ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 ? 0b010u : 0u) |
+                           ((GetAsyncKeyState(VK_MENU) & 0x8000) != 0 ? 0b100u : 0u);
+    if (Global::IsTerminalProcess(Global::current_process_name) &&
+        FanyPairedPunctuation::BreaksPairInTerminal(code, modifiers, isEaten))
+    {
+        _ClearPairedPunctuationStack();
+        _CancelPairedPunctuationCaretMove();
+        return;
+    }
+
     // Ordinary text insertion happens at the caret and keeps the closing half
     // on its right, so the stack survives it. A focus change does not.
     if (!_pairedPunctuationStack.empty() && !_IsFocusSessionCurrent(_pairedPunctuationStack.back().focusToken))

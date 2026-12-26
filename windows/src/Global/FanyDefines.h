@@ -26,6 +26,10 @@ inline const wchar_t *const UILESS_IGNORED_APPS[] = {L"cs2.exe", L"dota2.exe"};
 // 默认组合窗里的位置，候选窗每次都从右下角闪到左上角。这些宿主里候选窗固定在所在显示器工作区的左上角。
 inline const wchar_t *const CANDIDATE_PINNED_TOP_LEFT_APPS[] = {L"Minecraft.Windows.exe"};
 
+// 终端：上屏的文字立刻交给 shell，并从 TSF 文档里删掉，光标右边永远读不到东西。这里的成对标点只能靠输入法
+// 自己的记录判断。
+inline const wchar_t *const TERMINAL_APPS[] = {L"WindowsTerminal.exe", L"OpenConsole.exe", L"conhost.exe"};
+
 template <size_t N> inline bool IsProcessInList(const std::wstring &processName, const wchar_t *const (&apps)[N])
 {
     if (processName.empty())
@@ -45,6 +49,11 @@ template <size_t N> inline bool IsProcessInList(const std::wstring &processName,
 inline bool IsPairedPunctuationExcludedProcess(const std::wstring &processName)
 {
     return IsProcessInList(processName, PAIRED_PUNCTUATION_EXCLUDED_APPS);
+}
+
+inline bool IsTerminalProcess(const std::wstring &processName)
+{
+    return IsProcessInList(processName, TERMINAL_APPS);
 }
 
 inline bool IsUiLessIgnoredProcess(const std::wstring &processName)

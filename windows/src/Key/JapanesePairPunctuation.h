@@ -111,10 +111,20 @@ inline constexpr bool IsJumpOutKey(std::uint32_t key, std::uint32_t modifiers)
 }
 
 // Tab indents and moves between fields, so unlike the closing key an unreadable
-// document is never taken on trust.
-inline constexpr bool CanJumpOut(wchar_t trackedClosing, wchar_t following)
+// document is not taken on trust. `trustTracked` is the exception for terminals,
+// which can never confirm and where BreaksPairInTerminal keeps the record honest.
+inline constexpr bool CanJumpOut(wchar_t trackedClosing, wchar_t following, bool trustTracked)
 {
-    return trackedClosing != 0 && following == trackedClosing;
+    return trackedClosing != 0 && (following == trackedClosing || (following == 0 && trustTracked));
+}
+
+// Keys a shell binds to line editing (Ctrl+C, Ctrl+U, Alt+B, F8) or the terminal
+// to switching tabs. They can empty the line or move the caret with nothing to
+// read back, so the pair is forgotten. `modifiers` is Shift 1, Ctrl 2, Alt 4.
+inline constexpr bool BreaksPairInTerminal(std::uint32_t key, std::uint32_t modifiers, bool eaten)
+{
+    const bool functionKey = key >= 0x70 && key <= 0x87; // VK_F1..VK_F24
+    return !eaten && ((modifiers & 0b110u) != 0 || functionKey);
 }
 
 enum class BracketTextAction
