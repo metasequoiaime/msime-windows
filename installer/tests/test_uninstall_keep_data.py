@@ -17,11 +17,12 @@ GUARD = (
 
 
 def function_body(name: str, kind: str = "function") -> str:
-    signature = f"{kind} {name}("
-    if signature not in SCRIPT:
-        raise AssertionError(f"msime_setup.iss has no `{signature}`")
-    start = SCRIPT.index(signature)
-    return SCRIPT[start : SCRIPT.index("\nend;", start)]
+    for suffix in ("(", ";", ":"):
+        signature = f"{kind} {name}{suffix}"
+        if signature in SCRIPT:
+            start = SCRIPT.index(signature)
+            return SCRIPT[start : SCRIPT.index("\nend;", start)]
+    raise AssertionError(f"msime_setup.iss has no `{kind} {name}`")
 
 
 def deletion_calls(body: str):
@@ -78,6 +79,23 @@ class UninstallKeepDataTests(unittest.TestCase):
         hits = [name for name, args in deletion_calls(self.body) if "commonappdata" in args.lower()]
         self.assertEqual(len(hits), 1)
         self.assertRegex(self.body, GUARD)
+
+    def test_data_dir_does_not_grant_users_modify(self):
+        self.assertNotIn("users-modify", SCRIPT.lower())
+
+    def test_ensure_ime_user_data_dir_uses_lsa_principal_and_icacls_no_follow(self):
+        body = function_body("EnsureImeUserDataDir", "procedure")
+        self.assertIn("ResolveInstallUserPrincipal", body)
+        self.assertIn("/L", body)
+
+    def test_try_delete_tree_guards_reparse_points(self):
+        delete_body = function_body("TryDeleteTree", "procedure")
+        self.assertIn("IsReparsePoint(", delete_body)
+        self.assertIn("FILE_ATTRIBUTE_REPARSE_POINT", delete_body)
+        self.assertNotIn("DelTree(", delete_body)
+        reject_body = function_body("DataDirRejectionReason", "function")
+        self.assertIn("PathOrAncestorIsReparsePoint(", reject_body)
+        self.assertIn("SubtreeHasReparsePoint(", reject_body)
 
 
 if __name__ == "__main__":

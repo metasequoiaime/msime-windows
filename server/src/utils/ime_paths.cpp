@@ -117,7 +117,8 @@ std::wstring QueryKnownFolder(REFKNOWNFOLDERID folder_id)
 void ClearReadOnlyAttribute(const std::wstring &path)
 {
     const DWORD attributes = GetFileAttributesW(path.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_READONLY) == 0)
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+        (attributes & FILE_ATTRIBUTE_READONLY) == 0)
     {
         return;
     }
@@ -129,9 +130,32 @@ bool GrantsFullAccess(ACCESS_MASK mask)
     return (mask & GENERIC_ALL) != 0 || (mask & FILE_ALL_ACCESS) == FILE_ALL_ACCESS;
 }
 
-// SetNamedSecurityInfoW 写入可继承 ACE 时会把它传播到整棵子树，目录下文件一多，每次启动都重写一遍
+bool QueryCurrentProcessUserSid(std::vector<BYTE> &buffer, PSID &sid)
+{
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    {
+        return false;
+    }
+    DWORD needed = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+    bool ok = false;
+    if (needed != 0)
+    {
+        buffer.resize(needed);
+        if (GetTokenInformation(token, TokenUser, buffer.data(), needed, &needed))
+        {
+            sid = reinterpret_cast<TOKEN_USER *>(buffer.data())->User.Sid;
+            ok = sid != nullptr;
+        }
+    }
+    CloseHandle(token);
+    return ok;
+}
+
+// SetSecurityInfo 写入可继承 ACE 时会把它传播到整棵子树，目录下文件一多，每次启动都重写一遍
 // 就要花上百毫秒。已经授过权（安装器或上次启动）就不再写。
-bool HasUsersFullAccessAce(PACL dacl, PSID users_sid)
+bool HasAccountFullAccessAce(PACL dacl, PSID account_sid)
 {
     ACL_SIZE_INFORMATION info{};
     if (!dacl || !GetAclInformation(dacl, &info, sizeof(info), AclSizeInformation))
@@ -153,7 +177,7 @@ bool HasUsersFullAccessAce(PACL dacl, PSID users_sid)
             continue;
         }
         const auto *ace = static_cast<const ACCESS_ALLOWED_ACE *>(raw);
-        if (!EqualSid(const_cast<DWORD *>(&ace->SidStart), users_sid) || !GrantsFullAccess(ace->Mask))
+        if (!EqualSid(const_cast<DWORD *>(&ace->SidStart), account_sid) || !GrantsFullAccess(ace->Mask))
         {
             continue;
         }
@@ -170,12 +194,12 @@ bool HasUsersFullAccessAce(PACL dacl, PSID users_sid)
     return effective && inheritable;
 }
 
-bool HasMediumNoWriteUpLabel(const std::wstring &path, PSID medium_sid)
+bool HasMediumNoWriteUpLabel(HANDLE handle, PSID medium_sid)
 {
     PACL sacl = nullptr;
     PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr,
-                              &sacl, &descriptor) != ERROR_SUCCESS)
+    if (GetSecurityInfo(handle, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, &sacl,
+                        &descriptor) != ERROR_SUCCESS)
     {
         return false;
     }
@@ -200,57 +224,137 @@ bool HasMediumNoWriteUpLabel(const std::wstring &path, PSID medium_sid)
     return found;
 }
 
-void ApplyUsersModifyAndMediumIntegrity(const std::wstring &path)
+bool HasExplicitAceForSid(PACL dacl, PSID target_sid)
 {
-    PSID users_sid = nullptr;
-    if (ConvertStringSidToSidW(L"S-1-5-32-545", &users_sid))
+    ACL_SIZE_INFORMATION info{};
+    if (!dacl || !GetAclInformation(dacl, &info, sizeof(info), AclSizeInformation))
     {
-        EXPLICIT_ACCESSW access{};
-        access.grfAccessPermissions = GENERIC_ALL;
-        access.grfAccessMode = GRANT_ACCESS;
-        access.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-        access.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-        access.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
-        access.Trustee.ptstrName = static_cast<LPWSTR>(users_sid);
+        return false;
+    }
+    for (DWORD index = 0; index < info.AceCount; ++index)
+    {
+        void *raw = nullptr;
+        if (!GetAce(dacl, index, &raw))
+        {
+            continue;
+        }
+        const auto *header = static_cast<const ACE_HEADER *>(raw);
+        if (header->AceType != ACCESS_ALLOWED_ACE_TYPE || (header->AceFlags & INHERITED_ACE) != 0)
+        {
+            continue;
+        }
+        const auto *ace = static_cast<const ACCESS_ALLOWED_ACE *>(raw);
+        if (EqualSid(const_cast<DWORD *>(&ace->SidStart), target_sid))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ApplyOwnerAccessAndMediumIntegrity(const std::wstring &path)
+{
+    // 打开句柄时拒绝跟踪重解析点，避免通过目录联接或符号链接修改无关系统路径的 ACL。
+    constexpr DWORD kOpenFlags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    constexpr DWORD kShareFlags = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    HANDLE handle = CreateFileW(path.c_str(), READ_CONTROL | WRITE_DAC | WRITE_OWNER, kShareFlags, nullptr,
+                                OPEN_EXISTING, kOpenFlags, nullptr);
+    bool can_write_label = true;
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        can_write_label = false;
+        handle = CreateFileW(path.c_str(), READ_CONTROL | WRITE_DAC, kShareFlags, nullptr, OPEN_EXISTING, kOpenFlags,
+                             nullptr);
+        if (handle == INVALID_HANDLE_VALUE)
+        {
+            return;
+        }
+    }
+
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    {
+        CloseHandle(handle);
+        return;
+    }
+
+    // 仅向当前进程账户 SID 授权，并撤销旧版遗留的显式 BUILTIN\Users 授权（保留父级继承 ACL）。
+    std::vector<BYTE> user_buf;
+    PSID user_sid = nullptr;
+    if (QueryCurrentProcessUserSid(user_buf, user_sid))
+    {
+        PSID users_sid = nullptr;
+        const bool have_users_sid = ConvertStringSidToSidW(L"S-1-5-32-545", &users_sid) != FALSE;
 
         PACL old_dacl = nullptr;
         PSECURITY_DESCRIPTOR descriptor = nullptr;
-        PACL new_dacl = nullptr;
-        if (GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &old_dacl,
-                                  nullptr, &descriptor) == ERROR_SUCCESS)
+        if (GetSecurityInfo(handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &old_dacl, nullptr,
+                            &descriptor) == ERROR_SUCCESS)
         {
-            if (!HasUsersFullAccessAce(old_dacl, users_sid) &&
-                SetEntriesInAclW(1, &access, old_dacl, &new_dacl) == ERROR_SUCCESS)
+            const bool needs_owner = !HasAccountFullAccessAce(old_dacl, user_sid);
+            const bool has_legacy_users = have_users_sid && HasExplicitAceForSid(old_dacl, users_sid);
+            if (needs_owner || has_legacy_users)
             {
-                SetNamedSecurityInfoW(const_cast<wchar_t *>(path.c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
-                                      nullptr, nullptr, new_dacl, nullptr);
-                LocalFree(new_dacl);
+                std::vector<EXPLICIT_ACCESSW> entries;
+                if (has_legacy_users)
+                {
+                    EXPLICIT_ACCESSW revoke{};
+                    revoke.grfAccessMode = REVOKE_ACCESS;
+                    revoke.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+                    revoke.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+                    revoke.Trustee.ptstrName = static_cast<LPWSTR>(users_sid);
+                    entries.push_back(revoke);
+                }
+                if (needs_owner)
+                {
+                    EXPLICIT_ACCESSW grant{};
+                    grant.grfAccessPermissions = GENERIC_ALL;
+                    grant.grfAccessMode = GRANT_ACCESS;
+                    grant.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+                    grant.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+                    grant.Trustee.TrusteeType = TRUSTEE_IS_USER;
+                    grant.Trustee.ptstrName = static_cast<LPWSTR>(user_sid);
+                    entries.push_back(grant);
+                }
+                PACL new_dacl = nullptr;
+                if (SetEntriesInAclW(static_cast<ULONG>(entries.size()), entries.data(), old_dacl, &new_dacl) ==
+                    ERROR_SUCCESS)
+                {
+                    SetSecurityInfo(handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, new_dacl,
+                                    nullptr);
+                    LocalFree(new_dacl);
+                }
             }
             LocalFree(descriptor);
         }
-        LocalFree(users_sid);
+        if (users_sid)
+        {
+            LocalFree(users_sid);
+        }
     }
 
-    PSID medium_sid = nullptr;
-    if (!ConvertStringSidToSidW(L"S-1-16-8192", &medium_sid))
+    if (can_write_label)
     {
-        return;
+        PSID medium_sid = nullptr;
+        if (ConvertStringSidToSidW(L"S-1-16-8192", &medium_sid))
+        {
+            if (!HasMediumNoWriteUpLabel(handle, medium_sid))
+            {
+                const DWORD sacl_size =
+                    sizeof(ACL) + GetLengthSid(medium_sid) + sizeof(SYSTEM_MANDATORY_LABEL_ACE) + 32;
+                std::vector<BYTE> sacl_buffer(sacl_size);
+                auto *sacl = reinterpret_cast<PACL>(sacl_buffer.data());
+                if (InitializeAcl(sacl, sacl_size, ACL_REVISION) &&
+                    AddMandatoryAce(sacl, ACL_REVISION, 0, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP, medium_sid))
+                {
+                    SetSecurityInfo(handle, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr,
+                                    sacl);
+                }
+            }
+            LocalFree(medium_sid);
+        }
     }
-    if (HasMediumNoWriteUpLabel(path, medium_sid))
-    {
-        LocalFree(medium_sid);
-        return;
-    }
-    const DWORD sacl_size = sizeof(ACL) + GetLengthSid(medium_sid) + sizeof(SYSTEM_MANDATORY_LABEL_ACE) + 32;
-    std::vector<BYTE> sacl_buffer(sacl_size);
-    auto *sacl = reinterpret_cast<PACL>(sacl_buffer.data());
-    if (InitializeAcl(sacl, sacl_size, ACL_REVISION) &&
-        AddMandatoryAce(sacl, ACL_REVISION, 0, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP, medium_sid))
-    {
-        SetNamedSecurityInfoW(const_cast<wchar_t *>(path.c_str()), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr,
-                              nullptr, nullptr, sacl);
-    }
-    LocalFree(medium_sid);
+    CloseHandle(handle);
 }
 
 void EnsureMediumIntegrityWritableDirectory(const std::wstring &path)
@@ -258,17 +362,18 @@ void EnsureMediumIntegrityWritableDirectory(const std::wstring &path)
     std::error_code ec;
     std::filesystem::create_directories(path, ec);
     ClearReadOnlyAttribute(path);
-    ApplyUsersModifyAndMediumIntegrity(path);
+    ApplyOwnerAccessAndMediumIntegrity(path);
 }
 
 void EnsureMediumIntegrityWritableExistingPath(const std::wstring &path)
 {
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
     {
         return;
     }
     ClearReadOnlyAttribute(path);
-    ApplyUsersModifyAndMediumIntegrity(path);
+    ApplyOwnerAccessAndMediumIntegrity(path);
 }
 } // namespace
 
