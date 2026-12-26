@@ -328,6 +328,15 @@ class Client
     // Each pipe opens only when its hello is due: the Server drops a connection that stays silent for two seconds.
     void Connect(std::uint32_t thread, const char *&step)
     {
+        DWORD session_id = 0;
+        ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
+        const std::wstring to_tsf_pipe =
+            FanyImeBuildSessionPipeName(FANY_IME_TO_TSF_NAMED_PIPE, static_cast<uint32_t>(session_id));
+        const std::wstring worker_pipe =
+            FanyImeBuildSessionPipeName(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE, static_cast<uint32_t>(session_id));
+        const std::wstring main_pipe =
+            FanyImeBuildSessionPipeName(FANY_IME_NAMED_PIPE, static_cast<uint32_t>(session_id));
+
         link_ = std::make_unique<Link>();
         id_ = (static_cast<std::uint64_t>(GetCurrentProcessId()) << 32) | thread;
         next_request_ = 1;
@@ -335,14 +344,14 @@ class Client
         endpoint.client_id = id_;
 
         step = "reply pipe registration";
-        link_->replies.emplace(FANY_IME_TO_TSF_NAMED_PIPE, g_server_pid);
+        link_->replies.emplace(to_tsf_pipe.c_str(), g_server_pid);
         endpoint.pipe_role = FanyImePipeRole::ToTsf;
         link_->replies->Write(endpoint);
         Expect(link_->replies->Read<FanyImeNamedpipeDataToTsf>(kStartupMs).msg_type == FanyImeReplyType::PipeReady,
                "reply pipe was not registered");
 
         step = "worker pipe registration";
-        link_->worker.emplace(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE, g_server_pid);
+        link_->worker.emplace(worker_pipe.c_str(), g_server_pid);
         endpoint.pipe_role = FanyImePipeRole::ToTsfWorkerThread;
         link_->worker->Write(endpoint);
         // Registration pushes more settings frames than the pipe holds and the Server drops a session whose pipe
@@ -352,7 +361,7 @@ class Client
         AwaitWorker(FanyImeWorkerReplyType::PipeReady, step, kStartupMs);
 
         step = "protocol negotiation";
-        link_->main.emplace(FANY_IME_NAMED_PIPE, g_server_pid);
+        link_->main.emplace(main_pipe.c_str(), g_server_pid);
         const std::uint64_t hello = next_request_++;
         link_->main->Write(FanyImeProtocol::Hello(id_, hello,
                                                   FanyImeProtocol::Capabilities | FanyImeProtocol::CompositionRestore |

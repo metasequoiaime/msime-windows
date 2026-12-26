@@ -136,6 +136,7 @@ int SendCaretStateSwitchEventToUIProcessViaNamedPipe(UINT eventType, bool enable
                                                      bool capsLockEnabled, bool imeOpen);
 
 bool SendToAuxNamedpipe(const std::wstring &pipeData, bool waitForAcknowledgement = false);
+bool VerifyPipeServerIdentity(HANDLE pipe);
 
 //
 // For named pipe

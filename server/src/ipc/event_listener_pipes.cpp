@@ -280,11 +280,18 @@ bool PipeClientIdMatchesConnectedProcess(HANDLE pipe, uint64_t client_id)
     ULONG client_process_id = 0;
     if (!GetNamedPipeClientProcessId(pipe, &client_process_id))
     {
-        // Best effort for older/exceptional hosts. When Windows provides the
-        // process identity, however, never accept a spoofed routing id.
-        return true;
+        return false;
     }
     return static_cast<DWORD>(client_id >> 32) == static_cast<DWORD>(client_process_id);
+}
+
+// AuxPipe admits Low-IL and AppContainer TSF hosts so TerminalDeactivation can
+// still reach the Server. Privileged lifecycle/config commands therefore verify
+// the caller's token and (for RestartServer/StopServerForBackup) executable.
+bool IsAuthorizedControlPipeClient(HANDLE pipe, bool require_settings_process)
+{
+    return FanyImeIpc::VerifyPipePeerProcess(pipe, false,
+                                             require_settings_process ? L"MetasequoiaImeSettings.exe" : nullptr);
 }
 
 bool ReadPipeHello(HANDLE pipe, UINT expected_pipe_role, FanyImePipeHello &hello)
@@ -304,7 +311,8 @@ void WakePipeListener(const wchar_t *pipe_name)
 {
     for (int retry = 0; retry < 20; ++retry)
     {
-        HANDLE wake_pipe = CreateFileW(pipe_name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        HANDLE wake_pipe = CreateFileW(pipe_name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                       SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
         if (wake_pipe && wake_pipe != INVALID_HANDLE_VALUE)
         {
             CloseHandle(wake_pipe);
@@ -325,12 +333,12 @@ namespace event_listener_detail
 {
 void WakeNamedPipeListenersForShutdown()
 {
-    WakePipeListener(FANY_IME_NAMED_PIPE);
-    WakePipeListener(FANY_IME_TO_TSF_NAMED_PIPE);
-    WakePipeListener(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE);
-    WakePipeListener(FANY_IME_AUX_NAMED_PIPE);
-    WakePipeListener(FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE);
-    WakePipeListener(FANY_IME_VOICE_CONTROL_NAMED_PIPE);
+    WakePipeListener(FanyImeIpc::BuildSessionPipeName(FANY_IME_NAMED_PIPE).c_str());
+    WakePipeListener(FanyImeIpc::BuildSessionPipeName(FANY_IME_TO_TSF_NAMED_PIPE).c_str());
+    WakePipeListener(FanyImeIpc::BuildSessionPipeName(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE).c_str());
+    WakePipeListener(FanyImeIpc::BuildSessionPipeName(FANY_IME_AUX_NAMED_PIPE).c_str());
+    WakePipeListener(FanyImeIpc::BuildSessionPipeName(FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE).c_str());
+    WakePipeListener(FanyImeIpc::BuildSessionPipeName(FANY_IME_VOICE_CONTROL_NAMED_PIPE).c_str());
     // The statistics listener blocks in ConnectNamedPipe on a PIPE_WAIT
     // instance just like the others, but its name carries the session id.
     // Without this wake a Server that never saw a statistics client would hang
@@ -1066,7 +1074,8 @@ void AuxPipeEventListenerLoopThread()
                 int top = 0;
                 int right = 0;
                 int bottom = 0;
-                if (swscanf_s(message.c_str(), L"LangbarRightClick|%d|%d|%d|%d", &left, &top, &right, &bottom) == 4)
+                if (swscanf_s(message.c_str(), L"LangbarRightClick|%d|%d|%d|%d", &left, &top, &right, &bottom) == 4 &&
+                    IsAuthorizedControlPipeClient(listeningPipe, false))
                 {
                     FanyImeNamedpipeData pipeData = {};
                     pipeData.event_type = FanyImePipeEventType::LangbarRightClick;
@@ -1083,7 +1092,10 @@ void AuxPipeEventListenerLoopThread()
                     // Settings runs in its own process, so the restart it offers for
                     // backend changes has to travel the same cross-integrity Aux path
                     // the config notifications use. The Watchdog relaunches us.
-                    RestartServerProcess();
+                    if (IsAuthorizedControlPipeClient(listeningPipe, true))
+                    {
+                        RestartServerProcess();
+                    }
                 }
                 else if (message == L"StopServerForBackup")
                 {
@@ -1091,25 +1103,31 @@ void AuxPipeEventListenerLoopThread()
                     // and models. kStopExitCode makes the Watchdog exit with us instead
                     // of relaunching, so the settings process can apply files without a
                     // writer on the other end.
-                    ExitProcess(WatchdogProtocol::kStopExitCode);
+                    if (IsAuthorizedControlPipeClient(listeningPipe, true))
+                    {
+                        ExitProcess(WatchdogProtocol::kStopExitCode);
+                    }
                 }
                 else if (message == L"ConfigChanged" || message == L"InputSchemeChanged" ||
                          message == L"CandidateSkinRefresh")
                 {
-                    const UINT configMessage =
-                        message == L"InputSchemeChanged" ? WM_APPLY_IME_INPUT_SCHEME : WM_APPLY_IME_CONFIG;
-                    const WPARAM configWParam = message == L"CandidateSkinRefresh" ? 1 : 0;
-                    const HWND candidateWindow = ::global_hwnd;
-                    if (candidateWindow && IsWindow(candidateWindow))
+                    if (IsAuthorizedControlPipeClient(listeningPipe, false))
                     {
-                        PostMessageW(candidateWindow, configMessage, configWParam, 0);
-                    }
-                    else
-                    {
-                        // The next startup load reads the already-persisted
-                        // config. Explicit invalidation also prevents an early
-                        // cached timestamp from suppressing that convergence.
-                        InvalidateImeConfigWriteTime();
+                        const UINT configMessage =
+                            message == L"InputSchemeChanged" ? WM_APPLY_IME_INPUT_SCHEME : WM_APPLY_IME_CONFIG;
+                        const WPARAM configWParam = message == L"CandidateSkinRefresh" ? 1 : 0;
+                        const HWND candidateWindow = ::global_hwnd;
+                        if (candidateWindow && IsWindow(candidateWindow))
+                        {
+                            PostMessageW(candidateWindow, configMessage, configWParam, 0);
+                        }
+                        else
+                        {
+                            // The next startup load reads the already-persisted
+                            // config. Explicit invalidation also prevents an early
+                            // cached timestamp from suppressing that convergence.
+                            InvalidateImeConfigWriteTime();
+                        }
                     }
                 }
                 else
@@ -1145,9 +1163,14 @@ void AuxPipeEventListenerLoopThread()
             }
         }
         LogPipeDisconnect(L"aux-pipe");
-        DisconnectNamedPipe(listeningPipe);
-        CloseHandle(listeningPipe);
-        listeningPipe = INVALID_HANDLE_VALUE;
+        // Keep the single-instance pipe handle open across connections so no
+        // other process can squat the pipe name during a CloseHandle/recreate gap.
+        DWORD waitMode = PIPE_READMODE_MESSAGE | PIPE_WAIT;
+        if (!DisconnectNamedPipe(listeningPipe) || !SetNamedPipeHandleState(listeningPipe, &waitMode, nullptr, nullptr))
+        {
+            CloseHandle(listeningPipe);
+            listeningPipe = INVALID_HANDLE_VALUE;
+        }
     }
     if (listeningPipe && listeningPipe != INVALID_HANDLE_VALUE)
     {
@@ -1238,10 +1261,19 @@ void TsfDiagnosticPipeEventListenerLoopThread()
 
         if (listeningPipe && listeningPipe != INVALID_HANDLE_VALUE)
         {
-            DisconnectNamedPipe(listeningPipe);
-            CloseHandle(listeningPipe);
-            listeningPipe = INVALID_HANDLE_VALUE;
+            DWORD waitMode = PIPE_READMODE_MESSAGE | PIPE_WAIT;
+            if (!DisconnectNamedPipe(listeningPipe) ||
+                !SetNamedPipeHandleState(listeningPipe, &waitMode, nullptr, nullptr))
+            {
+                CloseHandle(listeningPipe);
+                listeningPipe = INVALID_HANDLE_VALUE;
+            }
         }
+    }
+    if (listeningPipe && listeningPipe != INVALID_HANDLE_VALUE)
+    {
+        DisconnectNamedPipe(listeningPipe);
+        CloseHandle(listeningPipe);
     }
 }
 } // namespace FanyNamedPipe

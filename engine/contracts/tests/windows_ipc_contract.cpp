@@ -897,5 +897,9 @@ int main()
     CHECK(offsetof(FanyImeStatsEvent, timestamp_utc_ft) == 0);
     CHECK(offsetof(FanyImeStatsEvent, cjk) == 8);
     CHECK(sizeof(FanyImeStatsBatchHeader) + 256 * sizeof(FanyImeStatsEvent) <= FANY_IME_STATS_MAX_FRAME_BYTES);
+    CHECK(FanyImeBuildSessionPipeName(FANY_IME_NAMED_PIPE, 1) == L"\\\\.\\pipe\\FanyImeNamedPipe-1");
+    CHECK(FanyImeBuildSessionPipeName(FANY_IME_AUX_NAMED_PIPE, 42) == L"\\\\.\\pipe\\FanyImeAuxNamedPipe-42");
+    CHECK(FanyImeBuildSessionPipeName(nullptr, 1).empty());
+
     std::cout << "Windows IPC layout, negotiation, upgrade, voice and stats contracts passed\n";
 }

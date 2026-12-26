@@ -7,6 +7,8 @@
 #include <Windows.h>
 #include <cstddef>
 #include <cstdint>
+#include <cwchar>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -36,6 +38,118 @@ inline std::wstring BuildPipeSecurityDescriptorSddl(const std::wstring &owner_si
     }
 
     return L"S:(ML;;NW;;;LW)D:(A;;FA;;;SY)(A;;FA;;;" + owner_sid + L")(A;;0x12019b;;;AC)";
+}
+
+inline DWORD CurrentPipeSessionId()
+{
+    DWORD session_id = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
+    return session_id;
+}
+
+inline std::wstring BuildSessionPipeName(const wchar_t *base_name)
+{
+    return FanyImeBuildSessionPipeName(base_name, static_cast<uint32_t>(CurrentPipeSessionId()));
+}
+
+// Verifies the process at the other end of a named pipe belongs to the same
+// user, is not an AppContainer, runs at Medium+ integrity, and optionally
+// matches a sibling executable next to the current process binary.
+inline bool VerifyPipePeerProcess(HANDLE pipe, bool peer_is_server, const wchar_t *required_sibling_exe = nullptr)
+{
+    ULONG peer_pid = 0;
+    const BOOL got_pid =
+        peer_is_server ? GetNamedPipeServerProcessId(pipe, &peer_pid) : GetNamedPipeClientProcessId(pipe, &peer_pid);
+    if (!got_pid || peer_pid == 0)
+    {
+        return false;
+    }
+
+    HANDLE peer_process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, peer_pid);
+    if (!peer_process)
+    {
+        return false;
+    }
+
+    const auto query_image = [](HANDLE process, std::wstring &path) {
+        std::wstring buffer(MAX_PATH, L'\0');
+        for (;;)
+        {
+            DWORD size = static_cast<DWORD>(buffer.size());
+            if (QueryFullProcessImageNameW(process, 0, buffer.data(), &size))
+            {
+                buffer.resize(size);
+                path = std::move(buffer);
+                return true;
+            }
+            if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || buffer.size() >= 32768)
+            {
+                return false;
+            }
+            buffer.resize(buffer.size() * 2);
+        }
+    };
+
+    bool verified = false;
+    HANDLE peer_token = nullptr;
+    HANDLE self_token = nullptr;
+    if (OpenProcessToken(peer_process, TOKEN_QUERY, &peer_token) &&
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &self_token))
+    {
+        DWORD peer_user_size = 0;
+        DWORD self_user_size = 0;
+        DWORD label_size = 0;
+        GetTokenInformation(peer_token, TokenUser, nullptr, 0, &peer_user_size);
+        GetTokenInformation(self_token, TokenUser, nullptr, 0, &self_user_size);
+        GetTokenInformation(peer_token, TokenIntegrityLevel, nullptr, 0, &label_size);
+        std::vector<BYTE> peer_user(peer_user_size);
+        std::vector<BYTE> self_user(self_user_size);
+        std::vector<BYTE> label_buf(label_size);
+        DWORD is_app_container = 1;
+        DWORD is_app_container_size = sizeof(is_app_container);
+        if (peer_user_size != 0 && self_user_size != 0 && label_size != 0 &&
+            GetTokenInformation(peer_token, TokenUser, peer_user.data(), peer_user_size, &peer_user_size) &&
+            GetTokenInformation(self_token, TokenUser, self_user.data(), self_user_size, &self_user_size) &&
+            EqualSid(reinterpret_cast<TOKEN_USER *>(peer_user.data())->User.Sid,
+                     reinterpret_cast<TOKEN_USER *>(self_user.data())->User.Sid) &&
+            GetTokenInformation(peer_token, TokenIsAppContainer, &is_app_container, sizeof(is_app_container),
+                                &is_app_container_size) &&
+            is_app_container == 0 &&
+            GetTokenInformation(peer_token, TokenIntegrityLevel, label_buf.data(), label_size, &label_size))
+        {
+            PSID label_sid = reinterpret_cast<TOKEN_MANDATORY_LABEL *>(label_buf.data())->Label.Sid;
+            const PUCHAR count = label_sid ? GetSidSubAuthorityCount(label_sid) : nullptr;
+            if (count && *count > 0 &&
+                *GetSidSubAuthority(label_sid, static_cast<DWORD>(*count - 1)) >= SECURITY_MANDATORY_MEDIUM_RID)
+            {
+                if (required_sibling_exe == nullptr || peer_pid == GetCurrentProcessId())
+                {
+                    verified = true;
+                }
+                else
+                {
+                    std::wstring peer_image;
+                    std::wstring self_image;
+                    if (query_image(peer_process, peer_image) && query_image(GetCurrentProcess(), self_image))
+                    {
+                        const std::filesystem::path expected =
+                            std::filesystem::path(self_image).parent_path() / required_sibling_exe;
+                        verified = _wcsicmp(peer_image.c_str(), expected.c_str()) == 0;
+                    }
+                }
+            }
+        }
+    }
+    if (self_token)
+    {
+        CloseHandle(self_token);
+    }
+    if (peer_token)
+    {
+        CloseHandle(peer_token);
+    }
+    CloseHandle(peer_process);
+    return verified;
 }
 } // namespace FanyImeIpc
 

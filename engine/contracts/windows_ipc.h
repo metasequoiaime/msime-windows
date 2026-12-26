@@ -26,6 +26,17 @@ inline const wchar_t *FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE = L"\\\\.\\pipe\\FanyIm
 // Dedicated Tauri-to-Server voice lifecycle channel. It never carries TSF
 // frames and cannot be confused with the legacy Aux endpoint.
 inline const wchar_t *FANY_IME_VOICE_CONTROL_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeVoiceControlNamedPipe";
+// Named pipes live in the machine-global namespace, so appending the decimal
+// Windows session ID isolates concurrent desktop and RDP sessions from
+// colliding or squatting each other's endpoints.
+inline std::wstring FanyImeBuildSessionPipeName(const wchar_t *base_name, uint32_t session_id)
+{
+    if (base_name == nullptr)
+    {
+        return std::wstring();
+    }
+    return std::wstring(base_name) + L"-" + std::to_wstring(session_id);
+}
 inline constexpr uint32_t FANY_IME_TSF_DIAGNOSTIC_MAGIC = 0x474F4C54; // "TLOG"
 inline constexpr uint32_t FANY_IME_TSF_DIAGNOSTIC_VERSION = 1;
 inline constexpr size_t FANY_IME_TSF_DIAGNOSTIC_MAX_FRAME_BYTES = 16 * 1024;

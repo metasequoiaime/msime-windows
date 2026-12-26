@@ -14,21 +14,30 @@ void Require(bool condition, const char *message)
 
 void Probe(unsigned sequence, bool legacy, bool incompatible, bool character_set_shortcut = false)
 {
+    DWORD session_id = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
+    const std::wstring to_tsf_pipe =
+        FanyImeBuildSessionPipeName(FANY_IME_TO_TSF_NAMED_PIPE, static_cast<uint32_t>(session_id));
+    const std::wstring worker_pipe =
+        FanyImeBuildSessionPipeName(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE, static_cast<uint32_t>(session_id));
+    const std::wstring main_pipe =
+        FanyImeBuildSessionPipeName(FANY_IME_NAMED_PIPE, static_cast<uint32_t>(session_id));
+
     const auto client = (static_cast<std::uint64_t>(GetCurrentProcessId()) << 32) | sequence;
-    Pipe replies(FANY_IME_TO_TSF_NAMED_PIPE);
+    Pipe replies(to_tsf_pipe.c_str());
     FanyImePipeHello endpoint{};
     endpoint.client_id = client;
     endpoint.pipe_role = FanyImePipeRole::ToTsf;
     replies.Write(endpoint);
     Require(replies.Read<FanyImeNamedpipeDataToTsf>().msg_type == FanyImeReplyType::PipeReady,
             "Reply endpoint was not registered");
-    Pipe workers(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE);
+    Pipe workers(worker_pipe.c_str());
     endpoint.pipe_role = FanyImePipeRole::ToTsfWorkerThread;
     workers.Write(endpoint);
     Require(workers.Read<FanyImeNamedpipeDataToTsfWorkerThread>().msg_type == FanyImeWorkerReplyType::PipeReady,
             "Worker endpoint was not registered");
 
-    Pipe main(FANY_IME_NAMED_PIPE);
+    Pipe main(main_pipe.c_str());
     auto hello = FanyImeProtocol::Hello(
         client, sequence,
         FanyImeProtocol::Capabilities | (character_set_shortcut ? FanyImeProtocol::CharacterSetShortcut : 0u));
