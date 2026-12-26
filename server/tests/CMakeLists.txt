@@ -226,11 +226,18 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_mixed_candidates_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_pages.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_task_class.cpp"
-    "${CMAKE_SOURCE_DIR}/src/ipc/date_time_input_key.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_typing_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/typing/typing_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_keys.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_browse.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_finish.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_zhuyin.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_commit.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_composition.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_edit.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_lookup.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_switch.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_selection.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_candidates.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_async_candidates.cpp"
@@ -256,6 +263,13 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/typing/candidate_list.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_list.cpp"
     "${CMAKE_SOURCE_DIR}/src/typing/preedit.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_request.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_predicates.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_rules.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_rules_japanese.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_rules_zhuyin.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_key_rules.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_key_order.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_preedit.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_caret_anchor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_composition.cpp"
@@ -413,7 +427,7 @@ target_link_libraries(gram_model_holder PRIVATE MetasequoiaIme::Engine)
 
 add_executable(${TEST_EXECUTABLE_NAME} ${TEST_SOURCE_FILES})
 if(MSVC)
-    target_compile_options(${TEST_EXECUTABLE_NAME} PRIVATE /we4834)
+    target_compile_options(${TEST_EXECUTABLE_NAME} PRIVATE /we4834 /we4715)
 endif()
 
 target_include_directories(${TEST_EXECUTABLE_NAME}

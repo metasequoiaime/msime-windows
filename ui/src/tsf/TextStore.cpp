@@ -708,8 +708,8 @@ STDAPI CTextStore::UnadviseMouseSink(DWORD dwCookie)
 #define IF_ATTR_TEXT_ORIENTATION 4
 #define IF_ATTR_TEXT_VERTICALWRITING 5
 
-const GUID *c_rgSupportedAttr[5] = {&TSATTRID_Font_Style_Height, &TSATTRID_Font_SizePts, &TSATTRID_Text_ReadOnly,
-                                    &TSATTRID_Text_Orientation, &TSATTRID_Text_VerticalWriting};
+const GUID *const c_rgSupportedAttr[5] = {&TSATTRID_Font_Style_Height, &TSATTRID_Font_SizePts, &TSATTRID_Text_ReadOnly,
+                                          &TSATTRID_Text_Orientation, &TSATTRID_Text_VerticalWriting};
 
 void CTextStore::PrepareAttributes(ULONG cFilterAttrs, const TS_ATTRID *paFilterAttrs)
 {

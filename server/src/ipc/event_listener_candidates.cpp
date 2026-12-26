@@ -808,7 +808,7 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
     bool spelled_by_character_set = false;
     // 日期页的列表是选中入口时另查的，按会话重新组页就说明已经回到了普通候选。
     typing::Session().candidate_list().AbandonDateTimePage();
-    std::string pinyin = wstring_to_string(Global::PinyinString);
+    std::string pinyin = wstring_to_string(typing::Session().show_request_pinyin());
     const std::string current_input = typing::Session().Engine()->get_pinyin_sequence_with_cases();
     // 混输英文只活在 ui.items 里，引擎候选里没有。同一次输入的异步重排会把整页重建，英文行先原样带过
     // 重建，混输线程下一次回包仍会按最新规则替换它。只对普通拼音分支生效，Y/Emoji/日期等页面不动。
@@ -933,7 +933,7 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
         // fallback the key published; otherwise the next ShowCandidate drops the
         // only entry and Space has nothing to commit.
         const bool literal_spelling = current_input.find_first_of("-_+") != std::string::npos;
-        // PinyinString is filled by the Show packet, not by the key packet, so
+        // The show request pinyin comes from the Show packet, not from the key packet, so
         // it can still hold the previous composition. Never publish an empty
         // fallback word: a commit would then answer Normal with no text.
         std::string fallback = literal_spelling ? current_input : pinyin;

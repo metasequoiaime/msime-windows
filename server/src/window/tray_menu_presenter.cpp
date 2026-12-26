@@ -397,10 +397,6 @@ void TrayMenuPresenter::PlaceAndShow(float widthDip, float heightDip)
                        widthPx - static_cast<LONG>(std::lround(kShadowPadRight * scale)),
                        heightPx - static_cast<LONG>(std::lround(kShadowPadBottom * scale))};
     const POINT position = FanyImeUi::TrayMenuPosition(icon, content, limits.monitor);
-    ::MENU_CONTENT_WIDTH_DIP = widthDip;
-    ::MENU_CONTENT_HEIGHT_DIP = heightDip;
-    ::MENU_WINDOW_WIDTH = widthPx;
-    ::MENU_WINDOW_HEIGHT = heightPx;
     EnsureSmallWindowsTopmost(L"show-menu");
     const HWND zorder = AreSmallWindowsTopmostApplied() ? HWND_TOPMOST : HWND_TOP;
     SetWindowPos(hwnd_, zorder, position.x, position.y, widthPx, heightPx, SWP_SHOWWINDOW | SWP_NOACTIVATE);

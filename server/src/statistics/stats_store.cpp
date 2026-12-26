@@ -10,7 +10,7 @@ namespace MsimeStats
 {
 namespace
 {
-const char *kSchema = R"SQL(
+const char *const kSchema = R"SQL(
 CREATE TABLE IF NOT EXISTS stats_daily(
   day_key INTEGER PRIMARY KEY,
   cjk INTEGER NOT NULL DEFAULT 0,
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS stats_meta(
   value TEXT NOT NULL);
 )SQL";
 
-const char *kUpsertDailySql =
+const char *const kUpsertDailySql =
     "INSERT INTO stats_daily(day_key, cjk, latin, digit, punct, other, active_ms) "
     "VALUES(?, ?, ?, ?, ?, ?, ?) "
     "ON CONFLICT(day_key) DO UPDATE SET "
@@ -43,17 +43,17 @@ const char *kUpsertDailySql =
 // Incremental first-word counters only: the character counters must not be
 // touched (they are driven by the stats pipe, this one by the selection path).
 // Inserting zeros seeds a fresh row; the conflict branch adds the deltas.
-const char *kUpsertFirstWordSql =
+const char *const kUpsertFirstWordSql =
     "INSERT INTO stats_daily(day_key, cjk, latin, digit, punct, other, active_ms, first_word_hits, first_word_total) "
     "VALUES(?, 0, 0, 0, 0, 0, 0, ?, ?) "
     "ON CONFLICT(day_key) DO UPDATE SET "
     "first_word_hits = first_word_hits + excluded.first_word_hits, "
     "first_word_total = first_word_total + excluded.first_word_total";
 
-const char *kUpsertHourlySql = "INSERT INTO stats_hourly(day_key, hour, chars, active_ms) "
-                               "VALUES(?, ?, ?, ?) "
-                               "ON CONFLICT(day_key, hour) DO UPDATE SET "
-                               "chars = chars + excluded.chars, active_ms = active_ms + excluded.active_ms";
+const char *const kUpsertHourlySql = "INSERT INTO stats_hourly(day_key, hour, chars, active_ms) "
+                                     "VALUES(?, ?, ?, ?) "
+                                     "ON CONFLICT(day_key, hour) DO UPDATE SET "
+                                     "chars = chars + excluded.chars, active_ms = active_ms + excluded.active_ms";
 
 std::string SqliteMessage(sqlite3 *db)
 {

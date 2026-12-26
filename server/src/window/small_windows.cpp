@@ -33,7 +33,6 @@ constexpr UINT kTopmostStepCount = 3;
 constexpr UINT kCandidateTopmostDelayMs = 1000;
 constexpr UINT kFloatingToolbarTopmostDelayMs = 1200;
 constexpr UINT kTrayMenuTopmostDelayMs = 1400;
-HWND smallWindowTopmostTimerHost = nullptr;
 // Counted down rather than finalizing in whichever case happens to be last, so
 // reordering the steps cannot silently leave the gate open or strand a timer.
 UINT smallWindowTopmostStepsPending = 0;
@@ -98,7 +97,6 @@ void ApplySmallWindowTopmostStep(SmallWindowTopmostStep step)
     {
         // Only now is the whole band in effect, and no timer is left to cancel.
         smallWindowTopmostApplied = true;
-        smallWindowTopmostTimerHost = nullptr;
     }
 }
 
@@ -130,7 +128,6 @@ bool ScheduleStaggeredTopmost()
     // Counting what was armed rather than kTopmostStepCount keeps the countdown
     // able to reach zero if SetTimer fails for one of the steps.
     smallWindowTopmostStepsPending = scheduled;
-    smallWindowTopmostTimerHost = scheduled > 0 ? timer_host : nullptr;
     return scheduled > 0;
 }
 

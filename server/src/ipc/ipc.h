@@ -50,8 +50,6 @@ inline HANDLE hVoiceControlPipe = INVALID_HANDLE_VALUE;
 
 inline std::vector<HANDLE> hEvents(FANY_IME_EVENT_ARRAY.size());
 
-inline FanyImeNamedpipeData namedpipeData;
-
 static_assert(sizeof(FanyImeNamedpipeDataToTsf) * FANY_IME_TO_TSF_PIPE_FRAME_CAPACITY >=
                   sizeof(FanyImeNamedpipeDataToTsf) * 64,
               "The TSF reply pipe must buffer at least 64 complete replies");
@@ -81,14 +79,8 @@ int WriteDataToSharedMemory(              //
     const std::wstring &candidate_string, //
     bool write_flag                       //
 );
-/*
-    read_flag:
-        firth bit: read keycode
-        second bit: read modifiers_down
-        third bit: read point
-        fifth bit: read pinyin_string
-*/
-int ReadDataFromNamedPipe(UINT read_flag);
+void StoreCaretAnchor(const FanyImeNamedpipeData &packet);
+std::wstring PacketPinyin(const FanyImeNamedpipeData &packet);
 uint64_t RegisterMainPipeClient(uint64_t client_id, HANDLE pipe);
 uint64_t RegisterToTsfPipeClient(uint64_t client_id, HANDLE pipe);
 // True only when this main-pipe client's versioned hello advertised the
@@ -204,7 +196,6 @@ void BroadcastHostSettingsIfChanged();
 namespace Global
 {
 inline CaretAnchor caret_anchor;
-inline std::wstring PinyinString = L"";
 
 namespace DataFromServerMsgType = FanyImeReplyType;
 

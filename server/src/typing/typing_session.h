@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <memory>
+#include <string>
 
 namespace typing
 {
@@ -22,7 +23,9 @@ class TypingSession
     TypingSession &operator=(const TypingSession &) = delete;
 
     Composition &composition();
+    const Composition &composition() const;
     CandidateList &candidate_list();
+    const CandidateList &candidate_list() const;
     Annotations &annotations();
     LateResults &late_results();
     EngineSessions &engine_sessions();
@@ -43,6 +46,8 @@ class TypingSession
     void set_direct_end_trigger_request(bool requested);
     bool paging_helpcode_request() const;
     void set_paging_helpcode_request(bool requested);
+    const std::wstring &show_request_pinyin() const;
+    void set_show_request_pinyin(std::wstring pinyin);
 
   private:
     Composition composition_;
@@ -58,6 +63,7 @@ class TypingSession
     bool japanese_candidate_key_ = false;
     bool direct_end_trigger_request_ = false;
     bool paging_helpcode_request_ = false;
+    std::wstring show_request_pinyin_;
 };
 
 TypingSession &Session();

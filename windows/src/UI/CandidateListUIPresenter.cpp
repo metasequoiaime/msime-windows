@@ -451,7 +451,6 @@ CCandidateListUIPresenter::CCandidateListUIPresenter(_In_ CMetasequoiaIME *pText
     _candidateUiSessionActive = FALSE;
     _candidateWindowVisible = FALSE;
     _asyncCleanupPending = FALSE;
-    _lastUiLessCandidatePage.clear();
 }
 
 //+---------------------------------------------------------------------------
@@ -674,10 +673,6 @@ STDAPI CCandidateListUIPresenter::GetDocumentMgr(ITfDocumentMgr **ppdim)
 
 STDAPI CCandidateListUIPresenter::GetCount(UINT *pCandidateCount)
 {
-    if (!_isShowMode)
-    {
-        _LoadUiLessCandidatesFromSharedMemory();
-    }
     *pCandidateCount = _candidateState.GetCount();
     return S_OK;
 }
@@ -690,10 +685,6 @@ STDAPI CCandidateListUIPresenter::GetCount(UINT *pCandidateCount)
 
 STDAPI CCandidateListUIPresenter::GetSelection(UINT *pSelectedCandidateIndex)
 {
-    if (!_isShowMode)
-    {
-        _LoadUiLessCandidatesFromSharedMemory();
-    }
     *pSelectedCandidateIndex = _candidateState.GetSelection();
     return S_OK;
 }
@@ -706,10 +697,6 @@ STDAPI CCandidateListUIPresenter::GetSelection(UINT *pSelectedCandidateIndex)
 
 STDAPI CCandidateListUIPresenter::GetString(UINT uIndex, BSTR *pbstr)
 {
-    if (!_isShowMode)
-    {
-        _LoadUiLessCandidatesFromSharedMemory();
-    }
     if (uIndex >= _candidateState.GetCount())
     {
         return E_FAIL;
@@ -928,7 +915,6 @@ void CCandidateListUIPresenter::_EndCandidateList()
 
     _candidateState.Clear();
     _candidateWindowVisible = FALSE;
-    _lastUiLessCandidatePage.clear();
 
     _EndLayout();
 }
@@ -971,14 +957,8 @@ void CCandidateListUIPresenter::_SetText(_In_ CMetasequoiaImeArray<CCandidateLis
 {
     if (!_isShowMode)
     {
-        // Prefer the synchronous UiLessComposition pipe payload (already applied
-        // via _ApplyUiLessCandidatePage). Fall back to shared memory if needed.
         // Never to pCandidateList: that is the local engine's placeholder, not the Server's candidates, and a host
         // draws it as one garbled entry.
-        if (_candidateState.GetCount() == 0)
-        {
-            _LoadUiLessCandidatesFromSharedMemory();
-        }
         _NotifyUiLessHost();
         return;
     }
@@ -1046,8 +1026,6 @@ void CCandidateListUIPresenter::SetPageIndexWithScrollInfo(       //
 void CCandidateListUIPresenter::_ClearList()
 {
     _candidateState.Clear();
-    // An emptied list must reload even when the Server's page text is unchanged.
-    _lastUiLessCandidatePage.clear();
 }
 
 //+---------------------------------------------------------------------------
@@ -1462,7 +1440,6 @@ HRESULT CCandidateListUIPresenter::EndUIElement()
     Global::CandidateUiLessMode = false;
     // The next candidate session may talk to a restarted Server, whose generations start over.
     _lastUiLessGeneration = 0;
-    _serverUiLessPageSeen = false;
     QueueTsfHostWindowDiagnostic(L"end-ui-element", fmt::format(L"hr={:#x}", static_cast<unsigned>(hr)));
 
 Exit:
@@ -1533,7 +1510,6 @@ void CCandidateListUIPresenter::_RecordSentCaretPoint(bool sent)
 void CCandidateListUIPresenter::_ReplaceCandidateListFromPage(_In_ const std::wstring &page)
 {
     _candidateState.Clear();
-    _lastUiLessCandidatePage = page;
 
     size_t start = 0;
     while (start <= page.size())
@@ -1611,7 +1587,6 @@ bool CCandidateListUIPresenter::_ApplyUiLessPayload(_In_ const FanyImeUiLessPage
     {
         _lastUiLessGeneration = payload.generation;
     }
-    _serverUiLessPageSeen = _serverUiLessPageSeen || payload.hasPage;
     _ApplyUiLessCandidatePage(payload.page, payload.selection);
     return true;
 }
@@ -1631,16 +1606,6 @@ void CCandidateListUIPresenter::_RequestUiLessCandidatePage()
         WriteCandidateUiPayload(0b111111);
         SendShowCandidateWndEventToUIProcess();
     }
-}
-
-void CCandidateListUIPresenter::_LoadUiLessCandidatesFromSharedMemory()
-{
-    std::wstring page;
-    if (!_serverUiLessPageSeen || !TryReadCandidatePageFromSharedMemory(&page) || page == _lastUiLessCandidatePage)
-    {
-        return;
-    }
-    _ReplaceCandidateListFromPage(page);
 }
 
 void CCandidateListUIPresenter::_RequestCancelComposition()

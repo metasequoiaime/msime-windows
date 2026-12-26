@@ -6,10 +6,10 @@
 
 namespace Global
 {
-inline std::wstring ZEN_BROWSER = L"zen.exe";
+inline const std::wstring ZEN_BROWSER = L"zen.exe";
 // inline std::unordered_set<std::wstring> VSCodeSeries = {L"Code.exe", L"Code - Insiders.exe", L"VSCodium.exe"};
 // inline bool IsVSCodeLike = false;
-inline LONG INVALID_Y = -100000;
+inline constexpr LONG INVALID_Y = -100000;
 
 // 成对标点自动补全在这些宿主中禁用。Excel 的单元格编辑不接受补全后的光标
 // 左移：右半边上屏后光标回到两半之间的动作会被单元格吞掉，表现为焦点单元格
