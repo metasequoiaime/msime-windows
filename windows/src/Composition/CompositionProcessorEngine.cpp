@@ -148,6 +148,7 @@ CCompositionProcessorEngine::CCompositionProcessorEngine(_In_ CMetasequoiaIME *p
 CCompositionProcessorEngine::~CCompositionProcessorEngine()
 {
     _writingPunctuation = TRUE;
+    PurgeVirtualKey();
     if (_pLanguageBar_IMEMode)
     {
         _pLanguageBar_IMEMode->CleanUp();
@@ -533,13 +534,13 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CMetasequoiaImeArray<
     // Candidate generation now lives in the IPC server. TSF keeps a minimal
     // local mirror so selection/page bookkeeping still works.
     //
-    const std::wstring keystrokeStr(_keystrokeBuffer.Get(), _keystrokeBuffer.GetLength());
+    _candidatePlaceholderText.assign(_keystrokeBuffer.Get(), _keystrokeBuffer.GetLength());
     CCandidateListItem *pLI = nullptr;
     pLI = pCandidateList->Append();
     if (pLI)
     {
-        pLI->_ItemString.Set(keystrokeStr.c_str(), keystrokeStr.size());
-        pLI->_FindKeyCode.Set(keystrokeStr.c_str(), keystrokeStr.size());
+        pLI->_ItemString.Set(_candidatePlaceholderText.c_str(), _candidatePlaceholderText.size());
+        pLI->_FindKeyCode.Set(_candidatePlaceholderText.c_str(), _candidatePlaceholderText.size());
     }
     for (UINT index = 0; index < pCandidateList->Count();)
     {
@@ -871,15 +872,18 @@ void CCompositionProcessorEngine::SetDefaultCandidateTextFont()
     {
         WCHAR fontName[50] = {'\0'};
         LoadString(Global::dllInstanceHandle, IDS_DEFAULT_FONT, fontName, 50);
-        Global::defaultlFontHandle = CreateFont(-MulDiv(10, GetDeviceCaps(GetDC(NULL), LOGPIXELSY), 72), 0, 0, 0,
-                                                FW_MEDIUM, 0, 0, 0, 0, 0, 0, 0, 0, fontName);
+        const HDC screen = GetDC(NULL);
+        const int dpiY = GetDeviceCaps(screen, LOGPIXELSY);
+        ReleaseDC(NULL, screen);
+        Global::defaultlFontHandle =
+            CreateFont(-MulDiv(10, dpiY, 72), 0, 0, 0, FW_MEDIUM, 0, 0, 0, 0, 0, 0, 0, 0, fontName);
         if (!Global::defaultlFontHandle)
         {
             LOGFONT lf;
             SystemParametersInfo(SPI_GETICONTITLELOGFONT, sizeof(LOGFONT), &lf, 0);
             // Fall back to the default GUI font on failure.
-            Global::defaultlFontHandle = CreateFont(-MulDiv(10, GetDeviceCaps(GetDC(NULL), LOGPIXELSY), 72), 0, 0, 0,
-                                                    FW_MEDIUM, 0, 0, 0, 0, 0, 0, 0, 0, lf.lfFaceName);
+            Global::defaultlFontHandle =
+                CreateFont(-MulDiv(10, dpiY, 72), 0, 0, 0, FW_MEDIUM, 0, 0, 0, 0, 0, 0, 0, 0, lf.lfFaceName);
         }
     }
 }

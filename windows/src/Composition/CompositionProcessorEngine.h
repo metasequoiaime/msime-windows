@@ -293,6 +293,7 @@ class CCompositionProcessorEngine
     _KEYSTROKE _keystrokeTable[26];
 
     CStringRange _keystrokeBuffer;
+    std::wstring _candidatePlaceholderText;
     DWORD_PTR _caretPosition = 0;
     std::wstring _renderedPreedit;
     size_t _renderedPreeditPrefixLength = 0;

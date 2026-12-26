@@ -85,8 +85,8 @@ STDMETHODIMP CEnumTfCandidates::Next(ULONG ulCount, _Out_ ITfCandidateString **p
 
     while ((fetched < ulCount) && (_currentCandidateStrIndex < _rgelm.Count()))
     {
-        *ppObj = *_rgelm.GetAt(_currentCandidateStrIndex);
-        (*ppObj)->AddRef();
+        ppObj[fetched] = *_rgelm.GetAt(_currentCandidateStrIndex);
+        ppObj[fetched]->AddRef();
         _currentCandidateStrIndex++;
         fetched++;
     }
