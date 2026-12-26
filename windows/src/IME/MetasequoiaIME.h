@@ -303,6 +303,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Character immediately after the caret (0 if unavailable). Only meaningful
     // outside a composition.
     WCHAR _GetFollowingDocumentChar(TfEditCookie ec, _In_ ITfContext *pContext);
+    // Character after the composition, or after the caret when there is none.
+    // 0 if unavailable or if text is selected.
+    WCHAR _GetCharAfterInput(TfEditCookie ec, _In_ ITfContext *pContext);
     // Shadow first, document read as the fallback. See _smartPunctuationShadowChar.
     WCHAR _GetPrecedingCharForSmartPunctuation(TfEditCookie ec, _In_ ITfContext *pContext);
 
@@ -325,7 +328,12 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
                                         bool compositionFollows);
     bool _TryOpenPairInSession(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR opening, WCHAR closing);
     bool _TryStepOverPairInSession(TfEditCookie ec, _In_ ITfContext *pContext);
-    void _NoteKeyForPairedPunctuation(UINT code);
+    void _FinishPairStepOver();
+    // Tab out of a pair (input.tab_jumps_out_of_pair). The key sinks ask before
+    // claiming Tab, since a claimed key can never be handed back.
+    bool _CanJumpOutOfPair(_In_ ITfContext *pContext, UINT code, UINT modifiers);
+    void _JumpOutOfPair(_In_ ITfContext *pContext);
+    void _NoteKeyForPairedPunctuation(UINT code, bool isEaten, KEYSTROKE_FUNCTION function);
     void _QueuePairedPunctuationCaretMove(int delta);
     void _RunPairedPunctuationCaretMove();
     void _CancelPairedPunctuationCaretMove();

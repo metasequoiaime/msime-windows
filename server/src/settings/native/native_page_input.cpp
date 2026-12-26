@@ -1953,6 +1953,9 @@ VisualPtr BuildInputPage(PageContext &context)
 
     page.AddSection(MakeRow(L"成对标点自动补全", L"输入左侧符号时自动补全右侧符号，并将光标置于中间",
                             Toggle(context, "input.paired_punctuation")));
+    page.AddSection(MakeRow(L"按 Tab 跳出成对标点",
+                            L"「成对标点自动补全」开启时，光标右边是自动补全的右侧符号就跳到它后面，其他时候 Tab 照常",
+                            Toggle(context, "input.tab_jumps_out_of_pair")));
     page.AddSection(MakeRow(L"全半角跟随语言",
                             L"开启后切换到中文/日文时恢复该语言上次使用的全半角，英文保持半角；默认都为半角，"
                             L"输入中按 Ctrl+Shift+Space 会修改当前语言的记忆",

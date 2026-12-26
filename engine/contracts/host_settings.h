@@ -34,7 +34,8 @@
     X(CandidateTranslations, candidate_translations, "gloss", "general", "candidate_translations", false,              \
       FlagThatSendsTextOut)                                                                                            \
     X(EnglishCandidateTranslations, english_candidate_translations, "en_gloss", "general",                             \
-      "english_candidate_translations", false, FlagThatSendsTextOut)
+      "english_candidate_translations", false, FlagThatSendsTextOut)                                                   \
+    X(TabJumpsOutOfPair, tab_jumps_out_of_pair, "tab_pair", "input", "tab_jumps_out_of_pair", false, Flag)
 
 namespace FanyImeHostSettings
 {

@@ -761,6 +761,15 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         return setKeyState(CATEGORY_COMPOSING, FUNCTION_BACKSPACE);
     }
 
+    // Tab right after the key that commits: the composition is still on screen,
+    // so claim it from the projected state and run it once the commit is done.
+    if (shadow.imeOpen && shadow.inputLength == 0 && !shadow.candidateActive &&
+        (_deferredKeyProjectionValid || (_IsComposing() == FALSE && _candidateMode == CANDIDATE_NONE)) &&
+        _CanJumpOutOfPair(pContext, *classifiedCode, capturedModifiers))
+    {
+        return setKeyState(CATEGORY_COMPOSING, FUNCTION_JUMP_OUT_OF_PAIR);
+    }
+
     // 与同步路径（CompositionProcessorEngine_KeyClassify.cpp）一致：直接辅助码下进入末尾辅助码的引导键和删掉它的退格
     // 交给 Server 改写，按影子状态算。
     if (shadow.imeOpen && !shadow.japaneseMode &&
@@ -1478,6 +1487,16 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
         // commit phase that follows drops the key and never toggles twice.
         _DispatchPreservedKey(key.context, key.preservedKey, &eaten, key.focusGeneration, true, replayToken);
         if (!awaitsEditSession && _deferredKeyReplayToken == replayToken)
+        {
+            _CompleteDeferredKeyReplay(replayToken);
+        }
+        return;
+    }
+
+    if (key.keyState.Function == FUNCTION_JUMP_OUT_OF_PAIR)
+    {
+        _JumpOutOfPair(key.context);
+        if (_deferredKeyReplayToken == replayToken)
         {
             _CompleteDeferredKeyReplay(replayToken);
         }

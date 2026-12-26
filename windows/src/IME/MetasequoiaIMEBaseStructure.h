@@ -124,6 +124,9 @@ enum KEYSTROKE_FUNCTION
     FUNCTION_PUNCTUATION_VERBATIM,
 
     FUNCTION_OFFLINE_COMMIT,
+
+    // Tab that moves the caret past an auto-completed closing half. Local, never sent over IPC.
+    FUNCTION_JUMP_OUT_OF_PAIR,
 };
 
 //---------------------------------------------------------------------
