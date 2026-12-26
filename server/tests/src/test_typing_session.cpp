@@ -1124,11 +1124,11 @@ TEST_CASE(typing_a_letter_after_a_paging_key_becomes_a_helpcode_until_deleted)
 TEST_CASE(typing_the_language_switch_commits_the_spelling_before_shift_can_reset_it)
 {
     const Typing typing;
-    TypeNi(125);
+    ComposeNiThenHao(125);
     const Reply reply =
         PressForReply(125, VK_SHIFT, 0, FanyImeMultilingualInput::EncodeLanguageSwitchRequest(true, false));
     RequireReply(reply, Global::DataFromServerMsgType::LanguageSwitchDestination,
-                 FanyImeMultilingualInput::BuildPayload(FanyImeMultilingualInput::Mode::English, L"ni"));
+                 FanyImeMultilingualInput::BuildPayload(FanyImeMultilingualInput::Mode::English, L"\u4f60hao"));
     REQUIRE(Raw().empty());
 }
 
@@ -1190,6 +1190,13 @@ TEST_CASE(typing_shift_enter_learns_the_english_word_and_commits_it)
     RequireReply(PressForReply(128, VK_RETURN, L'\r', FanyImeIpc::kModifierShift),
                  Global::DataFromServerMsgType::CommitExactText, L"abcxyz");
     REQUIRE(g_recorded.learned_english == std::vector<std::string>{"abcxyz"});
+    Type(128, "abcxyz");
+    Press(128, VK_RETURN, L'\r');
+    REQUIRE((g_recorded.learned_english == std::vector<std::string>{"abcxyz", "abcxyz"}));
+    FanyNamedPipe::ClearState();
+    ComposeNiThenHao(128);
+    RequireReply(PressForReply(128, VK_RETURN, L'\r', FanyImeIpc::kModifierShift),
+                 Global::DataFromServerMsgType::CommitExactText, L"\u4f60hao");
 }
 
 TEST_CASE(typing_v_mode_takes_enter_and_the_dollar_sign_before_the_generic_paths)

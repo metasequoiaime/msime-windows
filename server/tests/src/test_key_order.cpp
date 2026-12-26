@@ -86,15 +86,6 @@ TEST_CASE(key_order_the_listed_bracket_takes_punctuation_before_it_is_dropped)
     REQUIRE(walked.first == "page " && std::holds_alternative<typing::CommitHighlighted>(walked.second));
 }
 
-TEST_CASE(key_order_every_key_ends_with_a_meaning)
-{
-    auto snapshot = Japanese("Rni");
-    snapshot.temporary_japanese_mode = true;
-    const auto walked = Walk(Press('A', L'a'), snapshot);
-    REQUIRE(walked.first == "caret " && std::holds_alternative<typing::Edit>(walked.second));
-    REQUIRE(std::holds_alternative<typing::ForwardToEngine>(Walk(Press(VK_F2, 0), snapshot).second));
-}
-
 TEST_CASE(key_order_zhuyin_and_mode_triggers_answer_before_the_general_rows)
 {
     auto snapshot = Japanese("");

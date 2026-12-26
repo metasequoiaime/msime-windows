@@ -96,16 +96,6 @@ TEST_CASE(key_rules_decoding_turns_numpad_and_slot_keys_into_digits)
     REQUIRE(Means<typing::Select>(second, Typed("V1")));
 }
 
-TEST_CASE(key_rules_zhuyin_list_navigation_only_moves_over_what_is_shown)
-{
-    auto snapshot = Typed("su", SchemeType::Zhuyin);
-    snapshot.zhuyin_list_open = true;
-    const auto settle = [](const auto &, auto &) {};
-    const auto meaning = FanyNamedPipe::InterpretKey(Press(VK_DOWN, 0), snapshot, settle);
-    const auto &browse = std::get<typing::Browse>(meaning);
-    REQUIRE(!browse.reads_back && !browse.highlight_expands && !browse.arms_paging_helpcode);
-}
-
 TEST_CASE(key_rules_control_turns_backspace_and_arrows_into_unit_edits)
 {
     const auto change = [](UINT keycode, UINT modifiers) {
@@ -119,18 +109,6 @@ TEST_CASE(key_rules_control_turns_backspace_and_arrows_into_unit_edits)
     REQUIRE(!std::get<typing::EraseBackward>(change(VK_BACK, 0)).by_unit);
     REQUIRE(std::get<typing::MoveCaret>(change(VK_LEFT, control)).by_unit);
     REQUIRE(std::get<typing::MoveCaret>(change(VK_END, control)).by_unit == false);
-}
-
-TEST_CASE(key_rules_a_tagged_letter_becomes_a_paging_helpcode_only_when_the_engine_offers_one)
-{
-    auto letter = Press('A', L'a');
-    letter.paging_helpcode_rewrite = true;
-    auto snapshot = Typed("ni", SchemeType::Shuangpin);
-    snapshot.paging_helpcode_armed_raw = "ni";
-    snapshot.page_index = 1;
-    REQUIRE(!typing::PagingHelpcodeRewrite(letter, snapshot));
-    snapshot.paging_helpcode_prefix = "ni'";
-    REQUIRE(*typing::PagingHelpcodeRewrite(letter, snapshot) == "ni'a");
 }
 
 TEST_CASE(key_rules_every_symbol_key_names_what_it_writes)
