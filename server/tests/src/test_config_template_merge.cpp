@@ -309,6 +309,27 @@ TEST_CASE(shipped_floating_toolbar_position_survives_template_upgrade)
     }
 }
 
+// 记住的设置窗口大小同理：模板是 []，升级后不能丢。
+TEST_CASE(shipped_settings_window_size_survives_template_upgrade)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const std::string configured =
+        "[appearance]\nsettings_remember_window_size = false\nsettings_window_size = [1500, 1200, 144, 1]\n";
+
+    for (const auto &baseline : {std::string(), installed})
+    {
+        const auto merged = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
+        REQUIRE(!merged["appearance"]["settings_remember_window_size"].value_or(true));
+        const toml::array *size = merged["appearance"]["settings_window_size"].as_array();
+        REQUIRE(size != nullptr);
+        REQUIRE_EQ(size->size(), static_cast<size_t>(4));
+        REQUIRE_EQ((*size)[0].value_or(0), 1500);
+        REQUIRE_EQ((*size)[3].value_or(0), 1);
+    }
+}
+
 TEST_CASE(shipped_shuangpin_helpcode_triggers_default_and_survive_template_upgrade)
 {
     std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);

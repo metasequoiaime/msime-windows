@@ -98,6 +98,7 @@ enum class BoolConfig : std::size_t
     LookupPreeditCtrlAltEnter,
     EnglishPopup,
     StatisticsEnabled,
+    SettingsRememberWindowSize,
     Count
 };
 
@@ -213,6 +214,7 @@ inline constexpr std::array<BoolConfigItem, static_cast<std::size_t>(BoolConfig:
     // 本机输入统计，默认关闭。关闭是整个统计链路的门控：线程收到帧也只丢弃，
     // 不会创建 stats.db，这是隐私契约里可观察的那一半。
     {BoolConfig::StatisticsEnabled, "statistics", "enabled", false},
+    {BoolConfig::SettingsRememberWindowSize, "appearance", "settings_remember_window_size", true},
 }};
 
 namespace bool_config_detail

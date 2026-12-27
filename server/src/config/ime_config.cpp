@@ -754,6 +754,24 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
                 }
             }
         }
+        // [宽, 高, DPI, 是否最大化]；格式不对的（包括出厂的 []）一律当作没有记录。
+        settings.settings_window_size.reset();
+        if (const toml::array *size = tbl["appearance"]["settings_window_size"].as_array(); size && size->size() == 4)
+        {
+            std::array<int, 4> values{};
+            bool valid = true;
+            for (std::size_t i = 0; i < values.size(); ++i)
+            {
+                const std::optional<int> value = (*size)[i].value<int>();
+                valid = valid && (*size)[i].is_integer() && value;
+                values[i] = value.value_or(0);
+            }
+            const auto [width, height, dpi, maximized] = values;
+            constexpr int kMaxExtent = 32767;
+            if (valid && width > 0 && width <= kMaxExtent && height > 0 && height <= kMaxExtent && dpi >= 96 &&
+                dpi <= 960 && (maximized == 0 || maximized == 1))
+                settings.settings_window_size = SettingsWindowSize{width, height, dpi, maximized == 1};
+        }
         settings.candidate_translations_enabled = tbl["general"]["candidate_translations"].value_or(false);
         // 拆开之前一个开关管中英两边：没有新键的配置跟着旧开关走。
         settings.english_candidate_translations_enabled =

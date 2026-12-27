@@ -205,6 +205,7 @@ struct ImeSettings
     bool floating_toolbar_position_valid = false;
     int floating_toolbar_position_x = 0;
     int floating_toolbar_position_y = 0;
+    std::optional<SettingsWindowSize> settings_window_size;
     bool candidate_translations_enabled = false;
     bool english_candidate_translations_enabled = false;
     bool english_candidate_translation_show_pos = true;

@@ -373,6 +373,24 @@ bool GetConfiguredSettingsLaunchAnimation()
     return GetConfiguredBool(BoolConfig::SettingsLaunchAnimation);
 }
 
+std::optional<SettingsWindowSize> GetConfiguredSettingsWindowSize()
+{
+    return CurrentImeSettings()->settings_window_size;
+}
+
+bool SetConfiguredSettingsWindowSize(const std::optional<SettingsWindowSize> &size)
+{
+    if (CurrentImeSettings()->settings_window_size == size)
+        return true;
+    std::string value = "[]";
+    if (size)
+    {
+        value = "[" + std::to_string(size->width) + ", " + std::to_string(size->height) + ", " +
+                std::to_string(size->dpi) + ", " + (size->maximized ? "1" : "0") + "]";
+    }
+    return StoreSetting("appearance", "settings_window_size", value, &ImeSettings::settings_window_size, size);
+}
+
 bool GetConfiguredSettingsTraditional()
 {
     return GetConfiguredBool(BoolConfig::SettingsTraditional);
