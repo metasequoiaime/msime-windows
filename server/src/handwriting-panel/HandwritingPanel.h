@@ -30,7 +30,7 @@ class HandwritingPanel final : public Visual
     void Recognize();
     void SelectCandidate(size_t index);
     bool CopyTextToClipboard(std::wstring_view text) const;
-    bool HasExternalTargetWindow() const;
+    HandwritingDelivery::Target FindTarget() const;
     HandwritingDelivery::SelectAction ReadSelectAction() const;
     size_t HitCandidate(const PointF &point) const;
     void Clear();

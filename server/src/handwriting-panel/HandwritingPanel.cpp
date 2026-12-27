@@ -3,13 +3,12 @@
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
 #include "msimeui/Window.h"
-#include "utils/common_utils.h"
+#include "utils/surface_theme_config.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <cwctype>
-#include <filesystem>
 #include <thread>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.Numerics.h>
@@ -159,6 +158,22 @@ bool LooksLikeChineseRecognizer(const winrt::hstring &name)
     std::transform(value.begin(), value.end(), value.begin(), [](wchar_t ch) { return std::towlower(ch); });
     return value.find(L"\u4e2d\u6587") != std::wstring::npos || value.find(L"\u7b80\u4f53") != std::wstring::npos ||
            value.find(L"chinese") != std::wstring::npos || value.find(L"zh-cn") != std::wstring::npos;
+}
+
+// 读不到的进程按最高算：普通权限读不到令牌的，多半就是权限更高的。
+DWORD IntegrityLevel(DWORD processId)
+{
+    constexpr DWORD kUnreadable = MAXDWORD;
+    const winrt::handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId)};
+    winrt::handle token;
+    if (!process || !OpenProcessToken(process.get(), TOKEN_QUERY, token.put()))
+        return kUnreadable;
+    alignas(TOKEN_MANDATORY_LABEL) BYTE buffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE] = {};
+    DWORD size = 0;
+    if (!GetTokenInformation(token.get(), TokenIntegrityLevel, buffer, sizeof(buffer), &size))
+        return kUnreadable;
+    const PSID sid = reinterpret_cast<const TOKEN_MANDATORY_LABEL *>(buffer)->Label.Sid;
+    return *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1);
 }
 
 bool ContainsCjk(const std::wstring &text)
@@ -450,19 +465,22 @@ void HandwritingPanel::Recognize()
 
 HandwritingDelivery::SelectAction HandwritingPanel::ReadSelectAction() const
 {
-    const std::wstring configDir = CommonUtils::get_ime_config_dir_w();
-    if (configDir.empty())
-        return HandwritingDelivery::SelectAction::DirectCommit;
-    return HandwritingDelivery::LoadSelectActionFromFile(std::filesystem::path(configDir) / L"config.toml");
+    return HandwritingDelivery::ParseSelectActionValue(SurfaceThemeConfig::ReadString("handwriting", "select_action"));
 }
 
-bool HandwritingPanel::HasExternalTargetWindow() const
+HandwritingDelivery::Target HandwritingPanel::FindTarget() const
 {
-    if (!window_)
-        return false;
-    const HWND panel = window_->GetHandle();
+    using HandwritingDelivery::Target;
     const HWND foreground = GetForegroundWindow();
-    return foreground != nullptr && foreground != panel && IsWindow(foreground) != FALSE;
+    if (!window_ || !foreground || foreground == window_->GetHandle())
+        return Target::None;
+    wchar_t windowClass[256] = {};
+    const int length = GetClassNameW(foreground, windowClass, ARRAYSIZE(windowClass));
+    if (length <= 0 || !HandwritingDelivery::IsTextTargetWindowClass({windowClass, static_cast<size_t>(length)}))
+        return Target::None;
+    DWORD processId = 0;
+    GetWindowThreadProcessId(foreground, &processId);
+    return IntegrityLevel(processId) > IntegrityLevel(GetCurrentProcessId()) ? Target::Blocked : Target::Ready;
 }
 
 bool HandwritingPanel::CopyTextToClipboard(std::wstring_view text) const
@@ -503,11 +521,11 @@ void HandwritingPanel::SelectCandidate(size_t index)
     const std::wstring chosen = candidates_[index];
     const HandwritingDelivery::SelectAction action = ReadSelectAction();
     const HandwritingDelivery::DeliveryOutcome outcome = HandwritingDelivery::DeliverCandidate(
-        action, HasExternalTargetWindow(), chosen,
+        action, FindTarget(), chosen,
         [](std::vector<INPUT> &inputs) -> UINT {
             return inputs.empty() ? 0 : SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
         },
-        [this](std::wstring_view text) { return CopyTextToClipboard(text); }, GetMessageExtraInfo());
+        [this](std::wstring_view text) { return CopyTextToClipboard(text); });
 
     if (HandwritingDelivery::ShouldClearCanvas(outcome))
     {
