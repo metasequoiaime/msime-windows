@@ -10,6 +10,7 @@
 // OpenCC 的 Dict.hpp 里有未使用参数的默认实现，服务端按 /W4 编译时会报 C4100。
 #pragma warning(push)
 #pragma warning(disable : 4100)
+#include <Lexicon.hpp>
 #include <MarisaDict.hpp>
 #pragma warning(pop)
 #include <SimpleConverter.hpp>
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -114,6 +116,40 @@ bool ConvertsToAnotherCharacter(const opencc::MarisaDict &table, std::string_vie
 {
     const auto entry = table.Match(character.data(), character.size());
     return !entry.IsNull() && entry.Get()->GetDefault() != character;
+}
+
+using ReverseCharacterIndex = std::unordered_map<std::string, std::vector<std::string>>;
+
+ReverseCharacterIndex BuildReverseCharacterIndex()
+{
+    ReverseCharacterIndex index;
+    try
+    {
+        if (const auto *table = Loaded(g_traditional_to_simplified))
+        {
+            for (const auto &entry : *table->GetLexicon())
+            {
+                const std::string traditional = entry->Key();
+                const std::string simplified = entry->GetDefault();
+                if (simplified != traditional)
+                    index[simplified].push_back(traditional);
+            }
+            // MarisaDict 给出的条目是字典树的内部次序。
+            for (auto &[simplified, traditional] : index)
+                std::sort(traditional.begin(), traditional.end());
+        }
+    }
+    catch (...)
+    {
+        index.clear();
+    }
+    return index;
+}
+
+const ReverseCharacterIndex &LoadedReverseCharacterIndex()
+{
+    static const ReverseCharacterIndex index = BuildReverseCharacterIndex();
+    return index;
 }
 
 std::string NarrowAscii(const wchar_t *text)
@@ -235,6 +271,13 @@ std::string TraditionalToSimplifiedCharacter(const std::string &character)
     return {};
 }
 
+std::vector<std::string> CharactersSimplifiedTo(const std::string &character)
+{
+    const ReverseCharacterIndex &index = LoadedReverseCharacterIndex();
+    const auto found = index.find(character);
+    return found == index.end() ? std::vector<std::string>{} : found->second;
+}
+
 bool IsIndependentSimplifiedCharacter(const std::string &character)
 {
     return !character.empty() && TraditionalToSimplifiedCharacter(character) == character;
@@ -247,6 +290,7 @@ void Preload()
     Loaded(g_hong_kong);
     Loaded(g_simplified_to_traditional);
     Loaded(g_traditional_to_simplified);
+    (void)LoadedReverseCharacterIndex();
 }
 
 BackgroundTask::BackgroundTask(std::function<void()> work) : work_(std::move(work))

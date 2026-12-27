@@ -20,10 +20,21 @@ class TraditionalSpellingIndex
     virtual TraditionalForms FormsOf(const std::string &simplified) const = 0;
 
     /**
-     * 单字 character 的字表写法，按字表顺序。字表里不等于 character、本身又是独立简体字的写法不在其中。
-     * 不在表里、不是单字时返回空列表。
+     * 单字 character 的字表写法：先是简转繁字表给的，按字表顺序，其中不等于 character、本身又是独立简体字的
+     * 写法不在内；再接繁转简会转成 character、前面还没有的字，按繁转简字表顺序。两张表都没有、不是单字时返回
+     * 空列表。
      */
     virtual std::vector<std::string> CharacterTableSpellingsOf(const std::string &character) const = 0;
+
+    /**
+     * CharacterTableSpellingsOf(character) 里的 spelling 是不是只靠繁转简反查接上的：简转繁字表与三种转换结果
+     * 都没有给出它。没有反查来源的实现一律返回 false。
+     */
+    virtual bool IsReverseOnlySpelling([[maybe_unused]] const std::string &character,
+                                       [[maybe_unused]] const std::string &spelling) const
+    {
+        return false;
+    }
 
     /** text 是不是简体写法：每个字都不会被繁转简转成别的字时为真。空串为真。 */
     virtual bool IsSimplifiedSpelling(const std::string &text) const = 0;
@@ -70,7 +81,8 @@ std::vector<std::string> WithoutOtherIndependentSimplifiedCharacters(
 /**
  * 读 OpenCC 字典的索引，进程内一份。字典第一次使用时载入，载入失败的那一份不再重试：标准繁体转换配置
  * 载入失败时标准写法是原文，台湾、香港写法在原文上转；台湾或香港转换配置载入失败时，那一种写法是标准写法；
- * 简转繁字表载入失败时没有字表写法；繁转简字表载入失败时字表写法不做过滤、每段文字都算简体写法、
+ * 简转繁字表载入失败时字表写法只剩繁转简反查到的字；
+ * 繁转简字表载入失败时字表写法不做过滤也没有反查到的字、每段文字都算简体写法、
  * 单字的首选底词是它自己。
  */
 const TraditionalSpellingIndex &OpenCcTraditionalSpellingIndex();

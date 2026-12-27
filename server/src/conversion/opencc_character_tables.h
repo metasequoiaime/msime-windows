@@ -20,6 +20,13 @@ std::vector<std::string> CharacterTableSpellings(const std::string &character);
 std::string TraditionalToSimplifiedCharacter(const std::string &character);
 
 /**
+ * 繁转简字表（TSCharacters）里第一个值是 character、本身不是 character 的全部字，按字表顺序（码位升序）。
+ * 反查索引整张字表只建一次，Preload 里建好，没预载时第一次查询时建。
+ * 没有这样的字、不是单字或字表载入失败时返回空列表，不抛异常。
+ */
+std::vector<std::string> CharactersSimplifiedTo(const std::string &character);
+
+/**
  * character 是不是独立的简体字：繁转简字表里有它的条目，且第一个值是它自己。
  * 不在表里、不是单字或字表载入失败时为假，不抛异常。
  */

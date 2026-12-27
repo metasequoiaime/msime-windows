@@ -263,7 +263,7 @@ TEST_CASE(traditional_conversion_orders_spellings_and_picks_the_first_one_by_reg
 }
 
 // 三种转换结果不过滤：「么」是独立的简体字，但它是「幺」的台湾写法，台湾地区「幺」组仍列「么」。
-// 列表里有「么」时也一样：「么」自己展开成「麼」，不出「么」，没有撞写法。
+// 列表里有「么」时也一样：「么」自己展开成「麼」「麽」，不出「么」，没有撞写法。
 TEST_CASE(traditional_conversion_keeps_a_regional_form_that_is_an_independent_simplified_character)
 {
     const auto &index = ChineseConverter::OpenCcTraditionalSpellingIndex();
@@ -277,7 +277,7 @@ TEST_CASE(traditional_conversion_keeps_a_regional_form_that_is_an_independent_si
     const auto with_own = ExpandWithRealSpellings({WordItem("yao", "么", 9), WordItem("yao", "幺", 8)},
                                                   FanyImeIpc::TraditionalRegion::Taiwan);
     REQUIRE_EQ(SpellingsShownFor(with_own, "幺"), (Spellings{"么", "幺"}));
-    REQUIRE_EQ(SpellingsShownFor(with_own, "么"), Spellings{"麼"});
+    REQUIRE_EQ(SpellingsShownFor(with_own, "么"), (Spellings{"麼", "麽"}));
 }
 
 // 两个简体单字共用一种写法时归首选底词，与先后、地区无关。出厂词库的全部单字都核过：同读音或同首字母、
@@ -473,6 +473,76 @@ TEST_CASE(traditional_conversion_keeps_spelling_ownership_with_spelling_records)
         REQUIRE_EQ(Words(traditional_first), (Spellings{"臺", "台", "台", "台"}));
         REQUIRE_EQ(OutputTexts(traditional_first), (Spellings{"臺", "台", "檯", "颱"}));
     }
+}
+
+// ---- 真数据下只由繁转简字表给出的写法 ----
+
+// TSCharacters 里首个值是底词、而各转换结果与 STCharacters 没给的繁体字接在组尾；前面的写法与先后不变。
+TEST_CASE(traditional_conversion_appends_the_characters_that_simplify_to_the_word)
+{
+    const auto &index = ChineseConverter::OpenCcTraditionalSpellingIndex();
+    for (const auto region : {FanyImeIpc::TraditionalRegion::Taiwan, FanyImeIpc::TraditionalRegion::HongKong})
+    {
+        const auto spellings = [&](const char *word) {
+            return FanyImeIpc::TraditionalSpellingsOf(word, index, region);
+        };
+        REQUIRE_EQ(spellings("教"), (Spellings{"教", "敎"}));
+        REQUIRE_EQ(spellings("真"), (Spellings{"真", "眞"}));
+        REQUIRE_EQ(spellings("线"), (Spellings{"線", "綫"}));
+        REQUIRE_EQ(spellings("人"), (Spellings{"人"}));
+    }
+    REQUIRE_EQ(RealTaiwanSpellingsOf("众", std::nullopt), (Spellings{"眾", "衆"}));
+    REQUIRE_EQ(RealTaiwanSpellingsOf("台", std::nullopt), (Spellings{"臺", "台", "檯", "颱"}));
+}
+
+// 异体字本身也是词库单字时只出一项：排在本字前面、或用户给它固定了位置时留在自己那一行，否则并进本字组尾。
+TEST_CASE(traditional_conversion_keeps_an_independent_variant_row_the_user_moved)
+{
+    WordItem fixed("jiao", "敎", 8);
+    fixed.fixed_position = 2;
+    for (const auto region : {FanyImeIpc::TraditionalRegion::Taiwan, FanyImeIpc::TraditionalRegion::HongKong})
+    {
+        const auto ahead = ExpandWithRealSpellings({WordItem("jiao", "敎", 9), WordItem("jiao", "教", 8)}, region);
+        REQUIRE_EQ(Words(ahead), (Spellings{"敎", "教"}));
+        REQUIRE_EQ(OutputTexts(ahead), (Spellings{"敎", "教"}));
+        const auto behind = ExpandWithRealSpellings({WordItem("jiao", "教", 9), WordItem("jiao", "敎", 8)}, region);
+        REQUIRE_EQ(Words(behind), (Spellings{"教", "教"}));
+        REQUIRE_EQ(OutputTexts(behind), (Spellings{"教", "敎"}));
+        const auto pinned = ExpandWithRealSpellings({WordItem("jiao", "教", 9), fixed}, region);
+        REQUIRE_EQ(Words(pinned), (Spellings{"教", "敎"}));
+        REQUIRE_EQ(OutputTexts(pinned), (Spellings{"教", "敎"}));
+    }
+}
+
+// 最后一行固定过位置与没固定过时，展开结果相同。
+void RequireMovedLastRowChangesNothing(const std::vector<WordItem> &items)
+{
+    auto moved = items;
+    moved.back().fixed_position = 2;
+    for (const auto region : {FanyImeIpc::TraditionalRegion::Taiwan, FanyImeIpc::TraditionalRegion::HongKong})
+    {
+        const auto expected = ExpandWithRealSpellings(items, region);
+        const auto actual = ExpandWithRealSpellings(moved, region);
+        REQUIRE_EQ(OutputTexts(actual), OutputTexts(expected));
+        REQUIRE_EQ(Words(actual), Words(expected));
+    }
+}
+
+// 转换结果与简转繁字表给出的写法，归属与固定位置无关：固定过的行照旧并进列出这种写法的简体词那一组。
+TEST_CASE(traditional_conversion_moved_character_row_leaves_a_converted_spelling_with_its_word)
+{
+    RequireMovedLastRowChangesNothing({WordItem("hou", "后", 9), WordItem("hou", "後", 8)});
+}
+
+TEST_CASE(traditional_conversion_moved_phrase_row_leaves_a_converted_spelling_with_its_word)
+{
+    RequireMovedLastRowChangesNothing(
+        {WordItem("hou'lai", "后来", 9), WordItem("hou", "后", 8), WordItem("hou'lai", "後來", 7)});
+}
+
+TEST_CASE(traditional_conversion_moved_row_leaves_a_later_table_spelling_with_its_word)
+{
+    RequireMovedLastRowChangesNothing({WordItem("zhong", "众", 9), WordItem("zhong", "衆", 8)});
 }
 
 // ---- 后台预载 ----
