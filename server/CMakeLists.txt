@@ -696,6 +696,8 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/update_channel.h"
     "./src/settings/settings_launcher.cpp"
     "./src/settings/settings_launcher.h"
+    "./src/utils/serial_task_runner.cpp"
+    "./src/utils/serial_task_runner.h"
     "./src/settings/native/native_settings_bindings.cpp"
     "./src/settings/native/native_settings_controls.cpp"
     "./src/settings/native/native_settings_controls.h"

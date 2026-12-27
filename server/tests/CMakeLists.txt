@@ -23,6 +23,16 @@ target_compile_definitions(test_host_pointer_dispatch PRIVATE NOMINMAX=1)
 target_link_libraries(test_host_pointer_dispatch PRIVATE msimeui)
 add_test(NAME host_pointer_dispatch COMMAND test_host_pointer_dispatch)
 
+add_executable(test_tray_menu_open
+    portable/main.cpp
+    src/test_tray_menu_open.cpp
+    ../src/settings/settings_launcher.cpp
+    ../src/utils/serial_task_runner.cpp)
+target_include_directories(test_tray_menu_open PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(test_tray_menu_open PRIVATE NOMINMAX=1 MSIME_SETTINGS_LAUNCHER_TEST)
+target_link_libraries(test_tray_menu_open PRIVATE user32 shell32 ole32)
+add_test(NAME tray_menu_open COMMAND test_tray_menu_open)
+
 add_executable(test_shadow_overlay
     portable/main.cpp
     src/test_shadow_overlay.cpp
