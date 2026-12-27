@@ -153,7 +153,7 @@ void CALLBACK FlushTsfDiagnosticLogs(PTP_CALLBACK_INSTANCE instance, PVOID conte
     bool loggingDisabled = false;
     {
         std::lock_guard lock(diagnosticLogMutex);
-        if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+        if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
         {
             diagnosticLogRecords.clear();
             diagnosticLogQueuedUnits = 0;
@@ -973,19 +973,19 @@ bool SupportsReverseTemporaryInput()
 
 bool UsesHorizontalArrowSelection()
 {
-    return Global::HorizontalArrowSelectionEnabled.load(std::memory_order_relaxed) && !Global::IsUiLessMode() &&
-           SupportsCompositionRestore();
+    return Global::hostState.HorizontalArrowSelectionEnabled.load(std::memory_order_relaxed) &&
+           !Global::IsUiLessMode() && SupportsCompositionRestore();
 }
 
 bool UsesDirectHelpcodeEndTrigger()
 {
-    return Global::DirectHelpcodeEndTriggerKeys.load(std::memory_order_relaxed) != 0 && !Global::IsUiLessMode() &&
-           SupportsCompositionRestore();
+    return Global::hostState.DirectHelpcodeEndTriggerKeys.load(std::memory_order_relaxed) != 0 &&
+           !Global::IsUiLessMode() && SupportsCompositionRestore();
 }
 
 bool UsesPagingHelpcodeTrigger()
 {
-    return Global::PagingHelpcodeKeys.load(std::memory_order_relaxed) != 0 && !Global::IsUiLessMode() &&
+    return Global::hostState.PagingHelpcodeKeys.load(std::memory_order_relaxed) != 0 && !Global::IsUiLessMode() &&
            SupportsCompositionRestore();
 }
 
@@ -1005,7 +1005,7 @@ FanyImeMultilingualInput::Target GetEffectiveLanguageSwitchTarget()
 {
     if (SupportsLanguageSwitchTarget())
     {
-        return Global::LanguageSwitchTarget.load(std::memory_order_relaxed);
+        return Global::hostState.LanguageSwitchTarget.load(std::memory_order_relaxed);
     }
     return FanyImeMultilingualInput::Target::Follow;
 }
@@ -1187,7 +1187,7 @@ KeyEventSendResult SendKeyEventToUIProcess(uint64_t *requestId, unsigned inputSt
 void DebugTsfKeyLatency(const wchar_t *stage, uint64_t requestId, double elapsedMs, HRESULT result)
 {
     constexpr double kSlowStageThresholdMs = 8.0;
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed) ||
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed) ||
         (elapsedMs < kSlowStageThresholdMs && SUCCEEDED(result)))
     {
         return;
@@ -1203,7 +1203,7 @@ void DebugTsfKeyLatency(const wchar_t *stage, uint64_t requestId, double elapsed
 void DebugTsfIssue47(const wchar_t *stage, uint64_t requestId, UINT code, WCHAR wch, UINT category, UINT function,
                      int eaten, BOOL composing, size_t virtualKeyLength, HRESULT result, uint64_t correlationToken)
 {
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -1240,7 +1240,7 @@ std::wstring DescribeWindowForDiagnostic(HWND hwnd)
 
 void QueueTsfHostWindowDiagnostic(_In_z_ const wchar_t *event, const std::wstring &detail)
 {
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -1258,7 +1258,7 @@ void QueueTsfHostWindowDiagnostic(_In_z_ const wchar_t *event, const std::wstrin
 
 void QueueNamedpipeFocusGateDiagnostic(bool allowed)
 {
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -1274,7 +1274,7 @@ void QueueNamedpipeFocusGateDiagnostic(bool allowed)
 
 void QueueTsfDiagnosticLog(const std::wstring &line)
 {
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -2153,12 +2153,12 @@ int SendIMEStatusSnapshotToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthI
     namedpipeData.modifiers_down = fullwidthIsOpen ? 1u : 0u;
     namedpipeData.pinyin_length = puncIsOpen ? 1 : 0;
     namedpipeData.wch = (GetKeyState(VK_CAPITAL) & 0x0001) != 0 ? 1 : 0;
-    const int punctuationPick = Global::ManualPunctuation.Unreported();
+    const int punctuationPick = Global::hostState.ManualPunctuation.Unreported();
     namedpipeData.point[0] = punctuationPick;
     const bool sent = SendToNamedpipe();
     if (sent)
     {
-        Global::ManualPunctuation.Reported(punctuationPick);
+        Global::hostState.ManualPunctuation.Reported(punctuationPick);
     }
     return sent ? 0 : -1;
 }

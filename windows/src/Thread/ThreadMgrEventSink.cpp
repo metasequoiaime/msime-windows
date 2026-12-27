@@ -147,7 +147,7 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
         {
             _ScheduleFocusedInputModeAnnouncement();
         }
-        if (Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+        if (Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
         {
             QueueTsfDiagnosticLog(fmt::format(L"[caret-state] focus editable={} window_changed={} prev_editable={} "
                                               L"session_started={} text_input_host={} announce={}",

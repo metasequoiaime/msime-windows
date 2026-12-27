@@ -645,82 +645,13 @@ names = ["nextLocalSessionResetToken", "nextWorkerPipeGeneration", "latestSessio
 
 [[group]]
 file = "windows/src/IPC/Ipc.h"
-what = "后台下发、只由后台线程写的设置开关"
-owner = "后台管道线程"
-writers = "IpcWorkerThread"
-remove = "收进一个 HostState：只由后台线程写的设置对外只读，两边都写的单列"
-names = ["PagingCommaPeriodEnabled", "SmartPunctuationEnabled", "SmartPunctuationRepeatToChineseEnabled", "SmartPunctuationSpaceConvertEnabled", "SmartPunctuationDirectDigitEnabled", "SmartPunctuationDirectLetterEnabled", "PairedPunctuationEnabled", "FullwidthFollowsLanguageEnabled", "EnumerationCommaKeys", "HorizontalArrowSelectionEnabled", "MicrosoftShuangpinEnabled", "MidSentenceHelpcodeEnabled", "MidSentenceHelpcodeSemicolonEnabled", "MidSentenceHelpcodeUppercaseEnabled", "EndHelpcodeTriggers", "DirectHelpcodeEnabled", "DirectHelpcodeSlashEnabled", "DirectHelpcodeEndTriggerKeys", "PagingHelpcodeKeys", "VModeTrigger", "DiscardSpellingOnBlurEnabled", "ChineseAsciiSpacingEnabled", "CandidateSelectKeys", "ZhuyinSchemeEnabled", "LanguageSwitchTarget", "TsfDiagnosticLogEnabled", "StatisticsEnabled"]
-[group.users]
-PagingCommaPeriodEnabled = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-SmartPunctuationEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-SmartPunctuationRepeatToChineseEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-SmartPunctuationSpaceConvertEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-SmartPunctuationDirectDigitEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-SmartPunctuationDirectLetterEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-PairedPunctuationEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyHandler.cpp", "windows/src/UI/CandidateListUIPresenter.cpp"]
-FullwidthFollowsLanguageEnabled = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-EnumerationCommaKeys = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-HorizontalArrowSelectionEnabled = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp"]
-MicrosoftShuangpinEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-MidSentenceHelpcodeEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-MidSentenceHelpcodeSemicolonEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-MidSentenceHelpcodeUppercaseEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-EndHelpcodeTriggers = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-DirectHelpcodeEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-DirectHelpcodeSlashEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-DirectHelpcodeEndTriggerKeys = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp"]
-PagingHelpcodeKeys = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-VModeTrigger = ["windows/src/Composition/CompositionProcessorEngine.cpp", "windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-DiscardSpellingOnBlurEnabled = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyHandler.cpp"]
-ChineseAsciiSpacingEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-CandidateSelectKeys = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyEventSink_Hotkeys.cpp"]
-ZhuyinSchemeEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-LanguageSwitchTarget = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp"]
-TsfDiagnosticLogEnabled = ["windows/src/Edit/TextEditSink.cpp", "windows/src/IME/MetasequoiaIME.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp", "windows/src/Tf/TfTextLayoutSink.cpp", "windows/src/Thread/ThreadMgrEventSink.cpp", "windows/src/UI/CandidateListUIPresenter.cpp"]
-StatisticsEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Statistics/stats_collector.cpp"]
-
-[[group]]
-file = "windows/src/IPC/Ipc.h"
-what = "后台下发、界面线程也写的状态"
-owner = "后台管道线程与各界面线程"
-writers = "IpcWorkerThread、ActivateEx、_ApplyCapsLockKeyDownSideEffects、CompartmentCallback、InitializeMetasequoiaIMECompartment、_HandleLanguageSwitchMode"
-remove = "收进一个 HostState：只由后台线程写的设置对外只读，两边都写的单列"
-names = ["CapsLockEnabled", "JapaneseInputModeEnabled", "ChineseFullwidthEnabled", "JapaneseFullwidthEnabled"]
-[group.users]
-CapsLockEnabled = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/LanguageBar/LanguageBar.cpp"]
-JapaneseInputModeEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine.cpp", "windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyHandler.cpp", "windows/src/LanguageBar/LanguageBar.cpp", "windows/src/UI/CandidateListUIPresenter.cpp"]
-ChineseFullwidthEnabled = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-JapaneseFullwidthEnabled = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-
-[[group]]
-file = "windows/src/IPC/Ipc.h"
-what = "手动切过的中英文标点记忆"
-owner = "组字实例与后台线程"
-writers = "RememberManualPunctuation 记下，Ipc.cpp 上报后标记"
-remove = "收进一个 HostState：只由后台线程写的设置对外只读，两边都写的单列"
-names = ["ManualPunctuation"]
-[group.users]
-ManualPunctuation = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-
-[[group]]
-file = "windows/src/IPC/Ipc.h"
 what = "注音候选列表是否开着，是某一次组字的状态"
 owner = "组字实例"
-writers = "IpcWorkerThread、WindowProc、KeyHandler 的提交与取消函数"
+writers = "IpcWorkerThread 经 HostSettingFrames 的表、WindowProc、KeyHandler 的提交与取消函数"
 remove = "改成实例成员，后台帧经 PostMessage 交给本实例"
 names = ["ZhuyinCandidateListOpen"]
 [group.users]
-ZhuyinCandidateListOpen = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyHandler.cpp"]
-
-[[group]]
-file = "windows/src/Key/DateTimeKeyPolicy.h"
-what = "日期时间模式开关"
-owner = "后台管道线程"
-writers = "IpcWorkerThread 经 StoreDateTimeMode"
-remove = "收进一个 HostState：只由后台线程写的设置对外只读，两边都写的单列"
-names = ["DateTimeModeEnabled"]
-[group.users]
-DateTimeModeEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
+ZhuyinCandidateListOpen = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IPC/HostSettingFrames.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyHandler.cpp"]
 
 [[group]]
 file = "windows/src/LanguageBar/LanguageBar.cpp"
@@ -755,11 +686,11 @@ remove = "在 SendStatsBatch 里现取现用"
 names = ["g_sessionIdResolved", "g_sessionId"]
 
 [[group]]
-file = "windows/src/IPC/Ipc.h"
-what = "中英文标点锁定"
-owner = "PunctuationLock"
-writers = "PunctuationLock.cpp 的 Connection::Received、Pushed（后台下发）和 ReadFromFile（各界面线程经 HostSettings::RefreshPunctuationLock），写入由 g_lock 串行"
-remove = "收进 HostState 两边都写的那一半，仍只经 PunctuationLock 写"
-names = ["PunctuationLockMode"]
+file = "windows/src/Global/HostState.h"
+what = "后台下发给输入框端的设置与状态，进程内各输入法实例共用；字段都是原子量（手动标点记忆自带原子量）"
+owner = "后台管道线程"
+writers = "IpcWorkerThread 经 HostSettingFrames 的表；中英文标点锁定只经 PunctuationLock；大写锁定、日语模式、全半角记忆另由各界面线程写"
+keep = "后台管道线程收到的值要给同进程所有界面线程读，按键判定里没有地方传上下文"
+names = ["hostState"]
 [group.users]
-PunctuationLockMode = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/Config/PunctuationLock.cpp"]
+hostState = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine.cpp", "windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/Config/PunctuationLock.cpp", "windows/src/Edit/TextEditSink.cpp", "windows/src/IME/MetasequoiaIME.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/IPC/HostSettingFrames.cpp", "windows/src/IPC/Ipc.cpp", "windows/src/IPC/Ipc.h", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyEventSink_Hotkeys.cpp", "windows/src/Key/KeyHandler.cpp", "windows/src/LanguageBar/LanguageBar.cpp", "windows/src/Statistics/stats_collector.cpp", "windows/src/Tf/TfTextLayoutSink.cpp", "windows/src/Thread/ThreadMgrEventSink.cpp", "windows/src/UI/CandidateListUIPresenter.cpp"]

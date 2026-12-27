@@ -32,21 +32,22 @@ namespace
 // 解析按键缓冲时哪种大写字母开段：句中辅助码或末尾辅助码（间接）的大写触发，Server 只会让其中一个生效。
 FanyImeMidSentenceHelpcode::UppercaseTriggers HelpcodeUppercaseTriggers()
 {
-    return {Global::MidSentenceHelpcodeUppercaseEnabled.load(std::memory_order_relaxed),
-            (Global::EndHelpcodeTriggers.load(std::memory_order_relaxed) & FanyImeEndHelpcode::kUppercase) != 0};
+    return {Global::hostState.MidSentenceHelpcodeUppercaseEnabled.load(std::memory_order_relaxed),
+            (Global::hostState.EndHelpcodeTriggers.load(std::memory_order_relaxed) & FanyImeEndHelpcode::kUppercase) !=
+                0};
 }
 
 // 微软/搜狗/紫光双拼的 ';' 是 ing 韵母：光标前这一节（最后一个 ' 之后）是奇数键时它是编码键。
 bool IsMicrosoftShuangpinIngKeyAt(UINT uCode, WCHAR wch, const WCHAR *buffer, DWORD_PTR length, DWORD_PTR caret)
 {
-    if (!Global::MicrosoftShuangpinEnabled.load(std::memory_order_relaxed) || uCode != VK_OEM_1 || wch != L';' ||
-        buffer == nullptr || length == 0)
+    if (!Global::hostState.MicrosoftShuangpinEnabled.load(std::memory_order_relaxed) || uCode != VK_OEM_1 ||
+        wch != L';' || buffer == nullptr || length == 0)
     {
         return false;
     }
     caret = min(caret, length);
     // 直接辅助码的辅码会打乱奇偶（uia 后面接 x; 时这一节是偶数键），改成只看前一个键是不是字母。
-    if (Global::DirectHelpcodeEnabled.load(std::memory_order_relaxed))
+    if (Global::hostState.DirectHelpcodeEnabled.load(std::memory_order_relaxed))
     {
         return FanyImeDirectHelpcode::AcceptsSemicolonFinalAt(buffer, static_cast<std::size_t>(length),
                                                               static_cast<std::size_t>(caret));
@@ -60,8 +61,10 @@ bool IsMicrosoftShuangpinIngKeyAt(UINT uCode, WCHAR wch, const WCHAR *buffer, DW
 // 用同一条形状规则决定收不收（engine/contracts/direct_helpcode.h）。
 bool IsDirectHelpcodeSlashKey(UINT uCode, WCHAR wch, const WCHAR *buffer, DWORD_PTR length, DWORD_PTR caret)
 {
-    return uCode == VK_OEM_2 && wch == L'/' && Global::DirectHelpcodeEnabled.load(std::memory_order_relaxed) &&
-           Global::DirectHelpcodeSlashEnabled.load(std::memory_order_relaxed) && buffer != nullptr && length > 0 &&
+    return uCode == VK_OEM_2 && wch == L'/' &&
+           Global::hostState.DirectHelpcodeEnabled.load(std::memory_order_relaxed) &&
+           Global::hostState.DirectHelpcodeSlashEnabled.load(std::memory_order_relaxed) && buffer != nullptr &&
+           length > 0 &&
            FanyImeDirectHelpcode::AcceptsSlashAt(buffer, static_cast<std::size_t>(length),
                                                  static_cast<std::size_t>(min(caret, length)));
 }
@@ -71,10 +74,10 @@ bool IsDirectHelpcodeSlashKey(UINT uCode, WCHAR wch, const WCHAR *buffer, DWORD_
 // 光标前的部分。Server 用同一条形状规则决定收不收（engine/contracts/mid_sentence_helpcode.h）。
 bool IsMidSentenceHelpcodeMarkerKey(UINT uCode, WCHAR wch, const WCHAR *buffer, DWORD_PTR length, DWORD_PTR caret)
 {
-    const bool backtick =
-        uCode == VK_OEM_3 && wch == L'`' && Global::MidSentenceHelpcodeEnabled.load(std::memory_order_relaxed);
+    const bool backtick = uCode == VK_OEM_3 && wch == L'`' &&
+                          Global::hostState.MidSentenceHelpcodeEnabled.load(std::memory_order_relaxed);
     const bool semicolon = uCode == VK_OEM_1 && wch == L';' &&
-                           Global::MidSentenceHelpcodeSemicolonEnabled.load(std::memory_order_relaxed) &&
+                           Global::hostState.MidSentenceHelpcodeSemicolonEnabled.load(std::memory_order_relaxed) &&
                            !IsMicrosoftShuangpinIngKeyAt(uCode, wch, buffer, length, caret);
     return (backtick || semicolon) && buffer != nullptr && length > 0 &&
            FanyImeMidSentenceHelpcode::AcceptsMarkerAt(buffer, static_cast<std::size_t>(length),
@@ -87,7 +90,7 @@ bool IsMidSentenceHelpcodeMarkerKey(UINT uCode, WCHAR wch, const WCHAR *buffer, 
 // 韵母。Server 用同一条形状规则决定收不收（engine/contracts/mid_sentence_helpcode.h）。
 bool IsEndHelpcodeMarkerKey(UINT uCode, WCHAR wch, const WCHAR *buffer, DWORD_PTR length, DWORD_PTR caret)
 {
-    const unsigned triggers = Global::EndHelpcodeTriggers.load(std::memory_order_relaxed);
+    const unsigned triggers = Global::hostState.EndHelpcodeTriggers.load(std::memory_order_relaxed);
     const bool backtick = uCode == VK_OEM_3 && wch == L'`' && (triggers & FanyImeEndHelpcode::kBacktick) != 0;
     const bool semicolon = uCode == VK_OEM_1 && wch == L';' && (triggers & FanyImeEndHelpcode::kSemicolon) != 0 &&
                            !IsMicrosoftShuangpinIngKeyAt(uCode, wch, buffer, length, caret);
@@ -101,7 +104,7 @@ bool IsEndHelpcodeMarkerKey(UINT uCode, WCHAR wch, const WCHAR *buffer, DWORD_PT
 // 候选框第一项是长音符 ー、第二项是普通连字符 '-'（候选由服务端提供）。
 bool IsJapaneseKeyMode(const WCHAR *raw, DWORD_PTR length)
 {
-    return FanyImeTemporaryJapanese::IsMode(Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+    return FanyImeTemporaryJapanese::IsMode(Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
                                             GetTemporaryJapanesePolicy(), raw, static_cast<std::size_t>(length));
 }
 
@@ -123,7 +126,7 @@ bool IsDirectHelpcodeEndTriggerRewriteKeyAt(UINT uCode, WCHAR wch, const WCHAR *
     {
         return FanyImeDirectHelpcode::IsEndTriggerBackspaceAt(buffer, size, at);
     }
-    const unsigned keys = Global::DirectHelpcodeEndTriggerKeys.load(std::memory_order_relaxed);
+    const unsigned keys = Global::hostState.DirectHelpcodeEndTriggerKeys.load(std::memory_order_relaxed);
     const bool backtick = uCode == VK_OEM_3 && wch == L'`' && (keys & FanyImeEndHelpcode::kBacktick) != 0;
     const bool semicolon = uCode == VK_OEM_1 && wch == L';' && (keys & FanyImeEndHelpcode::kSemicolon) != 0 &&
                            !IsMicrosoftShuangpinIngKeyAt(uCode, wch, buffer, length, caret);
@@ -132,7 +135,8 @@ bool IsDirectHelpcodeEndTriggerRewriteKeyAt(UINT uCode, WCHAR wch, const WCHAR *
 
 bool IsJapaneseLongVowelKey(UINT uCode, WCHAR wch, const WCHAR *raw, DWORD_PTR length)
 {
-    return ClassifyJapaneseKey(uCode, wch, 0, Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+    return ClassifyJapaneseKey(uCode, wch, 0,
+                               Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
                                GetTemporaryJapanesePolicy(), raw, static_cast<std::size_t>(length), true)
                .Function == FUNCTION_INPUT;
 }
@@ -142,7 +146,8 @@ bool IsJapaneseLongVowelKey(UINT uCode, WCHAR wch, const WCHAR *raw, DWORD_PTR l
 bool IsJapaneseMinusEqualPunctuationKey(UINT uCode, WCHAR wch, BOOL fComposing, CANDIDATE_MODE candidateMode,
                                         DWORD_PTR keystrokeLength, const WCHAR *raw)
 {
-    return ClassifyJapaneseKey(uCode, wch, 0, Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+    return ClassifyJapaneseKey(uCode, wch, 0,
+                               Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
                                GetTemporaryJapanesePolicy(), raw, static_cast<std::size_t>(keystrokeLength),
                                fComposing || candidateMode != CANDIDATE_NONE)
                .Function == FUNCTION_PUNCTUATION;
@@ -187,7 +192,7 @@ bool IsCommitWithHighlightedCandidatePunctuationInCandidateMode(UINT uCode, WCHA
 // 单引号仍是输入的一部分。生效时单引号不再是手动隔音符。
 bool IsCandidateSlotCharacterKey(UINT uCode, WCHAR wch, const WCHAR *raw, DWORD_PTR length)
 {
-    const unsigned flags = Global::CandidateSelectKeys.load(std::memory_order_relaxed);
+    const unsigned flags = Global::hostState.CandidateSelectKeys.load(std::memory_order_relaxed);
     if (!FanyImeCandidateSelectKeys::IsEnabledCharacterKey(flags, uCode, wch) || IsJapaneseKeyMode(raw, length))
     {
         return false;
@@ -211,8 +216,8 @@ bool IsManualPinyinSeparatorInComposition(WCHAR wch, BOOL fComposing, CANDIDATE_
 
 bool IsZhuyinKeyModeActive()
 {
-    return Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
-           !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    return Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+           !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
 }
 
 uint32_t CurrentZhuyinModifiers()
@@ -396,12 +401,12 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed( //
     }
 
     if (FanyImeTemporaryJapanese::RouteScriptKey(
-            SupportsJapaneseScriptKeys(), Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+            SupportsJapaneseScriptKeys(), Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
             GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength(), uCode, modifiers) ||
-        FanyImeTemporaryJapanese::RouteCandidateKey(SupportsJapaneseCandidateKeys(),
-                                                    Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
-                                                    GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(),
-                                                    _keystrokeBuffer.GetLength(), uCode, pwch ? *pwch : 0, modifiers))
+        FanyImeTemporaryJapanese::RouteCandidateKey(
+            SupportsJapaneseCandidateKeys(), Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+            GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength(), uCode, pwch ? *pwch : 0,
+            modifiers))
     {
         if (pKeyState)
         {
@@ -465,7 +470,7 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed( //
     // (PunctuationTable maps '$' to ￥), so the money format the Server sends back replaces the composition.
     if (candidateMode != CANDIDATE_NONE && FanyImeVModeInput::IsCurrencySymbol(pwch ? *pwch : 0) &&
         FanyImeVModeInput::IsComposition(_keystrokeBuffer.Get(), _keystrokeBuffer.GetLength(),
-                                         Global::VModeTrigger.load(std::memory_order_relaxed)))
+                                         Global::hostState.VModeTrigger.load(std::memory_order_relaxed)))
     {
         if (pKeyState)
         {
@@ -1097,7 +1102,7 @@ bool CCompositionProcessorEngine::IsDirectHelpcodeInputKey(UINT uCode, WCHAR wch
                                                            DWORD_PTR caret)
 {
     return IsDirectHelpcodeSlashKey(uCode, wch, buffer, length, caret) ||
-           (Global::DirectHelpcodeEnabled.load(std::memory_order_relaxed) &&
+           (Global::hostState.DirectHelpcodeEnabled.load(std::memory_order_relaxed) &&
             IsMicrosoftShuangpinIngKeyAt(uCode, wch, buffer, length, caret));
 }
 
@@ -1108,7 +1113,7 @@ bool CCompositionProcessorEngine::IsDateTimeInputKey(UINT uCode, WCHAR wch, cons
                                                      DWORD_PTR caret)
 {
     return IsDateTimeKey(uCode, wch, buffer, static_cast<std::size_t>(length), static_cast<std::size_t>(caret),
-                         Global::DateTimeModeEnabled.load(std::memory_order_relaxed));
+                         Global::hostState.DateTimeModeEnabled.load(std::memory_order_relaxed));
 }
 
 // 只看字符不看键位：主键盘和小键盘的数字、运算符一样收，Server 也只看字符。前缀认哪个由 Server 的
@@ -1118,14 +1123,15 @@ bool CCompositionProcessorEngine::IsVModeSelectionLetterKey(UINT uCode, const WC
     // 字母是 V 模式的选词键（a 是第一个候选），不算编码键，所以这里不看光标位置：怎么按都是选词。
     return FanyImeVModeInput::IsSelectionLetter(uCode) &&
            FanyImeVModeInput::IsComposition(buffer, static_cast<std::size_t>(length),
-                                            Global::VModeTrigger.load(std::memory_order_relaxed));
+                                            Global::hostState.VModeTrigger.load(std::memory_order_relaxed));
 }
 
 bool CCompositionProcessorEngine::IsVModeInputKey(WCHAR wch, const WCHAR *buffer, DWORD_PTR length, DWORD_PTR caret)
 {
-    return buffer != nullptr && FanyImeVModeInput::AcceptsAt(buffer, static_cast<std::size_t>(length),
-                                                             static_cast<std::size_t>(min(caret, length)), wch,
-                                                             Global::VModeTrigger.load(std::memory_order_relaxed));
+    return buffer != nullptr &&
+           FanyImeVModeInput::AcceptsAt(buffer, static_cast<std::size_t>(length),
+                                        static_cast<std::size_t>(min(caret, length)), wch,
+                                        Global::hostState.VModeTrigger.load(std::memory_order_relaxed));
 }
 
 bool CCompositionProcessorEngine::IsNumpadDigitInputKey(UINT uCode, WCHAR wch, UINT modifiers, DWORD_PTR length,

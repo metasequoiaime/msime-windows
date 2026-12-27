@@ -386,7 +386,7 @@ bool CMetasequoiaIME::_ApplyBackspaceHoldGuard(WPARAM wParam, LPARAM lParam)
 
 void CMetasequoiaIME::_ApplyCapsLockKeyDownSideEffects(bool capsLockEnabled)
 {
-    Global::CapsLockEnabled.store(capsLockEnabled, std::memory_order_relaxed);
+    Global::hostState.CapsLockEnabled.store(capsLockEnabled, std::memory_order_relaxed);
     _RequestLanguageBarCapsIconRefresh();
     if (_deferredKeyProjectionValid)
     {
@@ -536,7 +536,7 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
         // Chromium hosts never hand Alt chords to TSF.)
         const CStringRange &composingInput = pCompositionProcessorEngine->GetKeystrokeBuffer();
         const bool serverTakesTranslationKeys = Global::ServerTakesTranslationKeys(
-            Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed), GetTemporaryJapanesePolicy(),
+            Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed), GetTemporaryJapanesePolicy(),
             composingInput.Get(), composingInput.GetLength());
         if (!freshCompositionState &&
             ((_candidateMode != CANDIDATE_NONE &&
@@ -585,8 +585,8 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
              (pCompositionProcessorEngine && pCompositionProcessorEngine->GetVirtualKeyLength() > 0));
 
         // CapsLock alphabet (and idle Zhuyin Dachen) keys belong to the application unless input is already in progress
-        const bool zhuyinActive = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
-                                  !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+        const bool zhuyinActive = Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                  !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
         if (ShouldPassCapsLockAlphabet(isCapsLockOn, isInputInProgress, *pCodeOut, wch, zhuyinActive))
         {
             return isTouchKeyboardSpecialKeys;
@@ -600,8 +600,8 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
         const auto &buffer = pCompositionProcessorEngine->GetKeystrokeBuffer();
         if (!freshCompositionState &&
             FanyImeTemporaryJapanese::RouteRomajiUnitEdit(
-                Global::JapaneseInputModeEnabled.load(), GetTemporaryJapanesePolicy(), buffer.Get(), buffer.GetLength(),
-                pCompositionProcessorEngine->GetCaretPosition(), *pCodeOut, wch, shortcutModifiers))
+                Global::hostState.JapaneseInputModeEnabled.load(), GetTemporaryJapanesePolicy(), buffer.Get(),
+                buffer.GetLength(), pCompositionProcessorEngine->GetCaretPosition(), *pCodeOut, wch, shortcutModifiers))
         {
             if (pKeyState)
             {
@@ -610,7 +610,7 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
             }
             return TRUE;
         }
-        if (ClassifyJisKana(*pCodeOut, keyData, shortcutModifiers, Global::JapaneseInputModeEnabled.load(),
+        if (ClassifyJisKana(*pCodeOut, keyData, shortcutModifiers, Global::hostState.JapaneseInputModeEnabled.load(),
                             GetTemporaryJapanesePolicy(), buffer.Get(), freshCompositionState ? 0 : buffer.GetLength(),
                             wch))
         {
@@ -624,16 +624,17 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
             return TRUE;
         }
         const bool japaneseSmartPunctuation = FanyImeTemporaryJapanese::ShouldHandleJapaneseSmartPunctuationLocally(
-            Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed), isPunctuation && !isDoubleSingleByte,
-            isComposing, candidateMode != CANDIDATE_NONE,
-            Global::SmartPunctuationEnabled.load(std::memory_order_relaxed),
-            Global::SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
-                Global::SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed),
+            Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+            isPunctuation && !isDoubleSingleByte, isComposing, candidateMode != CANDIDATE_NONE,
+            Global::hostState.SmartPunctuationEnabled.load(std::memory_order_relaxed),
+            Global::hostState.SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
+                Global::hostState.SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed),
             _CanInterceptSmartPunctuationRevert(wch), wch);
         if (!japaneseSmartPunctuation && SupportsJapaneseStandaloneMarks() &&
             FanyImeTemporaryJapanese::RouteStandaloneMark(
-                Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed), GetTemporaryJapanesePolicy(),
-                buffer.Get(), freshCompositionState ? 0 : buffer.GetLength(), *pCodeOut, wch, shortcutModifiers))
+                Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+                GetTemporaryJapanesePolicy(), buffer.Get(), freshCompositionState ? 0 : buffer.GetLength(), *pCodeOut,
+                wch, shortcutModifiers))
         {
             if (pKeyState)
             {
@@ -731,7 +732,8 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
 bool CMetasequoiaIME::_CanJumpOutOfPair(_In_ ITfContext *pContext, UINT code, UINT modifiers)
 {
     if (!FanyPairedPunctuation::IsJumpOutKey(code, modifiers) || pContext == nullptr ||
-        _pairedPunctuationStack.empty() || !Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) ||
+        _pairedPunctuationStack.empty() ||
+        !Global::hostState.PairedPunctuationEnabled.load(std::memory_order_relaxed) ||
         Global::IsPairedPunctuationExcludedProcess(Global::current_process_name) ||
         !HostSettings::SwitchLanguageHotkeys().switches.tab_jumps_out_of_pair)
     {
@@ -909,7 +911,7 @@ STDAPI CMetasequoiaIME::OnSetFocus(BOOL fForeground)
 
 void CMetasequoiaIME::_NotePassthroughStatistics(UINT virtualKey, WCHAR wch, bool keyboardKnownEnabled)
 {
-    if (!Global::StatisticsEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.StatisticsEnabled.load(std::memory_order_relaxed))
     {
         // With the switch off nothing is classified and no frame is written;
         // the de-duplication marker is left alone because nothing was counted.
@@ -1575,7 +1577,7 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             // Every key before this one has been applied, so it is current.
             Global::ModifiersDown |= FanyImeMultilingualInput::EncodeLanguageSwitchRequest(
                 _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE,
-                Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed));
+                Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed));
         }
 
         if (!_IsComposing())
@@ -1699,8 +1701,8 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             const bool shouldFinalizeHighlightedCandidateWithPunctuation =
                 _candidateMode != CANDIDATE_NONE && _pCandidateListUIPresenter &&
                 Global::CommitWithHighlightedCandPunc.count(wch) > 0;
-            const bool zhuyinActive = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
-                                      !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+            const bool zhuyinActive = Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                      !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
             const wchar_t zhuyinShiftPunct = zhuyinActive ? FanyImeZhuyin::LookupShiftPunctuationWide(wch) : L'\0';
             const bool zhuyinComposing = _IsComposing() || _candidateMode != CANDIDATE_NONE;
             if (zhuyinShiftPunct != L'\0' && zhuyinComposing)
@@ -1727,9 +1729,9 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                 punctuationCommitText = L".";
             }
             else if (CCompositionProcessorEngine::IsSmartAsciiPunctuationKey(wch) &&
-                     Global::SmartPunctuationEnabled.load(std::memory_order_relaxed) &&
-                     (Global::SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
-                      Global::SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed)))
+                     Global::hostState.SmartPunctuationEnabled.load(std::memory_order_relaxed) &&
+                     (Global::hostState.SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
+                      Global::hostState.SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed)))
             {
                 // Defer mapping until the edit session can inspect the
                 // preceding document character (digits and/or letters →

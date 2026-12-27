@@ -5,13 +5,6 @@
 #include <atomic>
 #include <cstddef>
 
-namespace Global
-{
-// Shift+T 日期时间模式是否开着（DateTimeModeChanged）。默认关：TSF 在收到 Server 的值之前按关处理，开头的 / 和 :
-// 与中间留空的段都仍是标点。Server 在这之前按它自己的开关判断，两边的输入串可能在这段时间里分叉。
-inline std::atomic_bool DateTimeModeEnabled{false};
-} // namespace Global
-
 inline void StoreDateTimeMode(std::atomic_bool &modeSwitch, wchar_t payload)
 {
     modeSwitch.store(payload == L'1', std::memory_order_relaxed);

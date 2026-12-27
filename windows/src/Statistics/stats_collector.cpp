@@ -155,7 +155,7 @@ void MsimeStats::QueueStatisticsEvent(const CharClassCounts &counts)
     {
         return;
     }
-    if (!Global::StatisticsEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.StatisticsEnabled.load(std::memory_order_relaxed))
     {
         // The Server drops frames while the switch is off, but the opt-out has
         // to cost the input path nothing: with it off nothing is queued and the

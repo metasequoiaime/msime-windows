@@ -353,7 +353,7 @@ HRESULT CMetasequoiaIME::_HandleLanguageSwitchMode(TfEditCookie ec, _In_ ITfCont
     }
 
     const bool imeOpen = _pCompositionProcessorEngine->GetIMEMode(_GetThreadMgr(), _GetClientId()) != FALSE;
-    const bool japanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    const bool japanese = Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     const auto target = GetEffectiveLanguageSwitchTarget();
     const auto expectedDestination =
         code == 'R' ? (japanese ? FanyImeMultilingualInput::Mode::Chinese : FanyImeMultilingualInput::Mode::Japanese)
@@ -387,8 +387,8 @@ HRESULT CMetasequoiaIME::_HandleLanguageSwitchMode(TfEditCookie ec, _In_ ITfCont
     }
     if (destination != FanyImeMultilingualInput::Mode::English)
     {
-        Global::JapaneseInputModeEnabled.store(destination == FanyImeMultilingualInput::Mode::Japanese,
-                                               std::memory_order_relaxed);
+        Global::hostState.JapaneseInputModeEnabled.store(destination == FanyImeMultilingualInput::Mode::Japanese,
+                                                         std::memory_order_relaxed);
         _pCompositionProcessorEngine->SyncPunctuationWithLanguage(_GetThreadMgr(), _GetClientId());
     }
     _pCompositionProcessorEngine->SyncCharacterWidthWithImeMode(_GetThreadMgr(), _GetClientId(),
@@ -755,7 +755,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
         std::vector<size_t> preeditCaretMap;
         const auto &preeditStyle = GlobalSettings::getTsfPreeditStyle();
         const auto raw = pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString();
-        const bool fullJapanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+        const bool fullJapanese = Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
         const bool reverseR = fullJapanese && !FanyImeTemporaryJapanese::IsMode(true, GetTemporaryJapanesePolicy(),
                                                                                 raw.data(), raw.size());
 
@@ -853,7 +853,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInputWorker(_In_ CCompositionProcesso
 
         // A partially selected word already owns part of the range. With the setting off (the default)
         // unselected spelling stays in the document when the user leaves, as most input methods do.
-        const bool discardSpelling = Global::DiscardSpellingOnBlurEnabled.load(std::memory_order_relaxed);
+        const bool discardSpelling = Global::hostState.DiscardSpellingOnBlurEnabled.load(std::memory_order_relaxed);
         const auto preview = discardSpelling && GlobalIme::word_for_creating_word.empty() ? InlinePreview::Spelling
                                                                                           : InlinePreview::None;
         hr = _AddComposingAndChar(ec, pContext, &curReadingStr, preview);
@@ -1172,7 +1172,7 @@ HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfCont
     GlobalIme::word_for_creating_word = payload.word;
     g_toggleImeFallbackBuffer = payload.remaining_raw;
     GlobalIme::pending_create_word_preedit.clear();
-    const bool reverseR = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+    const bool reverseR = Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
                           !FanyImeTemporaryJapanese::IsMode(true, GetTemporaryJapanesePolicy(),
                                                             payload.remaining_raw.data(), payload.remaining_raw.size());
     if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Pinyin || reverseR)
@@ -1236,7 +1236,8 @@ HRESULT CMetasequoiaIME::_ApplyCreatingWordPayload(TfEditCookie ec, _In_ ITfCont
         CStringRange wordString;
         wordString.Set(payload.word.c_str(), payload.word.length());
         const HRESULT result = _AddComposingAndChar(ec, pContext, &wordString);
-        if (SUCCEEDED(result) && Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && !reverseR)
+        if (SUCCEEDED(result) && Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+            !reverseR)
             _SetCompositionDisplayAttributes(ec, pContext, _gaDisplayAttributeConverted);
         return result;
     }
@@ -1267,10 +1268,10 @@ HRESULT CMetasequoiaIME::_HandleApplyCompositionRestore(TfEditCookie ec, _In_ IT
     {
         return S_OK;
     }
-    const bool startsJapaneseBracketCandidate = !_IsComposing() && parsed.remaining_raw.size() == 1 &&
-                                                parsed.word.empty() &&
-                                                FanyImeJapaneseBrackets::IsCandidateKey(parsed.remaining_raw.front()) &&
-                                                Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    const bool startsJapaneseBracketCandidate =
+        !_IsComposing() && parsed.remaining_raw.size() == 1 && parsed.word.empty() &&
+        FanyImeJapaneseBrackets::IsCandidateKey(parsed.remaining_raw.front()) &&
+        Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     if (!_IsComposing() && !parsed.remaining_raw.empty() &&
         ((GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::JisKana) || startsJapaneseBracketCandidate))
     {
@@ -1867,7 +1868,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
 
     // 宿主级排除优先于开关：被排除的宿主里既不补全右半边，也不做跨越式闭合，
     // 标点回落到原有的左右轮换行为。
-    const bool pairedPunctuationEnabled = Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) &&
+    const bool pairedPunctuationEnabled = Global::hostState.PairedPunctuationEnabled.load(std::memory_order_relaxed) &&
                                           !Global::IsPairedPunctuationExcludedProcess(Global::current_process_name);
     if (pairedPunctuationEnabled && !_IsComposing() && _candidateMode == CANDIDATE_NONE)
     {

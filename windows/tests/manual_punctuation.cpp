@@ -41,10 +41,10 @@ int main()
         Require((open != FALSE) == row.chinese, row.scenario);
     }
 
-    Global::ManualPunctuation.Pick(false);
+    Global::hostState.ManualPunctuation.Pick(false);
     Require(Global::ResolveFollowedPunctuationOpen(TRUE, false) == FALSE,
             "switching modes brings the picked ASCII back");
-    Global::PunctuationLockMode.store(Lock::AlwaysChinese);
+    Global::hostState.PunctuationLockMode.store(Lock::AlwaysChinese);
     Require(Global::ResolveFollowedPunctuationOpen(TRUE, false) == TRUE, "a configured lock wins over the choice");
 
     constexpr struct

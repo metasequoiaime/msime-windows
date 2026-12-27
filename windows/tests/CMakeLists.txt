@@ -308,6 +308,22 @@ if(WIN32 AND fmt_FOUND)
     add_test(NAME vim_mode_process_name COMMAND test_vim_mode_process_name)
 endif()
 
+# Every Server message that carries a setting, against the state it may change.
+if(WIN32 AND fmt_FOUND)
+    add_executable(test_host_setting_frames host_setting_frames.cpp
+        ../src/IPC/HostSettingFrames.cpp ../src/Utils/FanyUtils.cpp ../src/Config/HostSettings.cpp ../src/Config/PunctuationLock.cpp ../src/Config/HostConfigFile.cpp ../src/Key/VimMode.cpp)
+    target_include_directories(test_host_setting_frames PRIVATE
+        ../src ../src/Candidate ../src/Compartment ../src/Composition ../src/DisplayAttribute ../src/Edit ../src/FanyLog ../src/Global ../src/Header ../src/IME ../src/IPC ../src/Key ../src/LanguageBar ../src/Register ../src/Statistics ../src/Tf ../src/Thread ../src/UI ../src/Utils ../../engine/utfcpp/source)
+    if(DEFINED VCPKG_TARGET_TRIPLET)
+        target_include_directories(test_host_setting_frames PRIVATE
+            "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    endif()
+    target_compile_definitions(test_host_setting_frames PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_host_setting_frames PRIVATE cxx_std_17)
+    target_link_libraries(test_host_setting_frames PRIVATE fmt::fmt-header-only advapi32 user32)
+    add_test(NAME host_setting_frames COMMAND test_host_setting_frames)
+endif()
+
 add_executable(test_host_settings_channel host_settings_channel.cpp)
 target_include_directories(test_host_settings_channel PRIVATE ../src)
 target_compile_features(test_host_settings_channel PRIVATE cxx_std_17)

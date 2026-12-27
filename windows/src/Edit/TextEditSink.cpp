@@ -29,7 +29,7 @@ bool CMetasequoiaIME::_IsSameComObject(_In_opt_ IUnknown *left, _In_opt_ IUnknow
 
 void CMetasequoiaIME::_DebugCompositionRecovery(_In_z_ const WCHAR *reason, HRESULT hr) const
 {
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
