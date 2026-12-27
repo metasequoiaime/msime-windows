@@ -531,7 +531,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _TakeWorkerCompartmentSwitch(UINT token, _Out_ WorkerCompartmentSwitch &request);
     void _ClearPendingIpcRequests();
     void _RequestLocalSessionReset(_In_opt_ ITfContext *preferredContext, UINT resetToken);
-    bool _EndCompositionBeforeSessionRestart();
+    bool _EndCompositionBeforeSessionRestart(LocalResetText text = LocalResetText::Keep);
     HRESULT _RequestCompositionResetEditSession(_In_ ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
     HRESULT _RequestKeepTypedTextEditSession(_In_ ITfContext *pContext, UINT resetToken);

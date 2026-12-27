@@ -112,9 +112,17 @@ void ALocalResetIsReleasedOnlyByItsOwnToken()
     CHECK(session.CompleteLocalReset(4));
     CHECK(!session.IsLocalResetPending() && !session.IsLocalResetOpen(4) && session.IsOpenFor(7));
 
+    // Sessions already asked for when the caret left the composition still run; nothing else gets through.
+    session.OpenLocalReset(5, LocalResetText::KeepBehindQueuedSessions);
+    CHECK(session.IsOpenFor(7) && !session.AcceptsDeliveries() && session.LocalResetKeepsTypedText());
+    session.OpenLocalReset(5, LocalResetText::Keep);
+    CHECK(!session.IsOpenFor(7));
+
     session.OpenLocalReset(5, LocalResetText::Discard);
     session.AbandonLocalReset();
     CHECK(!session.IsLocalResetPending());
+    session.OpenLocalReset(6, LocalResetText::KeepBehindQueuedSessions);
+    CHECK(session.CompleteLocalReset(6) && !session.LocalResetWaitsForQueuedSessions());
 }
 } // namespace
 

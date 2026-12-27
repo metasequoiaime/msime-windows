@@ -157,7 +157,9 @@ STDAPI CMetasequoiaIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCook
             {
                 if (!_IsRangeCovered(ecReadOnly, tfSelection.range, pRangeComposition))
                 {
-                    const HRESULT endHr = _EndComposition(pContext);
+                    const HRESULT endHr = _EndCompositionBeforeSessionRestart(LocalResetText::KeepBehindQueuedSessions)
+                                              ? S_OK
+                                              : _EndComposition(pContext);
                     DebugTsfIssue47(
                         L"selection-moved-outside-composition", FANY_IME_NO_REQUEST_ID, 0, L'\0', 0, 0, -1, TRUE,
                         _pCompositionProcessorEngine ? _pCompositionProcessorEngine->GetVirtualKeyLength() : 0, endHr,
