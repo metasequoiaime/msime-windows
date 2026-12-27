@@ -111,10 +111,6 @@ TEST_CASE(ZhuyinDictionaryAvailabilityGatesOption)
 
 TEST_CASE(ZhuyinInputKeyPolicyAndSessionSmoke)
 {
-    REQUIRE(
-        FanyImeIpc::ShouldSendCompositionReply(false, false, false, false, false, /*is_zhuyin_composition_key=*/true));
-    REQUIRE(!FanyImeIpc::ShouldSendCompositionReply(false, false, false, false, false, false));
-
     EngineInputSession session(SchemeType::Zhuyin);
     REQUIRE(session.current_scheme_type() == SchemeType::Zhuyin);
     session.handle_key('S', 0, L's'); // ㄋ

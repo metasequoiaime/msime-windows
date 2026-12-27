@@ -355,6 +355,8 @@ jobs:
         run: ./installer/tests/uninstall-keep-data.ps1
       - name: Test that upgrades keep the desktop neural model and sc.lm older packages shipped
         run: ./installer/tests/retired-models.ps1
+      - name: Test that a failed dictionary build still finishes the install
+        run: ./installer/tests/dictionary-build-failure.ps1
       - name: Stop local packaging after failed component builds
         run: ./installer/tests/build-failures.ps1
       - name: Test local Server test entrypoints in a moved checkout

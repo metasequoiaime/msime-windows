@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FocusRecovery.h"
+#include "LocalResetText.h"
 
 #include <Windows.h>
 
@@ -112,7 +113,8 @@ class FocusSession
 
     bool IsOpenFor(std::uint64_t token) const
     {
-        return token != 0 && AcknowledgedToken() == token && !IsLocalResetPending() && ExpectedToken() == token;
+        return token != 0 && AcknowledgedToken() == token &&
+               (!IsLocalResetPending() || LocalResetWaitsForQueuedSessions()) && ExpectedToken() == token;
     }
 
     FanyImeFocusRecovery::FallbackFacts FallbackFacts(bool fallbackActive, bool composing) const
@@ -139,8 +141,25 @@ class FocusSession
         return IsLocalResetPending() && LocalResetToken() == token;
     }
 
-    void OpenLocalReset(UINT token)
+    bool LocalResetKeepsTypedText() const
     {
+        return localResetText_.load(std::memory_order_acquire) != LocalResetText::Discard;
+    }
+
+    bool LocalResetWaitsForQueuedSessions() const
+    {
+        return IsLocalResetPending() &&
+               localResetText_.load(std::memory_order_acquire) == LocalResetText::KeepBehindQueuedSessions;
+    }
+
+    void DiscardTypedTextOnLocalReset()
+    {
+        localResetText_.store(LocalResetText::Discard, std::memory_order_release);
+    }
+
+    void OpenLocalReset(UINT token, LocalResetText text)
+    {
+        localResetText_.store(text, std::memory_order_release);
         localResetToken_.store(token, std::memory_order_release);
         localResetPending_.store(true, std::memory_order_release);
     }
@@ -170,6 +189,7 @@ class FocusSession
     std::atomic<std::uint64_t> acknowledgedToken_{0};
     std::atomic<bool> localResetPending_{false};
     std::atomic<UINT> localResetToken_{0};
+    std::atomic<LocalResetText> localResetText_{LocalResetText::Discard};
     bool focusResetPending_ = false;
     bool activationRequired_ = false;
     HANDLE acknowledgementEvent_ = nullptr;

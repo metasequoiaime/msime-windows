@@ -28,6 +28,7 @@
 #include <chrono>
 #include "../../../engine/contracts/ipc_negotiation.h"
 #include "../../../engine/contracts/dictionary_lookup_keys.h"
+#include "../../../engine/contracts/numpad_digit_input.h"
 #include "KeyEventSinkInternal.h"
 #include "JisKanaKey.h"
 #include "JapanesePairPunctuation.h"
@@ -983,6 +984,17 @@ STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARA
         *pIsEaten = FALSE;
         return S_OK;
     }
+    if (static_cast<ULONG_PTR>(GetMessageExtraInfo()) == FanyImeSendInputMarker::kFinalText)
+    {
+        // Final text from a panel goes to the application as is, but it is still input: a pending
+        // smart-punctuation action must not survive it, and it counts in the statistics.
+        const WCHAR panelWch = ConvertVKey(static_cast<UINT>(wParam));
+        _NoteKeyForSmartPunctuation(static_cast<UINT>(wParam), panelWch, false, FUNCTION_NONE);
+        _NotePassthroughStatistics(static_cast<UINT>(wParam), panelWch, false);
+        _capsLockTestKeyDownPending = false;
+        *pIsEaten = FALSE;
+        return S_OK;
+    }
     const DWORD testKeyMessageTime = static_cast<DWORD>(GetMessageTime());
     const bool repeatedTestKeyDown =
         _capsLockTestKeyDownPending && _capsLockTestKeyDownMessageTime == testKeyMessageTime;
@@ -1143,7 +1155,7 @@ STDAPI CMetasequoiaIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lP
     {
         return E_INVALIDARG;
     }
-    if (IsSelfGeneratedSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
+    if (IsPassthroughSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
     {
         _capsLockTestKeyDownPending = false;
         *pIsEaten = FALSE;
@@ -1551,6 +1563,11 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             // 同一条路径。分类时已经按当时的设置判过，这里不再查：设置刚改时两边仍按同一颗键走。
             Global::ModifiersDown |= FanyImePipeFlags::CandidateSlotSelect;
         }
+        if (KeystrokeState.Function == FUNCTION_INPUT && FanyImeNumpadDigitInput::IsNumpadDigit(code))
+        {
+            // 小键盘数字已经判成输入：Server 见到标记就照着插进输入串，不当选词键。设置不在这里重查，理由同上。
+            Global::ModifiersDown |= FanyImePipeFlags::NumpadDigitInput;
+        }
         if (KeystrokeState.Function == FUNCTION_LANGUAGE_SWITCH_MODE)
         {
             // Mark the request explicitly and carry this host's own state: the
@@ -1793,7 +1810,7 @@ STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM 
     {
         return E_INVALIDARG;
     }
-    if (IsSelfGeneratedSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
+    if (IsPassthroughSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
     {
         *pIsEaten = FALSE;
         return S_OK;
@@ -1884,7 +1901,7 @@ STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lPar
     {
         return E_INVALIDARG;
     }
-    if (IsSelfGeneratedSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
+    if (IsPassthroughSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
     {
         *pIsEaten = FALSE;
         return S_OK;

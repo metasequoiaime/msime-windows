@@ -1,38 +1,31 @@
 // [sync] 段：用户数据同步的目标与开关。默认关闭；密码与密钥按 IsCredentialKey 走 DPAPI 加密。
 #include "config/ime_config_internal.h"
 
-#include <mutex>
 #include <set>
 #include <string>
-
-namespace ime_config_detail
-{
-std::mutex g_sync_mutex;
-SyncConfig g_sync;
-} // namespace ime_config_detail
 
 using namespace ime_config_detail;
 
 SyncConfig GetConfiguredSync()
 {
-    std::lock_guard<std::mutex> lock(g_sync_mutex);
-    return g_sync;
+    return CurrentImeSettings()->sync;
 }
 
 bool SetConfiguredSyncBool(const std::string &key, bool value)
 {
     if (key != "enabled" && key != "include_models" && key != "s3_path_style")
         return false;
-    if (!WriteConfiguredValue("sync", key, value ? "true" : "false"))
-        return false;
-    std::lock_guard<std::mutex> lock(g_sync_mutex);
-    if (key == "enabled")
-        g_sync.enabled = value;
-    else if (key == "include_models")
-        g_sync.include_models = value;
-    else
-        g_sync.s3_path_style = value;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("sync", key, value ? "true" : "false"))
+            return false;
+        if (key == "enabled")
+            settings.sync.enabled = value;
+        else if (key == "include_models")
+            settings.sync.include_models = value;
+        else
+            settings.sync.s3_path_style = value;
+        return true;
+    });
 }
 
 bool SetConfiguredSyncInt(const std::string &key, int value)
@@ -52,14 +45,15 @@ bool SetConfiguredSyncInt(const std::string &key, int value)
     {
         return false;
     }
-    if (!WriteConfiguredValue("sync", key, std::to_string(value)))
-        return false;
-    std::lock_guard<std::mutex> lock(g_sync_mutex);
-    if (key == "auto_upload_minutes")
-        g_sync.auto_upload_minutes = value;
-    else
-        g_sync.keep_snapshots = value;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("sync", key, std::to_string(value)))
+            return false;
+        if (key == "auto_upload_minutes")
+            settings.sync.auto_upload_minutes = value;
+        else
+            settings.sync.keep_snapshots = value;
+        return true;
+    });
 }
 
 bool SetConfiguredSyncString(const std::string &key, const std::string &value)
@@ -78,28 +72,29 @@ bool SetConfiguredSyncString(const std::string &key, const std::string &value)
         if (value.rfind("https://", 0) != 0 && value.rfind("http://", 0) != 0)
             return false;
     }
-    if (!WriteConfiguredValue("sync", key, EscapeTomlBasicString(value)))
-        return false;
-    std::lock_guard<std::mutex> lock(g_sync_mutex);
-    if (key == "backend")
-        g_sync.backend = value;
-    else if (key == "webdav_url")
-        g_sync.webdav_url = value;
-    else if (key == "webdav_username")
-        g_sync.webdav_username = value;
-    else if (key == "webdav_password")
-        g_sync.webdav_password = value;
-    else if (key == "s3_endpoint")
-        g_sync.s3_endpoint = value;
-    else if (key == "s3_region")
-        g_sync.s3_region = value.empty() ? "us-east-1" : value; // 与加载时的归一化一致，空 region 签不出名
-    else if (key == "s3_bucket")
-        g_sync.s3_bucket = value;
-    else if (key == "s3_prefix")
-        g_sync.s3_prefix = value;
-    else if (key == "s3_access_key")
-        g_sync.s3_access_key = value;
-    else if (key == "s3_secret_key")
-        g_sync.s3_secret_key = value;
-    return true;
+    return EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("sync", key, EscapeTomlBasicString(value)))
+            return false;
+        if (key == "backend")
+            settings.sync.backend = value;
+        else if (key == "webdav_url")
+            settings.sync.webdav_url = value;
+        else if (key == "webdav_username")
+            settings.sync.webdav_username = value;
+        else if (key == "webdav_password")
+            settings.sync.webdav_password = value;
+        else if (key == "s3_endpoint")
+            settings.sync.s3_endpoint = value;
+        else if (key == "s3_region")
+            settings.sync.s3_region = value.empty() ? "us-east-1" : value; // 与加载时的归一化一致，空 region 签不出名
+        else if (key == "s3_bucket")
+            settings.sync.s3_bucket = value;
+        else if (key == "s3_prefix")
+            settings.sync.s3_prefix = value;
+        else if (key == "s3_access_key")
+            settings.sync.s3_access_key = value;
+        else if (key == "s3_secret_key")
+            settings.sync.s3_secret_key = value;
+        return true;
+    });
 }

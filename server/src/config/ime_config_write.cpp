@@ -19,14 +19,14 @@ bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates)
     ConfigFileLock lock;
     if (!lock)
         return false;
-    const std::optional<std::string> original = SafeFile::ReadWholeFile(g_config_path);
+    const std::optional<std::string> original = SafeFile::ReadWholeFile(GetImeConfigPath());
     if (!original)
         return false;
     std::string text = *original;
     std::string salvaged_against;
     if (!TomlTextIsParseable(text))
     {
-        const std::string template_text = ReadFileText(g_config_path.parent_path() / kConfigTemplateFileName);
+        const std::string template_text = ReadFileText(GetImeConfigPath().parent_path() / kConfigTemplateFileName);
         if (!TomlTextIsParseable(template_text))
         {
             return false;
@@ -68,7 +68,7 @@ bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates)
 
     // Write a temp file and rename it so a crash can never leave the user with a truncated config. This only makes the
     // directory entry swap atomic: there is no FlushFileBuffers, so a power loss can still lose the contents.
-    if (!SafeFile::ReplaceFileText(g_config_path, text))
+    if (!SafeFile::ReplaceFileText(GetImeConfigPath(), text))
     {
         return false;
     }
@@ -79,9 +79,9 @@ bool WriteConfiguredValues(const std::vector<ConfigValueUpdate> &updates)
     }
     else
     {
-        SafeFile::ReplaceFileText(g_config_path.parent_path() / kConfigBaselineFileName, salvaged_against);
+        SafeFile::ReplaceFileText(GetImeConfigPath().parent_path() / kConfigBaselineFileName, salvaged_against);
     }
-    NotifyImeServerConfigChanged();
+    AnnounceConfigWrite();
     return true;
 }
 
@@ -107,8 +107,8 @@ HWND FindImeServerCandidateWindow()
 bool SendAuxConfigNotification(const wchar_t *message)
 {
     // 这条通知只是「尽快处理一下」的提示，不是配置本身的载体：配置已经落在 config.toml 里，
-    // 服务端的 300ms 轮询会独立地把它捡起来。所以这里拿不到管道就直接放弃，不做重试，
-    // 让瞬时被占用的情况自然收敛到下一次轮询，而不是在客户端堆阻塞逻辑。
+    // 服务端监视着文件变化，会独立地把它捡起来。所以这里拿不到管道就直接放弃，不做重试，
+    // 让瞬时被占用的情况自然收敛到下一次文件变化检查，而不是在客户端堆阻塞逻辑。
     HANDLE pipe = CreateFileW(FANY_IME_AUX_NAMED_PIPE, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (pipe == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY &&
         WaitNamedPipeW(FANY_IME_AUX_NAMED_PIPE, 200))

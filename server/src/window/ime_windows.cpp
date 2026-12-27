@@ -11,6 +11,7 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <thread>
 #include <fmt/xchar.h>
 #include "utils/window_utils.h"
 #include <dwmapi.h>
@@ -211,6 +212,45 @@ void ApplyConfiguredShuangpinSchema()
                                            IsConfiguredShuangpinSemicolonFinal() ? L"1" : L"0");
 }
 
+void RequestConfiguredStateSync()
+{
+    PostMessage(::global_hwnd, WM_TIMER, TIMER_ID_CONFIG_SYNC, 0);
+}
+
+void SyncFloatingToolbarListeners()
+{
+    static HWINEVENTHOOK location_hook = nullptr;
+    static bool polling_foreground = false;
+    const bool toolbar = GetConfiguredFloatingToolbarEnabled();
+    // Only the toolbar's fullscreen check reads window moves.
+    if (toolbar && !location_hook)
+    {
+        location_hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, WinEventProc,
+                                        0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    }
+    else if (!toolbar && location_hook)
+    {
+        UnhookWinEvent(location_hook);
+        location_hook = nullptr;
+    }
+    // UIPI filters the foreground hook for windows of higher integrity, so a focused Task
+    // Manager or an elevated console never reports a change. The poll is the fallback for
+    // the toolbar, and for the caret badge, which relies on the same lost-activation repair.
+    const bool poll = toolbar || GetConfiguredCaretStateIndicatorEnabled();
+    if (poll == polling_foreground || !::global_hwnd_ftb)
+        return;
+    if (poll)
+    {
+        polling_foreground =
+            SetTimer(::global_hwnd_ftb, TIMER_ID_FTB_FOREGROUND_POLL, kFloatingToolbarForegroundPollMs, nullptr) != 0;
+    }
+    else
+    {
+        KillTimer(::global_hwnd_ftb, TIMER_ID_FTB_FOREGROUND_POLL);
+        polling_foreground = false;
+    }
+}
+
 LRESULT RegisterCandidateWindowMessage()
 {
 
@@ -403,10 +443,6 @@ int CreateCandidateWindow(HINSTANCE hInstance)
     ApplyConfiguredFloatingToolbarVisibility(L"startup");
     UpdateWindow(hwnd_ftb);
 
-    /* 监听文本配置文件变化，并同步到运行中的候选框。Settings 已是独立进程。 */
-    SetTimer(hwnd_cand, TIMER_ID_CONFIG_SYNC, 300, nullptr);
-    PostMessage(hwnd_cand, WM_TIMER, TIMER_ID_CONFIG_SYNC, 0);
-
     /* floating toolbar：再确认一次落在主屏右下角 */
     SetTimer(hwnd_ftb, TIMER_ID_PLACE_FTB, 200, nullptr);
 
@@ -427,22 +463,12 @@ int CreateCandidateWindow(HINSTANCE hInstance)
 #endif
 
     // The hook lives for the whole process; nothing ever unhooks it, so the handle is not kept.
-    SetWinEventHook(                 //
-        EVENT_SYSTEM_FOREGROUND,     //
-        EVENT_OBJECT_LOCATIONCHANGE, //
-        nullptr,                     //
-        WinEventProc,                //
-        0,                           //
-        0,                           //
-        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, WinEventProc, 0, 0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 
-    // UIPI filters this hook for windows of higher integrity, so a focused Task
-    // Manager or an elevated console never reports a foreground change. Poll as
-    // the fallback; the event above stays the fast path for everything else.
-    if (::global_hwnd_ftb && IsWindow(::global_hwnd_ftb))
-    {
-        SetTimer(::global_hwnd_ftb, TIMER_ID_FTB_FOREGROUND_POLL, kFloatingToolbarForegroundPollMs, nullptr);
-    }
+    /* 配置文件一变就同步到运行中的界面。Settings 已是独立进程。 */
+    const HANDLE config_watch_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::thread config_watch(WatchImeConfigFiles, config_watch_stop, RequestConfiguredStateSync);
 
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0))
@@ -453,6 +479,10 @@ int CreateCandidateWindow(HINSTANCE hInstance)
 
     /* 卸载钩子 */
     UnhookWindowsHookEx(g_hHook);
+
+    SetEvent(config_watch_stop);
+    config_watch.join();
+    CloseHandle(config_watch_stop);
 
     return (int)msg.wParam;
 }

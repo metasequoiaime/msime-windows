@@ -106,6 +106,7 @@ Settings EverythingChanged()
     settings.dr_dict_lookup_candidate = true;
     settings.english_candidate_translations = true;
     settings.tab_jumps_out_of_pair = true;
+    settings.numpad_types_digits = true;
     return settings;
 }
 
@@ -142,6 +143,7 @@ void TheSnapshotAnswersEverything()
     CHECK(keys.input_state.bindings[0].key == 'A' && keys.input_state.bindings[1].key == 'B' &&
           keys.input_state.bindings[2].key == 0);
     CHECK(keys.switches.tab_jumps_out_of_pair);
+    CHECK(keys.switches.numpad_types_digits);
     CHECK(HostSettings::CandidateTranslationsEnabled());
     CHECK(HostSettings::VimModeEnabled());
 

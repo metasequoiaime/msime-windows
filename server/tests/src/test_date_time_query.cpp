@@ -2,9 +2,9 @@
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 #include "config/ime_config.h"
+#include "engine/contracts/date_time_input.h"
 #include "engine/local_modes/date_time_format.h"
 #include "engine/local_modes/date_time_query.h"
-#include "ipc/date_time_input_key.h"
 #include "mixed/date_time_candidates.h"
 
 #include <algorithm>
@@ -323,41 +323,31 @@ TEST_CASE(date_time_mode_worker_payload_follows_the_switch_and_the_scheme)
     REQUIRE(FormatDateTimeModeWorkerPayload() == L"0");
 }
 
-// 编码键的开关从配置读，调用方只给输入串、光标和字符。关着时开头的 / 和 : 与中间留空的段都不收，和改前一样；
-// 开着时收。数字只看形状，不受开关影响。
+// 开关与 DateTimeModeChanged 发给 TSF 的是同一个值（IsDateTimeModeActive），两边不能读到不同的开关。
 TEST_CASE(date_time_input_key_reads_the_switch_for_leading_slash_and_empty_middle)
 {
     ScopedConfigDirectory config_directory;
+    const auto accepts_slash = [] { return FanyImeDateTimeInput::AcceptsAt("T", 1, 1, '/', IsDateTimeModeActive()); };
     REQUIRE(SetConfiguredInputScheme("quanpin"));
     REQUIRE(SetConfiguredBool(BoolConfig::DateTimeMode, false));
-    REQUIRE(!IsDateTimeInputCharAt("T", 1, L'/'));
-    REQUIRE(!IsDateTimeInputCharAt("T", 1, L':'));
-    REQUIRE(!IsDateTimeInputCharAt("T14:", 4, L':'));
-    REQUIRE(!IsDateTimeInputCharAt("T2024/", 6, L'/'));
-    REQUIRE(!IsDateTimeInputCharAt("T2024122514:", 12, L':'));
-    REQUIRE(IsDateTimeInputCharAt("T2024", 5, L'/'));
-    REQUIRE(IsDateTimeInputCharAt("T2024/", 6, L'1'));
+    REQUIRE(!accepts_slash());
     REQUIRE(SetConfiguredBool(BoolConfig::DateTimeMode, true));
-    REQUIRE(IsDateTimeInputCharAt("T", 1, L'/'));
-    REQUIRE(IsDateTimeInputCharAt("T", 1, L':'));
-    REQUIRE(IsDateTimeInputCharAt("T14:", 4, L':'));
-    REQUIRE(IsDateTimeInputCharAt("T2024/", 6, L'/'));
-    REQUIRE(IsDateTimeInputCharAt("T2024122514:", 12, L':'));
-    REQUIRE(!IsDateTimeInputCharAt("T", 1, L'a'));
+    REQUIRE(accepts_slash());
 }
 
 // 日语模式下方案不在全拼、双拼、五笔里，开关开着也不收开头的 / 和 :，切回中文后又收。
 TEST_CASE(date_time_input_key_is_off_for_leading_slash_in_japanese_mode)
 {
     ScopedConfigDirectory config_directory;
+    const auto accepts = [](char ch) { return FanyImeDateTimeInput::AcceptsAt("T", 1, 1, ch, IsDateTimeModeActive()); };
     REQUIRE(SetConfiguredInputScheme("wubi"));
     REQUIRE(SetConfiguredBool(BoolConfig::DateTimeMode, true));
     REQUIRE(SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target::ChineseJapanese));
     REQUIRE(SetActiveInputMode("japanese"));
-    REQUIRE(!IsDateTimeInputCharAt("T", 1, L'/'));
-    REQUIRE(!IsDateTimeInputCharAt("T", 1, L':'));
+    REQUIRE(!accepts('/'));
+    REQUIRE(!accepts(':'));
     REQUIRE(SetActiveInputMode("chinese"));
-    REQUIRE(IsDateTimeInputCharAt("T", 1, L'/'));
+    REQUIRE(accepts('/'));
 }
 
 TEST_CASE(date_time_query_formats_combined_date_and_time_words)

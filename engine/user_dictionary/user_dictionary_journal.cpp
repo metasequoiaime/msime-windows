@@ -1180,31 +1180,25 @@ PinyinWordStore store_pinyin_word(const std::string &main_db_path, const std::st
             return SQLITE_ERROR;
         return sqlite3_step(stmt.get());
     };
-    if (run("SELECT 1 FROM " + table + " WHERE key=?1 AND value=?2", std::nullopt, false) == SQLITE_ROW)
+    const int found = run("SELECT 1 FROM " + table + " WHERE key=?1 AND value=?2", std::nullopt, false);
+    if (found == SQLITE_ROW)
     {
         // 已经在词库里。亲手造出的词如果还是一个临时自动新词，就地转正。
-        const bool promoted =
-            permanent && promote_temporary_pinyin_word(main_db_path, user_db_path, word.key, word.value);
-        return promoted ? PinyinWordStore::Changed : PinyinWordStore::Unchanged;
+        if (!permanent || !has_temporary_pinyin_word(user_db_path, word.key, word.value))
+            return PinyinWordStore::Unchanged;
+        return promote_temporary_pinyin_word(main_db_path, user_db_path, word.key, word.value)
+                   ? PinyinWordStore::Changed
+                   : PinyinWordStore::Failed;
     }
-    const std::int64_t weight = permanent ? kFormalPinyinWordWeight : kTemporaryPinyinWordWeight;
-    if (run("INSERT INTO " + table + "(key,value,jp,weight) VALUES(?1,?2,?3,?4)", weight, true) != SQLITE_DONE)
+    if (found != SQLITE_DONE)
         return PinyinWordStore::Failed;
-    if (permanent)
-    {
-        (void)record_user_insert(user_db_path, DictionaryKind::Pinyin, word.key, word.value, kFormalPinyinWordWeight);
-        return PinyinWordStore::Changed;
-    }
-    std::int64_t main_weight = kTemporaryPinyinWordWeight;
-    if (!record_automatic_pinyin_insert(user_db_path, word.key, word.value, now, &main_weight))
-    {
-        // 日志写不进就不留这一行：主库里有、日志里没有的词下次装新词库时会无声消失，也永远不会过期。
-        (void)run("DELETE FROM " + table + " WHERE key=?1 AND value=?2", std::nullopt, false);
+    std::int64_t weight = permanent ? kFormalPinyinWordWeight : kTemporaryPinyinWordWeight;
+    const bool journaled = permanent
+                               ? record_user_insert(user_db_path, DictionaryKind::Pinyin, word.key, word.value, weight)
+                               : record_automatic_pinyin_insert(user_db_path, word.key, word.value, now, &weight);
+    if (!journaled ||
+        run("INSERT INTO " + table + "(key,value,jp,weight) VALUES(?1,?2,?3,?4)", weight, true) != SQLITE_DONE)
         return PinyinWordStore::Failed;
-    }
-    // 日志里已是正式词条（主库被重建过、少了这一行）：主库这一行按日志记的正式权重写，不留成临时权重。
-    if (main_weight != kTemporaryPinyinWordWeight)
-        (void)run("UPDATE " + table + " SET weight=?3 WHERE key=?1 AND value=?2", main_weight, false);
     return PinyinWordStore::Changed;
 }
 

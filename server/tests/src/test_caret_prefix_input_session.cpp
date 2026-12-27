@@ -419,7 +419,7 @@ TEST_CASE(PrefixSelectionSettlementLeavesFreshFullStringSuffix)
 }
 
 // R7 回归（Stage 2 质检）：前缀激活后光标移回串尾，会话必须完全回到整串态，
-// 否则空格结算会错误走前缀选词路径。ApplyCompositionEditKey 的 resegment_by_caret
+// 否则空格结算会错误走前缀选词路径。ApplyCompositionChange 的 ResegmentByCaret
 // 在串尾执行的就是 set_caret(nullopt) + recompute_candidates()；接线本身依赖
 // GlobalIme/管道全局态，event_listener.cpp 不参与测试链接，CI 只能在这层钉住
 // 同一调用序的契约：从激活的内点 caret_ 直接喂 nullopt 后，prefix_end 与候选

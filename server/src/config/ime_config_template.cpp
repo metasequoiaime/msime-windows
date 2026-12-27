@@ -405,8 +405,8 @@ bool BackupCorruptConfig(const std::string &corrupt_text)
 {
     static const std::wstring prefix = L"config.toml.corrupt-";
     std::error_code error;
-    for (std::filesystem::directory_iterator entry(g_config_path.parent_path(), error), end; !error && entry != end;
-         entry.increment(error))
+    for (std::filesystem::directory_iterator entry(GetImeConfigPath().parent_path(), error), end;
+         !error && entry != end; entry.increment(error))
     {
         if (entry->path().filename().wstring().rfind(prefix, 0) == 0 &&
             SafeFile::ReadWholeFile(entry->path()) == corrupt_text)
@@ -421,7 +421,7 @@ bool BackupCorruptConfig(const std::string &corrupt_text)
     for (int attempt = 0; attempt < kNamesPerSecond; ++attempt)
     {
         const std::filesystem::path path =
-            g_config_path.parent_path() / (attempt == 0 ? name : fmt::format(L"{}-{}", name, attempt));
+            GetImeConfigPath().parent_path() / (attempt == 0 ? name : fmt::format(L"{}-{}", name, attempt));
         if (std::filesystem::exists(path, error))
             continue;
         if (WriteFileBytes(path, corrupt_text))
@@ -438,15 +438,16 @@ namespace ime_config_detail
 bool NeedsSalvage(const std::string &text)
 {
     std::error_code error;
-    return !text.empty() || (std::filesystem::exists(g_config_path, error) &&
-                             std::filesystem::exists(g_config_path.parent_path() / kConfigBaselineFileName, error));
+    return !text.empty() ||
+           (std::filesystem::exists(GetImeConfigPath(), error) &&
+            std::filesystem::exists(GetImeConfigPath().parent_path() / kConfigBaselineFileName, error));
 }
 
 SalvagedCorruptConfig BackUpAndSalvageConfig(const std::string &corrupt_text, const std::string &template_text)
 {
     const bool backed_up = corrupt_text.empty() || BackupCorruptConfig(corrupt_text);
     const std::map<std::string, std::string> baseline_values =
-        ParseTomlAssignments(ReadFileText(g_config_path.parent_path() / kConfigBaselineFileName));
+        ParseTomlAssignments(ReadFileText(GetImeConfigPath().parent_path() / kConfigBaselineFileName));
     const auto [salvaged_values, lost] =
         SalvageTomlValues(corrupt_text, ParseTomlAssignments(template_text), baseline_values);
     std::string salvaged = MergeTomlIntoTemplate(template_text, salvaged_values, baseline_values);
@@ -460,7 +461,7 @@ SalvagedCorruptConfig BackUpAndSalvageConfig(const std::string &corrupt_text, co
 
 void RecoverLegacyAcpMangledConfig()
 {
-    const std::filesystem::path data_dir = g_config_path.parent_path();
+    const std::filesystem::path data_dir = GetImeConfigPath().parent_path();
     const std::filesystem::path mangled_dir = AcpDecodedUtf8Path(data_dir);
     if (mangled_dir.empty() || mangled_dir == data_dir)
     {
@@ -486,7 +487,7 @@ void RecoverLegacyAcpMangledConfig()
         return;
     }
 
-    const std::optional<std::string> real = SafeFile::ReadWholeFile(g_config_path);
+    const std::optional<std::string> real = SafeFile::ReadWholeFile(GetImeConfigPath());
     if (!real)
     {
         return;
@@ -501,7 +502,7 @@ void RecoverLegacyAcpMangledConfig()
         return;
     }
 
-    if (!SafeFile::ReplaceFileText(g_config_path, mangled_text))
+    if (!SafeFile::ReplaceFileText(GetImeConfigPath(), mangled_text))
     {
         return;
     }
@@ -519,7 +520,7 @@ void RecoverLegacyAcpMangledConfig()
 
 void SyncConfigWithInstalledTemplate()
 {
-    const std::filesystem::path data_dir = g_config_path.parent_path();
+    const std::filesystem::path data_dir = GetImeConfigPath().parent_path();
     const std::filesystem::path template_path = data_dir / kConfigTemplateFileName;
     const std::string template_text = ReadFileText(template_path);
     if (template_text.empty())
@@ -534,7 +535,7 @@ void SyncConfigWithInstalledTemplate()
     }
 
     const std::filesystem::path baseline_path = data_dir / kConfigBaselineFileName;
-    const std::optional<std::string> user = SafeFile::ReadWholeFile(g_config_path);
+    const std::optional<std::string> user = SafeFile::ReadWholeFile(GetImeConfigPath());
     if (!user)
     {
         return;
@@ -549,7 +550,7 @@ void SyncConfigWithInstalledTemplate()
         // 也只回退到「模板 + 重放凭证」，保住最难重填的 token。
         const std::string repaired =
             NeedsSalvage(user_text) ? BackUpAndSalvageConfig(user_text, template_text).text : template_text;
-        if (SafeFile::ReplaceFileText(g_config_path, repaired))
+        if (SafeFile::ReplaceFileText(GetImeConfigPath(), repaired))
         {
             SafeFile::ReplaceFileText(baseline_path, template_text);
         }
@@ -569,7 +570,7 @@ void SyncConfigWithInstalledTemplate()
         return;
     }
 
-    if (SafeFile::ReplaceFileText(g_config_path, merged))
+    if (SafeFile::ReplaceFileText(GetImeConfigPath(), merged))
     {
         SafeFile::ReplaceFileText(baseline_path, template_text);
     }

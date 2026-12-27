@@ -5,6 +5,7 @@
 #include "ipc/ipc.h"
 #include "ime_windows.h"
 #include "window/tray_menu_presenter.h"
+#include "window/tray_menu_mouse_hook.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
 #include <memory>
@@ -15,6 +16,8 @@ using namespace ime_windows_detail;
 namespace
 {
 RECT g_trayMenuAnchor{};
+TrayMenuMouseHook g_menuMouseHook{[]() { return SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, nullptr, 0); },
+                                  UnhookWindowsHookEx};
 } // namespace
 
 RECT GetTrayMenuAnchorRect()
@@ -24,6 +27,7 @@ RECT GetTrayMenuAnchorRect()
 
 LRESULT CALLBACK WndProcMenuWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    g_menuMouseHook.FollowMenuWindow(message, lParam);
     if (TrayMenuPresenter::Instance().HandleMessage(message, wParam, lParam))
     {
         return message == WM_ERASEBKGND ? 1 : 0;
@@ -57,10 +61,7 @@ LRESULT CALLBACK WndProcMenuWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         {
             TrayMenuPresenter::Instance().ShowFromLangBar();
             SetHostWindowCloaked(::global_hwnd_menu, false);
-            if (!g_mouseHook)
-            {
-                g_mouseHook = SetWindowsHookEx(WH_MOUSE_LL, LowLevelMouseProc, nullptr, 0);
-            }
+            g_menuMouseHook.Open();
         }
         break;
     }

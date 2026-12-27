@@ -358,7 +358,6 @@ TEST_CASE(TemporaryJapaneseLongVowelsPreserveChineseSession)
         {
             REQUIRE(route.long_vowel && route.suppress_paging);
             REQUIRE_EQ(FanyImeIpc::WordToCharacterDirection(key, ch, 0, true, true, route.long_vowel), 0);
-            REQUIRE(FanyImeIpc::ShouldSendCompositionReply(false, false, false, route.long_vowel));
         }
         temporary.handle_key(key, 0, static_cast<WCHAR>(ch));
         display_raw += ch;

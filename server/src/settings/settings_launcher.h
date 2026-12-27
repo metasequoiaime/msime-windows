@@ -1,13 +1,13 @@
 #pragma once
 
-bool OpenSettingsApplication();
-bool OpenSettingsAboutApplication();
+void OpenSettingsApplication();
+void OpenSettingsAboutApplication();
 // 打开设置并直接停在「语音输入」页。
-bool OpenSettingsVoiceApplication();
+void OpenSettingsVoiceApplication();
 bool CloseSettingsApplication();
-bool OpenEmojiPanelApplication();
+void OpenEmojiPanelApplication();
 bool CloseEmojiPanelApplication();
-bool OpenKeyboardPanelApplication();
+void OpenKeyboardPanelApplication();
 bool CloseKeyboardPanelApplication();
-bool OpenHandwritingPanelApplication();
+void OpenHandwritingPanelApplication();
 bool CloseHandwritingPanelApplication();

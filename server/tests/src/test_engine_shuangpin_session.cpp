@@ -94,22 +94,29 @@ class ScopedHelpcodesEnabled
 {
   public:
     ScopedHelpcodesEnabled()
-        : shuangpin_(ime_config_detail::g_shuangpin_helpcode_enabled),
-          quanpin_(ime_config_detail::g_quanpin_helpcode_enabled)
+        : shuangpin_(ime_config_detail::CurrentImeSettings()->shuangpin_helpcode_enabled),
+          quanpin_(ime_config_detail::CurrentImeSettings()->quanpin_helpcode_enabled)
     {
-        ime_config_detail::g_shuangpin_helpcode_enabled = true;
-        ime_config_detail::g_quanpin_helpcode_enabled = true;
+        Set(true, true);
     }
     ~ScopedHelpcodesEnabled()
     {
-        ime_config_detail::g_shuangpin_helpcode_enabled = shuangpin_;
-        ime_config_detail::g_quanpin_helpcode_enabled = quanpin_;
+        Set(shuangpin_, quanpin_);
     }
 
     ScopedHelpcodesEnabled(const ScopedHelpcodesEnabled &) = delete;
     ScopedHelpcodesEnabled &operator=(const ScopedHelpcodesEnabled &) = delete;
 
   private:
+    static void Set(bool shuangpin, bool quanpin)
+    {
+        ime_config_detail::EditImeSettings([&](ime_config_detail::ImeSettings &settings) {
+            settings.shuangpin_helpcode_enabled = shuangpin;
+            settings.quanpin_helpcode_enabled = quanpin;
+            return true;
+        });
+    }
+
     bool shuangpin_;
     bool quanpin_;
 };
