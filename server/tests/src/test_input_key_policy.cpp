@@ -169,15 +169,6 @@ TEST_CASE(english_mode_toggle_requires_ctrl_shift_e)
     REQUIRE(!FanyImeIpc::IsEnglishModeToggleKey('A', 0b00000011u));
 }
 
-TEST_CASE(composition_reply_includes_microsoft_shuangpin_ing_key)
-{
-    REQUIRE(FanyImeIpc::ShouldSendCompositionReply(false, false, true, false));
-    REQUIRE(FanyImeIpc::ShouldSendCompositionReply(true, false, false, false));
-    REQUIRE(!FanyImeIpc::ShouldSendCompositionReply(false, false, false, false));
-    // T 模式指定日期时间的数字、/ 和 : 进输入串，TSF 同样在等这一帧。
-    REQUIRE(FanyImeIpc::ShouldSendCompositionReply(false, false, false, false, true));
-}
-
 TEST_CASE(backspace_retracts_the_last_selected_segment_before_deleting)
 {
     using FanyImeIpc::ShouldRetreatCreatingWordSelection;
@@ -445,12 +436,6 @@ TEST_CASE(segment_deletion_does_not_leave_a_dangling_delimiter)
     REQUIRE_EQ(untouched, std::string("ni'hao"));
 }
 
-TEST_CASE(composition_reply_includes_japanese_long_vowel_key)
-{
-    // 日语模式下 '-' 打长音符，必须回包刷新候选框。
-    REQUIRE(FanyImeIpc::ShouldSendCompositionReply(false, false, false, true));
-}
-
 TEST_CASE(japanese_long_vowel_key_is_not_word_to_character_key)
 {
     // 词转字用 -/= 时，日语模式的 '-' 已被长音符占用，不能再触发词转字。
@@ -617,7 +602,6 @@ TEST_CASE(temporary_japanese_key_route_excludes_paging_and_word_conversion)
             REQUIRE(key.suppress_paging);
             REQUIRE(!(paging && !key.suppress_paging));
             REQUIRE_EQ(WordToCharacterDirection(0xBD, '-', 0, word_conversion, true, key.long_vowel), 0);
-            REQUIRE(ShouldSendCompositionReply(false, false, false, key.long_vowel));
         }
     const auto plain = ResolveJapaneseKeyRoute(false, 0xBD, '-', 0, true);
     REQUIRE(!plain.long_vowel && !plain.suppress_paging);

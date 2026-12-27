@@ -13,6 +13,11 @@
 
 namespace typing
 {
+inline constexpr std::size_t CaretAfterReadout(std::size_t caret, bool temporary_japanese)
+{
+    return temporary_japanese ? caret + 1 : caret;
+}
+
 enum class SpecialMode
 {
     Radical,
