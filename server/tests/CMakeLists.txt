@@ -36,6 +36,8 @@ add_test(NAME tray_menu_open COMMAND test_tray_menu_open)
 add_executable(test_shadow_overlay
     portable/main.cpp
     src/test_shadow_overlay.cpp
+    src/test_candidate_click_through.cpp
+    ../src/window/candidate_click_through.cpp
     ../src/window/shadow_overlay.cpp)
 target_include_directories(test_shadow_overlay PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src")
 target_compile_definitions(test_shadow_overlay PRIVATE NOMINMAX=1)

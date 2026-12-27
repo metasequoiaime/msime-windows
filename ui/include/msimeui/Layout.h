@@ -595,6 +595,7 @@ class TextBlock : public Visual
     // A horizontal rule along the bottom edge, below the text. The block grows
     // by the rule's width; width <= 0 or alpha 0 removes it.
     void SetBottomRule(D2D1_COLOR_F color, float width);
+    float TextHeight() const;
 
     SizeF Measure(const SizeF &availableSize) override;
     void Arrange(const RectF &finalRect) override;

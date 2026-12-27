@@ -3144,6 +3144,16 @@ SizeF TextBlock::MeasureText(const SizeF &availableSize)
     return measured_;
 }
 
+float TextBlock::TextHeight() const
+{
+    DWRITE_TEXT_METRICS metrics = {};
+    if (!cachedTextLayout_ || FAILED(cachedTextLayout_->GetMetrics(&metrics)))
+    {
+        return 0.0f;
+    }
+    return metrics.height + textLayoutPadding_.top + textLayoutPadding_.bottom + BottomRuleWidth();
+}
+
 void TextBlock::Arrange(const RectF &finalRect)
 {
     bounds_ = finalRect;

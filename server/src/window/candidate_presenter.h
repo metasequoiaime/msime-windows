@@ -15,7 +15,8 @@
 namespace FanyImeUi
 {
 struct CandidateMenuMetrics;
-}
+struct CandidateOutline;
+} // namespace FanyImeUi
 
 class CandidatePresenter
 {
@@ -63,6 +64,8 @@ class CandidatePresenter
     // Hide leaves the host cloaked; clearing it keeps the next uncloak from
     // briefly showing the previous card.
     void PresentEmptyFrame();
+    FanyImeUi::CandidateOutline Outline() const;
+    void CloakHost();
     void ArmHoverIfPointerMoved();
     void NoteHoverOverItem(POINT clientPoint);
     void CommitItem(size_t pageIndex);
