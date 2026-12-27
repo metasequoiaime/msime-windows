@@ -594,6 +594,7 @@ void ApplyConfiguredFloatingToolbarVisibility(const wchar_t *reason)
         FTB_DIAG_LOGF(L"apply reason={} skipped: toolbar window not created yet", reason);
         return;
     }
+    SyncFloatingToolbarListeners();
     // IPC ownership and this flag can only disagree in one direction. Terminal
     // deactivation clears the active client, so a live client alongside an
     // inactive flag is never legitimate: it means a WM_IMEACTIVATE edge was
@@ -825,6 +826,9 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
 
     case UPDATE_FTB_INPUT_MODE:
         UpdateFtbInputModeState(wParam != 0 ? 1 : 0);
+        // A runtime language switch changes no file. The config sync compares against what it
+        // last saw, so it has to see the switched state before the next config change.
+        RequestConfiguredStateSync();
         break;
 
     case UPDATE_FTB_CAPS_LOCK:
