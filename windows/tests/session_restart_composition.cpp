@@ -171,6 +171,25 @@ struct CMetasequoiaIME
     {
     }
 
+    struct
+    {
+        bool waiting = false;
+        bool LeaveWaitingCommits()
+        {
+            return waiting;
+        }
+    } _commitReplyPoller;
+    bool _backspaceHoldArmed = false;
+    int queuesCleared = 0;
+    void _ClearDeferredKeyDowns()
+    {
+        ++queuesCleared;
+        _backspaceHoldArmed = false;
+    }
+    void _ArmEmptyDeferredProjection()
+    {
+    }
+
     bool _EndCompositionBeforeSessionRestart(LocalResetText text = LocalResetText::Keep);
     HRESULT _RequestCompositionResetEditSession(ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
@@ -205,7 +224,7 @@ int main()
         ime._inlinePreview = InlinePreview::Spelling;
         Expect(ime._EndCompositionBeforeSessionRestart() && !ime.composing && ime.document == L"ni'hao",
                "the shown spelling stays, discard-on-blur preview included, and the composition ends");
-        Expect(ime.engine.buffer.empty(), "the next letters start a fresh spelling");
+        Expect(ime.engine.buffer.empty() && ime.queuesCleared == 0, "the next letters start a fresh spelling");
     }
     {
         CMetasequoiaIME ime;
@@ -242,7 +261,9 @@ int main()
         ime.offline = true;
         ime.engine.buffer = L"nihao";
         GlobalSettings::style = GlobalSettings::TsfPreeditStyle::Empty;
+        ime._commitReplyPoller.waiting = ime._backspaceHoldArmed = true;
         ime._EndCompositionBeforeSessionRestart(LocalResetText::KeepBehindQueuedSessions);
+        Expect(ime.queuesCleared == 1 && ime._backspaceHoldArmed, "keys typed before the caret left are swallowed");
         Expect(ime.document == (preview == InlinePreview::None ? L"nihao" : L""),
                "a caret that left keeps the typed text, except a preview set to vanish");
     }

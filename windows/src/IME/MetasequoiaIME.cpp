@@ -593,6 +593,13 @@ bool CMetasequoiaIME::_EndCompositionBeforeSessionRestart(LocalResetText text)
         return false;
     }
     _localResyncResetToken = resetToken;
+    if (text == LocalResetText::KeepBehindQueuedSessions && _commitReplyPoller.LeaveWaitingCommits())
+    {
+        const bool backspaceHoldArmed = _backspaceHoldArmed;
+        _ClearDeferredKeyDowns();
+        _backspaceHoldArmed = backspaceHoldArmed;
+        _ArmEmptyDeferredProjection();
+    }
     _RequestLocalSessionReset(nullptr, resetToken);
     return true;
 }
