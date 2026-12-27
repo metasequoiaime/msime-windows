@@ -4,6 +4,7 @@
 #include "ThreadFocusDeparturePolicy.h"
 #include "../../../engine/contracts/chinese_ascii_spacing.h"
 #include "../../../engine/contracts/creating_word_payload.h"
+#include "../../../engine/contracts/send_input_marker.h"
 #include "KeyHandlerEditSession.h"
 #include "MetasequoiaIMEBaseStructure.h"
 #include "Ipc.h"
@@ -86,6 +87,14 @@ constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 constexpr bool IsSelfGeneratedSendInputExtraInfo(ULONG_PTR extraInfo)
 {
     return extraInfo == SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO || extraInfo == PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO;
+}
+static_assert(!IsSelfGeneratedSendInputExtraInfo(FanyImeSendInputMarker::kFinalText));
+// Input the key sinks must never classify: this tip's own events, and final text typed by a panel
+// (the handwriting board). OnTestKeyDown tells the two apart, because panel text changes the
+// document and the smart-punctuation state has to see it.
+constexpr bool IsPassthroughSendInputExtraInfo(ULONG_PTR extraInfo)
+{
+    return IsSelfGeneratedSendInputExtraInfo(extraInfo) || extraInfo == FanyImeSendInputMarker::kFinalText;
 }
 constexpr ULONGLONG SMART_PUNCTUATION_REPEAT_INTERVAL_MS = 2000;
 // The SendInput rewrite is posted from inside the edit session and normally

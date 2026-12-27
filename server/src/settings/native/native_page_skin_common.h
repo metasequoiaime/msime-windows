@@ -365,9 +365,9 @@ class PreviewImage : public msimeui::Visual
 };
 
 // The edge-to-edge card of the screen keyboard and handwriting pages: an open row on
-// top and a themed image preview below.
+// top, an optional settings row in the middle, and a themed image preview below.
 VisualPtr BuildPanelPage(PageContext &context, const wchar_t *pageTitle, const wchar_t *rowTitle,
                          const wchar_t *description, const char *openMessage, const char *themePath,
-                         const wchar_t *darkImage, const wchar_t *lightImage);
+                         const wchar_t *darkImage, const wchar_t *lightImage, VisualPtr extraRow = nullptr);
 } // namespace skinpreview
 } // namespace native_settings

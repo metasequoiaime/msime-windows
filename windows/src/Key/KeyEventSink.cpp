@@ -983,6 +983,17 @@ STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARA
         *pIsEaten = FALSE;
         return S_OK;
     }
+    if (static_cast<ULONG_PTR>(GetMessageExtraInfo()) == FanyImeSendInputMarker::kFinalText)
+    {
+        // Final text from a panel goes to the application as is, but it is still input: a pending
+        // smart-punctuation action must not survive it, and it counts in the statistics.
+        const WCHAR panelWch = ConvertVKey(static_cast<UINT>(wParam));
+        _NoteKeyForSmartPunctuation(static_cast<UINT>(wParam), panelWch, false, FUNCTION_NONE);
+        _NotePassthroughStatistics(static_cast<UINT>(wParam), panelWch, false);
+        _capsLockTestKeyDownPending = false;
+        *pIsEaten = FALSE;
+        return S_OK;
+    }
     const DWORD testKeyMessageTime = static_cast<DWORD>(GetMessageTime());
     const bool repeatedTestKeyDown =
         _capsLockTestKeyDownPending && _capsLockTestKeyDownMessageTime == testKeyMessageTime;
@@ -1143,7 +1154,7 @@ STDAPI CMetasequoiaIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lP
     {
         return E_INVALIDARG;
     }
-    if (IsSelfGeneratedSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
+    if (IsPassthroughSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
     {
         _capsLockTestKeyDownPending = false;
         *pIsEaten = FALSE;
@@ -1793,7 +1804,7 @@ STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM 
     {
         return E_INVALIDARG;
     }
-    if (IsSelfGeneratedSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
+    if (IsPassthroughSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
     {
         *pIsEaten = FALSE;
         return S_OK;
@@ -1884,7 +1895,7 @@ STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lPar
     {
         return E_INVALIDARG;
     }
-    if (IsSelfGeneratedSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
+    if (IsPassthroughSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
     {
         *pIsEaten = FALSE;
         return S_OK;

@@ -66,10 +66,18 @@ void LaunchSibling(const wchar_t *executable_name, const wchar_t *argument)
     LaunchExecutable(application_path.c_str(), argument, application_path.parent_path().c_str());
 }
 
-void OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *window_class)
+// activate 为 false 时只把已有窗口带到最前，不抢当前输入框的焦点；新启动的面板由它自己决定不激活。
+void OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *window_class, bool activate = true)
 {
     if (const HWND existing_window = FindApplicationWindow(window_class))
     {
+        if (!activate)
+        {
+            ShowWindow(existing_window, SW_SHOWNOACTIVATE);
+            SetWindowPos(existing_window, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            return;
+        }
         ShowWindow(existing_window, SW_SHOWNORMAL);
         SetForegroundWindow(existing_window);
         return;
@@ -145,7 +153,7 @@ bool CloseKeyboardPanelApplication()
 void OpenHandwritingPanelApplication()
 {
     RunOffCallerThread(
-        []() { OpenSiblingApplication(L"MetasequoiaImeHandwritingPanel.exe", kHandwritingPanelWindowClass); });
+        []() { OpenSiblingApplication(L"MetasequoiaImeHandwritingPanel.exe", kHandwritingPanelWindowClass, false); });
 }
 
 bool CloseHandwritingPanelApplication()

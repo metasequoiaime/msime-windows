@@ -132,3 +132,20 @@ TEST_CASE(window_mouse_only_click_target_keeps_text_field_focus)
     for (float dpi : {96.0f, 120.0f, 144.0f, 192.0f})
         CheckClickFocus(dpi, false, true);
 }
+
+TEST_CASE(window_noactivate_returns_ma_noactivate_on_mouse_activate)
+{
+    Window noActivate(L"window-noactivate-test", L"", 200, 100);
+    HWND noActivateHwnd = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, 0, 0, 200, 100, nullptr, nullptr,
+                                          GetModuleHandleW(nullptr), nullptr);
+    REQUIRE(noActivateHwnd != nullptr);
+    REQUIRE(noActivate.AdoptExistingHwnd(noActivateHwnd));
+    REQUIRE(noActivate.DispatchImportedMessage(WM_MOUSEACTIVATE, 0, MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN)) ==
+            MA_NOACTIVATE);
+    REQUIRE(noActivate.DispatchImportedMessage(WM_MOUSEACTIVATE, 0, MAKELPARAM(HTCAPTION, WM_LBUTTONDOWN)) ==
+            MA_NOACTIVATE);
+    DestroyWindow(noActivateHwnd);
+
+    FocusTestWindow normal;
+    REQUIRE(normal.DispatchImportedMessage(WM_MOUSEACTIVATE, 0, MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN)) != MA_NOACTIVATE);
+}

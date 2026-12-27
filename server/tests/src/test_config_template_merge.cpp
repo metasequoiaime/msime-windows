@@ -730,3 +730,29 @@ TEST_CASE(shipped_ai_candidate_position_defaults_and_upgrade_preserve_user_choic
         REQUIRE_EQ(preserved["ai_assistant"]["candidate_position"].value_or(std::string()), std::string("second"));
     }
 }
+
+TEST_CASE(shipped_handwriting_select_action_defaults_and_upgrade_preserve_user_choice)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto working_path =
+        std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+        "server/assets/config/config.toml";
+    std::ifstream development(working_path, std::ios::binary);
+    REQUIRE(static_cast<bool>(development));
+    const std::string working((std::istreambuf_iterator<char>(development)), {});
+    REQUIRE_EQ(toml::parse(installed)["handwriting"]["select_action"].value_or(std::string()), std::string("commit"));
+    REQUIRE_EQ(toml::parse(working)["handwriting"]["select_action"].value_or(std::string()), std::string("commit"));
+
+    const std::string old_template = "[soft_keyboard]\ntheme_mode = \"dark\"\n";
+    const auto upgraded = toml::parse(MergeConfigIntoTemplate(installed, old_template, old_template));
+    REQUIRE_EQ(upgraded["handwriting"]["select_action"].value_or(std::string()), std::string("commit"));
+
+    const std::string configured = old_template + "\n[handwriting]\nselect_action = \"copy\"\n";
+    for (const auto &baseline : {std::string(), old_template, installed})
+    {
+        const auto preserved = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
+        REQUIRE_EQ(preserved["handwriting"]["select_action"].value_or(std::string()), std::string("copy"));
+    }
+}
