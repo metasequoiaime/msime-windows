@@ -81,7 +81,7 @@ int EnsureAuthoritativeCnMode()
 
 void PostCaretStatePosition(int x, int y)
 {
-    const HWND hwnd = ::global_hwnd_caret_state;
+    const HWND hwnd = ::host_windows.caret_state;
     // Visibility is owned by the UI thread, which ignores moves while hidden.
     if (!hwnd)
         return;
@@ -92,7 +92,7 @@ void PostCaretStatePosition(int x, int y)
 
 void PostHideCaretState()
 {
-    if (const HWND hwnd = ::global_hwnd_caret_state)
+    if (const HWND hwnd = ::host_windows.caret_state)
         PostMessage(hwnd, WM_HIDE_CARET_STATE, 0, 0);
 }
 
@@ -148,7 +148,7 @@ namespace FanyNamedPipe
 {
 void ReplayDeferredClientActivation()
 {
-    if (!::global_hwnd)
+    if (!::host_windows.candidate)
     {
         return;
     }
@@ -157,7 +157,7 @@ void ReplayDeferredClientActivation()
         return;
     }
     FTB_DIAG_LOGF(L"replaying client activation deferred until candidate window existed");
-    PostMessage(::global_hwnd, WM_IMEACTIVATE, 0, 0);
+    PostMessage(::host_windows.candidate, WM_IMEACTIVATE, 0, 0);
     HideCandidatePages();
 }
 
@@ -494,7 +494,7 @@ void WorkerThread()
                 CAND_DIAG_LOGF(L"move request coalesced caret=({},{})", anchor.x, anchor.y);
                 break;
             }
-            if (!PostMessage(::global_hwnd, WM_MOVE_CANDIDATE_WINDOW, 0, 0))
+            if (!PostMessage(::host_windows.candidate, WM_MOVE_CANDIDATE_WINDOW, 0, 0))
             {
                 g_candidate_move_msg_pending.store(false);
             }
@@ -534,7 +534,7 @@ void WorkerThread()
             auto *icon =
                 new (std::nothrow) RECT{anchor.x, anchor.y, static_cast<LONG>(task.pipe_data.keycode),
                                         static_cast<LONG>(task.pipe_data.modifiers_down & ~FanyImePipeFlags::UiLess)};
-            if (icon && !PostMessage(::global_hwnd_menu, WM_LANGBAR_RIGHTCLICK, 0, reinterpret_cast<LPARAM>(icon)))
+            if (icon && !PostMessage(::host_windows.menu, WM_LANGBAR_RIGHTCLICK, 0, reinterpret_cast<LPARAM>(icon)))
                 delete icon;
             break;
         }
@@ -636,7 +636,7 @@ void WorkerThread()
 
         case TaskType::ClientActivated: {
             CAND_DIAG_LOGF(L"client activated client={} epoch={} hwnd_present={}", task.client_id,
-                           task.activation_epoch, ::global_hwnd != nullptr);
+                           task.activation_epoch, ::host_windows.candidate != nullptr);
             VoiceInput::SetImeActive(true);
             PostHideCaretState();
             // Activation replaces all composition/candidate state from the
@@ -647,9 +647,9 @@ void WorkerThread()
             // pipe thread's own queue, where nothing reads it. Defer instead, so
             // an activation that races window creation is replayed rather than
             // swallowed.
-            if (::global_hwnd)
+            if (::host_windows.candidate)
             {
-                PostMessage(::global_hwnd, WM_IMEACTIVATE, 0, 0);
+                PostMessage(::host_windows.candidate, WM_IMEACTIVATE, 0, 0);
                 DismissCandidateWindow();
             }
             else
@@ -689,9 +689,9 @@ void WorkerThread()
             // from. Without a window the flag is already false, so only the
             // deferred activation needs cancelling.
             g_deferred_client_activation.store(false, std::memory_order_release);
-            if (::global_hwnd)
+            if (::host_windows.candidate)
             {
-                PostMessage(::global_hwnd, WM_IMEDEACTIVATE, 0, 0);
+                PostMessage(::host_windows.candidate, WM_IMEDEACTIVATE, 0, 0);
                 DismissCandidateWindow();
             }
             ClearState();

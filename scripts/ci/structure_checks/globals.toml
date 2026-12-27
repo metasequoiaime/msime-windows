@@ -224,63 +224,14 @@ keep = "进程级缓存，避免每次读注册表"
 names = ["g_user_region"]
 
 [[group]]
-file = "server/src/defines/defines.h"
-what = "候选窗注册消息号。启动时注册一次，之后只读"
-owner = "窗口层"
-writers = "RegisterCandidateWindowMessage（main 在起管道线程前调用）"
-remove = "改成 const，用静态初始化注册，像 ime_windows_candidate.cpp 里别的消息号那样"
-names = ["WM_SHOW_MAIN_WINDOW", "WM_HIDE_MAIN_WINDOW", "WM_MOVE_CANDIDATE_WINDOW"]
-[group.users]
-WM_SHOW_MAIN_WINDOW = ["server/src/ipc/event_listener.cpp", "server/src/window/candidate_presenter.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp"]
-WM_HIDE_MAIN_WINDOW = ["server/src/ipc/event_listener.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp"]
-WM_MOVE_CANDIDATE_WINDOW = ["server/src/ipc/event_listener_worker.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp"]
-
-[[group]]
 file = "server/src/defines/globals.h"
-what = "四个小窗口句柄。任务线程和管道线程也在读"
+what = "四个小窗口的句柄（原子）。任务线程和管道线程也在读"
 owner = "界面线程"
 writers = "CreateCandidateWindow；状态提示窗销毁时 WndProcCaretStateWindow 置空"
-remove = "收进一个 HostWindows 对象，句柄用原子量"
-names = ["global_hwnd", "global_hwnd_menu", "global_hwnd_ftb", "global_hwnd_caret_state"]
+keep = "别的线程凭句柄投递消息，窗口过程凭它分派；建窗早于各对象，没有可以传参的上游"
+names = ["host_windows"]
 [group.users]
-global_hwnd = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/event_listener_worker.cpp", "server/src/ipc/session_outlets.cpp", "server/src/window/caret_state_indicator.cpp", "server/src/window/ime_windows.cpp", "server/src/window/small_windows.cpp", "server/src/window/window_hook.cpp"]
-global_hwnd_menu = ["server/src/ipc/event_listener_worker.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_menu.cpp", "server/src/window/small_windows.cpp", "server/src/window/window_hook.cpp"]
-global_hwnd_ftb = ["server/src/ipc/session_outlets.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_toolbar.cpp", "server/src/window/small_windows.cpp", "server/src/window/window_hook.cpp"]
-global_hwnd_caret_state = ["server/src/ipc/event_listener_worker.cpp", "server/src/ipc/session_outlets.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp"]
-
-[[group]]
-file = "server/src/defines/globals.h"
-what = "工具栏宿主尺寸。写完立刻读"
-owner = "工具栏"
-writers = "CreateCandidateWindow、LayoutFloatingToolbar、ApplyConfiguredFloatingToolbarSize、FloatingToolbarPresenter::RelayoutHost"
-remove = "改成局部变量或返回值"
-names = ["FTB_WND_WIDTH", "FTB_WND_HEIGHT"]
-[group.users]
-FTB_WND_WIDTH = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-FTB_WND_HEIGHT = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-
-[[group]]
-file = "server/src/defines/globals.h"
-what = "工具栏测量结果。内容尺寸和上次摆放用的阴影边距"
-owner = "工具栏"
-writers = "RelayoutHost、LayoutFloatingToolbar、WndProcFtbWindow"
-remove = "归工具栏对象，边距改成 optional<RECT>"
-names = ["FTB_CONTENT_WIDTH_DIP", "FTB_CONTENT_HEIGHT_DIP", "FTB_HOST_INSETS_PX", "FTB_HOST_INSETS_VALID"]
-[group.users]
-FTB_CONTENT_WIDTH_DIP = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-FTB_CONTENT_HEIGHT_DIP = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-FTB_HOST_INSETS_PX = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-FTB_HOST_INSETS_VALID = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-
-[[group]]
-file = "server/src/defines/globals.h"
-what = "状态提示窗是否在屏上"
-owner = "状态提示窗"
-writers = "WndProcCaretStateWindow"
-remove = "进光标状态提示的对象"
-names = ["is_global_wnd_caret_state_shown"]
-[group.users]
-is_global_wnd_caret_state_shown = ["server/src/window/ime_windows.cpp"]
+host_windows = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/event_listener_worker.cpp", "server/src/ipc/session_outlets.cpp", "server/src/window/caret_state_indicator.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp", "server/src/window/ime_windows_menu.cpp", "server/src/window/ime_windows_toolbar.cpp", "server/src/window/small_windows.cpp", "server/src/window/window_hook.cpp"]
 
 [[group]]
 file = "server/src/dictionary-build/main.cpp"
@@ -515,28 +466,12 @@ remove = "收成状态提示对象的成员"
 names = ["g_paletteCache", "g_state"]
 
 [[group]]
-file = "server/src/window/ime_windows.cpp"
-what = "输入法是否处于激活"
-owner = "工具栏"
-writers = "WndProcCandWindow、ApplyConfiguredFloatingToolbarVisibility"
-remove = "归工具栏对象"
-names = ["g_is_ime_active"]
-[group.users]
-g_is_ime_active = ["server/src/window/ime_windows_candidate.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-
-[[group]]
-file = "server/src/window/ime_windows.cpp"
+file = "server/src/window/ime_windows_candidate.cpp"
 what = "候选窗定位状态：上次摆放的光标、本次组字的锚点、DPI 变化抑制计数"
 owner = "候选窗"
-writers = "ime_windows_candidate.cpp 的 WndProcCandWindow 和定位函数"
-remove = "收进 CandidateWindowState，组字结束统一 Reset"
-names = ["g_last_placed_caret_x", "g_last_placed_caret_y", "g_candidate_session_anchor_valid", "g_candidate_session_anchor", "g_candidate_dpi_change_suppress_count"]
-[group.users]
-g_last_placed_caret_x = ["server/src/window/ime_windows_candidate.cpp"]
-g_last_placed_caret_y = ["server/src/window/ime_windows_candidate.cpp"]
-g_candidate_session_anchor_valid = ["server/src/window/ime_windows_candidate.cpp"]
-g_candidate_session_anchor = ["server/src/window/ime_windows_candidate.cpp"]
-g_candidate_dpi_change_suppress_count = ["server/src/window/ime_windows_candidate.cpp", "server/src/window/ime_windows_internal.h"]
+writers = "WndProcCandWindow 和定位函数"
+remove = "并上下面的呈现与兜底定位状态，组字结束统一 Reset"
+names = ["g_candidate_placement"]
 
 [[group]]
 file = "server/src/window/ime_windows_candidate.cpp"
@@ -564,11 +499,11 @@ names = ["g_menuMouseHook"]
 
 [[group]]
 file = "server/src/window/ime_windows_toolbar.cpp"
-what = "工具栏摆放、自动隐藏和前台窗口状态"
+what = "工具栏控制器：激活与全屏隐藏标志、摆放、自动隐藏和前台窗口"
 owner = "工具栏"
-writers = "WndProcFtbWindow 和自动隐藏、前台核对函数"
-remove = "收成 FloatingToolbarController"
-names = ["g_ftb_placement", "g_ftb_auto_hidden", "g_ftb_auto_hide_armed", "g_ftb_auto_hide_fading", "g_ftb_auto_hide_deadline", "g_ftb_auto_hide_fade_start", "g_ftb_alpha_cleared", "g_last_foreground_window"]
+writers = "WndProcFtbWindow、显隐与自动隐藏函数；激活标志经 SetImeActive 由 WndProcCandWindow 写"
+keep = "窗口过程和系统事件回调没有上下文参数"
+names = ["g_toolbar"]
 
 [[group]]
 file = "server/src/window/small_windows.cpp"
@@ -593,14 +528,6 @@ owner = "window_hook.cpp"
 writers = "InitServerCapsLockState、SyncServerCapsLockState、LowLevelKeyboardProc"
 keep = "低级键盘钩子回调没有上下文参数"
 names = ["g_caps_lock", "g_caps_key_held"]
-
-[[group]]
-file = "server/src/window/window_hook.cpp"
-what = "工具栏是否因全屏而藏起"
-owner = "工具栏"
-writers = "OnWinEvent"
-remove = "归工具栏对象"
-names = ["g_isHiddenDueToFullscreen"]
 
 [[group]]
 file = "server/src/window/window_hook.h"

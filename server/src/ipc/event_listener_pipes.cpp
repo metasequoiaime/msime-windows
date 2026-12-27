@@ -1105,7 +1105,7 @@ void AuxPipeEventListenerLoopThread()
                     const UINT configMessage =
                         message == L"InputSchemeChanged" ? WM_APPLY_IME_INPUT_SCHEME : WM_APPLY_IME_CONFIG;
                     const WPARAM configWParam = message == L"CandidateSkinRefresh" ? 1 : 0;
-                    const HWND candidateWindow = ::global_hwnd;
+                    const HWND candidateWindow = ::host_windows.candidate;
                     if (candidateWindow && IsWindow(candidateWindow))
                     {
                         PostMessageW(candidateWindow, configMessage, configWParam, 0);

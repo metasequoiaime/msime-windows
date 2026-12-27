@@ -25,9 +25,9 @@ bool g_caps_key_held = false;
 
 void PublishServerCapsLockState(int enabled)
 {
-    if (::global_hwnd_ftb && IsWindow(::global_hwnd_ftb))
+    if (::host_windows.toolbar && IsWindow(::host_windows.toolbar))
     {
-        PostMessage(::global_hwnd_ftb, UPDATE_FTB_CAPS_LOCK, static_cast<WPARAM>(enabled), 0);
+        PostMessage(::host_windows.toolbar, UPDATE_FTB_CAPS_LOCK, static_cast<WPARAM>(enabled), 0);
     }
 }
 } // namespace
@@ -126,7 +126,7 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         //
         if (ctrl && shift && alt && p->vkCode == 'C')
         {
-            PostMessage(::global_hwnd, WM_CLEAR_IME_ENGINE_CACHE, 0, 0);
+            PostMessage(::host_windows.candidate, WM_CLEAR_IME_ENGINE_CACHE, 0, 0);
         }
 
         //
@@ -159,7 +159,7 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
                 (void)0;
 #endif
                 // 代次在按下这一刻取：等界面线程处理到消息时再取，中间的重画会让删除落到别的词上，而删除收不回。
-                PostMessage(::global_hwnd, WM_DELETE_CANDIDATE, idx + 1,
+                PostMessage(::host_windows.candidate, WM_DELETE_CANDIDATE, idx + 1,
                             static_cast<LPARAM>(FanyNamedPipe::LastPaintedCandidatePageGeneration()));
                 // This is an IME command, not text intended for the foreground
                 // application.  Consuming it also prevents an Alt+number side
@@ -183,11 +183,11 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
             POINT pt = p->pt;
 
             RECT rc;
-            GetWindowRect(global_hwnd_menu, &rc);
+            GetWindowRect(::host_windows.menu, &rc);
             if (!PtInRect(&rc, pt))
             {
                 FTB_DIAG_LOGF(L"menu hide on click-outside {}", DescribeTrayMenuHostState());
-                ShowWindow(global_hwnd_menu, SW_HIDE);
+                ShowWindow(::host_windows.menu, SW_HIDE);
             }
         }
     }
@@ -205,8 +205,6 @@ void CALLBACK WinEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject,
     }
 }
 
-static bool g_isHiddenDueToFullscreen = false;
-
 void OnWinEvent(HWND hwnd, DWORD event)
 {
     if (!IsWindow(hwnd) || !IsWindowVisible(hwnd))
@@ -214,42 +212,12 @@ void OnWinEvent(HWND hwnd, DWORD event)
 
     // Stay out of the way while the toolbar cannot paint: without a presenter
     // the host is only ever cloaked, so the check below would act on a toolbar
-    // that is not on screen and leave g_isHiddenDueToFullscreen set for a
-    // restore nobody asked for.
+    // that is not on screen and leave it marked hidden for fullscreen, asking for a
+    // restore nobody wanted.
     if (!FloatingToolbarPresenter::Instance().IsBound())
         return;
 
-    hwnd = GetForegroundWindow();
-    bool nowFullscreen = CheckFullscreen(hwnd);
-
-    if (nowFullscreen)
-    {
-        if (IsWindowVisible(::global_hwnd_ftb))
-        {
-            // This hides the toolbar for as long as the foreground window keeps
-            // looking fullscreen, so a false positive here is indistinguishable
-            // from the toolbar failing to appear. Name the window that caused
-            // it: an overlay from a screenshot tool or a borderless app is very
-            // hard to tell apart from a real fullscreen client afterwards.
-            wchar_t foreground_class[64] = {};
-            GetClassNameW(hwnd, foreground_class, ARRAYSIZE(foreground_class));
-            RECT foreground_rect{};
-            GetWindowRect(hwnd, &foreground_rect);
-            FTB_DIAG_LOGF(L"fullscreen detected: class={} rect=({},{},{}x{}) -> hiding toolbar", foreground_class,
-                          foreground_rect.left, foreground_rect.top, foreground_rect.right - foreground_rect.left,
-                          foreground_rect.bottom - foreground_rect.top);
-            HideFloatingToolbarHost();
-            g_isHiddenDueToFullscreen = true;
-        }
-    }
-    else
-    {
-        if (g_isHiddenDueToFullscreen)
-        {
-            ApplyConfiguredFloatingToolbarVisibility(L"fullscreen-exit");
-            g_isHiddenDueToFullscreen = false;
-        }
-    }
+    HideOrRestoreFloatingToolbarForFullscreen(GetForegroundWindow());
 
     // Ownership belongs to the focused window, so only a real foreground change
     // can answer it. Location changes fire per caret move and stay cheap.

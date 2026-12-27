@@ -69,6 +69,7 @@ struct State
 {
     FanyImeUi::CaretStateBadge badge;
     UINT dpi = 96;
+    bool shown = false;
 };
 
 State g_state;
@@ -111,7 +112,7 @@ bool PositionWindow(HWND hwnd, POINT caret, bool topmost, bool show)
     // candidate window always stays on top. Only when both share a z-band:
     // inserting after a window in the other band would move the badge across it.
     HWND insertAfter = topmost ? HWND_TOPMOST : HWND_TOP;
-    const HWND candidate = ::global_hwnd;
+    const HWND candidate = ::host_windows.candidate;
     if (candidate && candidate != hwnd && IsWindow(candidate) &&
         ((GetWindowLongPtrW(candidate, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) == topmost)
         insertAfter = candidate;
@@ -126,8 +127,14 @@ void DrawSlot(HDC dc, const wchar_t *text, int length, RECT rect)
 
 namespace CaretStateIndicator
 {
+bool IsShown()
+{
+    return g_state.shown;
+}
+
 bool Show(HWND hwnd, const FanyImeUi::CaretStateBadge &badge, POINT caret, bool topmost)
 {
+    g_state.shown = false;
     if (!hwnd || !IsWindow(hwnd) || badge.text.empty())
         return false;
 
@@ -141,6 +148,7 @@ bool Show(HWND hwnd, const FanyImeUi::CaretStateBadge &badge, POINT caret, bool 
     // Re-arming restarts the countdown when switches arrive in quick succession.
     SetTimer(hwnd, kHideTimer, kHideDelayMs, nullptr);
     InvalidateRect(hwnd, nullptr, FALSE);
+    g_state.shown = true;
     return true;
 }
 
@@ -154,6 +162,7 @@ bool Reposition(HWND hwnd, POINT caret, bool topmost)
 
 void Hide(HWND hwnd)
 {
+    g_state.shown = false;
     if (!hwnd)
         return;
     KillTimer(hwnd, kHideTimer);
