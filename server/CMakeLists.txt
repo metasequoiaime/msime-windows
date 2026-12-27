@@ -664,6 +664,7 @@ add_dependencies(${PROJECT_NAME} ${HANDWRITING_EXECUTABLE_NAME})
 set(SETTINGS_EXECUTABLE_NAME "MetasequoiaImeSettings")
 add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/settings_app.cpp"
+    "./src/settings/settings_window_size.h"
     "./src/settings/settings_config_bridge.cpp"
     "./src/settings/settings_config_bridge.h"
     "./src/ai/chat_request_params.h"

@@ -384,7 +384,7 @@ what = "设置进程的窗口与工作线程状态"
 owner = "settings_app.cpp"
 writers = "wWinMain、WindowProc、ConfigCompletion、HandleClientMessage 和收起关闭函数"
 keep = "单窗口进程的状态，只在这个文件里可见；跨线程的两个 busy 标志是原子"
-names = ["g_native", "g_window_minimized", "g_settings_hwnd", "g_candidate_skins", "g_worker", "g_closing", "g_lingering", "g_reload_pending", "g_theme_refresh_pending", "g_settings_light", "g_model_update_check_started", "g_restart_refresh_remaining", "g_user_data_backup_busy", "g_user_data_sync_busy", "g_settings_window_linger", "g_settings_traditional", "g_settings_traditional_applied", "g_last_config_message", "g_worker_com_initialized"]
+names = ["g_native", "g_window_minimized", "g_settings_hwnd", "g_candidate_skins", "g_worker", "g_closing", "g_lingering", "g_reload_pending", "g_theme_refresh_pending", "g_settings_light", "g_model_update_check_started", "g_restart_refresh_remaining", "g_user_data_backup_busy", "g_user_data_sync_busy", "g_settings_window_linger", "g_settings_traditional", "g_settings_traditional_applied", "g_opened_size", "g_last_config_message", "g_worker_com_initialized"]
 
 [[group]]
 file = "server/src/settings/settings_app.cpp"

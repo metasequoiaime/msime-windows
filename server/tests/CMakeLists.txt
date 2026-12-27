@@ -425,6 +425,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/settings/remote_store_webdav.cpp"
     # 合并层：词库日志按较新者胜出、配置按键合并、凭据剥离。
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_sync_merge.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_window_size.cpp"
     "${CMAKE_SOURCE_DIR}/src/settings/sync_merge.cpp"
     # 编排层：设备命名空间、快照 key、保留与下载校验，用内存假 store 驱动。
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_sync_service.cpp"

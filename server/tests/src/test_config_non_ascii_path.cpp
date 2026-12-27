@@ -2660,6 +2660,65 @@ TEST_CASE(floating_toolbar_position_defaults_empty_and_round_trips)
     fs::remove_all(unique_root, ec);
 }
 
+// 设置窗口大小（#1865）：两个模板都默认记住、没有记录；写入后重读一致，写空值清掉记录，
+// 格式不对的值当作没有记录。
+TEST_CASE(settings_window_size_defaults_empty_and_round_trips)
+{
+    {
+        const std::filesystem::path installed_path = MSIME_DEFAULT_CONFIG_PATH;
+        const auto working_path =
+            installed_path.parent_path().parent_path().parent_path() / "server/assets/config/config.toml";
+        for (const auto &path : {installed_path, working_path})
+        {
+            const auto parsed = toml::parse(ReadText(path));
+            REQUIRE(parsed["appearance"]["settings_remember_window_size"].value_or(false));
+            const toml::array *size = parsed["appearance"]["settings_window_size"].as_array();
+            REQUIRE(size != nullptr);
+            REQUIRE(size->empty());
+        }
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(GetConfiguredBool(BoolConfig::SettingsRememberWindowSize));
+        REQUIRE(!GetConfiguredSettingsWindowSize());
+
+        for (const SettingsWindowSize &saved :
+             {SettingsWindowSize{1500, 1200, 144, false}, SettingsWindowSize{900, 710, 96, true}})
+        {
+            REQUIRE(SetConfiguredSettingsWindowSize(saved));
+            InitImeConfig();
+            REQUIRE(GetConfiguredSettingsWindowSize() == saved);
+        }
+
+        REQUIRE(SetConfiguredSettingsWindowSize(std::nullopt));
+        InitImeConfig();
+        REQUIRE(!GetConfiguredSettingsWindowSize());
+
+        for (const char *malformed : {"[900, 710, 96]", "[900, 710, 96, 2]", "[0, 710, 96, 0]", "[900, -1, 96, 0]",
+                                      "[900, 710, 0, 0]", "[900.5, 710, 96, 0]", "[99999999999, 710, 96, 0]", "\"x\""})
+        {
+            WriteText(data_dir / L"config.toml",
+                      std::string("[appearance]\nsettings_window_size = ") + malformed + "\n");
+            InitImeConfig();
+            REQUIRE(!GetConfiguredSettingsWindowSize());
+        }
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 TEST_CASE(floating_toolbar_handwriting_defaults_off_in_both_templates)
 {
     std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);

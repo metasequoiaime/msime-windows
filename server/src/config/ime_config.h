@@ -828,6 +828,21 @@ bool SetConfiguredCandidateAiBadgeStyle(const std::string &style);
 const std::string &GetConfiguredSettingsWindowLinger();
 // 设置窗口的齿轮启动画面，出厂开启。
 bool GetConfiguredSettingsLaunchAnimation();
+// 关闭设置窗口时记住的大小：窗口矩形的物理像素、当时的 DPI、是否最大化。没有记录时为空。
+// 只由设置窗口在 appearance.settings_remember_window_size 打开时使用，写入空值表示清掉记录。
+struct SettingsWindowSize
+{
+    int width = 0;
+    int height = 0;
+    int dpi = 96;
+    bool maximized = false;
+    bool operator==(const SettingsWindowSize &other) const
+    {
+        return width == other.width && height == other.height && dpi == other.dpi && maximized == other.maximized;
+    }
+};
+std::optional<SettingsWindowSize> GetConfiguredSettingsWindowSize();
+bool SetConfiguredSettingsWindowSize(const std::optional<SettingsWindowSize> &size);
 // 设置窗口是否用繁体显示（只影响设置进程，下次打开设置窗口时生效）。
 bool GetConfiguredSettingsTraditional();
 // 发现新版本时由后台自动下载安装包并校验 SHA256，出厂关闭。

@@ -1,4 +1,5 @@
 #include "engine/contracts/webview/validator.h"
+#include "config/bool_config_items.h"
 #include "config/ime_config.h"
 #include "engine/contracts/paging_helpcode.h"
 #include "engine/core/data_path.h"
@@ -25,6 +26,7 @@
 
 #include "msimeui/DeviceResources.h"
 #include "settings/serial_task_queue.h"
+#include "settings/settings_window_size.h"
 #include "statistics/stats_overview.h"
 #include "statistics/stats_store.h"
 #include <atomic>
@@ -46,7 +48,6 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
-#include <shellscalingapi.h>
 
 #include <algorithm>
 #include <array>
@@ -59,7 +60,6 @@
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "shcore.lib")
 
 namespace json = boost::json;
 
@@ -115,6 +115,8 @@ std::string g_settings_window_linger = "off";
 // 两者不同说明用户这次改了开关：关窗时直接退出，下次打开按新设置建界面。
 bool g_settings_traditional = false;
 bool g_settings_traditional_applied = false;
+// 窗口这次露面时的大小。关窗时和它一样就是用户没改过，不写配置。
+SettingsWindowSize g_opened_size;
 std::wstring g_last_config_message;
 bool g_worker_com_initialized = false; // worker-only
 void CloseSettings(HWND hwnd);
@@ -1304,6 +1306,99 @@ int TopNonClientInset(HWND hwnd)
            GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 }
 
+// 鼠标所在的显示器。
+MONITORINFO CurrentMonitorInfo()
+{
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    MONITORINFO info{sizeof(info)};
+    if (!GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &info))
+    {
+        info.rcMonitor = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+        info.rcWork = info.rcMonitor;
+    }
+    return info;
+}
+
+// 窗口当前的大小。最大化或最小化时取还原后的大小。
+SettingsWindowSize MeasureSettingsWindow(HWND hwnd)
+{
+    WINDOWPLACEMENT placement{sizeof(placement)};
+    GetWindowPlacement(hwnd, &placement);
+    const bool minimized = IsIconic(hwnd);
+    const bool maximized = IsZoomed(hwnd) || (minimized && (placement.flags & WPF_RESTORETOMAXIMIZED));
+    RECT rect = placement.rcNormalPosition;
+    // 贴边分屏时 rcNormalPosition 仍是贴边之前的大小，要取眼前的。
+    if (!minimized && !maximized)
+        GetWindowRect(hwnd, &rect);
+    return {rect.right - rect.left, rect.bottom - rect.top, static_cast<int>(GetDpiForWindow(hwnd)), maximized};
+}
+
+// 按记住的大小或默认大小，把还原状态的窗口摆到当前屏幕（鼠标所在的那块）工作区的中间。
+// 返回要不要最大化，由调用方在显示时处理。
+bool PlaceSettingsWindow(HWND hwnd)
+{
+    const MONITORINFO monitor = CurrentMonitorInfo();
+    const RECT &work = monitor.rcWork;
+    // 先移过去：缩放比例不同时 WM_DPICHANGED 在这里处理完，后面量到的才是这块屏幕的值。
+    SetWindowPos(hwnd, nullptr, work.left, work.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+
+    // 窗口矩形含左右和底部不可见的缩放边框，从 DWM 的可见边界量出来，居中按看得见的部分算。
+    RECT rect{};
+    RECT visible{};
+    GetWindowRect(hwnd, &rect);
+    if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &visible, sizeof(visible))) ||
+        visible.left < rect.left || visible.top < rect.top || visible.right > rect.right ||
+        visible.bottom > rect.bottom || IsRectEmpty(&visible))
+        visible = rect;
+
+    settings_window_size::Display display;
+    display.dpi = static_cast<int>(GetDpiForWindow(hwnd));
+    display.screen = {monitor.rcMonitor.right - monitor.rcMonitor.left,
+                      monitor.rcMonitor.bottom - monitor.rcMonitor.top};
+    display.work = {work.right - work.left, work.bottom - work.top};
+    display.frame = {(rect.right - rect.left) - (visible.right - visible.left),
+                     (rect.bottom - rect.top) - (visible.bottom - visible.top)};
+
+    std::optional<SettingsWindowSize> remembered;
+    if (GetConfiguredBool(BoolConfig::SettingsRememberWindowSize))
+        remembered = GetConfiguredSettingsWindowSize();
+    const SIZE size =
+        settings_window_size::FitToDisplay(remembered ? settings_window_size::ScaleToDpi(*remembered, display.dpi)
+                                                      : settings_window_size::DefaultSize(display),
+                                           display);
+    const int x = work.left + (display.work.cx - (size.cx - display.frame.cx)) / 2 - (visible.left - rect.left);
+    const int y = work.top + (display.work.cy - (size.cy - display.frame.cy)) / 2 - (visible.top - rect.top);
+    SetWindowPos(hwnd, nullptr, x, y, size.cx, size.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+
+    g_opened_size = MeasureSettingsWindow(hwnd);
+    g_opened_size.maximized = remembered && remembered->maximized;
+    return g_opened_size.maximized;
+}
+
+// 收起窗口之前记下大小；开关关着就清掉旧记录，免得以后再打开时用上很久以前的大小。
+void RememberSettingsWindowSize(HWND hwnd)
+{
+    if (!g_worker || !IsWindowVisible(hwnd))
+        return;
+    const SettingsWindowSize size = MeasureSettingsWindow(hwnd);
+    const bool resized = !settings_window_size::IsSameSize(g_opened_size, size);
+    // 排在用户刚拨的开关后面执行，读到的是最新的值。
+    g_worker->Submit([size, resized]() -> SerialTaskQueue::Completion {
+        try
+        {
+            if (!GetConfiguredBool(BoolConfig::SettingsRememberWindowSize))
+                SetConfiguredSettingsWindowSize(std::nullopt);
+            else if (resized)
+                SetConfiguredSettingsWindowSize(size);
+        }
+        catch (...)
+        { /* 窗口已经收起，记不下来就下次按原来的大小打开。 */
+        }
+        return {};
+    });
+}
+
 // 重新露面：取消延迟退出，恢复渲染与配置轮询。
 void CancelLinger(HWND hwnd)
 {
@@ -1318,8 +1413,21 @@ void ActivateWindow(HWND hwnd)
 {
     if (g_closing)
         return;
-    CancelLinger(hwnd);
-    if (IsIconic(hwnd))
+    if (g_lingering)
+    {
+        CancelLinger(hwnd);
+        // 从驻留中打开和重新启动一样，按记住的大小或默认大小摆到屏幕中间。摆放要在还原状态下做，
+        // 过程用 cloak 挡住。
+        BOOL cloak = TRUE;
+        DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+        ShowWindow(hwnd, SW_RESTORE);
+        if (PlaceSettingsWindow(hwnd))
+            ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+        UpdateWindow(hwnd);
+        cloak = FALSE;
+        DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    }
+    else if (IsIconic(hwnd))
         ShowWindow(hwnd, SW_RESTORE);
     else
         ShowWindow(hwnd, SW_SHOW);
@@ -1364,6 +1472,7 @@ void HideSettings(HWND hwnd)
         ShowWindow(hwnd, SW_HIDE);
         return;
     }
+    RememberSettingsWindowSize(hwnd);
     g_lingering = true;
     // 窗口隐藏时保留的那一帧会在下次打开时先显示出来，带着高亮的标题栏按钮就会闪一下。
     // 窗口自己的关闭按钮已经在点击时清过，这里覆盖 Alt+F4 等不经过它的路径。
@@ -1379,6 +1488,7 @@ void CloseSettings(HWND hwnd)
 {
     if (g_closing)
         return;
+    RememberSettingsWindowSize(hwnd);
     g_closing = true;
     g_lingering = false;
     KillTimer(hwnd, kLingerTimer);
@@ -1465,7 +1575,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
     case WM_GETMINMAXINFO: {
         auto *info = reinterpret_cast<MINMAXINFO *>(l_param);
         const UINT dpi = GetDpiForWindow(hwnd);
-        info->ptMinTrackSize = {MulDiv(600, dpi, 96), MulDiv(400, dpi, 96)};
+        info->ptMinTrackSize = {MulDiv(settings_window_size::kMinWidthDip, dpi, 96),
+                                MulDiv(settings_window_size::kMinHeightDip, dpi, 96)};
         return 0;
     }
     case WM_SIZE: {
@@ -1633,56 +1744,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     if (!RegisterClassExW(&window_class))
         return 1;
 
-    // 默认窗口按当前屏幕（鼠标所在的那块）等比取：3840x2160 的屏幕上看得见的窗口正好 1417x1144，
-    // 其他分辨率按同样的比例取整，居中在工作区里。屏幕和窗口都是该屏的物理像素，按比例取不涉及
-    // DPI；只有保底的最小尺寸（与 WM_GETMINMAXINFO 的 600x400 DIP 一致）要按该屏的 DPI 换算。
-    POINT cursor{};
-    GetCursorPos(&cursor);
-    HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO monitor_info{sizeof(monitor_info)};
-    if (!GetMonitorInfoW(monitor, &monitor_info))
-    {
-        monitor_info.rcMonitor = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
-        monitor_info.rcWork = monitor_info.rcMonitor;
-    }
-    UINT dpi_x = 0;
-    UINT dpi_y = 0;
-    const UINT dpi = SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y)) && dpi_x != 0
-                         ? dpi_x
-                         : GetDpiForSystem();
-    const RECT &screen = monitor_info.rcMonitor;
-    const RECT &work = monitor_info.rcWork;
-    const int work_width = work.right - work.left;
-    const int work_height = work.bottom - work.top;
-    const int width =
-        (std::min)((std::max)(MulDiv(screen.right - screen.left, 1417, 3840), MulDiv(600, dpi, 96)), work_width);
-    const int height =
-        (std::min)((std::max)(MulDiv(screen.bottom - screen.top, 1144, 2160), MulDiv(400, dpi, 96)), work_height);
-    const int x = work.left + (work_width - width) / 2;
-    const int y = work.top + (work_height - height) / 2;
-    HWND hwnd = CreateWindowExW(0, kWindowClass, kWindowTitle, WS_OVERLAPPEDWINDOW, x, y, width, height, nullptr,
-                                nullptr, instance, nullptr);
+    // 先落在鼠标所在的屏幕上，拿到它的 DPI；尺寸等配置读完再定，见 PlaceSettingsWindow。
+    const RECT work = CurrentMonitorInfo().rcWork;
+    HWND hwnd = CreateWindowExW(0, kWindowClass, kWindowTitle, WS_OVERLAPPEDWINDOW, work.left, work.top,
+                                work.right - work.left, work.bottom - work.top, nullptr, nullptr, instance, nullptr);
     if (!hwnd)
         return 1;
-    // 上面的尺寸指看得见的窗口。窗口矩形还含左右和底部不可见的缩放边框，从 DWM 的可见边界量出来
-    // 补上，让看得见的部分正好是这个尺寸、正好居中。
-    {
-        RECT window_rect{};
-        RECT visible{};
-        if (GetWindowRect(hwnd, &window_rect) &&
-            SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &visible, sizeof(visible))))
-        {
-            const int left_inset = visible.left - window_rect.left;
-            const int top_inset = visible.top - window_rect.top;
-            const int extra_width = (window_rect.right - window_rect.left) - (visible.right - visible.left);
-            const int extra_height = (window_rect.bottom - window_rect.top) - (visible.bottom - visible.top);
-            if (extra_width >= 0 && extra_height >= 0 && extra_width < width && extra_height < height)
-            {
-                SetWindowPos(hwnd, nullptr, x - left_inset, y - top_inset, width + extra_width, height + extra_height,
-                             SWP_NOZORDER | SWP_NOACTIVATE);
-            }
-        }
-    }
     g_settings_hwnd = hwnd;
     g_worker = std::make_unique<SerialTaskQueue>([hwnd] { PostMessageW(hwnd, kWorkerCompleted, 0, 0); },
                                                  [] { ShowSettingsFailure(L"设置操作失败，请重试"); },
@@ -1735,6 +1802,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     // otherwise the native caption remains until the first minimize/restore.
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 
+    const bool maximized = PlaceSettingsWindow(hwnd);
+
     SetTimer(hwnd, kConfigReloadTimer, 300, nullptr);
     // The Direct2D window draws its first frame at once, so there is no splash.
     native_settings::SettingsWindow::Callbacks callbacks;
@@ -1748,7 +1817,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     // surface before it is painted (white, whatever the theme).
     BOOL cloak = TRUE;
     DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
-    ShowWindow(hwnd, show_command == SW_HIDE ? SW_SHOWNORMAL : show_command);
+    if (maximized && show_command != SW_SHOWMINIMIZED && show_command != SW_SHOWMINNOACTIVE)
+        ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+    else
+        ShowWindow(hwnd, show_command == SW_HIDE ? SW_SHOWNORMAL : show_command);
     UpdateWindow(hwnd);
     cloak = FALSE;
     DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
