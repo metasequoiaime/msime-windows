@@ -398,8 +398,7 @@ void WorkerThread()
 
         if (task.has_pipe_data)
         {
-            namedpipeData = task.pipe_data;
-            ApplyUiLessFromPacket(namedpipeData);
+            ApplyUiLessFromPacket(task.pipe_data);
         }
 
         const TaskClass task_class = ClassifyTask(task.type);
@@ -416,7 +415,8 @@ void WorkerThread()
             // PrepareCandidateList: that function is also used for server-side
             // refreshes (creating-word progress and candidate context-menu
             // actions), whose current packet does not carry a valid point.
-            ::ReadDataFromNamedPipe(0b101000);
+            ::StoreCaretAnchor(task.pipe_data);
+            typing::Session().set_show_request_pinyin(::PacketPinyin(task.pipe_data));
             CAND_DIAG_LOGF(L"task ShowCandidate client={} epoch={} request={} caret=({},{}) input_units={}",
                            task.client_id, task.activation_epoch, task.pipe_data.request_id,
                            Global::caret_anchor.Load().x, Global::caret_anchor.Load().y,
@@ -448,7 +448,7 @@ void WorkerThread()
         }
 
         case TaskType::HideCandidate: {
-            ::ReadDataFromNamedPipe(0b100000);
+            typing::Session().set_show_request_pinyin(::PacketPinyin(task.pipe_data));
             const double queue_elapsed_ms = QueueWaitMilliseconds(task);
             CAND_DIAG_LOGF(L"task HideCandidate client={} epoch={} request={} queued_ms={:.3f}", task.client_id,
                            task.activation_epoch, task.pipe_data.request_id, queue_elapsed_ms);
@@ -483,7 +483,7 @@ void WorkerThread()
 
         case TaskType::MoveCandidate: {
             static int cnt = 0;
-            ::ReadDataFromNamedPipe(0b001000);
+            ::StoreCaretAnchor(task.pipe_data);
             const POINT anchor = Global::caret_anchor.Load();
             CAND_DIAG_LOGF(L"task MoveCandidate client={} epoch={} caret=({},{})", task.client_id,
                            task.activation_epoch, anchor.x, anchor.y);
@@ -521,18 +521,19 @@ void WorkerThread()
                 // 这个键最多让输入再长一个字母。
                 PhraseWrites().Settle(engine ? engine->get_pinyin_sequence().size() + 1 : SIZE_MAX);
             }
-            HandleImeKey(task.client_id, task.activation_epoch, task.pipe_data.request_id, top_commit_hides);
+            HandleImeKey(task.pipe_data, task.client_id, task.activation_epoch, task.pipe_data.request_id,
+                         top_commit_hides);
             break;
         }
 
         case TaskType::LangbarRightClick: {
-            ::ReadDataFromNamedPipe(0b001000);
+            ::StoreCaretAnchor(task.pipe_data);
             // Snapshot the icon rect here: later key and candidate tasks reuse
             // these globals before a deferred menu show gets replayed.
             const POINT anchor = Global::caret_anchor.Load();
             auto *icon =
-                new (std::nothrow) RECT{anchor.x, anchor.y, static_cast<LONG>(namedpipeData.keycode),
-                                        static_cast<LONG>(namedpipeData.modifiers_down & ~FanyImePipeFlags::UiLess)};
+                new (std::nothrow) RECT{anchor.x, anchor.y, static_cast<LONG>(task.pipe_data.keycode),
+                                        static_cast<LONG>(task.pipe_data.modifiers_down & ~FanyImePipeFlags::UiLess)};
             if (icon && !PostMessage(::global_hwnd_menu, WM_LANGBAR_RIGHTCLICK, 0, reinterpret_cast<LPARAM>(icon)))
                 delete icon;
             break;

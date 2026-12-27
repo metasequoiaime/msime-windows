@@ -52,6 +52,10 @@ def main(argv=None, checks=CHECKS):
     baseline_path = arguments.root / BASELINE
     baselined = [rule for rule in rules if rule not in unbaselined]
     baseline = load_baseline(baseline_path)
+    for check in checks:
+        if hasattr(check, "carry_renames") and not errors:
+            baseline, notes = check.carry_renames(arguments.root, baseline)
+            hints += notes
     if arguments.update_baseline and not errors:
         baseline = lowered_baseline(groups, baseline, baselined, hint_only, per_file)
         save_baseline(baseline_path, baseline)

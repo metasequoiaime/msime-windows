@@ -312,9 +312,6 @@ BOOL CCompositionProcessorEngine::AddVirtualKey(WCHAR wch)
 
     _keystrokeBuffer.Set(pwch, srgKeystrokeBufLen + 1);
 
-    std::wstring keyString(pwch, srgKeystrokeBufLen + 1);
-    Global::PinyinString = keyString;
-
     return TRUE;
 }
 
@@ -570,8 +567,6 @@ void CCompositionProcessorEngine::SetupConfiguration()
     _candidateWndWidth = CAND_WIDTH;
 
     SetInitialCandidateListRange();
-
-    SetDefaultCandidateTextFont();
 
     return;
 }
@@ -861,29 +856,6 @@ void CCompositionProcessorEngine::SetInitialCandidateListRange()
         if (pNewIndexRange != nullptr)
         {
             *pNewIndexRange = i;
-        }
-    }
-}
-
-void CCompositionProcessorEngine::SetDefaultCandidateTextFont()
-{
-    // Candidate Text Font
-    if (Global::defaultlFontHandle == nullptr)
-    {
-        WCHAR fontName[50] = {'\0'};
-        LoadString(Global::dllInstanceHandle, IDS_DEFAULT_FONT, fontName, 50);
-        const HDC screen = GetDC(NULL);
-        const int dpiY = GetDeviceCaps(screen, LOGPIXELSY);
-        ReleaseDC(NULL, screen);
-        Global::defaultlFontHandle =
-            CreateFont(-MulDiv(10, dpiY, 72), 0, 0, 0, FW_MEDIUM, 0, 0, 0, 0, 0, 0, 0, 0, fontName);
-        if (!Global::defaultlFontHandle)
-        {
-            LOGFONT lf;
-            SystemParametersInfo(SPI_GETICONTITLELOGFONT, sizeof(LOGFONT), &lf, 0);
-            // Fall back to the default GUI font on failure.
-            Global::defaultlFontHandle =
-                CreateFont(-MulDiv(10, dpiY, 72), 0, 0, 0, FW_MEDIUM, 0, 0, 0, 0, 0, 0, 0, 0, lf.lfFaceName);
         }
     }
 }
