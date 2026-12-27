@@ -96,8 +96,13 @@ TEST_CASE(threads_reading_during_reloads_see_one_whole_config_or_the_other)
     }
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    const auto hang_guard = deadline + std::chrono::seconds(30);
     int reloads = 0;
-    for (int i = 0; i < 200 && std::chrono::steady_clock::now() < deadline; ++i)
+    const auto racing = [&](int i) {
+        const auto now = std::chrono::steady_clock::now();
+        return (i < 200 && now < deadline) || (reloads <= 10 && now < hang_guard);
+    };
+    for (int i = 0; racing(i); ++i)
     {
         const std::string text = (i % 2 == 0 ? kLong : kShort).Text();
         ime_config_detail::WriteFileBytes(config.File(), text);

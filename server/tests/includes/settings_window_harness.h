@@ -86,12 +86,15 @@ class SettingsWindowHarness
     void PumpFor(DWORD ms)
     {
         const ULONGLONG end = GetTickCount64() + ms;
-        while (GetTickCount64() < end)
+        for (;;)
         {
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_TIMER);
+            const bool overdue = GetTickCount64() >= end;
             MSG message;
             while (PeekMessageW(&message, nullptr, WM_TIMER, WM_TIMER, PM_REMOVE))
                 DispatchMessageW(&message);
+            if (overdue)
+                break;
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_TIMER);
         }
         Layout();
     }

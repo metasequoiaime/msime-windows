@@ -1,7 +1,8 @@
 #include "tests/includes/test_framework.h"
+#include "tests/includes/test_runner.h"
+#include "tests/includes/unsynced_sqlite.h"
 
 #include <cstdio>
-#include <exception>
 
 namespace test
 {
@@ -17,33 +18,23 @@ Registrar::Registrar(const char *name, std::function<void()> fn)
 }
 } // namespace test
 
-int main()
+int main(int argc, char **argv)
 {
     // Unbuffered, so a test that crashes the process still leaves the results before it.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    const auto &tests = test::registry();
-    // An empty registry would exit 0 and look exactly like a passing suite.
-    if (tests.empty())
+    if (!test::UseUnsyncedSqlite())
     {
-        std::printf("No tests were registered.\n");
-        return 1;
+        std::printf("cannot register the test SQLite VFS\n");
+        return 2;
     }
-
-    int failures = 0;
-    for (const auto &test_case : tests)
-    {
-        try
-        {
-            test_case.fn();
-            std::printf("[PASS] %s\n", test_case.name.c_str());
-        }
-        catch (const std::exception &ex)
-        {
-            ++failures;
-            std::printf("[FAIL] %s: %s\n", test_case.name.c_str(), ex.what());
-        }
-    }
-
-    std::printf("%zu test(s) run, %d failed\n", tests.size(), failures);
-    return failures == 0 ? 0 : 1;
+    test::Reporter reporter;
+    reporter.passed = [](const std::string &name) { std::printf("[PASS] %s\n", name.c_str()); };
+    reporter.failed = [](const std::string &name, const std::string &message) {
+        std::printf("[FAIL] %s: %s\n", name.c_str(), message.c_str());
+    };
+    reporter.summary = [](std::size_t ran, std::size_t failures) {
+        std::printf("%zu test(s) run, %zu failed\n", ran, failures);
+    };
+    reporter.line = [](const std::string &line) { std::printf("%s\n", line.c_str()); };
+    return test::Run(test::registry(), {argv + 1, argv + argc}, reporter);
 }

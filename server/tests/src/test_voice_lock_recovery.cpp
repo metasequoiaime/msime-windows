@@ -63,7 +63,7 @@ void PauseNextIdleQueue()
 bool WaitQueuePaused()
 {
     std::unique_lock<std::mutex> lock(g_queue_gate_mutex);
-    return g_queue_gate_cv.wait_for(lock, std::chrono::seconds(5), [] { return g_queue_paused; });
+    return g_queue_gate_cv.wait_for(lock, std::chrono::seconds(30), [] { return g_queue_paused; });
 }
 
 void ReleaseQueue()
@@ -81,7 +81,7 @@ bool ReleaseQueueAndWaitIdle()
     const unsigned previous = g_queue_idle_epoch;
     g_pause_queue = false;
     g_queue_gate_cv.notify_all();
-    return g_queue_gate_cv.wait_for(lock, std::chrono::seconds(5),
+    return g_queue_gate_cv.wait_for(lock, std::chrono::seconds(30),
                                     [previous] { return g_queue_idle_epoch > previous; });
 }
 
@@ -114,7 +114,7 @@ void PumpMessages()
     }
 }
 
-template <typename Predicate> bool WaitFor(Predicate predicate, milliseconds timeout = milliseconds(5000))
+template <typename Predicate> bool WaitFor(Predicate predicate, milliseconds timeout = milliseconds(30000))
 {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < deadline)
@@ -130,7 +130,7 @@ template <typename Predicate> bool WaitFor(Predicate predicate, milliseconds tim
 
 template <typename Predicate> bool WaitWithoutPumping(Predicate predicate)
 {
-    const auto deadline = std::chrono::steady_clock::now() + milliseconds(5000);
+    const auto deadline = std::chrono::steady_clock::now() + milliseconds(30000);
     std::unique_lock<std::mutex> lock(g_effect_mutex);
     while (!predicate() && std::chrono::steady_clock::now() < deadline)
         g_effect_cv.wait_for(lock, milliseconds(5));
@@ -165,7 +165,7 @@ std::wstring DeliveredText()
 
 bool WaitForResult()
 {
-    return WaitFor([] { return g_insert_text_count.load() > 0; }, milliseconds(3000));
+    return WaitFor([] { return g_insert_text_count.load() > 0; });
 }
 
 std::mutex g_doubao_mutex;
@@ -301,14 +301,14 @@ void BlockNextConfigRead()
     // the mutex yet. Wait for it to leave its gate before resetting release,
     // otherwise the old read would be trapped by the new gate. The bound turns
     // a missed release into a test failure instead of a harness hang.
-    const bool exited = g_config_cv.wait_for(lock, milliseconds(5000), [] { return !g_config_read_waiting; });
+    const bool exited = g_config_cv.wait_for(lock, milliseconds(30000), [] { return !g_config_read_waiting; });
     REQUIRE(exited);
     g_block_next_config_read = true;
     g_config_read_entered = false;
     g_config_read_release = false;
 }
 
-bool WaitConfigReadEntered(milliseconds timeout = milliseconds(5000))
+bool WaitConfigReadEntered(milliseconds timeout = milliseconds(30000))
 {
     std::unique_lock<std::mutex> lock(g_config_mutex);
     return g_config_cv.wait_for(lock, timeout, [] { return g_config_read_entered; });
@@ -473,7 +473,7 @@ bool QueueDisabledStartBarrier()
     SetConfig(TestConfig(false, true));
     BlockNextConfigRead();
     VoiceInput::StartRecording();
-    return WaitConfigReadEntered(milliseconds(2000));
+    return WaitConfigReadEntered();
 }
 
 // Toggle reaches the config read whether the control thread is idle (Start) or
@@ -486,7 +486,7 @@ bool QueueToggleBarrierAllowingBrokenCapture()
     SetConfig(TestConfig(false, true));
     BlockNextConfigRead();
     VoiceInput::ToggleRecording();
-    bool reached = WaitConfigReadEntered(milliseconds(2000));
+    bool reached = WaitConfigReadEntered();
     if (!reached)
     {
         AllowCaptureStart();

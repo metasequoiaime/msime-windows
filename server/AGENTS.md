@@ -63,9 +63,9 @@ CI 刻意构建到 `build-release` 而不是 `build`，为的就是让这条不�
 
 ## 测试跑在真实词库上，本地要先备好数据
 
-`tests/CMakeLists.txt` 构建 `MetasequoiaImeServerTests`，`tests/src/` 下的测试源文件规模持续增长（引用具体数字前先数一遍）。本目录 `CMakeLists.txt` 的 `include(CTest)` 让 `BUILD_TESTING` 默认为 ON，`if(BUILD_TESTING)` 据此 `add_subdirectory(tests)`，而 `tests/CMakeLists.txt` 用 `add_test` 注册同名用例。
+`tests/CMakeLists.txt` 构建 `MetasequoiaImeServerTests`，`tests/src/` 下的测试源文件规模持续增长（引用具体数字前先数一遍）。本目录 `CMakeLists.txt` 的 `include(CTest)` 让 `BUILD_TESTING` 默认为 ON，`if(BUILD_TESTING)` 据此 `add_subdirectory(tests)`，而 `tests/CMakeLists.txt` 用 `add_test` 把它登记为 `MetasequoiaImeServerTests.shard0`–`.shard3` 四片，另有 `server_test_shards_cover_every_case` 检查四片合起来与全集一致。
 
-CI 现在会真的跑它：根 `.github/workflows/ci.yml` 的 Server job 在 Build 之后执行 `scripts/ci/test-server.ps1`，那个脚本按 `product-lock.json` 取词库、备好数据根目录，再跑 `ctest --test-dir server/build-release -C Release --timeout 120`。断言失败会让 CI 变红，不再是编译通过就算数。
+CI 现在会真的跑它：根 `.github/workflows/ci.yml` 的 Server job 在 Build 之后执行 `scripts/ci/test-server.ps1`，那个脚本按 `product-lock.json` 取词库、备好数据根目录，再跑 `ctest --test-dir server/build-release -C Release --timeout 120 -j 4`。断言失败会让 CI 变红，不再是编译通过就算数。
 
 **关键在于这些测试依赖真实词库，不是 fixture。**引擎从数据根目录读数据，解析顺序是 `METASEQUOIA_IME_DATA_DIR` 环境变量 → 注册表 `HKLM\Software\Metasequoia\MetasequoiaIME` 的 `DataDir`（安装时用户选的位置）→ `%LOCALAPPDATA%\metasequoiaime`。装了正式版的机器上第二项会生效，所以本地跑测试必须用环境变量覆盖，否则会读到安装目录。另有 `METASEQUOIA_IME_CONFIG_DIR` 只改 `config.toml` 的位置、不搬词库，给那些既要真实词库又要隔离配置的测试用。`scripts/ci/test-server.ps1` 往那里放了四样东西，本地跑测试要凑齐同样的：
 

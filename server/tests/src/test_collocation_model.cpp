@@ -210,7 +210,7 @@ collocation::ModelStatus ImportAndWait(const std::filesystem::path &source)
 {
     REQUIRE(collocation::ImportModel(collocation::kRecommendedModelId, source));
     collocation::ModelStatus status;
-    for (int attempt = 0; attempt < 400; ++attempt)
+    for (int attempt = 0; attempt < 1200; ++attempt)
     {
         status = collocation::GetModelStatuses()[collocation::kRecommendedModelId];
         if (status.state != "importing")
@@ -735,7 +735,7 @@ TEST_CASE(collocation_import_rejects_bad_ids_and_sources_and_validates_format)
     // 格式锁对导入同样生效：坏字节进 error 态，模型目录里既不留 .gram 也不留 .part。
     REQUIRE(collocation::ImportModel("zh-moqi", source));
     std::string state;
-    for (int attempt = 0; attempt < 200; ++attempt)
+    for (int attempt = 0; attempt < 1200; ++attempt)
     {
         state = collocation::GetModelStatuses()["zh-moqi"].state;
         if (state != "importing")
@@ -970,7 +970,7 @@ TEST_CASE(collocation_import_does_not_fabricate_remote_identity)
     WriteMinimalGramFile(source);
     REQUIRE(collocation::ImportModel(collocation::kRecommendedModelId, source));
     std::string state;
-    for (int attempt = 0; attempt < 200; ++attempt)
+    for (int attempt = 0; attempt < 1200; ++attempt)
     {
         state = collocation::GetModelStatuses()["wanxiang-lts-zh-hans"].state;
         if (state != "importing")

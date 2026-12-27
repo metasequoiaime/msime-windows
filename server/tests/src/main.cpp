@@ -1,6 +1,7 @@
-#include <exception>
 #include <fmt/core.h>
 #include "tests/includes/test_framework.h"
+#include "tests/includes/test_runner.h"
+#include "tests/includes/unsynced_sqlite.h"
 
 int RunModelPathBenchmark(int argc, char **argv);
 int RunKeystrokeBenchmark(int argc, char **argv);
@@ -29,32 +30,24 @@ int main(int argc, char **argv)
     {
         return RunKeystrokeBenchmark(argc - 1, argv + 1);
     }
-    int failures = 0;
-    for (const auto &test_case : test::registry())
+    if (!test::UseUnsyncedSqlite())
     {
-        try
-        {
-            test_case.fn();
-            fmt::print("[PASS] {}\n", test_case.name);
-        }
-        catch (const std::exception &ex)
-        {
-            ++failures;
-            fmt::print(stderr, "[FAIL] {}: {}\n", test_case.name, ex.what());
-        }
-        catch (...)
-        {
-            ++failures;
-            fmt::print(stderr, "[FAIL] {}: unknown exception\n", test_case.name);
-        }
+        fmt::print(stderr, "cannot register the test SQLite VFS\n");
+        return 2;
     }
-
-    if (failures > 0)
-    {
-        fmt::print(stderr, "{} test(s) failed\n", failures);
-        return 1;
-    }
-
-    fmt::print("{} test(s) passed\n", test::registry().size());
-    return 0;
+    test::Reporter reporter;
+    reporter.passed = [](const std::string &name) { fmt::print("[PASS] {}\n", name); };
+    reporter.failed = [](const std::string &name, const std::string &message) {
+        fmt::print(stderr, "[FAIL] {}: {}\n", name, message);
+    };
+    reporter.summary = [](std::size_t ran, std::size_t failures) {
+        if (failures > 0)
+        {
+            fmt::print(stderr, "{} test(s) failed\n", failures);
+            return;
+        }
+        fmt::print("{} test(s) passed\n", ran);
+    };
+    reporter.line = [](const std::string &line) { fmt::print("{}\n", line); };
+    return test::Run(test::registry(), {argv + 1, argv + argc}, reporter);
 }

@@ -67,6 +67,22 @@ The equivalent direct CTest command from the repository root is:
 ctest --test-dir server/build-release -C Release --output-on-failure --no-tests=error
 ```
 
+## Running part of the suite
+
+`MetasequoiaImeServerTests` and `MetasequoiaImeSettingsUiTests` accept `--filter <substring>`
+(repeatable; a pattern that matches no case fails the run), `--shard <index>/<count>`,
+`--slowest <n>` and `--list`. With no arguments every case runs. Run them only with the data
+directory variables set as above.
+
+CTest registers the server suite as four shards. `ctest -j <n>` runs them side by side: each gets a
+private copy of the data and temp directories, and `server_test_shards_cover_every_case` checks that
+the shards together list every case exactly once. Without
+`METASEQUOIA_IME_DATA_DIR` they refuse to start, so a plain `ctest` cannot write to the installed IME's data.
+A failed run keeps its copy under `isolated/` beside the data directory until that shard runs again.
+
+Both test programs register a SQLite VFS that skips `fsync`, because no case observes durability
+across a power loss and the flushes dominate the run on a slow disk.
+
 ## End-to-end scenarios
 
 `tests/pipe-probe/e2e.cpp` types into a real Server through the TSF pipes and checks what the user would see. CI runs it
