@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <combaseapi.h>
 #include <cwctype>
 #include <thread>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -176,6 +177,34 @@ DWORD IntegrityLevel(DWORD processId)
     return *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1);
 }
 
+struct RecognizerHolder
+{
+    winrt::Windows::UI::Input::Inking::InkRecognizerContainer container;
+};
+
+// 识别器建一次、用到进程退出，不要改回每次识别新建：用过的 InkRecognizerContainer 析构时会和 InkObjCore.dll
+// 自己的后台线程竞态，偶发访问违规，try/catch 接不住。这里有意不释放。
+// 只能在 MTA 线程上调用。没装中文手写包时返回空、不缓存，装好后不用重开手写板。
+const winrt::Windows::UI::Input::Inking::InkRecognizerContainer *ChineseRecognizerContainer()
+{
+    static const RecognizerHolder *kept = nullptr;
+    if (kept)
+        return &kept->container;
+
+    winrt::Windows::UI::Input::Inking::InkRecognizerContainer container;
+    for (const auto &recognizer : container.GetRecognizers())
+    {
+        if (!LooksLikeChineseRecognizer(recognizer.Name()))
+            continue;
+        container.SetDefaultRecognizer(recognizer);
+        // 每次识别的工作线程都会退出；没有这个引用，MTA 会随最后一个线程一起拆掉，留下的识别器就失效了。
+        CO_MTA_USAGE_COOKIE cookie = {};
+        winrt::check_hresult(CoIncrementMTAUsage(&cookie));
+        kept = new RecognizerHolder{container};
+        return &kept->container;
+    }
+    return nullptr;
+}
 bool ContainsCjk(const std::wstring &text)
 {
     return std::any_of(text.begin(), text.end(), [](wchar_t ch) {
@@ -399,18 +428,8 @@ void HandwritingPanel::Recognize()
             using namespace winrt::Windows::Foundation::Numerics;
             using namespace winrt::Windows::UI::Input::Inking;
 
-            InkRecognizerContainer recognizerContainer;
-            bool hasChineseRecognizer = false;
-            for (const auto &recognizer : recognizerContainer.GetRecognizers())
-            {
-                if (LooksLikeChineseRecognizer(recognizer.Name()))
-                {
-                    recognizerContainer.SetDefaultRecognizer(recognizer);
-                    hasChineseRecognizer = true;
-                    break;
-                }
-            }
-            if (!hasChineseRecognizer)
+            const InkRecognizerContainer *recognizerContainer = ChineseRecognizerContainer();
+            if (!recognizerContainer)
             {
                 error = L"\u672a\u627e\u5230\u7b80\u4f53\u4e2d\u6587\u624b\u5199\u8bc6\u522b\u5668";
                 return;
@@ -430,7 +449,7 @@ void HandwritingPanel::Recognize()
 
             std::vector<std::wstring> chineseCandidates;
             std::vector<std::wstring> otherCandidates;
-            const auto results = recognizerContainer.RecognizeAsync(strokeContainer, InkRecognitionTarget::All).get();
+            const auto results = recognizerContainer->RecognizeAsync(strokeContainer, InkRecognitionTarget::All).get();
             for (const auto &result : results)
             {
                 for (const auto &candidate : result.GetTextCandidates())
