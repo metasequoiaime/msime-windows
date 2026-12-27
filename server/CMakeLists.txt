@@ -389,6 +389,8 @@ set(SRC_FILES
     "./src/session/input_cadence.cpp"
     "./src/session/input_cadence.h"
     "./src/session/input_session.h"
+    "./src/session/dictionary_recovery.cpp"
+    "./src/session/dictionary_recovery.h"
     "./src/session/session_factory.cpp"
     "./src/session/session_factory.h"
     "./src/statistics/stats_aggregate.cpp"
