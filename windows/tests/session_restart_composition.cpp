@@ -256,6 +256,9 @@ int main()
         Expect(!ime._EndCompositionBeforeSessionRestart() && ime.composing,
                "offline spelling, voice previews and pending resets are left alone");
     }
+    Expect(DocumentSwitchResetText(InlinePreview::None) == LocalResetText::Keep &&
+               DocumentSwitchResetText(InlinePreview::Spelling) == LocalResetText::Discard,
+           "another document keeps the typed text, except a preview set to vanish");
     constexpr unsigned long kOwn = 7;
     struct Departure
     {

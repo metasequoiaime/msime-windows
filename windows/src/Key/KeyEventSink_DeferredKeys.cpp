@@ -1267,7 +1267,7 @@ void CMetasequoiaIME::_ReleaseIdleDeferredProjection()
     _deferredProjectedZhuyinListOpen = false;
 }
 
-void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind)
+void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind, LocalResetText text)
 {
     if (kind == DeferredKeyFailureKind::Stale)
     {
@@ -1291,7 +1291,7 @@ void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind)
     }
     else if (kind == DeferredKeyFailureKind::Resync)
     {
-        (void)_RequestLocalResync();
+        (void)_RequestLocalResync(text);
     }
     // Offline keeps the local composition: it is the only authority there.
     if (kind != DeferredKeyFailureKind::Offline && _focus.IsLocalResetPending())

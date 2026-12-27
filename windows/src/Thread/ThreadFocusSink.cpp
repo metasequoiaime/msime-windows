@@ -127,7 +127,8 @@ STDAPI CMetasequoiaIME::OnSetThreadFocus()
         ITfDocumentMgr *pCandidateListDocumentMgr = nullptr;
         ITfContext *pTfContext = _pCandidateListUIPresenter->_GetContextDocument();
 
-        if ((nullptr != pTfContext) && SUCCEEDED(pTfContext->GetDocumentMgr(&pCandidateListDocumentMgr)))
+        if ((nullptr != pTfContext) && SUCCEEDED(pTfContext->GetDocumentMgr(&pCandidateListDocumentMgr)) &&
+            pCandidateListDocumentMgr)
         {
             if (pCandidateListDocumentMgr == _pDocMgrLastFocused)
             {
@@ -197,7 +198,8 @@ STDAPI CMetasequoiaIME::OnKillThreadFocus()
         ITfDocumentMgr *pCandidateListDocumentMgr = nullptr;
         ITfContext *pTfContext = _pCandidateListUIPresenter->_GetContextDocument();
 
-        if ((nullptr != pTfContext) && SUCCEEDED(pTfContext->GetDocumentMgr(&pCandidateListDocumentMgr)))
+        if ((nullptr != pTfContext) && SUCCEEDED(pTfContext->GetDocumentMgr(&pCandidateListDocumentMgr)) &&
+            pCandidateListDocumentMgr)
         {
             if (_pDocMgrLastFocused)
             {

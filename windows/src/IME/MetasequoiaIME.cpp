@@ -597,7 +597,7 @@ bool CMetasequoiaIME::_EndCompositionBeforeSessionRestart(LocalResetText text)
     return true;
 }
 
-bool CMetasequoiaIME::_RequestLocalResync()
+bool CMetasequoiaIME::_RequestLocalResync(LocalResetText text)
 {
     if (!IsNamedpipeFocusStateOwner(this) || !_msgWndHandle || !IsWindow(_msgWndHandle))
     {
@@ -609,7 +609,7 @@ bool CMetasequoiaIME::_RequestLocalResync()
         // key is drained, and either rotates the focus token or resyncs.
         return true;
     }
-    const UINT resetToken = BeginNamedpipeLocalSessionReset(LocalResetText::Discard);
+    const UINT resetToken = BeginNamedpipeLocalSessionReset(text);
     if (resetToken == 0)
     {
         return false;
