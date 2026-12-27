@@ -144,8 +144,17 @@ TEST_CASE(dictionary_recovery_reports_what_it_cannot_repair)
     REQUIRE(result == RecoveryResult::NoSource);
     REQUIRE(!dictionary_recovery::DescribeForUser(result, dir.path()).empty());
 
-    // 文本源残缺：重建失败，文本源留着下次再试。
+    // 生成程序被隔离：不管有没有文本源，都要点名是哪个文件，不能只叫用户重装。
+    const fs::path no_tools = dir.path() / L"no-tools";
+    REQUIRE(dictionary_recovery::RecoverMainDictionary(dir.path(), no_tools) == RecoveryResult::ToolMissing);
     const fs::path source = KeepSource(dir.path());
+    result = dictionary_recovery::RecoverMainDictionary(dir.path(), no_tools);
+    REQUIRE(result == RecoveryResult::ToolMissing);
+    REQUIRE(fs::exists(source));
+    REQUIRE(dictionary_recovery::DescribeForUser(result, dir.path()).find(L"MetasequoiaImeDictionaryBuild.exe") !=
+            std::wstring::npos);
+
+    // 文本源残缺：重建失败，文本源留着下次再试。
     fs::remove(source / L"others.dump");
     result = dictionary_recovery::RecoverMainDictionary(dir.path(), ToolsDir());
     REQUIRE(result == RecoveryResult::Failed);

@@ -121,7 +121,9 @@ RecoveryResult RecoverMainDictionary(const fs::path &data_dir, const fs::path &t
 
     const fs::path source = data_dir / kKeptSourceDirectory;
     const fs::path build_tool = tools_dir / kBuildTool;
-    if (!IsFile(source / L"msime.dump") || !IsFile(build_tool))
+    if (!IsFile(build_tool))
+        return RecoveryResult::ToolMissing;
+    if (!IsFile(source / L"msime.dump"))
         return RecoveryResult::NoSource;
 
     // 生成程序先建 .building、整套成功才替换，失败不会动现有文件；原因由它自己写进日志。
@@ -150,6 +152,12 @@ std::wstring DescribeForUser(RecoveryResult result, const fs::path &data_dir)
     case RecoveryResult::NotNeeded:
     case RecoveryResult::Rebuilt:
         return {};
+    case RecoveryResult::ToolMissing:
+        return symptom +
+               L"词库生成程序不见了，多半是被安全软件隔离或删除。请先在安全软件里恢复并放行下面这个文件，"
+               L"再重启电脑，输入法会自动重新生成词库；仍然如此就重新运行完整安装包。"
+               L"不先放行，重新安装也可能再次失败。\n\n" +
+               (ExecutableDirectory() / kBuildTool).wstring();
     case RecoveryResult::NoSource:
         return symptom + L"词库文件缺失或已损坏。请重新运行完整安装包，安装时会重新生成词库；"
                          L"自造词、词频和设置都会保留。";

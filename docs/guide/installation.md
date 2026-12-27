@@ -75,7 +75,7 @@ TSF DLL 被加载进宿主程序进程，采用静态 CRT 构建，不依赖运�
 
 多半是词库没有生成成功：词库在安装时生成，磁盘空间不足（约需 350 MB）或生成程序被安全软件拦下都会失败。这时只剩整句兜底给的一条候选，例如 `houxuanci` 只出「候选次」。
 
-重新运行完整安装包即可，自造词、词频和设置会保留。仍然不行时，看数据目录（默认 `%LOCALAPPDATA%\metasequoiaime`）下 `logs\dictionary-build.log` 的最后一行，反馈时请附上这份文件。
+如果弹窗提示词库生成程序不见了，先在安全软件里恢复并放行 `MetasequoiaImeDictionaryBuild.exe`，再重启电脑；不放行的话重装也可能再次失败。其他情况重新运行完整安装包即可，自造词、词频和设置会保留。仍然不行时，看数据目录（默认 `%LOCALAPPDATA%\metasequoiaime`）下 `logs\dictionary-build.log` 的最后一行，反馈时请附上这份文件。
 
 ### 手写识别没有候选结果
 

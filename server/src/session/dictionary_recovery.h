@@ -26,7 +26,9 @@ enum class RecoveryResult
 {
     NotNeeded,
     Rebuilt,
-    // 没有留下文本源，或生成程序不在。
+    // 生成程序不在，多半被安全软件隔离了。单独列出来：不先放行它，重装也没用。
+    ToolMissing,
+    // 没有留下文本源。
     NoSource,
     Failed,
     Unreadable,
