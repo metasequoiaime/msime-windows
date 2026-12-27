@@ -319,5 +319,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
 
     ::CloseIpc();
     CoUninitialize();
+    DiagnosticLog::Flush();
     return ret;
 }

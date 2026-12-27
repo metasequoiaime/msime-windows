@@ -253,6 +253,8 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_async_candidates.cpp"
     "${CMAKE_SOURCE_DIR}/src/log/candidate_diag_log.cpp"
     "${CMAKE_SOURCE_DIR}/src/log/capped_log_file.cpp"
+    "${CMAKE_SOURCE_DIR}/src/log/log_line_queue.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_log_line_queue.cpp"
     "${CMAKE_SOURCE_DIR}/src/conversion/chinese_converter.cpp"
     "${CMAKE_SOURCE_DIR}/src/conversion/traditional_spelling_index.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/ime_utils.cpp"
