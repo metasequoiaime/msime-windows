@@ -7,8 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <combaseapi.h>
+#include <cstring>
 #include <cwctype>
 #include <thread>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -205,6 +205,7 @@ const winrt::Windows::UI::Input::Inking::InkRecognizerContainer *ChineseRecogniz
     }
     return nullptr;
 }
+
 bool ContainsCjk(const std::wstring &text)
 {
     return std::any_of(text.begin(), text.end(), [](wchar_t ch) {
