@@ -403,43 +403,27 @@ names = ["g_muted", "g_manager", "g_notification", "g_active", "g_com_owned", "g
 
 [[group]]
 file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音录音会话的生命周期状态"
+what = "一次语音会话的状态：录音与识别、光标处预编辑与上屏、控制队列、Space 锁定票号"
 owner = "voice_input_service.cpp"
-writers = "控制线程上的 StartRecording、StopRecording、DiscardRecording、CancelRecording、AbortPendingStart、ControlLoop；音频回调 AudioCallback；浮层取消按钮经 EnqueueCancelFromUi；InvalidateVoiceSession、EnqueueControlCommand；SetImeActive、Initialize、Shutdown、MuteSystemAudioIfEnabled、RestoreSystemAudioIfMuted"
-remove = "收成一个会话对象，几个布尔换成具名状态"
-names = ["g_capture", "g_samples", "g_stream_asr", "g_recorded_frames", "g_voice_session", "g_dismissed_overlay_session", "g_network_tasks", "g_recording", "g_starting", "g_abort_start", "g_muted_system_audio", "g_ime_active"]
+writers = "控制线程、音频回调、网络任务、浮层取消按钮、SetImeActive、Initialize、Shutdown；预编辑几项由 composition.send_mutex 保护"
+keep = "低级键盘钩子、消息窗口过程与浮层回调都是系统回调，没有地方传上下文"
+names = ["g_session"]
 
 [[group]]
 file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音预编辑与上屏状态。内联几项由 g_send_mutex 保护，回执表 g_voice_insert_receipts 有自己的锁"
-owner = "voice_input_service.cpp"
-writers = "PushInlinePreedit、TryLateBindInlineOwner、ResetInlinePreeditState、StartRecording、InvalidateVoiceSession、浮层取消按钮经 EnqueueCancelFromUi；回执表由 SendTextViaTsf 登记等待，管道线程经 RecordTsfInsertReceipt、AbandonTsfInsertReceipts 写"
-remove = "收成一个上屏对象，内联状态的锁做它的成员；回执表保留自己的锁，等回执时仍不持有发送锁"
-names = ["g_voice_insert_receipts", "g_stream_inline_this_session", "g_inline_owner", "g_inline_owner_session", "g_last_inline_preedit"]
+what = "语音热键状态：各键是否按着、要吞掉哪些抬起、当前长按组合"
+owner = "voice_hotkey_state.h"
+writers = "键盘钩子经 HotkeyState::OnKey；RefreshKeyboardHook、Shutdown 复位；SetImeActive 只清当前长按"
+keep = "低级键盘钩子是系统回调，没有地方传上下文"
+names = ["g_hotkey"]
 
 [[group]]
 file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音控制队列与锁定票号"
+what = "语音服务的系统资源：浮层、结果卡、提示音、键盘钩子句柄、消息窗口"
 owner = "voice_input_service.cpp"
-writers = "Initialize、Shutdown、ControlLoop、EnqueueControlCommand、浮层取消按钮经 EnqueueCancelFromUi、RequestLock、ApplyLockRequest、ClearLockForRequest、ClearRecordingLock、ResetKeyboardShortcutState、SetImeActive"
-remove = "收成一个控制队列对象"
-names = ["g_control_thread", "g_control_commands", "g_lock_state", "g_next_lock_ticket"]
-
-[[group]]
-file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音热键状态与低级键盘钩子"
-owner = "voice_input_service.cpp"
-writers = "HandleKeyboardHook、ResetKeyboardShortcutState、ActivateHoldShortcut、RefreshKeyboardHook、SetImeActive"
-remove = "收成一个 HotkeyState，判定抽成纯函数"
-names = ["g_keyboard_hook", "g_ralt_pressed", "g_lctrl_pressed", "g_rctrl_pressed", "g_lwin_pressed", "g_rwin_pressed", "g_f9_pressed", "g_ctrl_f9_consumed", "g_suppress_ralt_until_up", "g_suppress_win_until_up", "g_active_hold_shortcut"]
-
-[[group]]
-file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音的界面与基础设施"
-owner = "voice_input_service.cpp"
-writers = "Initialize、Shutdown、StartRecording、InvalidateVoiceSession、浮层取消按钮经 EnqueueCancelFromUi"
-remove = "由一个语音服务对象持有"
-names = ["g_initialized", "g_overlay", "g_result_card", "g_cue_player", "g_message_window"]
+writers = "Initialize、Shutdown、RefreshKeyboardHook"
+keep = "窗口句柄与钩子句柄，系统回调要用"
+names = ["g_host"]
 
 [[group]]
 file = "server/src/voice-input/voice_notice_window.cpp"
