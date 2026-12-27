@@ -100,16 +100,19 @@ void ALocalResetIsReleasedOnlyByItsOwnToken()
     session.RequireActivation(7);
     session.AcknowledgeFocus(7);
     CHECK(!session.IsLocalResetPending() && !session.IsLocalResetOpen(0));
-    session.OpenLocalReset(3);
+    session.OpenLocalReset(3, LocalResetText::Keep);
+    CHECK(session.LocalResetKeepsTypedText());
+    session.DiscardTypedTextOnLocalReset();
+    CHECK(!session.LocalResetKeepsTypedText());
     CHECK(session.IsLocalResetOpen(3) && session.LocalResetToken() == 3);
     CHECK(!session.IsOpenFor(7) && !session.AcceptsDeliveries() && session.IsAcknowledged());
-    session.OpenLocalReset(4);
+    session.OpenLocalReset(4, LocalResetText::Discard);
     CHECK(!session.CompleteLocalReset(3));
     CHECK(session.IsLocalResetOpen(4) && !session.IsLocalResetOpen(3));
     CHECK(session.CompleteLocalReset(4));
     CHECK(!session.IsLocalResetPending() && !session.IsLocalResetOpen(4) && session.IsOpenFor(7));
 
-    session.OpenLocalReset(5);
+    session.OpenLocalReset(5, LocalResetText::Discard);
     session.AbandonLocalReset();
     CHECK(!session.IsLocalResetPending());
 }

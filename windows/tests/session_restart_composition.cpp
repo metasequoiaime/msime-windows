@@ -1,5 +1,6 @@
 // A new Server session must not leave a composition behind whose letters the Server no longer has.
 #include "../src/Composition/InlinePreview.h"
+#include "../src/IPC/LocalResetText.h"
 #include "../src/Key/OfflineCommitPolicy.h"
 #include "../src/Thread/ThreadFocusDeparturePolicy.h"
 #include <cstdint>
@@ -63,8 +64,14 @@ struct Engine
     }
 };
 
+LocalResetText openedResetText = LocalResetText::Discard;
+
 struct FocusState
 {
+    bool LocalResetKeepsTypedText() const
+    {
+        return openedResetText == LocalResetText::Keep;
+    }
     bool resetPending = false;
     bool IsLocalResetPending() const
     {
@@ -78,8 +85,9 @@ struct _KEYSTROKE_STATE
 constexpr std::uint64_t FANY_IME_NO_REQUEST_ID = 0;
 
 UINT nextResetToken = 0;
-UINT BeginNamedpipeLocalSessionReset()
+UINT BeginNamedpipeLocalSessionReset(LocalResetText text)
 {
+    openedResetText = text;
     return ++nextResetToken;
 }
 
@@ -90,7 +98,6 @@ struct CMetasequoiaIME
     InlinePreview _inlinePreview = InlinePreview::None;
     FocusState _focus;
     UINT _localResyncResetToken = 0;
-    UINT _keepTextResetToken = 0;
     Engine engine;
     Engine *_pCompositionProcessorEngine = &engine;
     std::wstring document;
@@ -148,6 +155,17 @@ struct CMetasequoiaIME
         composing = false;
     }
 
+    struct KeptTextCaret
+    {
+    };
+    KeptTextCaret _CaptureKeptTextCaret(TfEditCookie, ITfContext *)
+    {
+        return {};
+    }
+    void _PlaceKeptTextCaret(TfEditCookie, ITfContext *, KeptTextCaret)
+    {
+    }
+
     bool _EndCompositionBeforeSessionRestart();
     HRESULT _RequestCompositionResetEditSession(ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
@@ -198,8 +216,18 @@ int main()
         CMetasequoiaIME ime;
         Type(ime, L"nihao");
         ITfContext context;
-        ime._RequestLocalSessionReset(&context, ime._keepTextResetToken + 1);
-        Expect(ime.document.empty(), "a failure reset still cancels");
+        openedResetText = LocalResetText::Discard;
+        ime._RequestLocalSessionReset(&context, 1);
+        Expect(ime.document.empty(), "a reset opened to discard cancels");
+    }
+    {
+        CMetasequoiaIME ime;
+        Type(ime, L"heard");
+        ime._inlinePreview = InlinePreview::Voice;
+        ITfContext context;
+        openedResetText = LocalResetText::Keep;
+        ime._RequestLocalSessionReset(&context, 1);
+        Expect(ime.document.empty(), "a voice preview goes even when the reset keeps typed text");
     }
     for (int left = 0; left < 3; ++left)
     {

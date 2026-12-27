@@ -89,7 +89,8 @@
 ## 按键失败：不回放
 
 被吃掉的键要么被处理，要么被有意吞掉；绝不交还宿主，也绝不处理两次。会话在组合中途出错时
-清掉组合、从空开始，失败那一刻已排队的键一并吞掉（它们是按即将丢弃的组合分类的）。不要
+结束组合、从空开始（传输失败时已打的字留在文档里，见下表），失败那一刻已排队的键一并吞掉
+（它们是按出错前的组合分类的）。不要
 重新引入按键回放或恢复前缀：回放带来过闪烁、双上屏和重试循环（#259、#481、#498）。
 
 失败经 `_FailDeferredKey`（有在飞的键）或 `_ResetSessionAfterFailure`（没有）处理，由
@@ -100,8 +101,14 @@
 |---|---|---|
 | Stale | focus token、组合纪元、reset token 或焦点代已被取代 | 只丢这颗键，不再发起重置 |
 | Resync | 宿主拒绝 edit session（S_FALSE、E_NOTIMPL 等）、RequestEditSession 失败、异步投递失败，以及 OnEndEdit 组合属性检查、文档不匹配等非传输问题 | 丢键、吞队列、本地取消组合；不轮换 token、不关管道，闸门重开时在同一 token 上发 HideCandidateWnd 清 Server 组合 |
-| Transport | 写失败、回复读失败/坏帧、`TransportUnavailable`、`DefinitelyNotSent`、`DeliveryAmbiguous`、提交回复 1500 ms 窗口耗尽、已在等回复的提交键在同一焦点下被组合纪元取代、worker 断开 | 丢键、吞队列、完整重置（新 focus token、重开回复管道） |
+| Transport | 写失败、回复读失败/坏帧、`TransportUnavailable`、`DefinitelyNotSent`、`DeliveryAmbiguous`、提交回复 1500 ms 窗口耗尽、已在等回复的提交键在同一焦点下被组合纪元取代、worker 断开 | 丢键、吞队列、完整重置（新 focus token、重开回复管道）；组合里已打的字原样留在文档里并结束组合 |
 | Offline | 离线原始通道里的宿主失败 | 丢键、吞队列，保留本地组合（此时它是唯一权威） |
+
+Transport 重置按 `_EndCompositionBeforeSessionRestart` 同一种方式留字（`empty` 预编辑样式写入已选的词和
+键入的原文）。三处仍删掉组合：语音预览、失败的那颗键是 Esc（按键码判断，各方案一样；注音候选列表开着时 Esc 只收列表，
+不算取消）、同一文档里切换了顶层 context
+（那是焦点切换，只是借完整重置换 token）。重置记号带着「留不留字」（`LocalResetText`），开重置的
+一方决定。
 
 翻页与高亮移动键（PageUp/PageDown/Up/Down/Tab）的回复只是确认，缺失是软错过，不拆管道、不清
 队列；其余候选键可能上屏，保留「歧义即丢键 + 传输重置」。提交回复的总窗口是

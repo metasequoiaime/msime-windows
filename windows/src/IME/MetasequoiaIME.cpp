@@ -282,7 +282,6 @@ CMetasequoiaIME::CMetasequoiaIME()
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;
     _localResyncResetToken = 0;
-    _keepTextResetToken = 0;
     _focusLostToWindowsTextInputHost = false;
     _focusLossDeferPending = false;
     _focusAnnouncementWindow = nullptr;
@@ -571,7 +570,7 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
 HRESULT CMetasequoiaIME::_RequestCompositionResetEditSession(_In_ ITfContext *pContext,
                                                              const _KEYSTROKE_STATE &keyState, UINT resetToken)
 {
-    if (resetToken == _keepTextResetToken)
+    if (_focus.LocalResetKeepsTypedText() && _IsComposing() && _inlinePreview != InlinePreview::Voice)
     {
         return _RequestKeepTypedTextEditSession(pContext, resetToken);
     }
@@ -585,13 +584,12 @@ bool CMetasequoiaIME::_EndCompositionBeforeSessionRestart()
     {
         return false;
     }
-    const UINT resetToken = BeginNamedpipeLocalSessionReset();
+    const UINT resetToken = BeginNamedpipeLocalSessionReset(LocalResetText::Keep);
     if (resetToken == 0)
     {
         return false;
     }
     _localResyncResetToken = resetToken;
-    _keepTextResetToken = resetToken;
     _RequestLocalSessionReset(nullptr, resetToken);
     return true;
 }
@@ -604,11 +602,11 @@ bool CMetasequoiaIME::_RequestLocalResync()
     }
     if (_focus.IsLocalResetPending())
     {
-        // The pending reset already cancels this composition before the next
+        // The pending reset already ends this composition before the next
         // key is drained, and either rotates the focus token or resyncs.
         return true;
     }
-    const UINT resetToken = BeginNamedpipeLocalSessionReset();
+    const UINT resetToken = BeginNamedpipeLocalSessionReset(LocalResetText::Discard);
     if (resetToken == 0)
     {
         return false;
@@ -965,7 +963,7 @@ STDAPI CMetasequoiaIME::Deactivate()
     const uint64_t deactivatedFocusToken = _focus.ExpectedToken();
     Global::g_connected = false;
     _focus.ForgetAcknowledgement();
-    BeginNamedpipeLocalSessionReset(); // invalidate queued dirty-reset messages
+    BeginNamedpipeLocalSessionReset(LocalResetText::Discard); // invalidate queued dirty-reset messages
     _focus.AbandonLocalReset();
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;
