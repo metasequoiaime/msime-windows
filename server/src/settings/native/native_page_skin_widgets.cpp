@@ -943,7 +943,7 @@ void PreviewImage::Render(msimeui::DeviceResources &dr)
 // ---------------------------------------------------------------------------------
 VisualPtr BuildPanelPage(PageContext &context, const wchar_t *pageTitle, const wchar_t *rowTitle,
                          const wchar_t *description, const char *openMessage, const char *themePath,
-                         const wchar_t *darkImage, const wchar_t *lightImage)
+                         const wchar_t *darkImage, const wchar_t *lightImage, VisualPtr extraRow)
 {
     PageBuilder page(pageTitle);
     auto card = std::make_shared<FlushCard>();
@@ -954,6 +954,13 @@ VisualPtr BuildPanelPage(PageContext &context, const wchar_t *pageTitle, const w
     open->SetOnClick([model, message]() { model->Post(message); });
     card->Add(std::make_shared<Band>(std::make_shared<SettingRow>(MakeTitleBlock(rowTitle, description), open),
                                      Thickness{24.0f, 20.0f, 24.0f, 20.0f}));
+
+    if (extraRow)
+    {
+        auto rowBand = std::make_shared<Band>(std::move(extraRow), Thickness{24.0f, 16.0f, 24.0f, 16.0f});
+        rowBand->SetTopRule([]() { return CurrentPalette().border; });
+        card->Add(std::move(rowBand));
+    }
 
     auto previewColumn = std::make_shared<Column>(0.0f);
     TextStyle labelStyle;

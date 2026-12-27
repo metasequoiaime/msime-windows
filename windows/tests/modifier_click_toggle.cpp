@@ -100,6 +100,10 @@ bool IsShiftVk(UINT code)
 {
     return code == VK_SHIFT;
 }
+bool IsPassthroughSendInputExtraInfo(ULONG_PTR)
+{
+    return false;
+}
 bool IsSelfGeneratedSendInputExtraInfo(ULONG_PTR)
 {
     return false;

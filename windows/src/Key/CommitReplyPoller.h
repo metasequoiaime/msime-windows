@@ -36,6 +36,7 @@ struct AsyncKeyRequest
     // 0 until the first slice starts it. Kept on the request so a re-posted
     // slice resumes the same window instead of restarting it.
     ULONGLONG commitReplyDeadlineTick = 0;
+    bool leftBehind = false;
 };
 
 struct CommitReplyPipe
@@ -114,6 +115,7 @@ class CommitReplyPoller
     // key that already yielded waiting for its reply was delivered, so on the
     // same focus it fails as unanswered instead of being dropped as stale.
     void FailSuperseded(const AsyncKeyRequest &request);
+    bool LeaveWaitingCommits();
     void Clear();
     // Hands a committing key whose reply has not arrived back to
     // Poll, resuming the window the request already started so

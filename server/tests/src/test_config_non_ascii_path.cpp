@@ -203,12 +203,12 @@ TEST_CASE(config_round_trips_under_non_ascii_profile_path)
         InitImeConfig();
         REQUIRE(fs::exists(data_dir / L"config.toml"));
 
-        REQUIRE_EQ(GetConfiguredInputStateShortcuts()[2], std::string("Ctrl+Period"));
+        REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[2]), std::string("Ctrl+Period"));
         for (const std::string binding : {"Ctrl+Shift+Period", "Ctrl+Comma", ""})
         {
             REQUIRE(SetConfiguredInputStateShortcut(2, binding));
             InitImeConfig();
-            REQUIRE_EQ(GetConfiguredInputStateShortcuts()[2], binding);
+            REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[2]), binding);
         }
         const auto before_invalid_hotkey = ReadText(data_dir / L"config.toml");
         REQUIRE(!SetConfiguredInputStateShortcut(2, "Ctrl+Shift+KeyF"));
@@ -216,7 +216,7 @@ TEST_CASE(config_round_trips_under_non_ascii_profile_path)
         REQUIRE(!SetConfiguredInputStateShortcut(2, "Alt+KeyJ"));
         REQUIRE(!SetConfiguredInputStateShortcut(2, "Alt+Shift+KeyJ"));
         REQUIRE_EQ(ReadText(data_dir / L"config.toml"), before_invalid_hotkey);
-        REQUIRE_EQ(GetConfiguredInputStateShortcuts()[2], std::string());
+        REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[2]), std::string());
         auto manual_config = before_invalid_hotkey;
         const std::string empty_binding = "toggle_punctuation = \"\"";
         const auto binding_position = manual_config.find(empty_binding);
@@ -224,19 +224,19 @@ TEST_CASE(config_round_trips_under_non_ascii_profile_path)
         manual_config.replace(binding_position, empty_binding.size(), "toggle_punctuation = true");
         WriteText(data_dir / L"config.toml", manual_config);
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredInputStateShortcuts()[2], std::string("!invalid"));
+        REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[2]), std::string("!invalid"));
         REQUIRE(SetConfiguredInputStateShortcut(2, "Ctrl+Period"));
         for (const std::size_t index : {0u, 1u, 2u})
         {
             const std::string original = GetConfiguredInputStateShortcuts()[index];
             REQUIRE(SetConfiguredInputStateShortcut(index, ""));
             InitImeConfig();
-            REQUIRE_EQ(GetConfiguredInputStateShortcuts()[index], std::string());
+            REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[index]), std::string());
             REQUIRE(!SetConfiguredInputStateShortcut(index, "Alt+KeyJ"));
             REQUIRE(!SetConfiguredInputStateShortcut(index, "Alt+Shift+KeyJ"));
             REQUIRE(SetConfiguredInputStateShortcut(index, "Ctrl+Shift+KeyG"));
             InitImeConfig();
-            REQUIRE_EQ(GetConfiguredInputStateShortcuts()[index], std::string("Ctrl+Shift+KeyG"));
+            REQUIRE_EQ(std::string(GetConfiguredInputStateShortcuts()[index]), std::string("Ctrl+Shift+KeyG"));
             REQUIRE(SetConfiguredInputStateShortcut(index, original));
         }
         REQUIRE(!SetConfiguredInputStateShortcut(2, "Ctrl+Shift+Space"));
@@ -911,9 +911,9 @@ TEST_CASE(ai_provider_configuration_round_trips_without_mixing_credentials)
     {
         ScopedConfigLocation location(unique_root);
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredAiAssistant().endpoints.at("deepseek"),
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().endpoints.at("deepseek")),
                    std::string("https://deepseek.example.test/chat/completions"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("deepseek"), std::string("custom-deepseek"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("deepseek")), std::string("custom-deepseek"));
 
         REQUIRE(SetConfiguredAiAssistantString("provider", "openai"));
         REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("test-openai"));
@@ -927,9 +927,9 @@ TEST_CASE(ai_provider_configuration_round_trips_without_mixing_credentials)
         REQUIRE(SetConfiguredAiAssistantString("endpoint", "https://openai.example.test/v1/chat/completions"));
         REQUIRE(SetConfiguredAiAssistantString("model", "custom-openai"));
         InitImeConfig();
-        REQUIRE_EQ(GetConfiguredAiAssistant().endpoints.at("openai"),
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().endpoints.at("openai")),
                    std::string("https://openai.example.test/v1/chat/completions"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("openai"), std::string("custom-openai"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("openai")), std::string("custom-openai"));
 
         REQUIRE(SetConfiguredAiAssistantString("provider", "deepseek"));
         REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("test-deepseek"));
@@ -953,9 +953,9 @@ TEST_CASE(ai_provider_configuration_round_trips_without_mixing_credentials)
         REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("test-custom"));
         REQUIRE_EQ(GetConfiguredAiAssistant().endpoint, std::string("https://custom.example.test/v1/chat/completions"));
         REQUIRE_EQ(GetConfiguredAiAssistant().model, std::string("custom-model"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().endpoints.at("custom"),
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().endpoints.at("custom")),
                    std::string("https://custom.example.test/v1/chat/completions"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("custom"), std::string("custom-model"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("custom")), std::string("custom-model"));
 
         REQUIRE(SetConfiguredAiAssistantString("provider", "openai"));
         REQUIRE_EQ(GetConfiguredAiAssistant().token, std::string("test-openai"));
@@ -1017,7 +1017,7 @@ TEST_CASE(ai_provider_default_values_are_not_pinned_into_slots)
         REQUIRE_EQ(stored("model_openai"), std::string());
         REQUIRE(SetConfiguredAiAssistantString("endpoint", ""));
         REQUIRE_EQ(GetConfiguredAiAssistant().endpoint, defaults.endpoints.at("openai"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().endpoints.at("openai"), defaults.endpoints.at("openai"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().endpoints.at("openai")), defaults.endpoints.at("openai"));
         InitImeConfig();
         REQUIRE_EQ(GetConfiguredAiAssistant().endpoint, defaults.endpoints.at("openai"));
         REQUIRE_EQ(GetConfiguredAiAssistant().model, defaults.models.at("openai"));
@@ -1045,8 +1045,8 @@ TEST_CASE(ai_provider_retired_default_model_follows_new_default)
         const AiAssistantConfig defaults;
         InitImeConfig();
         REQUIRE_EQ(GetConfiguredAiAssistant().model, defaults.models.at("groq"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("groq"), defaults.models.at("groq"));
-        REQUIRE_EQ(GetConfiguredAiAssistant().models.at("moonshot"), std::string("kimi-k3"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("groq")), defaults.models.at("groq"));
+        REQUIRE_EQ(std::string(GetConfiguredAiAssistant().models.at("moonshot")), std::string("kimi-k3"));
         REQUIRE_EQ(VoiceInput::ResolvePolishModel(GetConfiguredVoiceInput()), defaults.models.at("groq"));
     }
     fs::remove_all(unique_root, ec);
@@ -2660,6 +2660,65 @@ TEST_CASE(floating_toolbar_position_defaults_empty_and_round_trips)
     fs::remove_all(unique_root, ec);
 }
 
+// 设置窗口大小（#1865）：两个模板都默认记住、没有记录；写入后重读一致，写空值清掉记录，
+// 格式不对的值当作没有记录。
+TEST_CASE(settings_window_size_defaults_empty_and_round_trips)
+{
+    {
+        const std::filesystem::path installed_path = MSIME_DEFAULT_CONFIG_PATH;
+        const auto working_path =
+            installed_path.parent_path().parent_path().parent_path() / "server/assets/config/config.toml";
+        for (const auto &path : {installed_path, working_path})
+        {
+            const auto parsed = toml::parse(ReadText(path));
+            REQUIRE(parsed["appearance"]["settings_remember_window_size"].value_or(false));
+            const toml::array *size = parsed["appearance"]["settings_window_size"].as_array();
+            REQUIRE(size != nullptr);
+            REQUIRE(size->empty());
+        }
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE(GetConfiguredBool(BoolConfig::SettingsRememberWindowSize));
+        REQUIRE(!GetConfiguredSettingsWindowSize());
+
+        for (const SettingsWindowSize &saved :
+             {SettingsWindowSize{1500, 1200, 144, false}, SettingsWindowSize{900, 710, 96, true}})
+        {
+            REQUIRE(SetConfiguredSettingsWindowSize(saved));
+            InitImeConfig();
+            REQUIRE(GetConfiguredSettingsWindowSize() == saved);
+        }
+
+        REQUIRE(SetConfiguredSettingsWindowSize(std::nullopt));
+        InitImeConfig();
+        REQUIRE(!GetConfiguredSettingsWindowSize());
+
+        for (const char *malformed : {"[900, 710, 96]", "[900, 710, 96, 2]", "[0, 710, 96, 0]", "[900, -1, 96, 0]",
+                                      "[900, 710, 0, 0]", "[900.5, 710, 96, 0]", "[99999999999, 710, 96, 0]", "\"x\""})
+        {
+            WriteText(data_dir / L"config.toml",
+                      std::string("[appearance]\nsettings_window_size = ") + malformed + "\n");
+            InitImeConfig();
+            REQUIRE(!GetConfiguredSettingsWindowSize());
+        }
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 TEST_CASE(floating_toolbar_handwriting_defaults_off_in_both_templates)
 {
     std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
@@ -3419,4 +3478,82 @@ TEST_CASE(config_write_still_picks_up_an_external_edit_made_just_before_it)
     REQUIRE(SetConfiguredInputMode("chinese"));
     REQUIRE(ReloadImeConfigIfChanged());
     REQUIRE_EQ(GetConfiguredCandidatePageSize(), 9);
+}
+
+TEST_CASE(config_watcher_reports_config_and_provider_store_changes_but_not_other_data_files)
+{
+    using namespace std::chrono_literals;
+    const std::filesystem::path data_dir = FreshDataDir(L"监视", "[appearance]\npage_size = 6\n");
+    ScopedConfigLocation location(data_dir.parent_path());
+    // data_directory() reads the CRT environment, which ScopedEnv does not update once another case has used it.
+    const wchar_t *previous = _wgetenv(L"METASEQUOIA_IME_DATA_DIR");
+    const std::wstring previous_data_dir = previous ? previous : L"";
+    _wputenv_s(L"METASEQUOIA_IME_DATA_DIR", data_dir.c_str());
+    REQUIRE_EQ(AiAssistant::ProviderStore::StorePath(), data_dir / L"ai_providers.json");
+    InitImeConfig();
+    REQUIRE(!ImeConfigReloadPending());
+
+    const HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::atomic<int> reports{0};
+    std::thread watcher([&] { WatchImeConfigFiles(stop, [&] { ++reports; }); });
+    const auto settled = [&] {
+        std::this_thread::sleep_for(1500ms);
+        return reports.exchange(0);
+    };
+    const int on_start = settled();
+    WriteText(data_dir / L"msime_user.db-wal", "typing");
+    const int on_other_file = settled();
+    WriteText(data_dir / L"config.toml", "[appearance]\npage_size = 9\n");
+    const bool pending = ImeConfigReloadPending();
+    const int on_config = settled();
+    WriteText(data_dir / L"ai_providers.json", "{}");
+    const int on_provider_store = settled();
+    SetEvent(stop);
+    watcher.join();
+    CloseHandle(stop);
+    _wputenv_s(L"METASEQUOIA_IME_DATA_DIR", previous_data_dir.c_str());
+
+    REQUIRE_EQ(on_start, 1);
+    REQUIRE_EQ(on_other_file, 0);
+    REQUIRE(pending);
+    REQUIRE(on_config >= 1);
+    REQUIRE(on_provider_store >= 1);
+    REQUIRE(ReloadImeConfigIfChanged());
+    REQUIRE(!ImeConfigReloadPending());
+}
+
+TEST_CASE(config_watcher_still_runs_the_due_content_check_while_the_data_directory_keeps_changing)
+{
+    using namespace std::chrono_literals;
+    const std::filesystem::path data_dir = FreshDataDir(L"监视忙", "[appearance]\npage_size = 6\n");
+    ScopedConfigLocation location(data_dir.parent_path());
+    const wchar_t *previous = _wgetenv(L"METASEQUOIA_IME_DATA_DIR");
+    const std::wstring previous_data_dir = previous ? previous : L"";
+    _wputenv_s(L"METASEQUOIA_IME_DATA_DIR", data_dir.c_str());
+    InitImeConfig();
+
+    const HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::atomic<int> reports{0};
+    std::thread watcher([&] { WatchImeConfigFiles(stop, [&] { ++reports; }); });
+    const auto keep_writing = [&](std::chrono::milliseconds duration) {
+        const auto deadline = std::chrono::steady_clock::now() + duration;
+        while (std::chrono::steady_clock::now() < deadline)
+        {
+            WriteText(data_dir / L"msime_user.db-wal", "typing");
+            std::this_thread::sleep_for(60ms);
+        }
+        return reports.exchange(0);
+    };
+    keep_writing(500ms);
+    const int before_due = keep_writing(2000ms);
+    InvalidateImeConfigWriteTime();
+    const int while_due = keep_writing(3000ms);
+    SetEvent(stop);
+    watcher.join();
+    CloseHandle(stop);
+    _wputenv_s(L"METASEQUOIA_IME_DATA_DIR", previous_data_dir.c_str());
+
+    REQUIRE_EQ(before_due, 0);
+    REQUIRE(while_due >= 1);
+    REQUIRE(while_due <= 4);
 }

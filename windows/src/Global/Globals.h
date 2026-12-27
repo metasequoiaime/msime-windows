@@ -105,7 +105,6 @@ extern HINSTANCE dllInstanceHandle;
 extern LONG dllRefCount;
 
 extern CRITICAL_SECTION CS;
-extern HFONT defaultlFontHandle; // Global font object we use everywhere
 
 extern const CLSID MetasequoiaIMECLSID;
 extern const GUID MetasequoiaIMEGuidProfile;
@@ -165,10 +164,4 @@ extern const int PunctuationOffIcoIndex;
 extern const WCHAR LangbarImeModeDescription[];
 extern const WCHAR LangbarDoubleSingleByteDescription[];
 extern const WCHAR LangbarPunctuationDescription[];
-
-inline std::vector<std::wstring> WStringCandidateList;
-inline std::wstring FindKeyCode;
-
-inline POINT PointDTO = {0, 0};
-inline std::wstring CandidateWString = L"";
 } // namespace Global

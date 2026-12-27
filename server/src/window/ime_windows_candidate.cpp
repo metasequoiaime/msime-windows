@@ -325,16 +325,25 @@ struct ConfigSyncSnapshot
     VoiceInputConfig voice_input = GetConfiguredVoiceInput();
 };
 
+constexpr UINT kConfigSyncRetryMs = 300;
+
 // Only the candidate window thread calls this, so the tracker belongs to that thread. It compares with
 // what this function acted on last, not with what was loaded before its own reload: any thread may
 // have reloaded in between.
-void SyncConfiguredState(bool apply_input_scheme)
+void SyncConfiguredState(HWND hwnd, bool apply_input_scheme)
 {
     static ImeConfigChangeTracker<ConfigSyncSnapshot> tracker;
     const std::optional<ConfigSyncSnapshot> previous = tracker.Poll([] { return ConfigSyncSnapshot{}; });
+    // Neither a load in progress elsewhere nor a save its writer still holds locked raises another notification.
+    if (tracker.LastPollMissed() || ImeConfigReloadPending())
+        SetTimer(hwnd, TIMER_ID_CONFIG_SYNC, kConfigSyncRetryMs, nullptr);
+    else
+        KillTimer(hwnd, TIMER_ID_CONFIG_SYNC);
     if (previous)
         RepublishHostSettings();
     BroadcastHostSettingsIfChanged();
+    if (previous)
+        SyncFloatingToolbarListeners();
     if (!previous)
     {
         if (apply_input_scheme)
@@ -921,7 +930,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
     if (message == WM_APPLY_IME_INPUT_SCHEME)
     {
         InvalidateImeConfigWriteTime();
-        SyncConfiguredState(true);
+        SyncConfiguredState(hwnd, true);
         return 0;
     }
 
@@ -1016,7 +1025,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         }
         if (wParam == TIMER_ID_CONFIG_SYNC)
         {
-            SyncConfiguredState(false);
+            SyncConfiguredState(hwnd, false);
             FanyNamedPipe::EnqueueEnsureInputSessionMatchesConfigTask();
         }
         break;

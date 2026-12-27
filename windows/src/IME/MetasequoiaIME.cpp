@@ -282,7 +282,6 @@ CMetasequoiaIME::CMetasequoiaIME()
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;
     _localResyncResetToken = 0;
-    _keepTextResetToken = 0;
     _focusLostToWindowsTextInputHost = false;
     _focusLossDeferPending = false;
     _focusAnnouncementWindow = nullptr;
@@ -486,7 +485,10 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
         // valid; the pending gate alone already fences worker deliveries.
         _focus.ForgetAcknowledgement();
     }
-    _ClearPendingIpcRequests();
+    if (!_focus.LocalResetWaitsForQueuedSessions())
+    {
+        _ClearPendingIpcRequests();
+    }
 
     if (_localResetEditSessionQueued)
     {
@@ -571,32 +573,38 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
 HRESULT CMetasequoiaIME::_RequestCompositionResetEditSession(_In_ ITfContext *pContext,
                                                              const _KEYSTROKE_STATE &keyState, UINT resetToken)
 {
-    if (resetToken == _keepTextResetToken)
+    if (_focus.LocalResetKeepsTypedText() && _IsComposing() && _inlinePreview != InlinePreview::Voice)
     {
         return _RequestKeepTypedTextEditSession(pContext, resetToken);
     }
     return _InvokeKeyHandler(pContext, 0, L'\0', 0, keyState, FANY_IME_NO_REQUEST_ID, {}, resetToken);
 }
 
-bool CMetasequoiaIME::_EndCompositionBeforeSessionRestart()
+bool CMetasequoiaIME::_EndCompositionBeforeSessionRestart(LocalResetText text)
 {
-    if (!_IsComposing() || _inlinePreview == InlinePreview::Voice || _IsServerUnavailableFallbackActive() ||
-        _focus.IsLocalResetPending())
+    if (!_IsComposing() || _inlinePreview == InlinePreview::Voice || _focus.IsLocalResetPending() ||
+        (_IsServerUnavailableFallbackActive() && text != LocalResetText::KeepBehindQueuedSessions))
     {
         return false;
     }
-    const UINT resetToken = BeginNamedpipeLocalSessionReset();
+    const UINT resetToken = BeginNamedpipeLocalSessionReset(text);
     if (resetToken == 0)
     {
         return false;
     }
     _localResyncResetToken = resetToken;
-    _keepTextResetToken = resetToken;
+    if (text == LocalResetText::KeepBehindQueuedSessions && _commitReplyPoller.LeaveWaitingCommits())
+    {
+        const bool backspaceHoldArmed = _backspaceHoldArmed;
+        _ClearDeferredKeyDowns();
+        _backspaceHoldArmed = backspaceHoldArmed;
+        _ArmEmptyDeferredProjection();
+    }
     _RequestLocalSessionReset(nullptr, resetToken);
     return true;
 }
 
-bool CMetasequoiaIME::_RequestLocalResync()
+bool CMetasequoiaIME::_RequestLocalResync(LocalResetText text)
 {
     if (!IsNamedpipeFocusStateOwner(this) || !_msgWndHandle || !IsWindow(_msgWndHandle))
     {
@@ -604,11 +612,11 @@ bool CMetasequoiaIME::_RequestLocalResync()
     }
     if (_focus.IsLocalResetPending())
     {
-        // The pending reset already cancels this composition before the next
+        // The pending reset already ends this composition before the next
         // key is drained, and either rotates the focus token or resyncs.
         return true;
     }
-    const UINT resetToken = BeginNamedpipeLocalSessionReset();
+    const UINT resetToken = BeginNamedpipeLocalSessionReset(text);
     if (resetToken == 0)
     {
         return false;
@@ -819,11 +827,6 @@ STDAPI CMetasequoiaIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClient
         Global::IsVSCodeLike = true;
     }
     */
-    // Set up IPC(named pipe)
-    // InitIpc();
-    // TODO: 去掉共享内存，只保留命名管道
-    // InitNamedpipe();
-
     if (!_InitThreadMgrEventSink())
     {
         goto ExitError;
@@ -965,7 +968,7 @@ STDAPI CMetasequoiaIME::Deactivate()
     const uint64_t deactivatedFocusToken = _focus.ExpectedToken();
     Global::g_connected = false;
     _focus.ForgetAcknowledgement();
-    BeginNamedpipeLocalSessionReset(); // invalidate queued dirty-reset messages
+    BeginNamedpipeLocalSessionReset(LocalResetText::Discard); // invalidate queued dirty-reset messages
     _focus.AbandonLocalReset();
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;

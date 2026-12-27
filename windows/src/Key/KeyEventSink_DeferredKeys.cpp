@@ -814,6 +814,15 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         }
     }
 
+    // 小键盘输入数字：与同步路径同一条规则，按影子状态算。
+    if (shadow.imeOpen && CCompositionProcessorEngine::IsNumpadDigitInputKey(
+                              *classifiedCode, *classifiedWch, capturedModifiers, shadow.rawInput.size(),
+                              FanyImeTemporaryJapanese::IsMode(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
+                                                               shadow.rawInput.data(), shadow.rawInput.size())))
+    {
+        return setKeyState(CATEGORY_COMPOSING, FUNCTION_INPUT);
+    }
+
     // 二三候选的 ; '，与同步路径的 IsCandidateSlotCharacterKey 同一条规则，按影子状态算：日语模式下照旧，英文候选模式里
     // 单引号仍是输入。生效时单引号不再是手动隔音符；分号让给下面的 ing 韵母和辅助码引导键。
     const bool candidateSlotCharacterKey =
@@ -1267,7 +1276,7 @@ void CMetasequoiaIME::_ReleaseIdleDeferredProjection()
     _deferredProjectedZhuyinListOpen = false;
 }
 
-void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind)
+void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind, LocalResetText text)
 {
     if (kind == DeferredKeyFailureKind::Stale)
     {
@@ -1287,11 +1296,11 @@ void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind)
 
     if (kind == DeferredKeyFailureKind::Transport)
     {
-        MarkNamedpipeSessionDirtyForOwner(this);
+        MarkNamedpipeSessionDirtyForOwner(this, LocalResetText::Keep);
     }
     else if (kind == DeferredKeyFailureKind::Resync)
     {
-        (void)_RequestLocalResync();
+        (void)_RequestLocalResync(text);
     }
     // Offline keeps the local composition: it is the only authority there.
     if (kind != DeferredKeyFailureKind::Offline && _focus.IsLocalResetPending())
@@ -1377,7 +1386,16 @@ void CMetasequoiaIME::_FailDeferredKey(uint64_t replayToken, DeferredKeyFailureR
     // the host and never sent again. A delivered commit whose reply was lost
     // may already have run on the Server; resending it would pick again from a
     // page the first run may have reordered, so the user chooses again.
+    const bool zhuyinListOpen = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+                                Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed);
+    const LocalResetText resetText =
+        LocalResetTextForFailedKey(static_cast<UINT>(_deferredKeyInFlight.wParam), zhuyinListOpen);
     _ResetSessionAfterFailure(kind);
+    if (resetText == LocalResetText::Discard)
+    {
+        _focus.DiscardTypedTextOnLocalReset();
+    }
 }
 
 void CMetasequoiaIME::_ScheduleDeferredKeyDownDrain()

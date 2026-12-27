@@ -265,6 +265,10 @@ theme_mode = "system"
 settings_window_linger = "off"
 # 打开设置窗口时先显示居中的齿轮启动画面，再淡入主界面
 settings_launch_animation = true
+# 记住设置窗口的大小，下次按同样的大小在屏幕中间打开。关闭后每次按默认大小打开
+settings_remember_window_size = true
+# 记住的设置窗口大小，由程序写入：[宽, 高, 当时的 DPI, 是否最大化(0/1)]，[] 表示没有记录
+settings_window_size = []
 # 设置窗口用繁体（台湾字形）显示，由 OpenCC 在绘制时转换，只影响设置窗口
 settings_traditional = false
 # 发现新版本时由后台自动下载安装包并校验 SHA256。关闭后只在关于页提示新版本。
@@ -383,6 +387,8 @@ smart_punctuation_repeat_to_chinese = false
 paired_punctuation = true
 # 按 Tab 跳出成对标点：光标右边是自动补全的右侧符号时，按 Tab 跳到它后面；需先开启 paired_punctuation
 tab_jumps_out_of_pair = false
+# 小键盘输入数字：打字途中按小键盘 0~9，把数字接进正在输入的内容（如 abc123）；关闭时用来选择候选词
+numpad_types_digits = false
 # 按语言记忆全半角：开启后切到中文/日文时使用各自记忆值（默认都是半角），英文保持半角；
 # 在输入中按 Ctrl+Shift+Space 会修改当前语言的记忆
 fullwidth_follows_language = false
@@ -718,6 +724,14 @@ commit_mode = "tsf"
 [soft_keyboard]
 theme_mode = "dark"
 background_img = "" # 默认是空，没有背景图片
+
+#
+# Handwriting
+# 手写识别板
+#
+[handwriting]
+# 点选识别结果时的动作，可选："commit"（直接上屏到当前输入框）, "copy"（仅复制到剪贴板）
+select_action = "commit"
 
 #
 # Utility

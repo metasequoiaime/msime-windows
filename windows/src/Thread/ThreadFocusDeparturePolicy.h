@@ -1,5 +1,8 @@
 #pragma once
 
+#include "../Composition/InlinePreview.h"
+#include "../IPC/LocalResetText.h"
+
 class ThreadFocusDeparture
 {
   public:
@@ -21,3 +24,8 @@ class ThreadFocusDeparture
   private:
     bool mayHaveLeft_ = false;
 };
+
+inline LocalResetText DocumentSwitchResetText(InlinePreview preview)
+{
+    return preview == InlinePreview::Spelling ? LocalResetText::Discard : LocalResetText::Keep;
+}

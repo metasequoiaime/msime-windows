@@ -551,7 +551,7 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
             break;
         }
         pIME->_focus.ForgetAcknowledgement();
-        // The Server side of this composition is gone. Cancel the local one
+        // The Server side of this composition is gone. End the local one (typed text stays)
         // and swallow the keys queued against it; the user starts from empty.
         pIME->_ResetSessionAfterFailure(DeferredKeyFailureKind::Transport);
         CloseNamedpipe();

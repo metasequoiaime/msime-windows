@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../IPC/LocalResetText.h"
+
 // What a failed key costs. An eaten key is never handed back to the host and
 // never sent twice: whatever went wrong, the key is dropped. The reason only
 // decides how much session state has to be discarded with it. Kept free of
@@ -103,6 +105,15 @@ inline DeferredKeyFailureReason ClassifyEditSessionFailure(bool superseded, bool
         return DeferredKeyFailureReason::ProjectionInvalidated;
     }
     return DeferredKeyFailureReason::HostEditRejected;
+}
+
+// Whether a transport reset started by this key keeps the typed text. Escape
+// asks for the composition to go, unless it only closes an open candidate list
+// (Zhuyin). Judged by virtual key: Escape is not the same function everywhere.
+inline LocalResetText LocalResetTextForFailedKey(unsigned int virtualKey, bool escapeOnlyClosesList)
+{
+    constexpr unsigned int kEscape = 0x1B; // VK_ESCAPE
+    return virtualKey == kEscape && !escapeOnlyClosesList ? LocalResetText::Discard : LocalResetText::Keep;
 }
 
 // Server candidate keys whose reply is an acknowledgement only: they page or

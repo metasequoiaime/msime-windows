@@ -25,6 +25,10 @@ void Write(const std::wstring &line);
 // Appends one timestamped line to the TSF log. TSF records arrive batched from
 // the diagnostic pipe and belong in their own file.
 void WriteTsf(const std::wstring &line);
+
+// Waits for queued lines to reach the disk, two seconds at most. Every deliberate exit of the
+// process has to call it: ending the process drops whatever is still queued.
+void Flush();
 } // namespace DiagnosticLog
 
 #define DIAG_LOGF(...)                                                                                                 \

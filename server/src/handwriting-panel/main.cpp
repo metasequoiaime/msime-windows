@@ -35,7 +35,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow)
     msimeui::ThemeManager::SetCurrent(std::move(theme));
 
     msimeui::Window window(L"msimeui.HandwritingDemo", L"\u6c34\u6749\u624b\u5199\u8bc6\u522b\u677f", 980, 650);
-    window.SetWindowStyle(WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+    // Keep the handwriting panel above the active application without stealing focus
+    // from the text field that receives direct Unicode input on candidate selection.
+    window.SetWindowStyle(WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST);
+    window.SetStealFocusOnClick(false);
     window.SetDragRegionHeight(38.0f);
     window.SetRoundedCorners(true);
     if (!window.Create())
@@ -47,7 +50,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow)
     auto scene = std::make_unique<msimeui::Scene>();
     scene->SetRoot(std::make_shared<msimeui::HandwritingPanel>(lightTheme));
     window.SetScene(std::move(scene));
-    const int result = window.Run(nCmdShow);
+    const int result = window.Run(nCmdShow == SW_HIDE ? SW_HIDE : SW_SHOWNOACTIVATE);
     msimeui::Application::Shutdown();
     return result;
 }

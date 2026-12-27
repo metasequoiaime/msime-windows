@@ -14,6 +14,45 @@ Server 当前仍使用引擎的兼容 `InputSession`，尚未迁移公共 `Sessi
 辅助码筛选与候选提示都按会话配置，禁止用全局默认码表驱动活动会话。
 `RuntimePaths::legacy()` 在适配器创建时捕获现有安装布局；完整资源包和用户数据代际切换仍待接入。
 
+## 按键处理：加输入方案与加行为
+
+一颗键先由规则认出含义（`typing::KeyMeaning`，「这颗键在这里要做什么」），再由对应的 `Perform` 执行。加输入方案只写规则；现有含义做不到时才加行为。
+
+| 位置 | 内容 |
+|---|---|
+| `src/typing/key_rules*.cpp` | 规则、整理步骤的条件。先读这里 |
+| `src/typing/key_predicates.h`、`.cpp` | 「这是不是某种键」的判断 |
+| `src/typing/key_meaning.h` | 含义和它们的参数 |
+| `src/ipc/event_listener_keys.cpp` 的 `kKeySteps` | 规则的先后次序，只此一处 |
+| `src/ipc/key_*.cpp` | 执行 |
+
+规则是纯函数：只看传进来的请求和快照，不取 `typing::Session()`，不读配置，不向客户端发东西。
+
+**加一种输入方案**，分三种，先看它属于哪一种。
+
+通用含义够用（敲字母和符号改输入串，由通用规则选词、翻页、上屏）。执行代码不用改：
+
+1. 新建 `src/typing/key_rules_<方案>.cpp`，写一条规则。当前方案不是它时返回 `std::nullopt`。
+2. 在 `key_rules.h` 声明这条规则，在 `kKeySteps` 里登一行。排在前面的规则先认键，排在通用规则前面才能接走回车、标点这些键。
+3. 两份 `CMakeLists.txt`（本目录和 `tests/`）加上新文件。
+4. 规则要问引擎的新问题时，在 `key_snapshot.h` 加一个值，在 `TakeKeySnapshot` 里取。
+5. 方案要让某个符号键进输入串时，只在 `key_rules.cpp` 的 `SymbolKeyInput` 加一项；收键、标点上屏的排除和插入都问它。TSF 不等这颗键的回帧时，这一项写 `true`。
+
+引擎自己管上屏与列表（像注音）：上面几步之外，在 `key_meaning.h` 加含义，在 `key_behaviors.h` 声明 `Perform`，新建一个 `src/ipc/key_<方案>.cpp`。样子见 `key_rules_zhuyin.cpp` 和 `key_zhuyin.cpp`。
+
+定长编码自动上屏（像五笔）：上一种之外，改通用的编辑执行：`EditFor` 产出的 `Edit`、`key_finish.cpp` 里 `Perform(Edit)` 回读之后的判断、`key_commit.cpp`。
+
+TSF 端要吃哪些键是另一件事，见 `windows/` 与 `engine/contracts/`。
+
+**加一种行为**：
+
+1. 先看现有含义加一个参数够不够，例如翻页和移高亮的差别都在 `Browse` 的字段里。
+2. 不够时在 `key_meaning.h` 加一个结构，并列进 `KeyMeaning`。
+3. 在 `src/ipc/key_behaviors.h` 声明 `Perform` 重载，在 `key_*.cpp` 实现。参数列表要对得上 `event_listener_keys.cpp` 里某个 `Run` 模板，对不上编译不过。
+4. 让规则返回它。执行代码里不判断当前是哪种方案，差别做成含义的参数。
+
+**补用例**：`tests/src/test_key_rules.cpp` 用 `Press` 造一颗键、`Typed` 造快照，断言认出的含义，不起会话。新规则和已有规则认同一颗键时，在 `test_key_order.cpp` 加一条守住先后。
+
 ## vcpkg_installed 的解析
 
 `CMakeLists.txt` 引用 `vcpkg_installed` 的地方（头文件目录、`sqlite3.dll` 拷贝）全部走 `${CMAKE_BINARY_DIR}`。
@@ -48,6 +87,22 @@ IPC 线格式、opcode 和语音分帧的唯一实现位于 `../engine/contracts
 .\scripts\lcompile-release.ps1 -Target ALL_BUILD
 ctest --test-dir build-release -C Release --output-on-failure
 ```
+
+## 回程管道的断开检测
+
+to-tsf 与 to-tsf-worker 每条客户端管道一个监视线程。管道句柄是同步的，同一句柄上的读写互相等待，所以不能挂一个阻塞读来等对端关闭（会卡住写回话），只能用 `PeekNamedPipe` 查。
+
+监视线程平时睡在客户端登记表的条件变量上：登记被取代、被写失败注销、后台退出时立即醒；同一客户端的主管道登记变化（应用崩溃、正常注销、重连）时也醒，并在之后 1 秒内按 20 毫秒复查，因为客户端关三条管道有先后。其余时间 5 秒查一次（`src/ipc/pipe_monitor_pace.h`）。
+
+只有「客户端关了某条回程管道、主管道还开着、又没有重连」要等这 5 秒：往那条管道写会立即失败并当场收尾，输入路由的注销也不靠它。新增依赖「回程管道一断就立刻知道」的功能时，要给它配一个叫醒信号，不要把间隔改短。
+
+## 空闲时靠等通知加兜底，不轮询
+
+配置：`WatchImeConfigFiles` 在自己的线程上等 `config.toml` 与 `ai_providers.json` 的变更通知，有变化才叫界面线程同步。收到目录通知后先等 150 毫秒再看：给分几步保存的编辑器留出写完的时间，打字时数据目录持续写入也只让监视线程每秒最多醒六七次，界面线程不醒。兜底有三层：周期内容复核到期时（30 秒以内）叫一次界面线程；监视建不起来时退回每 300 毫秒一次；读不进来（文件还被占着），或同步时别的线程正在载入配置（跟踪器不等锁），界面线程每 300 毫秒重试到看过一遍为止。复核按到期时刻触发，不靠等待超时：数据目录持续写入时通知会一直打断等待。
+
+界面线程靠「上一次同步时看到的值」判断哪里变了。运行中的中日切换不改任何文件，所以工具栏收到 `UPDATE_FTB_INPUT_MODE` 时要补一次同步；新增不经配置文件就改变这些值的入口时照做。
+
+工具栏关着时不订 `EVENT_OBJECT_LOCATIONCHANGE`（只有它的全屏判断在用），也不跑前台轮询；光标处状态提示开着时轮询保留，它依赖同一条补救激活丢失的路径。开关集中在 `SyncFloatingToolbarListeners`。
 
 ## uiAccess 与 Topmost 时序
 

@@ -13,6 +13,11 @@
 
 namespace typing
 {
+inline constexpr std::size_t CaretAfterReadout(std::size_t caret, bool temporary_japanese)
+{
+    return temporary_japanese ? caret + 1 : caret;
+}
+
 enum class SpecialMode
 {
     Radical,
@@ -24,6 +29,7 @@ enum class SpecialMode
     English,
     TemporaryJapanese,
     JapaneseBracket,
+    NumpadDigits,
     Count,
 };
 
@@ -320,6 +326,7 @@ struct Composition
     bool JianpinActive(const std::string &raw) const;
     bool EnglishModeActive(const std::string &raw) const;
     bool EnglishModeHasInput(const std::string &raw) const;
+    bool NumpadDigitsActive(const std::string &raw) const;
     static bool VModeActive(const std::string &raw, FanyImeVModeInput::Trigger trigger);
     bool SpecialModeActive(const std::string &raw, FanyImeVModeInput::Trigger trigger) const;
     bool WubiLiteral(const std::string &raw, FanyImeVModeInput::Trigger trigger) const;
