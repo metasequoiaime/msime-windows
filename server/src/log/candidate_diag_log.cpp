@@ -3,13 +3,17 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <mutex>
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "capped_log_file.h"
 #include "config/ime_config.h"
 #include "diagnostic_log_naming.h"
+#include "log_line_queue.h"
 #include "msime_version.h"
 #include "utils/common_utils.h"
 
@@ -25,17 +29,15 @@ constexpr size_t kMaxLogFiles = 10;
 // second before giving up and keeping the name of the last attempt.
 constexpr unsigned kMaxNameAttempts = 100;
 
+constexpr std::size_t kMaxPendingBytes = 2 * 1024 * 1024;
+
+constexpr std::chrono::seconds kExitDrainTimeout{2};
+
 struct ChannelState
 {
     bool resolved = false;
     DiagnosticLog::CappedLogFile file;
 };
-
-std::mutex g_log_mutex;
-bool g_directory_resolved = false;
-std::wstring g_log_directory;
-ChannelState g_server_channel;
-ChannelState g_tsf_channel;
 
 std::wstring EnsureDirectory(const std::wstring &path)
 {
@@ -52,12 +54,8 @@ std::wstring EnsureDirectory(const std::wstring &path)
     return path;
 }
 
-const std::wstring &ResolveLogDirectoryUnlocked()
+std::wstring ResolveLogDirectory()
 {
-    if (g_directory_resolved)
-        return g_log_directory;
-    g_directory_resolved = true;
-
     // The data directory follows the location picked during setup, so the logs
     // stay next to the dictionaries instead of in the user's own folders. It is
     // deliberately not the Desktop: that folder belongs to the user, may be
@@ -68,9 +66,9 @@ const std::wstring &ResolveLogDirectoryUnlocked()
         // A development profile can point the data directory at a folder that
         // does not exist yet; create it before the logs subfolder.
         EnsureDirectory(data_directory);
-        g_log_directory = EnsureDirectory(DiagnosticLogNaming::DirectoryFor(data_directory));
-        if (!g_log_directory.empty())
-            return g_log_directory;
+        std::wstring logs = EnsureDirectory(DiagnosticLogNaming::DirectoryFor(data_directory));
+        if (!logs.empty())
+            return logs;
     }
 
     // An offline redirected profile can leave the data directory unavailable;
@@ -78,8 +76,8 @@ const std::wstring &ResolveLogDirectoryUnlocked()
     wchar_t temp_path[MAX_PATH]{};
     const DWORD temp_length = GetTempPathW(MAX_PATH, temp_path);
     if (temp_length != 0 && temp_length < MAX_PATH)
-        g_log_directory = EnsureDirectory(std::wstring(temp_path) + L"metasequoiaime-logs");
-    return g_log_directory;
+        return EnsureDirectory(std::wstring(temp_path) + L"metasequoiaime-logs");
+    return {};
 }
 
 std::wstring SessionHeaderLine()
@@ -90,75 +88,113 @@ std::wstring SessionHeaderLine()
            L" tsf_log=" + tsf_state;
 }
 
-// Deletes the oldest files once the folder holds more than the budget. Only
-// names carrying our prefix are touched; dictionary-build.log and anything the
-// user put there stays. Files still in use by either channel are skipped:
-// removing one would silently restart that session's file.
-void PruneOldLogsUnlocked(const std::wstring &directory)
+class LogFiles
 {
-    WIN32_FIND_DATAW entry{};
-    const std::wstring pattern = directory + L"\\" + DiagnosticLogNaming::kFilePrefix + L"*";
-    HANDLE find = FindFirstFileW(pattern.c_str(), &entry);
-    if (find == INVALID_HANDLE_VALUE)
-        return;
-
-    std::vector<std::wstring> names;
-    do
+  public:
+    void Write(const DiagnosticLog::Line &line)
     {
-        if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-            continue;
-        names.emplace_back(entry.cFileName);
-    } while (FindNextFileW(find, &entry));
-    FindClose(find);
-
-    // The current file is not on disk yet when a channel opens, so leaving one
-    // slot for it keeps the folder at the budget after the first write.
-    if (names.size() < kMaxLogFiles)
-        return;
-    std::sort(names.begin(), names.end());
-    size_t excess = names.size() + 1 - kMaxLogFiles;
-    for (const std::wstring &name : names)
-    {
-        if (excess == 0)
-            break;
-        const std::wstring path = directory + L"\\" + name;
-        if (path == g_server_channel.file.path() || path == g_tsf_channel.file.path())
-            continue;
-        if (DeleteFileW(path.c_str()))
-            --excess;
+        const bool tsf = line.channel == DiagnosticLog::Channel::Tsf;
+        ChannelState &state = tsf ? tsf_ : server_;
+        Open(state, tsf ? DiagnosticLogNaming::kTsfChannel : DiagnosticLogNaming::kServerChannel, line.stamp.time);
+        if (!state.file.path().empty())
+            state.file.Append(line.text, SessionHeaderLine, line.stamp);
     }
-}
 
-void OpenChannelUnlocked(ChannelState &state, const wchar_t *channel)
-{
-    if (state.resolved)
-        return;
-    state.resolved = true;
-
-    const std::wstring &directory = ResolveLogDirectoryUnlocked();
-    if (directory.empty())
-        return;
-
-    SYSTEMTIME now{};
-    GetLocalTime(&now);
-    for (unsigned sequence = 1; sequence <= kMaxNameAttempts; ++sequence)
+  private:
+    // Deletes the oldest files once the folder holds more than the budget. Only
+    // names carrying our prefix are touched; dictionary-build.log and anything the
+    // user put there stays. Files still in use by either channel are skipped:
+    // removing one would silently restart that session's file.
+    void Prune(const std::wstring &directory) const
     {
-        const std::wstring candidate = directory + L"\\" + DiagnosticLogNaming::FileNameFor(channel, now, sequence);
-        if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES)
+        WIN32_FIND_DATAW entry{};
+        const std::wstring pattern = directory + L"\\" + DiagnosticLogNaming::kFilePrefix + L"*";
+        HANDLE find = FindFirstFileW(pattern.c_str(), &entry);
+        if (find == INVALID_HANDLE_VALUE)
+            return;
+
+        std::vector<std::wstring> names;
+        do
         {
-            state.file = DiagnosticLog::CappedLogFile(candidate, kMaxLogBytes);
-            break;
+            if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                continue;
+            names.emplace_back(entry.cFileName);
+        } while (FindNextFileW(find, &entry));
+        FindClose(find);
+
+        // The current file is not on disk yet when a channel opens, so leaving one
+        // slot for it keeps the folder at the budget after the first write.
+        if (names.size() < kMaxLogFiles)
+            return;
+        std::sort(names.begin(), names.end());
+        size_t excess = names.size() + 1 - kMaxLogFiles;
+        for (const std::wstring &name : names)
+        {
+            if (excess == 0)
+                break;
+            const std::wstring path = directory + L"\\" + name;
+            if (path == server_.file.path() || path == tsf_.file.path())
+                continue;
+            if (DeleteFileW(path.c_str()))
+                --excess;
         }
     }
-    if (!state.file.path().empty())
-        PruneOldLogsUnlocked(directory);
+
+    void Open(ChannelState &state, const wchar_t *channel, const SYSTEMTIME &first_line_time)
+    {
+        if (state.resolved)
+            return;
+        state.resolved = true;
+
+        if (!directory_)
+            directory_ = ResolveLogDirectory();
+        const std::wstring &directory = *directory_;
+        if (directory.empty())
+            return;
+
+        for (unsigned sequence = 1; sequence <= kMaxNameAttempts; ++sequence)
+        {
+            const std::wstring candidate =
+                directory + L"\\" + DiagnosticLogNaming::FileNameFor(channel, first_line_time, sequence);
+            if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES)
+            {
+                state.file = DiagnosticLog::CappedLogFile(candidate, kMaxLogBytes);
+                break;
+            }
+        }
+        if (!state.file.path().empty())
+            Prune(directory);
+    }
+
+    std::optional<std::wstring> directory_;
+    ChannelState server_;
+    ChannelState tsf_;
+};
+
+std::atomic<DiagnosticLog::LineQueue *> g_queue{nullptr};
+
+DiagnosticLog::LineQueue &Queue()
+{
+    static DiagnosticLog::LineQueue *const queue = [] {
+        auto *created = new DiagnosticLog::LineQueue(
+            kMaxPendingBytes,
+            [files = std::make_shared<LogFiles>()](const DiagnosticLog::Line &line) { files->Write(line); });
+        g_queue.store(created);
+        return created;
+    }();
+    return *queue;
 }
 
-void WriteToChannelUnlocked(ChannelState &state, const wchar_t *channel, const std::wstring &line)
+void Post(DiagnosticLog::Channel channel, const std::wstring &line)
 {
-    OpenChannelUnlocked(state, channel);
-    if (!state.file.path().empty())
-        state.file.Append(line, SessionHeaderLine);
+    try
+    {
+        Queue().Post({channel, DiagnosticLog::Stamp::Now(), line});
+    }
+    catch (...)
+    {
+        // Diagnostics must never affect the input path.
+    }
 }
 } // namespace
 
@@ -171,27 +207,17 @@ bool IsEnabled()
 
 void Write(const std::wstring &line)
 {
-    try
-    {
-        std::lock_guard<std::mutex> lock(g_log_mutex);
-        WriteToChannelUnlocked(g_server_channel, DiagnosticLogNaming::kServerChannel, line);
-    }
-    catch (...)
-    {
-        // Diagnostics must never affect the input path.
-    }
+    Post(Channel::Server, line);
 }
 
 void WriteTsf(const std::wstring &line)
 {
-    try
-    {
-        std::lock_guard<std::mutex> lock(g_log_mutex);
-        WriteToChannelUnlocked(g_tsf_channel, DiagnosticLogNaming::kTsfChannel, line);
-    }
-    catch (...)
-    {
-        // Diagnostics must never affect the input path.
-    }
+    Post(Channel::Tsf, line);
+}
+
+void Flush()
+{
+    if (LineQueue *queue = g_queue.load())
+        queue->Drain(kExitDrainTimeout);
 }
 } // namespace DiagnosticLog

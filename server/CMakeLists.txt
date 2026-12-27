@@ -376,6 +376,7 @@ set(SRC_FILES
     "./src/log/fanylog.h"
     "./src/log/candidate_diag_log.cpp"
     "./src/log/capped_log_file.cpp"
+    "./src/log/log_line_queue.cpp"
     "./src/log/candidate_diag_log.h"
     "./src/log/diagnostic_log_naming.cpp"
     "./src/log/diagnostic_log_naming.h"

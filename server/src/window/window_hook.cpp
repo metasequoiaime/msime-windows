@@ -60,6 +60,7 @@ void RestartServerProcess()
 {
     if (g_hHook)
         UnhookWindowsHookEx(g_hHook);
+    DiagnosticLog::Flush();
     ExitProcess(WatchdogProtocol::kRestartExitCode);
 }
 
@@ -108,6 +109,7 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
             CloseEmojiPanelApplication();
             CloseKeyboardPanelApplication();
             CloseHandwritingPanelApplication();
+            DiagnosticLog::Flush();
             ExitProcess(WatchdogProtocol::kStopExitCode);
         }
 

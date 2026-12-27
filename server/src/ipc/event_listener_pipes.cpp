@@ -1091,6 +1091,7 @@ void AuxPipeEventListenerLoopThread()
                     // and models. kStopExitCode makes the Watchdog exit with us instead
                     // of relaunching, so the settings process can apply files without a
                     // writer on the other end.
+                    DiagnosticLog::Flush();
                     ExitProcess(WatchdogProtocol::kStopExitCode);
                 }
                 else if (message == L"ConfigChanged" || message == L"InputSchemeChanged" ||

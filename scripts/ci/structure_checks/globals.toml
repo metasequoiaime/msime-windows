@@ -308,11 +308,11 @@ names = ["g_worker", "g_running", "g_generation", "g_translation_generation", "g
 
 [[group]]
 file = "server/src/log/candidate_diag_log.cpp"
-what = "诊断日志的目录和两个通道（g_log_mutex 保护）"
+what = "诊断日志的写入队列。第一次写日志时建出，不销毁"
 owner = "candidate_diag_log.cpp"
-writers = "日志写入函数"
-keep = "任意线程都要写诊断日志"
-names = ["g_directory_resolved", "g_log_directory", "g_server_channel", "g_tsf_channel"]
+writers = "Queue 里的一次性初始化"
+keep = "任意线程都要写诊断日志；退出时要知道队列建过没有"
+names = ["g_queue"]
 
 [[group]]
 file = "server/src/mixed/mixed_candidates.cpp"

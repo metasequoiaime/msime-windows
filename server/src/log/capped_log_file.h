@@ -1,10 +1,20 @@
 #pragma once
 
+#include <windows.h>
+
 #include <functional>
 #include <string>
 
 namespace DiagnosticLog
 {
+struct Stamp
+{
+    SYSTEMTIME time{};
+    DWORD thread_id = 0;
+
+    static Stamp Now();
+};
+
 class CappedLogFile
 {
   public:
@@ -13,7 +23,8 @@ class CappedLogFile
     {
     }
 
-    void Append(const std::wstring &line, const std::function<std::wstring()> &session_header);
+    void Append(const std::wstring &line, const std::function<std::wstring()> &session_header,
+                const Stamp &stamp = Stamp::Now());
 
     const std::wstring &path() const
     {
@@ -22,7 +33,7 @@ class CappedLogFile
 
   private:
     bool Rotate();
-    void AppendRecord(const std::wstring &line) const;
+    void AppendRecord(const std::wstring &line, const Stamp &stamp) const;
 
     std::wstring path_;
     unsigned long long max_bytes_ = 0;
