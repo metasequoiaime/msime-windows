@@ -2,6 +2,7 @@
 
 #include "engine/contracts/candidate_select_keys.h"
 #include "engine/contracts/multilingual_input.h"
+#include "engine/contracts/numpad_digit_input.h"
 #include "ipc/input_key_policy.h"
 
 namespace typing
@@ -49,6 +50,9 @@ KeyRequest DecodeKeyPacket(const FanyImeNamedpipeData &packet)
     request.direct_end_trigger_rewrite = take(FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite) != 0;
     // 同理：翻页键触发辅助码。
     request.paging_helpcode_rewrite = take(FanyImePipeFlags::PagingHelpcodeRewrite) != 0;
+    // 同理：TSF 已经把这颗小键盘数字插进自己的缓冲，这里照着插，不选词。
+    request.numpad_digit_input =
+        take(FanyImePipeFlags::NumpadDigitInput) != 0 && FanyImeNumpadDigitInput::IsNumpadDigit(request.raw_keycode);
     // Only the explicit request bit carries a target destination: a plain
     // VK_SHIFT is still the legacy binary toggle.
     request.language_switch_request = take(FanyImeMultilingualInput::LanguageSwitchRequestMask);

@@ -19,6 +19,10 @@ namespace typing
 {
 std::optional<SymbolInput> SymbolKeyInput(const KeyRequest &request, const KeySnapshot &snapshot)
 {
+    if (request.numpad_digit_input)
+    {
+        return SymbolInput{InsertChar{static_cast<char>(request.key.keycode)}};
+    }
     if (IsManualPinyinSeparatorKey(request, snapshot))
     {
         return SymbolInput{InsertChar{'\''}};
@@ -163,6 +167,10 @@ std::optional<Edit> EditFor(const KeyRequest &request, const KeySnapshot &snapsh
         (request.paging_helpcode_rewrite && supports_restore && !snapshot.ui_less && (letter || keycode == VK_BACK)) ||
         (snapshot.japanese_candidate_key && long_vowel && supports_restore);
     edit.skips_preedit_reply = symbol && symbol->skips_preedit_reply;
+    if (request.numpad_digit_input)
+    {
+        edit.enter = SpecialMode::NumpadDigits;
+    }
     edit.bracket_committed = snapshot.progress.letter_committed_bracket;
     if (snapshot.temporary_japanese_mode && keycode == VK_BACK && snapshot.raw.empty() &&
         !snapshot.has_selection_history)

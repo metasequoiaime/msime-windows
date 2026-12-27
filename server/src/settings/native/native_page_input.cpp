@@ -1869,6 +1869,10 @@ VisualPtr BuildInputPage(PageContext &context)
                   leaderNoteBox, Ruled(quoteInQuanpin)}));
     }
 
+    page.AddSection(MakeRow(L"小键盘输入数字",
+                            L"打字途中按小键盘的数字，把数字接进正在输入的内容，如 abc123；关闭时用来选择候选词。"
+                            L"日语和注音方案不受影响",
+                            Toggle(context, "input.numpad_types_digits")));
     page.AddSection(MakeRow(L"Esc 保留已选词",
                             L"造词时按 Esc 只清除还没选的拼音、保留已选的词，再按一次 Esc 整体取消（小狼毫风格）",
                             Toggle(context, "input.escape_keeps_selected_word")));

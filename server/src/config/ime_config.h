@@ -770,6 +770,7 @@ bool GetConfiguredSmartPunctuationDirectLetterEnabled();
 bool GetConfiguredSmartPunctuationRepeatToChineseEnabled();
 bool GetConfiguredPairedPunctuationEnabled();
 bool GetConfiguredTabJumpsOutOfPairEnabled();
+bool GetConfiguredNumpadTypesDigitsEnabled();
 // 按语言记忆全半角（input.fullwidth_follows_language）：开启后切换语言时使用
 // 中文/日文各自的记忆值（默认都是半角），英文始终半角。经 TSF Worker 同步。
 bool GetConfiguredFullwidthFollowsLanguage();

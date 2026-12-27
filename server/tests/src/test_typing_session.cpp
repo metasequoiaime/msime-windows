@@ -1262,6 +1262,97 @@ TEST_CASE(typing_zhuyin_holds_a_numpad_digit_and_escape_cancels_with_a_reply)
     REQUIRE(Raw().empty());
 }
 
+namespace
+{
+void TypeOnNumpad(uint64_t client, const std::string &digits)
+{
+    for (const char ch : digits)
+        Press(client, VK_NUMPAD0 + static_cast<UINT>(ch - '0'), static_cast<WCHAR>(ch),
+              FanyImePipeFlags::NumpadDigitInput);
+}
+
+void RequireOnlyCandidate(const std::string &text)
+{
+    const auto &items = typing::Session().candidate_list().ui.items;
+    REQUIRE_EQ(items.size(), std::size_t{1});
+    REQUIRE_EQ(items.front().word, text);
+}
+} // namespace
+
+TEST_CASE(typing_marked_numpad_digits_join_the_letters_and_commit_verbatim)
+{
+    const std::pair<SchemeType, std::string> cases[] = {
+        {SchemeType::Quanpin, "abc"},    {SchemeType::Quanpin, "nihao"}, {SchemeType::Shuangpin, "abc"},
+        {SchemeType::Shuangpin, "nihk"}, {SchemeType::Wubi, "abc"},      {SchemeType::Wubi, "abcde"},
+    };
+    for (const auto &[scheme, letters] : cases)
+    {
+        const Typing typing;
+        typing::Session().engine_sessions().Rebuild(
+            [scheme = scheme] { return std::make_shared<EngineInputSession>(scheme); });
+        // 五笔四码可能唯一上屏，先进数字再敲够字母。
+        Type(141, letters.substr(0, 1));
+        TypeOnNumpad(141, "0");
+        Type(141, letters.substr(1));
+        g_recorded.cloud_inputs.clear();
+        TypeOnNumpad(141, "123");
+        Type(141, "D");
+        TypeOnNumpad(141, "789");
+        const std::string raw = letters.substr(0, 1) + "0" + letters.substr(1) + "123D789";
+        REQUIRE_EQ(Raw(), raw);
+        REQUIRE_EQ(typing::Session().composition().segmented_pinyin, raw);
+        REQUIRE(g_recorded.pushes.empty());
+        REQUIRE(std::all_of(g_recorded.cloud_inputs.begin(), g_recorded.cloud_inputs.end(),
+                            [](const std::string &input) { return input.empty(); }));
+        FanyNamedPipe::PrepareCandidateList(141, kEpoch);
+        RequireOnlyCandidate(raw);
+        RequireReply(PressForReply(141, VK_SPACE, L' '), Global::DataFromServerMsgType::Normal, string_to_wstring(raw));
+    }
+}
+
+TEST_CASE(typing_erasing_the_numpad_digits_brings_the_candidates_back)
+{
+    const Typing typing;
+    Type(142, "ni");
+    TypeOnNumpad(142, "12");
+    FanyNamedPipe::PrepareCandidateList(142, kEpoch);
+    RequireOnlyCandidate("ni12");
+    Press(142, VK_BACK, 0);
+    Press(142, VK_BACK, 0);
+    REQUIRE_EQ(Raw(), std::string("ni"));
+    FanyNamedPipe::PrepareCandidateList(142, kEpoch);
+    REQUIRE(Listed("\xe4\xbd\xa0"));
+    PickFromPage(142, "\xe4\xbd\xa0");
+}
+
+TEST_CASE(typing_numpad_digits_go_in_at_the_caret_and_follow_a_selected_word)
+{
+    {
+        const Typing typing;
+        Type(143, "nihao");
+        Press(143, VK_LEFT, 0);
+        TypeOnNumpad(143, "7");
+        REQUIRE_EQ(Raw(), std::string("niha7o"));
+        REQUIRE_EQ(typing::Session().composition().caret_position, std::size_t{5});
+    }
+    const Typing typing;
+    ComposeNiThenHao(143);
+    TypeOnNumpad(143, "12");
+    FanyNamedPipe::PrepareCandidateList(143, kEpoch);
+    RequireOnlyCandidate("hao12");
+    RequireReply(PressForReply(143, VK_SPACE, L' '), Global::DataFromServerMsgType::Normal, L"\u4f60hao12");
+    REQUIRE(g_recorded.learned.empty());
+}
+
+TEST_CASE(typing_numpad_digits_still_belong_to_v_mode_and_date_time)
+{
+    const Typing typing;
+    Type(144, "V");
+    TypeOnNumpad(144, "12");
+    FanyNamedPipe::PrepareCandidateList(144, kEpoch);
+    REQUIRE(Listed("\xe5\x8d\x81\xe4\xba\x8c"));
+}
+
 TEST_CASE(typing_horizontal_arrows_move_the_highlight_until_it_is_first_then_the_caret)
 {
     const Typing typing;

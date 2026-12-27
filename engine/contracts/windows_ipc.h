@@ -219,6 +219,10 @@ constexpr std::uint32_t PagingHelpcodeRewrite = 0x00400000u;
 // The DLL only sets it after the Server sent CandidateSelectKeysChanged; the Server decides by the flag, not by its
 // configuration, so a setting changed while the key is queued cannot split the two sides.
 constexpr std::uint32_t CandidateSlotSelect = 0x00040000u;
+// KeyEvent only: a numpad digit the DLL inserted into its composition buffer instead of using it to select a candidate
+// (FanyImeNumpadDigitInput). The Server inserts the same digit at the caret. It decides by the flag, not by its
+// configuration, and strips it before any key-modifier policy runs.
+constexpr std::uint32_t NumpadDigitInput = 0x00020000u;
 
 // The client will consume an exact text reply even with an empty romaji body.
 constexpr std::uint32_t JapaneseUnitEditKey = 0x00080000u;

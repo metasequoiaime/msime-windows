@@ -182,6 +182,11 @@ bool GetConfiguredTabJumpsOutOfPairEnabled()
     return GetConfiguredBool(BoolConfig::TabJumpsOutOfPair);
 }
 
+bool GetConfiguredNumpadTypesDigitsEnabled()
+{
+    return GetConfiguredBool(BoolConfig::NumpadTypesDigits);
+}
+
 bool GetConfiguredFullwidthFollowsLanguage()
 {
     return GetConfiguredBool(BoolConfig::FullwidthFollowsLanguage);

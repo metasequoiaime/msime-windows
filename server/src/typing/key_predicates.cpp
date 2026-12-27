@@ -212,8 +212,9 @@ bool IsSelectionKey(const KeyRequest &request, const KeySnapshot &snapshot)
         return true;
     if (FanyImeIpc::IsCandidateDigitKey(request.key.keycode))
     {
-        // T 模式指定日期时间：接得上的数字是编码键；V 模式里的数字也是。
-        return !IsDateTimeInputKey(request, snapshot) && !IsVModeInputKey(request, snapshot);
+        // T 模式指定日期时间：接得上的数字是编码键；V 模式里的数字也是；设成输入数字的小键盘同样是。
+        return !request.numpad_digit_input && !IsDateTimeInputKey(request, snapshot) &&
+               !IsVModeInputKey(request, snapshot);
     }
     return false;
 }
