@@ -351,14 +351,21 @@ TEST_CASE(EngineWubiSessionAnnotatesWordsWithTheirFullWubiCode)
     // 开发机把 input.wubi_schema 设成 98 时，断言不能跟着变。会话在构造时读版本。
     struct ScopedWubi86Schema
     {
-        std::string previous = ime_config_detail::g_wubi_schema;
+        std::string previous = ime_config_detail::CurrentImeSettings()->wubi_schema;
+        static void Set(const std::string &schema)
+        {
+            ime_config_detail::EditImeSettings([&](ime_config_detail::ImeSettings &settings) {
+                settings.wubi_schema = schema;
+                return true;
+            });
+        }
         ScopedWubi86Schema()
         {
-            ime_config_detail::g_wubi_schema = "wubi86";
+            Set("wubi86");
         }
         ~ScopedWubi86Schema()
         {
-            ime_config_detail::g_wubi_schema = previous;
+            Set(previous);
         }
     } scoped_schema;
 

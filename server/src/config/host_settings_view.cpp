@@ -2,18 +2,14 @@
 
 #include "config/host_setting_keys.h"
 #include "config/ime_config.h"
-#include "engine/contracts/vim_mode_apps.h"
+#include "config/ime_config_internal.h"
 
 #include <algorithm>
 #include <mutex>
 #include <utility>
-#include <vector>
 
 namespace
 {
-std::mutex g_vimModeAppsMutex;
-std::vector<std::string> g_vimModeApps;
-
 HostSettingsPublisher g_publisher;
 
 namespace Configured
@@ -135,10 +131,7 @@ FanyImeHostSettings::Settings BuildHostSettings()
     settings.default_english = GetConfiguredDefaultImeMode() == "english";
     settings.punctuation_lock = PunctuationLockValue(GetConfiguredPunctuationLock());
     settings.japanese_mode = GetConfiguredInputMode() == "japanese";
-    {
-        std::lock_guard lock(g_vimModeAppsMutex);
-        settings.vim_mode_apps = g_vimModeApps;
-    }
+    settings.vim_mode_apps = ime_config_detail::CurrentImeSettings()->vim_mode_apps;
 #define FANY_IME_READ(Name, member, wire, section, key, factory, spelling) settings.member = Configured::member();
     FANY_IME_HOST_SWITCHES(FANY_IME_READ)
 #undef FANY_IME_READ
@@ -147,13 +140,8 @@ FanyImeHostSettings::Settings BuildHostSettings()
     return settings;
 }
 
-void PublishLoadedHostSettings(const std::string &configText)
+void PublishLoadedHostSettings()
 {
-    std::vector<std::string> apps = FanyImeVimModeApps::Parse(configText);
-    {
-        std::lock_guard lock(g_vimModeAppsMutex);
-        g_vimModeApps = std::move(apps);
-    }
     g_publisher.Loaded(BuildHostSettings());
 }
 

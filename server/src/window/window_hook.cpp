@@ -186,12 +186,10 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
             {
                 FTB_DIAG_LOGF(L"menu hide on click-outside {}", DescribeTrayMenuHostState());
                 ShowWindow(global_hwnd_menu, SW_HIDE);
-                UnhookWindowsHookEx(g_mouseHook);
-                g_mouseHook = nullptr;
             }
         }
     }
-    return CallNextHookEx(g_mouseHook, nCode, wParam, lParam);
+    return CallNextHookEx(nullptr, nCode, wParam, lParam);
 }
 
 void CALLBACK WinEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG, DWORD, DWORD)
@@ -221,7 +219,6 @@ void OnWinEvent(HWND hwnd, DWORD event)
 
     hwnd = GetForegroundWindow();
     bool nowFullscreen = CheckFullscreen(hwnd);
-    // bool wasFullscreen = g_fullscreen_states[hwnd];
 
     if (nowFullscreen)
     {
@@ -258,6 +255,4 @@ void OnWinEvent(HWND hwnd, DWORD event)
     {
         ScheduleFloatingToolbarForegroundReconcile();
     }
-
-    // g_fullscreen_states[hwnd] = nowFullscreen;
 }
