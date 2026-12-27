@@ -309,8 +309,6 @@ set(SRC_FILES
     "./src/global/globals.h"
     "./src/ipc/candidate_translation_policy.h"
     "./src/ipc/status_caps_lock_policy.h"
-    "./src/ipc/date_time_input_key.cpp"
-    "./src/ipc/date_time_input_key.h"
     "./src/global/caret_anchor.h"
     "./src/ipc/window_phase.h"
     "./src/typing/candidate_list.cpp"
@@ -326,6 +324,16 @@ set(SRC_FILES
     "./src/typing/outlets.cpp"
     "./src/typing/input_history.h"
     "./src/typing/key_event.h"
+    "./src/typing/key_meaning.h"
+    "./src/typing/key_request.cpp"
+    "./src/typing/key_request.h"
+    "./src/typing/key_predicates.cpp"
+    "./src/typing/key_predicates.h"
+    "./src/typing/key_rules.cpp"
+    "./src/typing/key_rules.h"
+    "./src/typing/key_rules_japanese.cpp"
+    "./src/typing/key_rules_zhuyin.cpp"
+    "./src/typing/key_snapshot.h"
     "./src/typing/late_results.cpp"
     "./src/typing/late_results.h"
     "./src/typing/page_builder.cpp"
@@ -341,6 +349,15 @@ set(SRC_FILES
     "./src/ipc/event_listener_candidates.cpp"
     "./src/ipc/event_listener_internal.h"
     "./src/ipc/event_listener_keys.cpp"
+    "./src/ipc/key_browse.cpp"
+    "./src/ipc/key_finish.cpp"
+    "./src/ipc/key_zhuyin.cpp"
+    "./src/ipc/key_commit.cpp"
+    "./src/ipc/key_composition.cpp"
+    "./src/ipc/key_edit.cpp"
+    "./src/ipc/key_lookup.cpp"
+    "./src/ipc/key_switch.cpp"
+    "./src/ipc/key_behaviors.h"
     "./src/ipc/event_listener_pipes.cpp"
     "./src/ipc/event_listener_selection.cpp"
     "./src/ipc/session_outlets.cpp"
@@ -389,6 +406,8 @@ set(SRC_FILES
     "./src/session/input_cadence.cpp"
     "./src/session/input_cadence.h"
     "./src/session/input_session.h"
+    "./src/session/dictionary_recovery.cpp"
+    "./src/session/dictionary_recovery.h"
     "./src/session/session_factory.cpp"
     "./src/session/session_factory.h"
     "./src/statistics/stats_aggregate.cpp"
@@ -524,7 +543,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE oleaut32)
 # every network call and the skin loader -- was still at the default /W3.
 if(MSVC)
     target_compile_options(${MY_EXECUTABLE_NAME} PRIVATE /W4)
-    target_compile_options(${PROJECT_NAME} PRIVATE /we4834)
+    target_compile_options(${PROJECT_NAME} PRIVATE /we4834 /we4715)
 endif()
 
 add_executable(${DICTIONARY_REPLAY_EXECUTABLE_NAME}
@@ -697,6 +716,8 @@ add_executable(${SETTINGS_EXECUTABLE_NAME} WIN32
     "./src/settings/update_channel.h"
     "./src/settings/settings_launcher.cpp"
     "./src/settings/settings_launcher.h"
+    "./src/utils/serial_task_runner.cpp"
+    "./src/utils/serial_task_runner.h"
     "./src/settings/native/native_settings_bindings.cpp"
     "./src/settings/native/native_settings_controls.cpp"
     "./src/settings/native/native_settings_controls.h"

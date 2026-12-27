@@ -552,7 +552,9 @@ QuanpinDictionary::QuanpinDictionary(std::string db_path, metasequoia::RuntimePa
                                : std::move(db_path))
 {
 
-    const int exit = sqlite3_open(db_path_.c_str(), &db_);
+    // 不带 SQLITE_OPEN_CREATE：词库缺失时不能替它建空库（#1593）。空库看起来像词库还在，又一直被占着，
+    // 重新生成的词库替换不进去。打不开的句柄留着，后续查询在它上面都返回错误、按查不到处理。
+    const int exit = sqlite3_open_v2(db_path_.c_str(), &db_, SQLITE_OPEN_READWRITE, nullptr);
     if (exit != SQLITE_OK)
     {
         (void)0;

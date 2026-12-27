@@ -253,6 +253,13 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext);
     void _ClearCreatingWordState();
     void _HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In_ ITfContext *pContext);
+    struct KeptTextCaret
+    {
+        ITfRange *selection = nullptr;
+        bool inComposition = false;
+    };
+    KeptTextCaret _CaptureKeptTextCaret(TfEditCookie ec, _In_ ITfContext *pContext);
+    void _PlaceKeptTextCaret(TfEditCookie ec, _In_ ITfContext *pContext, KeptTextCaret caret);
     HRESULT _HandleOfflineCommit(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch);
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
                               bool requireConfirmedWrite = false, _Out_opt_ bool *written = nullptr);
@@ -524,7 +531,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _TakeWorkerCompartmentSwitch(UINT token, _Out_ WorkerCompartmentSwitch &request);
     void _ClearPendingIpcRequests();
     void _RequestLocalSessionReset(_In_opt_ ITfContext *preferredContext, UINT resetToken);
-    bool _EndCompositionBeforeSessionRestart();
+    bool _EndCompositionBeforeSessionRestart(LocalResetText text = LocalResetText::Keep);
     HRESULT _RequestCompositionResetEditSession(_In_ ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
     HRESULT _RequestKeepTypedTextEditSession(_In_ ITfContext *pContext, UINT resetToken);
@@ -950,7 +957,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Reset token opened by _RequestLocalResync; 0 when the pending reset (if
     // any) is a transport or focus reset.
     UINT _localResyncResetToken;
-    UINT _keepTextResetToken;
     ThreadFocusDeparture _threadFocusDeparture;
     bool _focusLostToWindowsTextInputHost;
     bool _focusLossDeferPending;

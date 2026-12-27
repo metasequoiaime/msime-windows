@@ -48,16 +48,17 @@ std::string ResolveConfiguredTheme(const std::string &surface_theme)
     const std::string surface = NormalizeSurfaceTheme(surface_theme);
     if (surface == "light" || surface == "dark")
         return surface;
-    if (g_theme_mode == "light")
+    const std::string mode = CurrentImeSettings()->theme_mode;
+    if (mode == "light")
         return "light";
-    if (g_theme_mode == "system" || g_theme_mode == "auto")
+    if (mode == "system" || mode == "auto")
         return IsSystemAppsLightTheme() ? "light" : "dark";
     return "dark";
 }
 
-const std::string &GetConfiguredThemeMode()
+std::string GetConfiguredThemeMode()
 {
-    return g_theme_mode;
+    return CurrentImeSettings()->theme_mode;
 }
 
 bool SetConfiguredThemeMode(const std::string &mode)
@@ -65,10 +66,8 @@ bool SetConfiguredThemeMode(const std::string &mode)
     if (mode != "dark" && mode != "light" && mode != "system" && mode != "auto")
         return false;
     const std::string normalized = NormalizeThemeMode(mode);
-    if (!WriteConfiguredValue("appearance", "theme_mode", EscapeTomlBasicString(normalized)))
-        return false;
-    g_theme_mode = normalized;
-    return true;
+    return StoreSetting("appearance", "theme_mode", EscapeTomlBasicString(normalized), &ImeSettings::theme_mode,
+                        normalized);
 }
 
 const std::string &GetConfiguredThemeSettings()

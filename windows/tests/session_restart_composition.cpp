@@ -1,5 +1,6 @@
 // A new Server session must not leave a composition behind whose letters the Server no longer has.
 #include "../src/Composition/InlinePreview.h"
+#include "../src/IPC/LocalResetText.h"
 #include "../src/Key/OfflineCommitPolicy.h"
 #include "../src/Thread/ThreadFocusDeparturePolicy.h"
 #include <cstdint>
@@ -63,8 +64,18 @@ struct Engine
     }
 };
 
+LocalResetText openedResetText = LocalResetText::Discard;
+
 struct FocusState
 {
+    bool LocalResetKeepsTypedText() const
+    {
+        return openedResetText != LocalResetText::Discard;
+    }
+    bool LocalResetWaitsForQueuedSessions() const
+    {
+        return openedResetText == LocalResetText::KeepBehindQueuedSessions;
+    }
     bool resetPending = false;
     bool IsLocalResetPending() const
     {
@@ -78,8 +89,9 @@ struct _KEYSTROKE_STATE
 constexpr std::uint64_t FANY_IME_NO_REQUEST_ID = 0;
 
 UINT nextResetToken = 0;
-UINT BeginNamedpipeLocalSessionReset()
+UINT BeginNamedpipeLocalSessionReset(LocalResetText text)
 {
+    openedResetText = text;
     return ++nextResetToken;
 }
 
@@ -90,7 +102,6 @@ struct CMetasequoiaIME
     InlinePreview _inlinePreview = InlinePreview::None;
     FocusState _focus;
     UINT _localResyncResetToken = 0;
-    UINT _keepTextResetToken = 0;
     Engine engine;
     Engine *_pCompositionProcessorEngine = &engine;
     std::wstring document;
@@ -126,6 +137,7 @@ struct CMetasequoiaIME
     HRESULT _SetCompositionTextAndSelection(TfEditCookie, ITfContext *, CStringRange *range)
     {
         document = range->text;
+        _inlinePreview = InlinePreview::None;
         return 0;
     }
     void _DebugCompositionRecovery(const wchar_t *, HRESULT)
@@ -148,7 +160,18 @@ struct CMetasequoiaIME
         composing = false;
     }
 
-    bool _EndCompositionBeforeSessionRestart();
+    struct KeptTextCaret
+    {
+    };
+    KeptTextCaret _CaptureKeptTextCaret(TfEditCookie, ITfContext *)
+    {
+        return {};
+    }
+    void _PlaceKeptTextCaret(TfEditCookie, ITfContext *, KeptTextCaret)
+    {
+    }
+
+    bool _EndCompositionBeforeSessionRestart(LocalResetText text = LocalResetText::Keep);
     HRESULT _RequestCompositionResetEditSession(ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
     void _HandleKeepTypedTextAndEndComposition(TfEditCookie ec, ITfContext *pContext);
@@ -198,8 +221,30 @@ int main()
         CMetasequoiaIME ime;
         Type(ime, L"nihao");
         ITfContext context;
-        ime._RequestLocalSessionReset(&context, ime._keepTextResetToken + 1);
-        Expect(ime.document.empty(), "a failure reset still cancels");
+        openedResetText = LocalResetText::Discard;
+        ime._RequestLocalSessionReset(&context, 1);
+        Expect(ime.document.empty(), "a reset opened to discard cancels");
+    }
+    {
+        CMetasequoiaIME ime;
+        Type(ime, L"heard");
+        ime._inlinePreview = InlinePreview::Voice;
+        ITfContext context;
+        openedResetText = LocalResetText::Keep;
+        ime._RequestLocalSessionReset(&context, 1);
+        Expect(ime.document.empty(), "a voice preview goes even when the reset keeps typed text");
+    }
+    for (const InlinePreview preview : {InlinePreview::None, InlinePreview::Spelling})
+    {
+        CMetasequoiaIME ime;
+        Type(ime, L"nihao");
+        ime._inlinePreview = preview;
+        ime.offline = true;
+        ime.engine.buffer = L"nihao";
+        GlobalSettings::style = GlobalSettings::TsfPreeditStyle::Empty;
+        ime._EndCompositionBeforeSessionRestart(LocalResetText::KeepBehindQueuedSessions);
+        Expect(ime.document == (preview == InlinePreview::None ? L"nihao" : L""),
+               "a caret that left keeps the typed text, except a preview set to vanish");
     }
     for (int left = 0; left < 3; ++left)
     {

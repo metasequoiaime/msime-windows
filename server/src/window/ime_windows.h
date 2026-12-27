@@ -4,15 +4,15 @@
 
 #include <string>
 
-inline WCHAR szWindowClass[] = L"metasequoiaime_windows";
+inline constexpr WCHAR szWindowClass[] = L"metasequoiaime_windows";
 
 /* 候选窗口 */
-inline WCHAR lpWindowNameCand[] = L"metaseuqoiaimecandwnd";
+inline constexpr WCHAR lpWindowNameCand[] = L"metaseuqoiaimecandwnd";
 /* 菜单窗口 */
-inline WCHAR lpWindowNameMenu[] = L"metaseuqoiaimemenuwnd";
+inline constexpr WCHAR lpWindowNameMenu[] = L"metaseuqoiaimemenuwnd";
 /* floating toolbar 窗口 */
-inline WCHAR lpWindowNameFtb[] = L"metaseuqoiaimeftbwnd";
-inline WCHAR lpWindowNameCaretState[] = L"metasequoiaimecaretstatewnd";
+inline constexpr WCHAR lpWindowNameFtb[] = L"metaseuqoiaimeftbwnd";
+inline constexpr WCHAR lpWindowNameCaretState[] = L"metasequoiaimecaretstatewnd";
 
 LRESULT RegisterCandidateWindowMessage();
 LRESULT RegisterIMEWindowsClass(WNDCLASSEX &, HINSTANCE);
