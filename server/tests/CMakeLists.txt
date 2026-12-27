@@ -236,6 +236,8 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_mixed_candidates_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_pages.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_task_class.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/candidate_menu_actions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_menu_actions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_typing_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/typing/typing_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener.cpp"
