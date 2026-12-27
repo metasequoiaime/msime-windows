@@ -1180,13 +1180,18 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 pIME->_CompleteDeferredKeyReplay(request.deferredReplayToken);
                 break;
             }
-            if (reply.msgType == Global::DataFromServerMsgType::NormalVerbatim)
+            // 《 or 〈 depends on the text before the caret, which only the edit session reads. The candidate takes
+            // the verbatim route there, so its width is applied here.
+            const bool verbatim = reply.msgType == Global::DataFromServerMsgType::NormalVerbatim;
+            if (verbatim || ((wch == L'<' || wch == L'>') && !reply.text.empty()))
             {
                 // Pass the candidate alone: the punctuation handler appends this
                 // key's punctuation and keeps the candidate width untouched.
                 pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId,
-                                           std::move(reply.text), request.focusToken, request.compositionEpoch,
-                                           request.deferredReplayToken, FUNCTION_PUNCTUATION_VERBATIM);
+                                           verbatim ? std::move(reply.text)
+                                                    : pIME->_ApplyCharacterWidthForCommit(reply.text),
+                                           request.focusToken, request.compositionEpoch, request.deferredReplayToken,
+                                           FUNCTION_PUNCTUATION_VERBATIM);
                 break;
             }
             std::wstring commitText = std::move(reply.text);
