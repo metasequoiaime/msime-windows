@@ -103,7 +103,7 @@ std::string CandidateTextForOutput(const std::string &text);
 // 当前候选列表是 U 模式（部件拆字）的结果：唤醒标记仍在、输入串以大写 U 开头，且不在译文页上。
 // 组合一旦被 reset_state 或清掉特殊模式就回 false，要在清之前判。
 bool IsRadicalCandidateListActive();
-const std::string &ShownCandidateCharacterSet();
+std::string ShownCandidateCharacterSet();
 // 当前候选列表里一条候选的显示与上屏文字，字形取 ShownCandidateCharacterSet。
 // 不做简转繁时（简体、日语方案、U 模式拆字结果）是 word；繁体时是展开填的写法，没展开的候选转成繁体。
 // 同一条候选的显示文字与上屏文字都要取自这里，两者才一致。要在 reset_state 之前取，理由同
