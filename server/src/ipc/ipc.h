@@ -5,6 +5,8 @@
 #include "global/caret_anchor.h"
 
 #include <Windows.h>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -135,6 +137,9 @@ struct PipeClientUnregisterResult
 PipeClientUnregisterResult UnregisterPipeClientHandle(uint64_t client_id, UINT pipe_role, HANDLE pipe,
                                                       uint64_t registration_id);
 bool IsPipeClientRegistrationCurrent(uint64_t client_id, UINT pipe_role, uint64_t registration_id);
+uint64_t WaitForPipeClientChange(uint64_t client_id, UINT pipe_role, uint64_t registration_id,
+                                 uint64_t known_main_registration_id, std::chrono::milliseconds timeout,
+                                 const std::atomic_bool &running);
 bool ClientNegotiatedVoiceInsertReceipt(uint64_t client_id);
 PipeClientActivation ActivatePipeClient(uint64_t client_id, uint64_t main_registration_id,
                                         bool wait_for_reverse_pipe = false, uint64_t focus_token = 0,

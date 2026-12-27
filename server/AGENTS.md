@@ -88,6 +88,14 @@ IPC 线格式、opcode 和语音分帧的唯一实现位于 `../engine/contracts
 ctest --test-dir build-release -C Release --output-on-failure
 ```
 
+## 回程管道的断开检测
+
+to-tsf 与 to-tsf-worker 每条客户端管道一个监视线程。管道句柄是同步的，同一句柄上的读写互相等待，所以不能挂一个阻塞读来等对端关闭（会卡住写回话），只能用 `PeekNamedPipe` 查。
+
+监视线程平时睡在客户端登记表的条件变量上：登记被取代、被写失败注销、后台退出时立即醒；同一客户端的主管道登记变化（应用崩溃、正常注销、重连）时也醒，并在之后 1 秒内按 20 毫秒复查，因为客户端关三条管道有先后。其余时间 5 秒查一次（`src/ipc/pipe_monitor_pace.h`）。
+
+只有「客户端关了某条回程管道、主管道还开着、又没有重连」要等这 5 秒：往那条管道写会立即失败并当场收尾，输入路由的注销也不靠它。新增依赖「回程管道一断就立刻知道」的功能时，要给它配一个叫醒信号，不要把间隔改短。
+
 ## uiAccess 与 Topmost 时序
 
 `MetasequoiaImeServer.manifest` 用 `requestedExecutionLevel level="asInvoker" uiAccess="true"`，浮层才能盖在高完整性宿主之上。`uiAccess` 真正生效还依赖正确签名和安装在 Windows 认可的位置，清单、签名、安装路径是同一套发布约定。
