@@ -80,8 +80,6 @@ struct LocalModeOptions
     // Shift+U 部件拆字反查。
     bool radical = true;
     bool date_time = true;
-    // 全拼/双拼里把编码精确匹配的快捷短语混进候选；五笔不混。
-    bool quick_phrase_candidates = true;
     // 快捷短语参与调频：选择会把整组前移，越过它选普通候选会把它后移。关掉时组固定在首位。
     bool quick_phrase_frequency = true;
     bool emoji = true;

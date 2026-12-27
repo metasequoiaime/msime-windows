@@ -87,8 +87,7 @@ bool BuildTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &q
 void PlaceQuickPhrases(std::vector<WordItem> &items, const std::string &current_input)
 {
     const SchemeType scheme = typing::Session().Engine()->current_scheme_type();
-    if (!GetConfiguredMixedCandidatesEnabled() || !GetConfiguredQuickPhraseCandidatesEnabled() ||
-        (scheme != SchemeType::Quanpin && scheme != SchemeType::Shuangpin) ||
+    if (!GetConfiguredMixedCandidatesEnabled() || (scheme != SchemeType::Quanpin && scheme != SchemeType::Shuangpin) ||
         typing::Session().composition().creating_word.active ||
         typing::Session().Engine()->prefix_end() != current_input.size() || current_input.empty() ||
         !std::all_of(current_input.begin(), current_input.end(),

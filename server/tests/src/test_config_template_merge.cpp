@@ -496,7 +496,7 @@ TEST_CASE(shipped_fresh_install_defaults_do_not_flip_upgraded_users)
                                           "candidate_skin = \"willow_green\"\n"
                                           "[helpcode]\nshuangpin_helpcode = true\nquanpin_helpcode = true\n"
                                           "[utility]\nemoji_mode = true # Shift+E\nkaomoji_mode = true\n"
-                                          "quick_phrase_candidates = false\ndate_time_candidates = false\n"
+                                          "date_time_candidates = false\n"
                                           "date_time_menu = true\n"
                                           "[voice_input]\nvoice_input = true\ndoubao_enable_ddc = true\n"
                                           "asr_provider = \"doubao\"\n"
@@ -508,9 +508,8 @@ TEST_CASE(shipped_fresh_install_defaults_do_not_flip_upgraded_users)
     REQUIRE(upgraded["general"]["emoji_mixed_input"].value_or(false));
     REQUIRE(upgraded["general"]["candidate_translations"].value_or(false));
     REQUIRE_EQ(upgraded["general"]["floating_toolbar_font_size"].value_or(0), 24);
-    // 0.14.0 新装默认混入符号、快捷短语、日期时间并去掉「📅日期」入口；老用户的候选保持原样。
+    // 0.14.0 新装默认混入符号、日期时间并去掉「📅日期」入口；老用户的候选保持原样。
     REQUIRE(!upgraded["general"]["symbol_mixed_input"].value_or(true));
-    REQUIRE(!upgraded["utility"]["quick_phrase_candidates"].value_or(true));
     REQUIRE(!upgraded["utility"]["date_time_candidates"].value_or(true));
     REQUIRE(upgraded["utility"]["date_time_menu"].value_or(false));
     // 0.12.0 起 sc.lm 改为按需下载，新装默认关；升级用户的模型由安装器挪进 models\language-model\，开关保持原样。
@@ -547,7 +546,6 @@ TEST_CASE(shipped_fresh_install_defaults_do_not_flip_upgraded_users)
     REQUIRE(!fresh["niutrans"]["enabled"].value_or(true));
     REQUIRE_EQ(fresh["voice_input"]["local_asr_model"].value_or(std::string()), std::string("x-asr-zh-en-streaming"));
     REQUIRE(fresh["general"]["symbol_mixed_input"].value_or(false));
-    REQUIRE(fresh["utility"]["quick_phrase_candidates"].value_or(false));
     REQUIRE(fresh["utility"]["date_time_candidates"].value_or(false));
     REQUIRE(!fresh["utility"]["date_time_menu"].value_or(true));
 }
@@ -558,6 +556,16 @@ TEST_CASE(config_merge_drops_keys_and_sections_absent_from_template)
     const std::string user_text = "[general]\nkept = false\nretired = 1\n\n[gone]\nvalue = \"x\"\n";
 
     REQUIRE_EQ(MergeConfigIntoTemplate(template_text, user_text, std::string()), "[general]\nkept = false\n");
+}
+
+TEST_CASE(config_merge_drops_retired_quick_phrase_candidates_key)
+{
+    const std::string template_text = "[utility]\nquick_phrase_frequency = true\n";
+    const std::string user_text = "[utility]\nquick_phrase_candidates = false\nquick_phrase_frequency = true\n";
+    const std::string merged = MergeConfigIntoTemplate(template_text, user_text, user_text);
+    REQUIRE(merged.find("quick_phrase_candidates") == std::string::npos);
+    const auto parsed = toml::parse(merged);
+    REQUIRE(parsed["utility"]["quick_phrase_frequency"].value_or(false));
 }
 
 TEST_CASE(config_merge_keeps_all_user_values_without_a_baseline)

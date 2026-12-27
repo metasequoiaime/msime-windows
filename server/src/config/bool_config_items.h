@@ -6,7 +6,6 @@
 
 enum class BoolConfig : std::size_t
 {
-    QuickPhraseCandidates,
     QuickPhraseFrequency,
     MixedCandidates,
     DateTimeCandidates,
@@ -111,7 +110,6 @@ struct BoolConfigItem
 };
 
 inline constexpr std::array<BoolConfigItem, static_cast<std::size_t>(BoolConfig::Count)> kBoolConfigItems = {{
-    {BoolConfig::QuickPhraseCandidates, "utility", "quick_phrase_candidates", false},
     {BoolConfig::QuickPhraseFrequency, "utility", "quick_phrase_frequency", true},
     {BoolConfig::MixedCandidates, "utility", "mixed_candidates", true},
     {BoolConfig::DateTimeCandidates, "utility", "date_time_candidates", false},

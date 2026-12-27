@@ -2,6 +2,7 @@
 #include "engine/contracts/ipc_negotiation.h"
 #include "engine/contracts/multilingual_input.h"
 #include "engine/contracts/paging_helpcode.h"
+#include "engine/user_dictionary/user_dictionary_journal.h"
 #include "ipc/event_listener_internal.h"
 #include "ipc/input_key_policy.h"
 #include "session/engine_input_session.h"
@@ -392,9 +393,9 @@ void PickFromPage(uint64_t client, const std::string &word, UINT modifiers = 0)
 class TypingConfig
 {
   public:
-    TypingConfig()
+    explicit TypingConfig(const std::string &config_text = "[general]\n")
     {
-        config_.Load("[general]\n");
+        config_.Load(config_text);
     }
 
   private:
@@ -407,7 +408,7 @@ struct Typing
 {
     const TypingConfig config;
 
-    Typing()
+    explicit Typing(const std::string &config_text = "[general]\n") : config(config_text)
     {
         event_listener_detail::g_authoritative_cn_mode = -1;
         typing::Session().engine_sessions().Rebuild(
@@ -727,6 +728,63 @@ TEST_CASE(typing_a_sensitive_field_docks_no_word_to_the_dictionary_popup)
     REQUIRE(!FanyNamedPipe::DrDictDockWord(highlighted).empty());
     typing::Session().input_history().OnFocus(1, kEpoch, true);
     REQUIRE(FanyNamedPipe::DrDictDockWord(highlighted).empty());
+}
+
+TEST_CASE(quick_phrase_mixing_ignores_retired_switch_and_follows_mixed_master)
+{
+    const Typing typing("[general]\n[utility]\nquick_phrase_candidates = false\nmixed_candidates = true\n"
+                        "quick_phrase_frequency = false\n");
+    struct MixedCandidatesRestored
+    {
+        bool was = GetConfiguredBool(BoolConfig::MixedCandidates);
+        ~MixedCandidatesRestored()
+        {
+            SetConfiguredBool(BoolConfig::MixedCandidates, was);
+        }
+    } restored;
+
+    const std::string code = "qtestphrase";
+    const std::string phrase = "\xe5\xbf\xab\xe6\x8d\xb7\xe7\x9f\xad\xe8\xaf\xad\xe6\xb5\x8b\xe8\xaf\x95";
+    const std::filesystem::path db_path = std::filesystem::path(CrtDataDirectory()) / L"msime.db";
+    struct QuickPhraseCleanup
+    {
+        std::filesystem::path path;
+        std::string code;
+        ~QuickPhraseCleanup()
+        {
+            sqlite3 *db = nullptr;
+            if (sqlite3_open(test::Utf8(path).c_str(), &db) == SQLITE_OK)
+            {
+                const std::string sql = "DELETE FROM quick_parases WHERE key='" + code + "'";
+                (void)sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr);
+            }
+            if (db != nullptr)
+                sqlite3_close(db);
+        }
+    } cleanup{db_path, code};
+
+    sqlite3 *db = nullptr;
+    REQUIRE(sqlite3_open(test::Utf8(db_path).c_str(), &db) == SQLITE_OK);
+    const std::string insert =
+        "INSERT OR REPLACE INTO quick_parases(key,value,weight) VALUES('" + code + "','" + phrase + "',20)";
+    const int inserted = sqlite3_exec(db, insert.c_str(), nullptr, nullptr, nullptr);
+    sqlite3_close(db);
+    REQUIRE_EQ(inserted, SQLITE_OK);
+
+    const auto has_phrase = [&]() {
+        const auto &items = typing::Session().candidate_list().ui.items;
+        return std::any_of(items.begin(), items.end(), [&](const WordItem &item) {
+            return item.word == phrase && item.source == CandidateSource::QuickPhrase;
+        });
+    };
+
+    Type(110, code);
+    FanyNamedPipe::PrepareCandidateList(110, kEpoch);
+    REQUIRE(has_phrase());
+
+    SetConfiguredBool(BoolConfig::MixedCandidates, false);
+    FanyNamedPipe::PrepareCandidateList(110, kEpoch);
+    REQUIRE(!has_phrase());
 }
 
 TEST_CASE(typing_entering_a_sensitive_field_voids_the_requests_already_waiting)

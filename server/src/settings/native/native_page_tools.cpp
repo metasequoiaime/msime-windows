@@ -143,7 +143,6 @@ VisualPtr BuildToolsPage(PageContext &context)
         auto emoji = BindToggle(context, "general.emoji_mixed_input");
         auto kaomoji = BindToggle(context, "general.kaomoji_mixed_input");
         auto symbol = BindToggle(context, "general.symbol_mixed_input");
-        auto quickCandidates = BindToggle(context, "utility.quick_phrase_candidates");
         auto quickFrequency = BindToggle(context, "utility.quick_phrase_frequency");
         auto dateTime = BindToggle(context, "utility.date_time_candidates");
         auto dateMenu = BindToggle(context, "utility.date_time_menu");
@@ -151,7 +150,7 @@ VisualPtr BuildToolsPage(PageContext &context)
         frequency.minWidth = 110.0f;
         auto trigger = BindDropdown(context, "general.cn_en_mixed_input_min_chars", NumberOptions(1, 8), frequency,
                                     ValueKind::Integer);
-        std::vector<std::shared_ptr<ToggleSwitch>> subs = {zhEn,           emoji,    kaomoji, symbol, quickCandidates,
+        std::vector<std::shared_ptr<ToggleSwitch>> subs = {zhEn,           emoji,    kaomoji, symbol,
                                                            quickFrequency, dateTime, dateMenu};
         auto formatRows = std::make_shared<Column>(0.0f);
         const auto addFormatRow = [&](const std::wstring &title, const std::wstring &description,
@@ -210,10 +209,6 @@ VisualPtr BuildToolsPage(PageContext &context)
                        L"例如 alpha → α、infinity → ∞、szq → ①、yi → ① ⑴ ⒈、dian → · 、、shuminghao → 《》 〈〉",
                        symbol));
         details.Add(
-            DetailsRow(context, L"快捷短语混入候选",
-                       L"输入的编码与快捷短语的编码完全一致时，快捷短语直接出现在候选首位（固定位置的候选之后）",
-                       quickCandidates));
-        details.Add(
             DetailsRow(context, L"快捷短语参与调频",
                        L"常越过快捷短语选别的候选时，快捷短语会往后退，最多退到首页最后一位；选中快捷短语会让它往"
                        L"前挪。关闭后快捷短语始终在首位",
@@ -265,8 +260,9 @@ VisualPtr BuildToolsPage(PageContext &context)
     {
         // <Card>: the title row, the toolbar, the caption, the bordered table and the pager, 8px apart.
         auto body = std::make_shared<Column>(8.0f);
-        body->Add(QuickTitleBlock(L"快捷短语",
-                                  L"输入的编码与快捷短语的编码完全一致时，短语直接出现在候选里，见上方「候选混输」"));
+        body->Add(QuickTitleBlock(
+            L"快捷短语",
+            L"输入的编码与快捷短语的编码完全一致时，短语直接出现在候选里（受上方「候选混输」总开关管理）"));
         panel->AddTo(*body);
         page.AddSection(body);
     }

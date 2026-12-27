@@ -17,7 +17,6 @@ const std::set<std::string> kShippedDiffersFromFallback = {
     "appearance.candidate_window_layout", "general.cn_en_mixed_input",
     "general.symbol_mixed_input",         "helpcode.show_qp_helpcode_in_candidate_window",
     "utility.date_time_candidates",       "utility.date_time_menu",
-    "utility.quick_phrase_candidates",
 };
 
 toml::table ParseFile(const std::filesystem::path &path)

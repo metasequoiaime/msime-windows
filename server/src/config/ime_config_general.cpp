@@ -278,11 +278,6 @@ bool SetConfiguredRadicalModeEnabled(bool enabled)
                         enabled);
 }
 
-bool GetConfiguredQuickPhraseCandidatesEnabled()
-{
-    return GetConfiguredBool(BoolConfig::QuickPhraseCandidates);
-}
-
 bool GetConfiguredQuickPhraseFrequencyEnabled()
 {
     return GetConfiguredBool(BoolConfig::QuickPhraseFrequency);

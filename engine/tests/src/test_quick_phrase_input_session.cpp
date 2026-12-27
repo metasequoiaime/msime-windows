@@ -161,16 +161,6 @@ void test_placement()
     require(first_quick_phrase(wubi.candidates()) == wubi.candidates().size(),
             "Quick phrases were mixed into a wubi composition.");
 
-    metasequoia::InputSession disabled(SchemeType::Quanpin);
-    disabled.enable_fixed_positions();
-    metasequoia::LocalModeOptions disabled_options;
-    disabled_options.quick_phrase_candidates = false;
-    disabled.set_local_mode_options(disabled_options);
-    type(disabled, "ni");
-    require(first_quick_phrase(disabled.candidates()) == disabled.candidates().size() &&
-                index_of(disabled.candidates(), "泥") < disabled.candidates().size(),
-            "Disabled quick-phrase candidates still reached the candidate list.");
-
     // 双拼辅助码把 dia 读成 di + 辅助码 a，整串仍是用户编码，短语照样出现。
     metasequoia::InputSession shuangpin(SchemeType::Shuangpin);
     shuangpin.enable_fixed_positions();

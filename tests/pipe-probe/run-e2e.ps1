@@ -31,7 +31,7 @@ $common = @{
     'general.diagnostic_log' = 'true'
 }
 $groups = @{
-    'quanpin' = @{ 'utility.quick_phrase_candidates' = 'true' }
+    'quanpin' = @{}
     'shuangpin' = @{ 'input.schema' = '"shuangpin"'; 'input.shuangpin_schema' = '"xiaohe"' }
     'wubi' = @{
         'input.schema' = '"wubi"'

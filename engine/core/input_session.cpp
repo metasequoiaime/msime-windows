@@ -632,10 +632,10 @@ const FrequencyAdjustmentOptions &InputSession::frequency_adjustment() const
 
 void InputSession::set_local_mode_options(LocalModeOptions options)
 {
-    const bool quick_phrase_changed = local_mode_options_.quick_phrase_candidates != options.quick_phrase_candidates ||
-                                      local_mode_options_.quick_phrase_frequency != options.quick_phrase_frequency;
+    const bool quick_phrase_frequency_changed =
+        local_mode_options_.quick_phrase_frequency != options.quick_phrase_frequency;
     local_mode_options_ = options;
-    if (quick_phrase_changed && local_input_mode_ == LocalInputMode::None && !dedicated_english_mode_)
+    if (quick_phrase_frequency_changed && local_input_mode_ == LocalInputMode::None && !dedicated_english_mode_)
     {
         update_mixed_candidates();
     }
@@ -1112,9 +1112,9 @@ bool InputSession::mixed_candidates_active() const
 // 整串精确等于用户编码时按短语处理。
 std::optional<std::string> InputSession::quick_phrase_code() const
 {
-    if (!local_mode_options_.quick_phrase_candidates || local_input_mode_ != LocalInputMode::None ||
-        dedicated_english_mode_ || (scheme() != SchemeType::Quanpin && scheme() != SchemeType::Shuangpin) ||
-        prefix_candidates_active_ || !immediate_phrase_progress_.word.empty())
+    if (local_input_mode_ != LocalInputMode::None || dedicated_english_mode_ ||
+        (scheme() != SchemeType::Quanpin && scheme() != SchemeType::Shuangpin) || prefix_candidates_active_ ||
+        !immediate_phrase_progress_.word.empty())
     {
         return std::nullopt;
     }
