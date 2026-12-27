@@ -125,6 +125,7 @@ class CCharAfterInputEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         *following_ = _pTextService->_GetCharAfterInput(ec, _pContext);
         return S_OK;
     }

@@ -63,6 +63,7 @@ class CEndCompositionEditSession : public CEditSessionBase
     // ITfEditSession
     STDMETHODIMP DoEditSession(TfEditCookie ec)
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         if (!_pTextService->_IsCompositionCurrent(_expectedComposition) ||
             (!_bypassFocusValidation && !_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext)))
         {
@@ -88,6 +89,7 @@ class CKeepTypedTextEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec)
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         if (_pTextService->_IsLocalSessionResetCurrent(_resetToken))
         {
             _pTextService->_HandleKeepTypedTextAndEndComposition(ec, _pContext);
