@@ -1690,6 +1690,11 @@ var
 begin
   Source := ExpandConstant('{tmp}\dictionary_source\');
   Target := AddBackslash(GetDataDir('')) + '{#KeptDictionarySourceName}';
+  if PathOrAncestorIsReparsePoint(Target) or SubtreeHasReparsePoint(Target) then
+  begin
+    Log('Refusing to keep dictionary source under a reparse point: ' + Target);
+    exit;
+  end;
   Names[0] := 'msime.dump';
   Names[1] := 'english.dump';
   Names[2] := 'others.dump';

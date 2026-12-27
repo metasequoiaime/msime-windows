@@ -97,6 +97,11 @@ class UninstallKeepDataTests(unittest.TestCase):
         self.assertIn("PathOrAncestorIsReparsePoint(", reject_body)
         self.assertIn("SubtreeHasReparsePoint(", reject_body)
 
+    def test_keep_dictionary_source_guards_reparse_points(self):
+        body = function_body("KeepDictionarySource", "procedure")
+        self.assertIn("PathOrAncestorIsReparsePoint(", body)
+        self.assertIn("SubtreeHasReparsePoint(", body)
+
 
 if __name__ == "__main__":
     unittest.main()
