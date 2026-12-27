@@ -72,7 +72,8 @@ class Client
   public:
     // ui_less is a host that draws its own candidates: it gets every page in the
     // key replies, so tests can see them. A thread of 0 takes a fresh client id.
-    explicit Client(bool ui_less = true, std::uint32_t thread = 0) : ui_less_(ui_less)
+    explicit Client(bool ui_less = true, std::uint32_t thread = 0, bool old_names = false)
+        : ui_less_(ui_less), old_names_(old_names)
     {
         for (int attempt = 1;; ++attempt)
         {
@@ -330,12 +331,13 @@ class Client
     {
         DWORD session_id = 0;
         ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
-        const std::wstring to_tsf_pipe =
-            FanyImeBuildSessionPipeName(FANY_IME_TO_TSF_NAMED_PIPE, static_cast<uint32_t>(session_id));
-        const std::wstring worker_pipe =
-            FanyImeBuildSessionPipeName(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE, static_cast<uint32_t>(session_id));
-        const std::wstring main_pipe =
-            FanyImeBuildSessionPipeName(FANY_IME_NAMED_PIPE, static_cast<uint32_t>(session_id));
+        const auto name = [this, session_id](const wchar_t *base) {
+            return old_names_ ? std::wstring(base)
+                              : FanyImeBuildSessionPipeName(base, static_cast<uint32_t>(session_id));
+        };
+        const std::wstring to_tsf_pipe = name(FANY_IME_TO_TSF_NAMED_PIPE);
+        const std::wstring worker_pipe = name(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE);
+        const std::wstring main_pipe = name(FANY_IME_NAMED_PIPE);
 
         link_ = std::make_unique<Link>();
         id_ = (static_cast<std::uint64_t>(GetCurrentProcessId()) << 32) | thread;
@@ -394,6 +396,7 @@ class Client
     }
 
     bool ui_less_;
+    bool old_names_;
     std::uint64_t id_ = 0;
     std::uint64_t next_request_ = 1;
     std::unique_ptr<Link> link_;

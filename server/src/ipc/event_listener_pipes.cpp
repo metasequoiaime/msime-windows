@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <iterator>
 #include <thread>
+#include <utility>
 #include "ipc.h"
+#include "ipc/claimed_pipe_listeners.h"
 #include "ipc/focus_session_policy.h"
 #include "ipc/pipe_monitor_pace.h"
 #include "defines/defines.h"
@@ -28,6 +30,13 @@ using namespace event_listener_detail;
 namespace
 {
 constexpr auto kPipeHelloTimeout = std::chrono::seconds(2);
+constexpr auto kLegacyPipeClaimRetry = std::chrono::seconds(30);
+
+HANDLE LegacyPipeStopEvent()
+{
+    static const HANDLE stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    return stop_event;
+}
 
 class ScopedPipeClientHandler
 {
@@ -345,6 +354,7 @@ void WakeNamedPipeListenersForShutdown()
     // Without this wake a Server that never saw a statistics client would hang
     // in stats_pipe_listener.join() forever.
     WakePipeListener(MsimeStats::BuildStatsPipeName(MsimeStats::CurrentStatsSessionId()).c_str());
+    SetEvent(LegacyPipeStopEvent());
 }
 } // namespace event_listener_detail
 
@@ -353,11 +363,8 @@ namespace FanyNamedPipe
 void MainPipeClientThread(HANDLE clientPipe, uint64_t handlerId);
 void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t handlerId);
 
-void EventListenerLoopThread()
+void MainPipeListenerLoop(HANDLE listeningPipe, FanyImeIpc::PipeNames names)
 {
-    HANDLE listeningPipe = hPipe;
-    hPipe = INVALID_HANDLE_VALUE;
-
     while (pipe_running)
     {
 #ifdef FANY_DEBUG
@@ -365,7 +372,7 @@ void EventListenerLoopThread()
 #endif
         if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
         {
-            listeningPipe = CreateMainNamedPipeInstance();
+            listeningPipe = CreateMainNamedPipeInstance(names);
             if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
             {
                 FANY_IPC_LOGF(L"[msime]: [ipc] failed to create next main-pipe instance: gle={}", GetLastError());
@@ -386,7 +393,7 @@ void EventListenerLoopThread()
                 break;
             }
             HANDLE clientPipe = listeningPipe;
-            listeningPipe = CreateMainNamedPipeInstance();
+            listeningPipe = CreateMainNamedPipeInstance(names);
             const uint64_t handlerId = BeginPipeClientHandler(clientPipe);
             if (handlerId == 0)
             {
@@ -706,10 +713,8 @@ void MainPipeClientThread(HANDLE clientPipe, uint64_t handlerId)
     CloseHandle(clientPipe);
 }
 
-void ToTsfPipeEventListenerLoopThread()
+void ToTsfPipeListenerLoop(HANDLE listeningPipe, FanyImeIpc::PipeNames names)
 {
-    HANDLE listeningPipe = hToTsfPipe;
-    hToTsfPipe = INVALID_HANDLE_VALUE;
     while (pipe_running)
     {
 #ifdef FANY_DEBUG
@@ -717,7 +722,7 @@ void ToTsfPipeEventListenerLoopThread()
 #endif
         if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
         {
-            listeningPipe = CreateToTsfNamedPipeInstance();
+            listeningPipe = CreateToTsfNamedPipeInstance(names);
             if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
             {
                 FANY_IPC_LOGF(L"[msime]: [ipc] failed to create next to-tsf-pipe instance: gle={}", GetLastError());
@@ -741,7 +746,7 @@ void ToTsfPipeEventListenerLoopThread()
                 break;
             }
             HANDLE clientPipe = listeningPipe;
-            listeningPipe = CreateToTsfNamedPipeInstance();
+            listeningPipe = CreateToTsfNamedPipeInstance(names);
             const uint64_t handlerId = BeginPipeClientHandler(clientPipe);
             if (handlerId == 0)
             {
@@ -775,10 +780,8 @@ void ToTsfPipeEventListenerLoopThread()
     }
 }
 
-void ToTsfWorkerThreadPipeEventListenerLoopThread()
+void ToTsfWorkerThreadPipeListenerLoop(HANDLE listeningPipe, FanyImeIpc::PipeNames names)
 {
-    HANDLE listeningPipe = hToTsfWorkerThreadPipe;
-    hToTsfWorkerThreadPipe = INVALID_HANDLE_VALUE;
     while (pipe_running)
     {
 #ifdef FANY_DEBUG
@@ -786,7 +789,7 @@ void ToTsfWorkerThreadPipeEventListenerLoopThread()
 #endif
         if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
         {
-            listeningPipe = CreateToTsfWorkerThreadNamedPipeInstance();
+            listeningPipe = CreateToTsfWorkerThreadNamedPipeInstance(names);
             if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
             {
                 FANY_IPC_LOGF(L"[msime]: [ipc] failed to create next to-tsf-worker-pipe instance: gle={}",
@@ -811,7 +814,7 @@ void ToTsfWorkerThreadPipeEventListenerLoopThread()
                 break;
             }
             HANDLE clientPipe = listeningPipe;
-            listeningPipe = CreateToTsfWorkerThreadNamedPipeInstance();
+            listeningPipe = CreateToTsfWorkerThreadNamedPipeInstance(names);
             const uint64_t handlerId = BeginPipeClientHandler(clientPipe);
             if (handlerId == 0)
             {
@@ -1016,15 +1019,13 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
     CloseHandle(monitorPipe);
 }
 
-void AuxPipeEventListenerLoopThread()
+void AuxPipeListenerLoop(HANDLE listeningPipe, FanyImeIpc::PipeNames names)
 {
-    HANDLE listeningPipe = hAuxPipe;
-    hAuxPipe = INVALID_HANDLE_VALUE;
     while (pipe_running)
     {
         if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
         {
-            listeningPipe = CreateAuxNamedPipeInstance();
+            listeningPipe = CreateAuxNamedPipeInstance(names);
             if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
             {
                 Sleep(50);
@@ -1185,15 +1186,13 @@ void AuxPipeEventListenerLoopThread()
     }
 }
 
-void TsfDiagnosticPipeEventListenerLoopThread()
+void TsfDiagnosticPipeListenerLoop(HANDLE listeningPipe, FanyImeIpc::PipeNames names)
 {
-    HANDLE listeningPipe = hTsfDiagnosticPipe;
-    hTsfDiagnosticPipe = INVALID_HANDLE_VALUE;
     while (pipe_running)
     {
         if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
         {
-            listeningPipe = CreateTsfDiagnosticNamedPipeInstance();
+            listeningPipe = CreateTsfDiagnosticNamedPipeInstance(names);
             if (!listeningPipe || listeningPipe == INVALID_HANDLE_VALUE)
             {
                 Sleep(50);
@@ -1281,5 +1280,53 @@ void TsfDiagnosticPipeEventListenerLoopThread()
         DisconnectNamedPipe(listeningPipe);
         CloseHandle(listeningPipe);
     }
+}
+
+void EventListenerLoopThread()
+{
+    MainPipeListenerLoop(std::exchange(hPipe, INVALID_HANDLE_VALUE), FanyImeIpc::PipeNames::Session);
+}
+
+void ToTsfPipeEventListenerLoopThread()
+{
+    ToTsfPipeListenerLoop(std::exchange(hToTsfPipe, INVALID_HANDLE_VALUE), FanyImeIpc::PipeNames::Session);
+}
+
+void ToTsfWorkerThreadPipeEventListenerLoopThread()
+{
+    ToTsfWorkerThreadPipeListenerLoop(std::exchange(hToTsfWorkerThreadPipe, INVALID_HANDLE_VALUE),
+                                      FanyImeIpc::PipeNames::Session);
+}
+
+void AuxPipeEventListenerLoopThread()
+{
+    AuxPipeListenerLoop(std::exchange(hAuxPipe, INVALID_HANDLE_VALUE), FanyImeIpc::PipeNames::Session);
+}
+
+void TsfDiagnosticPipeEventListenerLoopThread()
+{
+    TsfDiagnosticPipeListenerLoop(std::exchange(hTsfDiagnosticPipe, INVALID_HANDLE_VALUE),
+                                  FanyImeIpc::PipeNames::Session);
+}
+
+void LegacyPipeListenerThread()
+{
+    using FanyImeIpc::PipeNames;
+    const auto listener = [](const wchar_t *name, auto create, void (*loop)(HANDLE, PipeNames)) {
+        return FanyImeIpc::ClaimedPipeListener{name, [create] { return create(PipeNames::Legacy, true); },
+                                               [loop](HANDLE pipe) { loop(pipe, PipeNames::Legacy); }};
+    };
+    FanyImeIpc::RunClaimedPipeListeners(
+        {listener(FANY_IME_NAMED_PIPE, CreateMainNamedPipeInstance, MainPipeListenerLoop),
+         listener(FANY_IME_TO_TSF_NAMED_PIPE, CreateToTsfNamedPipeInstance, ToTsfPipeListenerLoop),
+         listener(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE, CreateToTsfWorkerThreadNamedPipeInstance,
+                  ToTsfWorkerThreadPipeListenerLoop),
+         listener(FANY_IME_AUX_NAMED_PIPE, CreateAuxNamedPipeInstance, AuxPipeListenerLoop),
+         listener(FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE, CreateTsfDiagnosticNamedPipeInstance,
+                  TsfDiagnosticPipeListenerLoop)},
+        LegacyPipeStopEvent(), kLegacyPipeClaimRetry, WakePipeListener, [](DWORD error) {
+            CAND_DIAG_LOGF(L"legacy pipe names are held elsewhere, gle={}", error);
+            FANY_IPC_LOGF(L"[msime]: [ipc] legacy pipe names are held elsewhere: gle={}", error);
+        });
 }
 } // namespace FanyNamedPipe

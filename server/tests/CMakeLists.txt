@@ -302,6 +302,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_performance.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ipc_protocol_constants.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_pipe_monitor_pace.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_claimed_pipe_listeners.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_capped_log_file.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_diagnostic_log_naming.cpp"
     "${CMAKE_SOURCE_DIR}/src/log/diagnostic_log_naming.cpp"

@@ -12,16 +12,17 @@ void Require(bool condition, const char *message)
         throw std::runtime_error(message);
 }
 
-void Probe(unsigned sequence, bool legacy, bool incompatible, bool character_set_shortcut = false)
+void Probe(unsigned sequence, bool legacy, bool incompatible, bool character_set_shortcut = false,
+           bool old_names = false)
 {
     DWORD session_id = 0;
     ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
-    const std::wstring to_tsf_pipe =
-        FanyImeBuildSessionPipeName(FANY_IME_TO_TSF_NAMED_PIPE, static_cast<uint32_t>(session_id));
-    const std::wstring worker_pipe =
-        FanyImeBuildSessionPipeName(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE, static_cast<uint32_t>(session_id));
-    const std::wstring main_pipe =
-        FanyImeBuildSessionPipeName(FANY_IME_NAMED_PIPE, static_cast<uint32_t>(session_id));
+    const auto name = [old_names, session_id](const wchar_t *base) {
+        return old_names ? std::wstring(base) : FanyImeBuildSessionPipeName(base, static_cast<uint32_t>(session_id));
+    };
+    const std::wstring to_tsf_pipe = name(FANY_IME_TO_TSF_NAMED_PIPE);
+    const std::wstring worker_pipe = name(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE);
+    const std::wstring main_pipe = name(FANY_IME_NAMED_PIPE);
 
     const auto client = (static_cast<std::uint64_t>(GetCurrentProcessId()) << 32) | sequence;
     Pipe replies(to_tsf_pipe.c_str());
@@ -99,7 +100,9 @@ int main()
         Probe(3, false, true);
         Probe(4, false, false); // reconnect after the rejected client
         Probe(5, false, false, true);
-        std::cout << "Real Server: new client, legacy client, version rejection, reconnect and optional shortcut capability passed\n";
+        Probe(6, false, false, false, true);
+        std::cout << "Real Server: new client, legacy client, version rejection, reconnect, optional shortcut capability "
+                     "and unsuffixed pipe names passed\n";
         return 0;
     }
     catch (const std::exception &error)

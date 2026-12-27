@@ -54,6 +54,17 @@ inline std::wstring BuildSessionPipeName(const wchar_t *base_name)
     return FanyImeBuildSessionPipeName(base_name, static_cast<uint32_t>(CurrentPipeSessionId()));
 }
 
+enum class PipeNames
+{
+    Session,
+    Legacy,
+};
+
+inline std::wstring BuildPipeName(const wchar_t *base_name, PipeNames names)
+{
+    return names == PipeNames::Legacy ? std::wstring(base_name) : BuildSessionPipeName(base_name);
+}
+
 // Verifies the process at the other end of a named pipe belongs to the same
 // user, is not an AppContainer, runs at Medium+ integrity, and optionally
 // matches a sibling executable next to the current process binary.
@@ -178,14 +189,19 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
 int CloseIpc();
 int InitNamedPipe();
 int CloseNamedPipe();
-HANDLE CreateMainNamedPipeInstance();
-HANDLE CreateAuxNamedPipeInstance();
-HANDLE CreateTsfDiagnosticNamedPipeInstance();
+HANDLE CreateMainNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                   bool claim_name = false);
+HANDLE CreateAuxNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                  bool claim_name = false);
+HANDLE CreateTsfDiagnosticNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                            bool claim_name = false);
 // Session-suffixed statistics channel; the TSF DLL is the only client.
 HANDLE CreateStatsNamedPipeInstance();
 HANDLE CreateVoiceControlNamedPipeInstance();
-HANDLE CreateToTsfNamedPipeInstance();
-HANDLE CreateToTsfWorkerThreadNamedPipeInstance();
+HANDLE CreateToTsfNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                    bool claim_name = false);
+HANDLE CreateToTsfWorkerThreadNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                                bool claim_name = false);
 int OpenToTsfNamedPipe();
 int CloseToTsfNamedPipe();
 int OpenToTsfWorkerThreadNamedPipe();

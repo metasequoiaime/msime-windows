@@ -219,6 +219,8 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     std::thread tsf_diagnostic_pipe_listener(FanyNamedPipe::TsfDiagnosticPipeEventListenerLoopThread);
     /* Input statistics frames: one-shot per flush, validated before aggregation. */
     std::thread stats_pipe_listener(MsimeStats::StatsPipeEventListenerLoopThread);
+    /* Hosts that kept the DLL from before an upgrade still open the unsuffixed pipe names. */
+    std::thread legacy_pipe_listener(FanyNamedPipe::LegacyPipeListenerThread);
 
     if (pipe_probe)
     {
@@ -315,6 +317,7 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     aux_pipe_listener.join();
     tsf_diagnostic_pipe_listener.join();
     stats_pipe_listener.join();
+    legacy_pipe_listener.join();
     MsimeStats::ShutdownStatsPipe();
 
     ::CloseIpc();
