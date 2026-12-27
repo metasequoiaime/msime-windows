@@ -74,7 +74,7 @@ OutputBaseFilename=dictionary-failure-probe
 Source: "$work\source\*"; DestDir: "{tmp}\dictionary_source"; Flags: ignoreversion deleteafterinstall
 [Code]
 const
-  MsimeInvalidFileAttributes = $FFFFFFFF;
+  MsimeInvalidFileAttributes = `$FFFFFFFF;
 
 var
   DictionaryBuildFailed: Boolean;
