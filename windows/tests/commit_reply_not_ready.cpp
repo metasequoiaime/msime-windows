@@ -327,7 +327,23 @@ int checkPollContract()
     CHECK((host.failed == Failures{{1, kAmbiguous}, {1, kSuperseded}}));
 
     host.failed.clear();
-    CHECK(host.Submit(12, 3));
+    host.focusCurrent = true;
+    CHECK(host.Submit(12, 3) && !host.poller.LeaveWaitingCommits());
+    CHECK(host.poller.Requeue(200, WM_AsyncFinalizeCandidate, older) && host.poller.LeaveWaitingCommits());
+    CHECK(host.Take(200, older));
+    host.poller.FailSuperseded(older);
+    CHECK((host.failed == Failures{{1, kSuperseded}}));
+
+    AsyncKeyRequest language = older;
+    language.message = WM_AsyncLanguageSwitchMode;
+    language.leftBehind = false;
+    CHECK(host.poller.Requeue(201, language.message, language) && !host.poller.LeaveWaitingCommits());
+    CHECK(host.Take(201, language, WM_AsyncLanguageSwitchMode));
+    host.failed.clear();
+    host.poller.FailSuperseded(language);
+    CHECK((host.failed == Failures{{1, kAmbiguous}}));
+
+    host.failed.clear();
     host.poller.Clear();
     CHECK((host.failed == Failures{{3, kSuperseded}}));
     return 0;
