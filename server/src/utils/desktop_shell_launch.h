@@ -128,6 +128,8 @@ inline bool LaunchViaDesktopShell(const wchar_t *file, const wchar_t *parameters
                                     const bool dir_ok = !(directory && *directory != L'\0') || var_dir.bstrVal;
                                     if (bstr_file && var_verb.bstrVal && args_ok && dir_ok)
                                     {
+                                        // 前台权在本进程手里，不转交的话新窗口会被压在后面。转交失败不影响启动。
+                                        CoAllowSetForegroundWindow(shell_dispatch, nullptr);
                                         launched = SUCCEEDED(shell_dispatch->ShellExecute(bstr_file, var_args, var_dir,
                                                                                           var_verb, var_show));
                                     }
