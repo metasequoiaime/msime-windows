@@ -89,6 +89,12 @@ int main()
     if (ClassifyEditSessionFailure(false, false, true, true) != Reason::TransportBroken)
         return 27;
 
+    // A timed-out key keeps the typed text; Escape still deletes it, unless it only closes a list.
+    if (LocalResetTextForFailedKey(0x20, false) != LocalResetText::Keep ||
+        LocalResetTextForFailedKey(0x1B, false) != LocalResetText::Discard ||
+        LocalResetTextForFailedKey(0x1B, true) != LocalResetText::Keep)
+        return 28;
+
     // Paging and highlight moves are acknowledgement-only.
     const unsigned int navigationKeys[] = {0x09 /*Tab*/, 0x21 /*PageUp*/, 0x22 /*PageDown*/, 0x26 /*Up*/,
                                            0x28 /*Down*/};

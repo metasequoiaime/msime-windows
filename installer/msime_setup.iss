@@ -44,6 +44,9 @@
 #define MyWatchdogTaskName "Metasequoia IME Watchdog"
 #define MyReplayName   "MetasequoiaImeDictionaryReplay.exe"
 #define MyDictionaryBuildName "MetasequoiaImeDictionaryBuild.exe"
+; 词库没生成成功时，文本源留在数据目录的这个子目录里，Server 启动时据此重建。
+; 与 server/src/session/dictionary_recovery.h 的 kKeptSourceDirectory 一致，installer/tests/dictionary-build-failure.ps1 核对。
+#define KeptDictionarySourceName "msime-dictionary-source"
 ; 与 windows\src\IME\MetasequoiaIME.cpp 的 SERVER_LAUNCH_MUTEX_NAME 是同一个名字（installer/tests/package-files.ps1 核对）。
 #define MyServerLaunchMutex "Local\MetasequoiaImeServer.Launch"
 #define MyVersionDirBase "msime_v" + MyAppVersion
@@ -246,6 +249,7 @@ var
   CloudCandidatesIndex: Integer;
   UserConfigExistedBeforeInstall: Boolean;
   DataDirAdoptedEmpty: Boolean;
+  DictionaryBuildFailed: Boolean;
   UninstallRemovesDataDir: Boolean;
 
 // VC 运行库不随包分发：它是系统级共享组件，安装器不该替用户装。缺了它 Server 直接
@@ -902,6 +906,8 @@ begin
     (CompareText(FileName, 'english.db.building') = 0) or
     (CompareText(FileName, 'others.db.building') = 0) or
     (CompareText(FileName, 'dict_japanese.dat.building') = 0) or
+    { 词库没生成成功时留给 Server 重建用的文本源，见 KeepDictionarySource。}
+    (CompareText(FileName, 'msime-dictionary-source') = 0) or
     (CompareText(FileName, 'user_dict.dat') = 0) or
     (CompareText(FileName, 'clipboard_history.json') = 0) or
     (CompareText(FileName, 'voice_system_audio_mute_state.txt') = 0) or
@@ -1499,11 +1505,42 @@ begin
   Result := True;
 end;
 
+{ 词库没生成成功时把文本源留给 Server，见 server/src/session/dictionary_recovery.h。}
+procedure KeepDictionarySource;
+var
+  Source: String;
+  Target: String;
+  Names: array[0..4] of String;
+  Index: Integer;
+begin
+  Source := ExpandConstant('{tmp}\dictionary_source\');
+  Target := AddBackslash(GetDataDir('')) + '{#KeptDictionarySourceName}';
+  Names[0] := 'msime.dump';
+  Names[1] := 'english.dump';
+  Names[2] := 'others.dump';
+  Names[3] := 'dict_japanese.tokens';
+  Names[4] := 'dict_japanese.connection';
+  ForceDirectories(Target);
+  for Index := 0 to 4 do
+  begin
+    { 用复制不用移动：移过去的文件带着临时目录的权限，普通权限的 Server 可能读不了。}
+    if not CopyFile(Source + Names[Index], AddBackslash(Target) + Names[Index], False) then
+    begin
+      { 多半是磁盘满了。残缺的文本源没有用，不占用户的空间；Server 会提示重新安装。}
+      Log('Cannot keep dictionary source file ' + Names[Index] + '.');
+      TryDeleteTree(Target);
+      exit;
+    end;
+  end;
+  Log('Dictionary source kept in ' + Target + ' for the Server to rebuild from.');
+end;
+
 { 把临时目录下 dictionary_source 的文本源还原成数据目录里的 msime.db、english.db、others.db、dict_japanese.dat。
   旧词库已在 PrepareToInstall 里删掉，这一步失败新版本就没有词库可用。
   还原程序先全部建成 .building，整套成功才替换，失败不留半套文件；明细追加在数据目录的 logs\dictionary-build.log。
   注意 ssPostInstall 里抛异常并不会中止安装：Inno 只弹「Runtime error」，安装照样算成功，CurStepChanged
-  后面的步骤（回放、登录任务、目录权限）全被跳过。所以失败先让用户就地重试，放弃了才抛。}
+  后面的步骤（回放、登录任务、目录权限）全被跳过。所以失败先让用户就地重试；放弃了也不抛，记下
+  DictionaryBuildFailed 继续装完，文本源留给 Server 下次启动时重建（#1593）。}
 procedure BuildDictionaries;
 var
   BuildPath: String;
@@ -1511,7 +1548,9 @@ var
   LogPath: String;
   ResultCode: Integer;
   Started: Boolean;
+  Reason: String;
 begin
+  DictionaryBuildFailed := False;
   DataPath := GetDataDir('');
   LogPath := AddBackslash(DataPath) + 'logs\dictionary-build.log';
   BuildPath := ExpandConstant(
@@ -1538,25 +1577,34 @@ begin
     finally
       WizardForm.ProgressGauge.Style := npbstNormal;
     end;
-    if not Started then
-      RaiseException(
-        '无法启动词库生成程序。请确认安装文件完整后重试。');
-    if ResultCode = 0 then
+    if Started and (ResultCode = 0) then
     begin
       Log('Dictionary build completed successfully.');
       exit;
     end;
-    Log('Dictionary build failed with exit code ' + IntToStr(ResultCode) + '.');
+    if Started then
+    begin
+      Log('Dictionary build failed with exit code ' + IntToStr(ResultCode) + '.');
+      Reason :=
+        '生成词库失败（退出码：' + IntToStr(ResultCode) + '）。' + #13#10 + #13#10 +
+        '原因写在 ' + LogPath + ' 的最后一行。常见的是数据目录里的词库文件正被其他程序占用，' +
+        '或磁盘空间不足（约需 350 MB）。';
+    end
+    else
+    begin
+      { 启动失败时 ResultCode 是 Windows 错误码。}
+      Log('Dictionary build tool did not start: ' + SysErrorMessage(ResultCode));
+      Reason :=
+        '无法启动词库生成程序：' + SysErrorMessage(ResultCode) + #13#10 + #13#10 +
+        '它可能被安全软件拦截或隔离了：' + BuildPath;
+    end;
   { 静默安装没人点按钮，默认取消，不能无限重试。}
   until SuppressibleMsgBox(
-    '生成词库失败（退出码：' + IntToStr(ResultCode) + '）。' + #13#10 + #13#10 +
-    '原因写在 ' + LogPath + ' 的最后一行。常见的是数据目录里的词库文件正被其他程序占用，' +
-    '或磁盘空间不足（约需 350 MB）。' + #13#10 + #13#10 +
-    '点「重试」重新生成；点「取消」放弃，输入法将没有词库可用。',
+    Reason + #13#10 + #13#10 +
+    '点「重试」重新生成；点「取消」先装完其余部分，输入法启动时会再试一次，成功之前只有很少的候选。',
     mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY;
-  RaiseException(
-    '生成词库失败（退出码：' + IntToStr(ResultCode) + '），详情见 ' + LogPath + '。' + #13#10 +
-    '请重新运行安装程序。');
+  DictionaryBuildFailed := True;
+  KeepDictionarySource;
 end;
 
 procedure ReplayUserDictionary;
@@ -1566,6 +1614,12 @@ var
   ResultCode: Integer;
 begin
   DataPath := GetDataDir('');
+  if DictionaryBuildFailed then
+  begin
+    { 没有词库可写。Server 重建成功后会自己回放。}
+    Log('User dictionary replay skipped: the dictionary was not built.');
+    exit;
+  end;
   if not FileExists(AddBackslash(DataPath) + 'msime_user.db') then
   begin
     Log('User dictionary replay skipped: msime_user.db does not exist.');
@@ -2000,6 +2054,14 @@ procedure CurPageChanged(CurPageID: Integer);
 var
   Notice: String;
 begin
+  if (CurPageID = wpFinished) and DictionaryBuildFailed and (not WizardSilent) then
+  begin
+    WizardForm.FinishedLabel.Caption :=
+      WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+      '词库没有生成成功，现在打字只有很少的候选。输入法启动时会自动再试；' +
+      '仍不成功时请按提示处理后重新运行安装程序。';
+    WizardForm.FinishedLabel.AdjustHeight;
+  end;
   if (CurPageID = wpFinished) and LegacyTsfVersionDirsRemain then
   begin
     Notice :=

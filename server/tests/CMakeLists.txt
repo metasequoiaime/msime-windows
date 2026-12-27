@@ -23,6 +23,16 @@ target_compile_definitions(test_host_pointer_dispatch PRIVATE NOMINMAX=1)
 target_link_libraries(test_host_pointer_dispatch PRIVATE msimeui)
 add_test(NAME host_pointer_dispatch COMMAND test_host_pointer_dispatch)
 
+add_executable(test_tray_menu_open
+    portable/main.cpp
+    src/test_tray_menu_open.cpp
+    ../src/settings/settings_launcher.cpp
+    ../src/utils/serial_task_runner.cpp)
+target_include_directories(test_tray_menu_open PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(test_tray_menu_open PRIVATE NOMINMAX=1 MSIME_SETTINGS_LAUNCHER_TEST)
+target_link_libraries(test_tray_menu_open PRIVATE user32 shell32 ole32)
+add_test(NAME tray_menu_open COMMAND test_tray_menu_open)
+
 add_executable(test_shadow_overlay
     portable/main.cpp
     src/test_shadow_overlay.cpp
@@ -226,16 +236,25 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_mixed_candidates_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_pages.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_task_class.cpp"
-    "${CMAKE_SOURCE_DIR}/src/ipc/date_time_input_key.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_typing_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/typing/typing_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_keys.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_browse.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_finish.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_zhuyin.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_commit.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_composition.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_edit.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_lookup.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/key_switch.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_selection.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_candidates.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_async_candidates.cpp"
     "${CMAKE_SOURCE_DIR}/src/log/candidate_diag_log.cpp"
     "${CMAKE_SOURCE_DIR}/src/log/capped_log_file.cpp"
+    "${CMAKE_SOURCE_DIR}/src/log/log_line_queue.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_log_line_queue.cpp"
     "${CMAKE_SOURCE_DIR}/src/conversion/chinese_converter.cpp"
     "${CMAKE_SOURCE_DIR}/src/conversion/traditional_spelling_index.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/ime_utils.cpp"
@@ -256,6 +275,13 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/typing/candidate_list.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_list.cpp"
     "${CMAKE_SOURCE_DIR}/src/typing/preedit.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_request.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_predicates.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_rules.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_rules_japanese.cpp"
+    "${CMAKE_SOURCE_DIR}/src/typing/key_rules_zhuyin.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_key_rules.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_key_order.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_preedit.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_caret_anchor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_composition.cpp"
@@ -275,6 +301,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_traditional_variant_choice_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_performance.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ipc_protocol_constants.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_pipe_monitor_pace.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_capped_log_file.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_diagnostic_log_naming.cpp"
     "${CMAKE_SOURCE_DIR}/src/log/diagnostic_log_naming.cpp"
@@ -302,6 +329,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_non_ascii_path.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_host_settings_view.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_rules.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_snapshot.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_table_parity.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_table_values.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_collocation_model.cpp"
@@ -310,6 +338,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_network_proxy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_update_download.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_dictionary_replay_non_ascii_path.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_dictionary_recovery.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_skin_catalog_non_ascii_path.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_skin_catalog_colors.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_skin_catalog_bases.cpp"
@@ -362,6 +391,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/config/host_settings_view.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/engine_input_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/model_path_cache.cpp"
+    "${CMAKE_SOURCE_DIR}/src/session/dictionary_recovery.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/session_factory.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/common_utils.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/hanzi_pinyin.cpp"
@@ -398,6 +428,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/settings/remote_store_webdav.cpp"
     # 合并层：词库日志按较新者胜出、配置按键合并、凭据剥离。
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_sync_merge.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_window_size.cpp"
     "${CMAKE_SOURCE_DIR}/src/settings/sync_merge.cpp"
     # 编排层：设备命名空间、快照 key、保留与下载校验，用内存假 store 驱动。
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_sync_service.cpp"
@@ -413,7 +444,7 @@ target_link_libraries(gram_model_holder PRIVATE MetasequoiaIme::Engine)
 
 add_executable(${TEST_EXECUTABLE_NAME} ${TEST_SOURCE_FILES})
 if(MSVC)
-    target_compile_options(${TEST_EXECUTABLE_NAME} PRIVATE /we4834)
+    target_compile_options(${TEST_EXECUTABLE_NAME} PRIVATE /we4834 /we4715)
 endif()
 
 target_include_directories(${TEST_EXECUTABLE_NAME}
@@ -440,7 +471,8 @@ target_compile_definitions(${TEST_EXECUTABLE_NAME}
     "MSIME_GRAM_MODEL_HOLDER_EXE=\"$<TARGET_FILE:gram_model_holder>\""
 )
 
-add_dependencies(${TEST_EXECUTABLE_NAME} ${DICTIONARY_REPLAY_EXECUTABLE_NAME} gram_model_holder)
+# test_dictionary_recovery runs the build tool from the same directory as the replay tool.
+add_dependencies(${TEST_EXECUTABLE_NAME} ${DICTIONARY_REPLAY_EXECUTABLE_NAME} ${DICTIONARY_BUILD_EXECUTABLE_NAME} gram_model_holder)
 
 target_link_libraries(${TEST_EXECUTABLE_NAME}
     PRIVATE
@@ -602,6 +634,16 @@ add_test(NAME voice_service_lifecycle COMMAND test_voice_service_lifecycle)
 set_tests_properties(voice_service_lifecycle PROPERTIES TIMEOUT 15)
 
 if(WIN32)
+    add_executable(test_handwriting_delivery src/test_handwriting_delivery.cpp
+        ../src/utils/surface_theme_config.cpp ../src/utils/ime_paths.cpp)
+    target_include_directories(test_handwriting_delivery PRIVATE ../src ../..)
+    target_link_libraries(test_handwriting_delivery PRIVATE shell32 advapi32 ole32)
+    target_compile_features(test_handwriting_delivery PRIVATE cxx_std_17)
+    target_compile_definitions(test_handwriting_delivery PRIVATE
+        NOMINMAX UNICODE _UNICODE WIN32_LEAN_AND_MEAN
+        "MSIME_DEFAULT_CONFIG_PATH=\"${CMAKE_SOURCE_DIR}/../installer/default_config/config.default.toml\"")
+    add_test(NAME handwriting_delivery COMMAND test_handwriting_delivery)
+
     # Real focus/UIA coverage is opt-in; ordinary CTest runs never take focus.
     add_executable(test_voice_target_windows src/test_voice_target_windows.cpp
         ../src/voice-input/voice_target.cpp)

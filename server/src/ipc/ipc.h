@@ -5,6 +5,8 @@
 #include "global/caret_anchor.h"
 
 #include <Windows.h>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cwchar>
@@ -164,8 +166,6 @@ inline HANDLE hVoiceControlPipe = INVALID_HANDLE_VALUE;
 
 inline std::vector<HANDLE> hEvents(FANY_IME_EVENT_ARRAY.size());
 
-inline FanyImeNamedpipeData namedpipeData;
-
 static_assert(sizeof(FanyImeNamedpipeDataToTsf) * FANY_IME_TO_TSF_PIPE_FRAME_CAPACITY >=
                   sizeof(FanyImeNamedpipeDataToTsf) * 64,
               "The TSF reply pipe must buffer at least 64 complete replies");
@@ -195,14 +195,8 @@ int WriteDataToSharedMemory(              //
     const std::wstring &candidate_string, //
     bool write_flag                       //
 );
-/*
-    read_flag:
-        firth bit: read keycode
-        second bit: read modifiers_down
-        third bit: read point
-        fifth bit: read pinyin_string
-*/
-int ReadDataFromNamedPipe(UINT read_flag);
+void StoreCaretAnchor(const FanyImeNamedpipeData &packet);
+std::wstring PacketPinyin(const FanyImeNamedpipeData &packet);
 uint64_t RegisterMainPipeClient(uint64_t client_id, HANDLE pipe);
 uint64_t RegisterToTsfPipeClient(uint64_t client_id, HANDLE pipe);
 // True only when this main-pipe client's versioned hello advertised the
@@ -257,6 +251,9 @@ struct PipeClientUnregisterResult
 PipeClientUnregisterResult UnregisterPipeClientHandle(uint64_t client_id, UINT pipe_role, HANDLE pipe,
                                                       uint64_t registration_id);
 bool IsPipeClientRegistrationCurrent(uint64_t client_id, UINT pipe_role, uint64_t registration_id);
+uint64_t WaitForPipeClientChange(uint64_t client_id, UINT pipe_role, uint64_t registration_id,
+                                 uint64_t known_main_registration_id, std::chrono::milliseconds timeout,
+                                 const std::atomic_bool &running);
 bool ClientNegotiatedVoiceInsertReceipt(uint64_t client_id);
 PipeClientActivation ActivatePipeClient(uint64_t client_id, uint64_t main_registration_id,
                                         bool wait_for_reverse_pipe = false, uint64_t focus_token = 0,
@@ -318,7 +315,6 @@ void BroadcastHostSettingsIfChanged();
 namespace Global
 {
 inline CaretAnchor caret_anchor;
-inline std::wstring PinyinString = L"";
 
 namespace DataFromServerMsgType = FanyImeReplyType;
 

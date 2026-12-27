@@ -4,6 +4,7 @@
 #include "Private.h"
 #include "MetasequoiaIME.h"
 #include "CompositionProcessorEngine.h"
+#include "../Config/HostSettings.h"
 #include "TfInputProcessorProfile.h"
 #include "Globals.h"
 #include "FanyDefines.h"
@@ -22,6 +23,7 @@
 #include "TfTextLayoutSink.h"
 #include "../../../engine/contracts/direct_helpcode.h"
 #include "../../../engine/contracts/mid_sentence_helpcode.h"
+#include "../../../engine/contracts/numpad_digit_input.h"
 #include "../../../engine/contracts/zhuyin_key_policy.h"
 #include <new>
 
@@ -409,6 +411,17 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed( //
         return TRUE;
     }
     if (IsJapaneseLongVowelKey(uCode, pwch ? *pwch : 0, _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength()))
+    {
+        if (pKeyState)
+        {
+            pKeyState->Category = CATEGORY_COMPOSING;
+            pKeyState->Function = FUNCTION_INPUT;
+        }
+        return TRUE;
+    }
+
+    if (IsNumpadDigitInputKey(uCode, pwch ? *pwch : 0, modifiers, _keystrokeBuffer.GetLength(),
+                              IsJapaneseKeyMode(_keystrokeBuffer.Get(), _keystrokeBuffer.GetLength())))
     {
         if (pKeyState)
         {
@@ -1113,6 +1126,15 @@ bool CCompositionProcessorEngine::IsVModeInputKey(WCHAR wch, const WCHAR *buffer
     return buffer != nullptr && FanyImeVModeInput::AcceptsAt(buffer, static_cast<std::size_t>(length),
                                                              static_cast<std::size_t>(min(caret, length)), wch,
                                                              Global::VModeTrigger.load(std::memory_order_relaxed));
+}
+
+bool CCompositionProcessorEngine::IsNumpadDigitInputKey(UINT uCode, WCHAR wch, UINT modifiers, DWORD_PTR length,
+                                                        bool japaneseMode)
+{
+    // 先看键再读设置：读设置要取锁，别的键不必付这份开销。
+    return FanyImeNumpadDigitInput::Accepts(true, uCode, wch, modifiers, static_cast<std::size_t>(length),
+                                            japaneseMode) &&
+           HostSettings::SwitchLanguageHotkeys().switches.numpad_types_digits;
 }
 
 bool CCompositionProcessorEngine::IsDirectHelpcodeEndTriggerRewriteKey(UINT uCode, WCHAR wch, const WCHAR *buffer,

@@ -1197,9 +1197,10 @@ PipeClientUnregisterResult UnregisterPipeClientHandle(uint64_t client_id, UINT p
     return result;
 }
 
-bool IsPipeClientRegistrationCurrent(uint64_t client_id, UINT pipe_role, uint64_t registration_id)
+namespace
 {
-    std::lock_guard lock(g_pipe_clients_mutex);
+bool IsRegistrationCurrentLocked(uint64_t client_id, UINT pipe_role, uint64_t registration_id)
+{
     auto it = g_pipe_clients.find(client_id);
     if (client_id == 0 || registration_id == 0 || it == g_pipe_clients.end())
     {
@@ -1218,6 +1219,29 @@ bool IsPipeClientRegistrationCurrent(uint64_t client_id, UINT pipe_role, uint64_
         return it->second.to_tsf_worker_thread_registration_id == registration_id;
     }
     return false;
+}
+} // namespace
+
+bool IsPipeClientRegistrationCurrent(uint64_t client_id, UINT pipe_role, uint64_t registration_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    return IsRegistrationCurrentLocked(client_id, pipe_role, registration_id);
+}
+
+uint64_t WaitForPipeClientChange(uint64_t client_id, UINT pipe_role, uint64_t registration_id,
+                                 uint64_t known_main_registration_id, std::chrono::milliseconds timeout,
+                                 const std::atomic_bool &running)
+{
+    std::unique_lock lock(g_pipe_clients_mutex);
+    const auto main_registration_id = [client_id] {
+        const auto it = g_pipe_clients.find(client_id);
+        return it == g_pipe_clients.end() ? uint64_t{0} : it->second.main_registration_id;
+    };
+    g_pipe_clients_cv.wait_for(lock, timeout, [&] {
+        return !running || !IsRegistrationCurrentLocked(client_id, pipe_role, registration_id) ||
+               main_registration_id() != known_main_registration_id;
+    });
+    return main_registration_id();
 }
 
 PipeClientActivation ActivatePipeClient(uint64_t client_id, uint64_t main_registration_id, bool wait_for_reverse_pipe,
@@ -1548,21 +1572,15 @@ int WriteDataToSharedMemory(              //
     return 0;
 }
 
-int ReadDataFromNamedPipe(UINT read_flag)
+void StoreCaretAnchor(const FanyImeNamedpipeData &packet)
 {
-    if (read_flag >> 3 & 1u)
-    {
-        Global::caret_anchor.Store(namedpipeData.point[0], namedpipeData.point[1]);
-    }
+    Global::caret_anchor.Store(packet.point[0], packet.point[1]);
+}
 
-    if (read_flag >> 5 & 1u)
-    {
-        const int length =
-            std::clamp(namedpipeData.pinyin_length, 0, static_cast<int>(std::size(namedpipeData.pinyin_string)) - 1);
-        Global::PinyinString.assign(namedpipeData.pinyin_string, static_cast<size_t>(length));
-    }
-
-    return 0;
+std::wstring PacketPinyin(const FanyImeNamedpipeData &packet)
+{
+    const int length = std::clamp(packet.pinyin_length, 0, static_cast<int>(std::size(packet.pinyin_string)) - 1);
+    return std::wstring(packet.pinyin_string, static_cast<size_t>(length));
 }
 
 namespace

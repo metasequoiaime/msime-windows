@@ -26,11 +26,6 @@
 #include "../Config/HostSettings.h"
 #include "../Key/SensitiveInputScope.h"
 
-static thread_local HANDLE hMapFile = nullptr;
-static thread_local void *pBuf = nullptr;
-static thread_local FanyImeSharedMemoryData *sharedData = nullptr;
-static thread_local bool canUseSharedMemory = false;
-
 static thread_local HANDLE hPipe = nullptr;
 static thread_local uint32_t negotiatedServerCapabilities = 0;
 static thread_local HANDLE hFromServerPipe = nullptr;
@@ -574,7 +569,7 @@ void ClosePipeHandleIfValid(HANDLE &hPipeHandle)
 
 void RequestNamedpipeReconnect()
 {
-    MarkNamedpipeSessionDirty();
+    MarkNamedpipeSessionDirty(LocalResetText::Keep);
     if (Global::msgWndHandle && IsWindow(Global::msgWndHandle))
     {
         PostMessage(Global::msgWndHandle, WM_IpcReconnect, 0, 0);
@@ -834,7 +829,7 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
             // OVERLAPPED read has completed. A still-nonnull TLS handle is
             // therefore a stale endpoint and is now safe to close/re-register;
             // do not publish it again before the queued disconnect message.
-            MarkNamedpipeSessionDirty();
+            MarkNamedpipeSessionDirty(LocalResetText::Keep);
             ClosePipeHandleIfValid(hPipeHandle);
         }
         else
@@ -856,7 +851,7 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
                 return true;
             }
 
-            MarkNamedpipeSessionDirty();
+            MarkNamedpipeSessionDirty(LocalResetText::Keep);
             ClosePipeHandleIfValid(hPipeHandle);
             ResetNamedpipeReplyState();
         }
@@ -1026,14 +1021,14 @@ bool IsNamedpipeThreadFocused()
     return FanyImeFocusActivation::QueryThreadFocus(threadMgr, IsCurrentThreadForegroundInput);
 }
 
-UINT BeginNamedpipeLocalSessionReset()
+UINT BeginNamedpipeLocalSessionReset(LocalResetText text)
 {
     if (!boundFocusSession)
     {
         return 0;
     }
     const UINT token = NextAtomicNonzeroToken(nextLocalSessionResetToken);
-    boundFocusSession->OpenLocalReset(token);
+    boundFocusSession->OpenLocalReset(token, text);
     return token;
 }
 
@@ -1071,7 +1066,7 @@ void MarkNamedpipeFocusLost()
     ResetNamedpipeReplyState();
 }
 
-void MarkNamedpipeSessionDirty()
+void MarkNamedpipeSessionDirty(LocalResetText text)
 {
     // A transport failure must not manufacture a focus transition. Preserve
     // a real OnKillThreadFocus suspension that is already pending, but leave
@@ -1084,7 +1079,7 @@ void MarkNamedpipeSessionDirty()
     UINT resetToken = 0;
     if (boundFocusSession && !boundFocusSession->IsLocalResetPending())
     {
-        resetToken = BeginNamedpipeLocalSessionReset();
+        resetToken = BeginNamedpipeLocalSessionReset(text);
         shouldPostReset = resetToken != 0;
     }
     bool resetDelivered = !shouldPostReset;
@@ -1107,83 +1102,14 @@ void MarkNamedpipeSessionDirty()
     }
 }
 
-bool MarkNamedpipeSessionDirtyForOwner(const void *owner)
+bool MarkNamedpipeSessionDirtyForOwner(const void *owner, LocalResetText text)
 {
     if (!IsNamedpipeFocusStateOwner(owner))
     {
         return false;
     }
-    MarkNamedpipeSessionDirty();
+    MarkNamedpipeSessionDirty(text);
     return true;
-}
-
-int InitIpc()
-{
-    // The live protocol is named-pipe-only. Keep the legacy mapping open for
-    // ABI compatibility, but never advertise or select it for new traffic.
-    canUseSharedMemory = false;
-    sharedData = nullptr;
-    pBuf = nullptr;
-
-    //
-    // Shared memory, open here
-    //
-    hMapFile = OpenFileMappingW( //
-        FILE_MAP_ALL_ACCESS,     //
-        FALSE,                   //
-        FANY_IME_SHARED_MEMORY   //
-    );
-
-    //
-    // Shared memory is not available, try to use namedpipe
-    //
-    InitNamedpipe();
-
-    if (!hMapFile)
-    {
-        // Error handling
-        canUseSharedMemory = false;
-
-        // TODO: Log error
-
-        return 0;
-    }
-
-    pBuf = MapViewOfFile(    //
-        hMapFile,            //
-        FILE_MAP_ALL_ACCESS, //
-        0,                   //
-        0,                   //
-        BUFFER_SIZE          //
-    );                       //
-
-    if (!pBuf)
-    {
-        CloseHandle(hMapFile);
-        hMapFile = nullptr;
-        sharedData = nullptr;
-        canUseSharedMemory = false;
-        return 0;
-    }
-
-    sharedData = static_cast<FanyImeSharedMemoryData *>(pBuf);
-
-    return 0;
-}
-
-bool TryReadCandidatePageFromSharedMemory(std::wstring *candidatePage)
-{
-    if (candidatePage == nullptr || sharedData == nullptr)
-    {
-        return false;
-    }
-    candidatePage->assign(sharedData->candidate_string);
-    return !candidatePage->empty();
-}
-
-int InitNamedpipe()
-{
-    return ConnectToAllNamedpipe();
 }
 
 int ConnectToAllNamedpipe()
@@ -1217,30 +1143,12 @@ int ConnectToTsfNamedpipe()
     return TryOpenClientPipe(hFromServerPipe, FANY_IME_TO_TSF_NAMED_PIPE, FanyImePipeRole::ToTsf) ? 1 : 0;
 }
 
-int CloseIpc()
+void CloseIpc()
 {
     //
     // Namedpipe
     //
     CloseNamedpipe();
-    const int result = canUseSharedMemory ? 0 : -1;
-
-    //
-    // Shared memory
-    //
-    if (pBuf)
-    {
-        UnmapViewOfFile(pBuf);
-        pBuf = nullptr;
-    }
-    sharedData = nullptr;
-
-    if (hMapFile)
-    {
-        CloseHandle(hMapFile);
-        hMapFile = nullptr;
-    }
-    canUseSharedMemory = false;
 
     //
     // Events
@@ -1257,8 +1165,6 @@ int CloseIpc()
             CloseHandle(hEvent);
         }
     }
-
-    return result;
 }
 
 int CloseNamedpipe()
@@ -2481,7 +2387,7 @@ struct BoundFocusSession
     }
     void MarkSessionDirty()
     {
-        MarkNamedpipeSessionDirty();
+        MarkNamedpipeSessionDirty(LocalResetText::Keep);
     }
 };
 } // namespace

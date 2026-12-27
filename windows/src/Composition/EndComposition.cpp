@@ -106,9 +106,55 @@ class CKeepTypedTextEditSession : public CEditSessionBase
 //
 //////////////////////////////////////////////////////////////////////
 
+CMetasequoiaIME::KeptTextCaret CMetasequoiaIME::_CaptureKeptTextCaret(TfEditCookie ec, _In_ ITfContext *pContext)
+{
+    KeptTextCaret caret;
+    TF_SELECTION selection = {};
+    ULONG fetched = 0;
+    if (FAILED(pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) || fetched != 1)
+    {
+        return caret;
+    }
+    caret.selection = selection.range;
+    ITfRange *composition = nullptr;
+    if (_pComposition && SUCCEEDED(_pComposition->GetRange(&composition)) && composition)
+    {
+        caret.inComposition = _IsRangeCovered(ec, caret.selection, composition) != FALSE;
+        composition->Release();
+    }
+    return caret;
+}
+
+// A caret left inside the composition goes to its end, so the next letters do not
+// split the kept text. A caret the user put elsewhere stays there.
+void CMetasequoiaIME::_PlaceKeptTextCaret(TfEditCookie ec, _In_ ITfContext *pContext, KeptTextCaret caret)
+{
+    if (!caret.selection)
+    {
+        return;
+    }
+    ITfRange *end = nullptr;
+    if (caret.inComposition && _pComposition && SUCCEEDED(_pComposition->GetRange(&end)) && end)
+    {
+        end->Collapse(ec, TF_ANCHOR_END);
+    }
+    TF_SELECTION selection = {};
+    selection.range = end ? end : caret.selection;
+    selection.style.ase = TF_AE_NONE;
+    selection.style.fInterimChar = FALSE;
+    pContext->SetSelection(ec, 1, &selection);
+    if (end)
+    {
+        end->Release();
+    }
+    caret.selection->Release();
+}
+
 void CMetasequoiaIME::_HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In_ ITfContext *pContext)
 {
-    if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Empty)
+    const KeptTextCaret caret = _CaptureKeptTextCaret(ec, pContext);
+    if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Empty &&
+        !(_focus.LocalResetWaitsForQueuedSessions() && _inlinePreview == InlinePreview::Spelling))
     {
         const std::wstring typed = _ApplyCharacterWidthForCommit(BuildOfflineCommitText(
             GlobalIme::word_for_creating_word, _pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString(), L'\0'));
@@ -120,7 +166,11 @@ void CMetasequoiaIME::_HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In
             _DebugCompositionRecovery(L"keep-typed-text", hr);
         }
     }
-    _inlinePreview = InlinePreview::None;
+    _PlaceKeptTextCaret(ec, pContext, caret);
+    if (!_focus.LocalResetWaitsForQueuedSessions())
+    {
+        _inlinePreview = InlinePreview::None;
+    }
     _DeleteCandidateList(FALSE, pContext);
     _ClearCreatingWordState();
     _TerminateComposition(ec, pContext, TRUE);

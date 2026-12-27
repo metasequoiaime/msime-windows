@@ -4,6 +4,7 @@
 #include "window/ime_windows.h"
 #include <commctrl.h>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <utility>
@@ -29,6 +30,7 @@
 #include "utils/dr_dict_dock.h"
 #include "utils/process_priority.h"
 #include "utils/single_instance.h"
+#include "session/dictionary_recovery.h"
 #include "session/session_factory.h"
 #include "settings/collocation_model.h"
 #include "settings/update_check.h"
@@ -71,6 +73,25 @@ void StartWatchdogIfNeeded(const char *command_line)
 bool IsPipeProbe(const char *command_line)
 {
     return command_line && std::strstr(command_line, "--pipe-probe");
+}
+
+// 词库缺失或损坏时先尝试重建，救不回来就告诉用户，不能静默退化成只有一条候选（#1593）。
+void RecoverDictionaryOrNotify()
+{
+    const std::filesystem::path data_dir = CommonUtils::get_ime_data_path_w();
+    const auto result =
+        dictionary_recovery::RecoverMainDictionary(data_dir, dictionary_recovery::ExecutableDirectory());
+    if (result == dictionary_recovery::RecoveryResult::NotNeeded)
+        return;
+    spdlog::warn("Main dictionary was unusable at startup, recovery result {}", static_cast<int>(result));
+    DIAG_LOGF(L"main dictionary unusable at startup, recovery result={}", static_cast<int>(result));
+    std::wstring message = dictionary_recovery::DescribeForUser(result, data_dir);
+    if (message.empty())
+        return;
+    // 单独的线程：对话框等用户点掉，输入法不能跟着等。
+    std::thread([message = std::move(message)] {
+        MessageBoxW(nullptr, message.c_str(), L"水杉输入法", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+    }).detach();
 }
 
 const char *SchemeTypeToString(SchemeType scheme_type)
@@ -154,6 +175,9 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     InitImeConfig();
     // 上一次退出时未能落位的模型更新在这里生效：必须早于任何会话创建（此时还没有 .gram 映射）。
     collocation::ApplyPendingUpdates();
+    // 必须早于会话创建：引擎打开 msime.db 之后就替换不了它了。
+    if (!pipe_probe)
+        RecoverDictionaryOrNotify();
     VoiceInput::Initialize();
     typing::Session().candidate_list().ui.page_size = GetConfiguredCandidatePageSize();
 
@@ -295,5 +319,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
 
     ::CloseIpc();
     CoUninitialize();
+    DiagnosticLog::Flush();
     return ret;
 }

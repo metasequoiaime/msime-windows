@@ -4,6 +4,7 @@
 #include "ThreadFocusDeparturePolicy.h"
 #include "../../../engine/contracts/chinese_ascii_spacing.h"
 #include "../../../engine/contracts/creating_word_payload.h"
+#include "../../../engine/contracts/send_input_marker.h"
 #include "KeyHandlerEditSession.h"
 #include "MetasequoiaIMEBaseStructure.h"
 #include "Ipc.h"
@@ -86,6 +87,14 @@ constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 constexpr bool IsSelfGeneratedSendInputExtraInfo(ULONG_PTR extraInfo)
 {
     return extraInfo == SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO || extraInfo == PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO;
+}
+static_assert(!IsSelfGeneratedSendInputExtraInfo(FanyImeSendInputMarker::kFinalText));
+// Input the key sinks must never classify: this tip's own events, and final text typed by a panel
+// (the handwriting board). OnTestKeyDown tells the two apart, because panel text changes the
+// document and the smart-punctuation state has to see it.
+constexpr bool IsPassthroughSendInputExtraInfo(ULONG_PTR extraInfo)
+{
+    return IsSelfGeneratedSendInputExtraInfo(extraInfo) || extraInfo == FanyImeSendInputMarker::kFinalText;
 }
 constexpr ULONGLONG SMART_PUNCTUATION_REPEAT_INTERVAL_MS = 2000;
 // The SendInput rewrite is posted from inside the edit session and normally
@@ -253,6 +262,13 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext);
     void _ClearCreatingWordState();
     void _HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In_ ITfContext *pContext);
+    struct KeptTextCaret
+    {
+        ITfRange *selection = nullptr;
+        bool inComposition = false;
+    };
+    KeptTextCaret _CaptureKeptTextCaret(TfEditCookie ec, _In_ ITfContext *pContext);
+    void _PlaceKeptTextCaret(TfEditCookie ec, _In_ ITfContext *pContext, KeptTextCaret caret);
     HRESULT _HandleOfflineCommit(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch);
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
                               bool requireConfirmedWrite = false, _Out_opt_ bool *written = nullptr);
@@ -455,7 +471,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Discards the queued keys and the composition after a failure: Resync
     // cancels locally and clears the Server composition on the current focus
     // token, Transport runs the full reset, Offline keeps the local composition.
-    void _ResetSessionAfterFailure(DeferredKeyFailureKind kind);
+    void _ResetSessionAfterFailure(DeferredKeyFailureKind kind, LocalResetText text = LocalResetText::Discard);
     bool _IsDeferredKeyReplayCurrent(uint64_t replayToken, uint64_t focusGeneration,
                                      _In_opt_ ITfContext *expectedContext) const;
     void _CompleteDeferredKeyReplay(uint64_t replayToken);
@@ -524,14 +540,14 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _TakeWorkerCompartmentSwitch(UINT token, _Out_ WorkerCompartmentSwitch &request);
     void _ClearPendingIpcRequests();
     void _RequestLocalSessionReset(_In_opt_ ITfContext *preferredContext, UINT resetToken);
-    bool _EndCompositionBeforeSessionRestart();
+    bool _EndCompositionBeforeSessionRestart(LocalResetText text = LocalResetText::Keep);
     HRESULT _RequestCompositionResetEditSession(_In_ ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
     HRESULT _RequestKeepTypedTextEditSession(_In_ ITfContext *pContext, UINT resetToken);
     // Opens the local reset gate without rotating the focus token or closing a
     // pipe. When the gate closes again, HideCandidateWnd clears the Server
     // composition on the same token.
-    bool _RequestLocalResync();
+    bool _RequestLocalResync(LocalResetText text);
     void _OnLocalSessionResetReleased(UINT resetToken);
     void _ArmEmptyDeferredProjection();
     void _ReleaseIdleDeferredProjection();
@@ -950,7 +966,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Reset token opened by _RequestLocalResync; 0 when the pending reset (if
     // any) is a transport or focus reset.
     UINT _localResyncResetToken;
-    UINT _keepTextResetToken;
     ThreadFocusDeparture _threadFocusDeparture;
     bool _focusLostToWindowsTextInputHost;
     bool _focusLossDeferPending;

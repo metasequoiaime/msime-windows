@@ -10,6 +10,7 @@
 #include "../mid_sentence_helpcode.h"
 #include "../paging_helpcode.h"
 #include "../multilingual_input.h"
+#include "../numpad_digit_input.h"
 #include "../temporary_japanese_input.h"
 #include "../uiless_page.h"
 #include "../v_mode_input.h"
@@ -565,6 +566,27 @@ int main()
             FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite | FanyImePipeFlags::PagingHelpcodeRewrite |
             FanyImePipeFlags::JapaneseUnitEditKey | FanyImePipeFlags::JapaneseKanaKey |
             FanyImePipeFlags::JapaneseMarkRequest)) == 0);
+    // The numpad digit flag stays clear of every other flag bit.
+    CHECK((FanyImePipeFlags::NumpadDigitInput & 7u) == 0);
+    CHECK((FanyImePipeFlags::NumpadDigitInput &
+           (FanyImePipeFlags::UiLess | FanyImePipeFlags::ImeSwitchCapsSnapshotPresent |
+            FanyImePipeFlags::ImeSwitchCapsSnapshotEnabled | FanyImeMultilingualInput::LanguageSwitchRequestMask |
+            FanyImePipeFlags::SensitiveField | FanyImePipeFlags::HorizontalArrowSelection |
+            FanyImePipeFlags::DirectHelpcodeEndTriggerRewrite | FanyImePipeFlags::PagingHelpcodeRewrite |
+            FanyImePipeFlags::CandidateSlotSelect | FanyImePipeFlags::JapaneseUnitEditKey |
+            FanyImePipeFlags::JapaneseKanaKey | FanyImePipeFlags::JapaneseMarkRequest)) == 0);
+    // Numpad digits are input only while the switch is on and a non-Japanese composition holds something.
+    {
+        using FanyImeNumpadDigitInput::Accepts;
+        CHECK(Accepts(true, 0x60, '0', 0, 1, false) && Accepts(true, 0x69, '9', 0, 3, false));
+        CHECK(!Accepts(false, 0x61, '1', 0, 3, false));
+        CHECK(!Accepts(true, '1', '1', 0, 3, false));
+        CHECK(!Accepts(true, 0x6A, '*', 0, 3, false));
+        CHECK(!Accepts(true, 0x61, 0, 0, 3, false));
+        CHECK(!Accepts(true, 0x61, '1', 2, 3, false));
+        CHECK(!Accepts(true, 0x61, '1', 0, 0, false));
+        CHECK(!Accepts(true, 0x61, '1', 0, 3, true));
+    }
     // Same for the horizontal arrow selection flag, which also stays clear of the sensitive-field bit.
     CHECK((FanyImePipeFlags::HorizontalArrowSelection & 7u) == 0);
     CHECK((FanyImePipeFlags::HorizontalArrowSelection &

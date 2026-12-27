@@ -1,9 +1,18 @@
 #include "settings_launcher.h"
 
+#include "utils/serial_task_runner.h"
+
 #include <Windows.h>
+#include <objbase.h>
 #include <filesystem>
 
 #pragma comment(lib, "Shell32.lib")
+#pragma comment(lib, "Ole32.lib")
+
+#ifdef MSIME_SETTINGS_LAUNCHER_TEST
+HWND FindApplicationWindow(const wchar_t *window_class);
+void LaunchExecutable(const wchar_t *path, const wchar_t *argument, const wchar_t *directory);
+#endif
 
 namespace
 {
@@ -16,29 +25,64 @@ constexpr UINT kOpenSettingsAbout = WM_APP + 2;
 constexpr UINT kQuitSettings = WM_APP + 5;
 constexpr UINT kOpenSettingsVoice = WM_APP + 7;
 
-bool OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *window_class)
+#ifndef MSIME_SETTINGS_LAUNCHER_TEST
+HWND FindApplicationWindow(const wchar_t *window_class)
 {
-    if (window_class)
-    {
-        if (const HWND existing_window = FindWindowW(window_class, nullptr))
-        {
-            ShowWindow(existing_window, SW_SHOWNORMAL);
-            return SetForegroundWindow(existing_window) != FALSE;
-        }
-    }
+    return FindWindowW(window_class, nullptr);
+}
 
+void LaunchExecutable(const wchar_t *path, const wchar_t *argument, const wchar_t *directory)
+{
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    ShellExecuteW(nullptr, L"open", path, argument, directory, SW_SHOWNORMAL);
+    if (SUCCEEDED(com))
+        CoUninitialize();
+}
+#endif
+
+void RunOffCallerThread(void (*job)())
+{
+    try
+    {
+        static SerialTaskRunner launches;
+        launches.Post(job);
+    }
+    catch (...)
+    {
+    }
+}
+
+void LaunchSibling(const wchar_t *executable_name, const wchar_t *argument)
+{
     std::wstring module_path(32768, L'\0');
     const DWORD length = GetModuleFileNameW(nullptr, module_path.data(), static_cast<DWORD>(module_path.size()));
     if (length == 0 || length >= module_path.size())
     {
-        return false;
+        return;
     }
     module_path.resize(length);
 
     const std::filesystem::path application_path = std::filesystem::path(module_path).parent_path() / executable_name;
-    const HINSTANCE result = ShellExecuteW(nullptr, L"open", application_path.c_str(), nullptr,
-                                           application_path.parent_path().c_str(), SW_SHOWNORMAL);
-    return reinterpret_cast<INT_PTR>(result) > 32;
+    LaunchExecutable(application_path.c_str(), argument, application_path.parent_path().c_str());
+}
+
+// activate 为 false 时只把已有窗口带到最前，不抢当前输入框的焦点；新启动的面板由它自己决定不激活。
+void OpenSiblingApplication(const wchar_t *executable_name, const wchar_t *window_class, bool activate = true)
+{
+    if (const HWND existing_window = FindApplicationWindow(window_class))
+    {
+        if (!activate)
+        {
+            ShowWindow(existing_window, SW_SHOWNOACTIVATE);
+            SetWindowPos(existing_window, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            return;
+        }
+        ShowWindow(existing_window, SW_SHOWNORMAL);
+        SetForegroundWindow(existing_window);
+        return;
+    }
+    LaunchSibling(executable_name, nullptr);
 }
 
 bool CloseApplication(const wchar_t *window_class)
@@ -50,49 +94,32 @@ bool CloseApplication(const wchar_t *window_class)
 // 设置窗口被关闭后只是隐藏，进程会再留一段时间。重新打开必须把消息投给它自己处理，
 // 不能在这边直接 ShowWindow：那样它的延迟退出定时器不会取消，窗口会在用户面前被销毁，
 // 而且 SW_SHOWNORMAL 还会把之前最大化的窗口还原掉。
-bool ActivateSettingsWindow(HWND window, UINT message)
+// 打开设置并停在某一页：已在运行就投对应消息，否则带参数启动（参数与消息由 settings_app.cpp 解释）。
+void OpenSettingsSection(UINT message, const wchar_t *argument)
 {
-    PostMessageW(window, message, 0, 0);
-    SetForegroundWindow(window);
-    return true;
+    if (const HWND existing_window = FindApplicationWindow(kSettingsWindowClass))
+    {
+        PostMessageW(existing_window, message, 0, 0);
+        SetForegroundWindow(existing_window);
+        return;
+    }
+    LaunchSibling(L"MetasequoiaImeSettings.exe", argument);
 }
 } // namespace
 
-bool OpenSettingsApplication()
+void OpenSettingsApplication()
 {
-    if (const HWND existing_window = FindWindowW(kSettingsWindowClass, nullptr))
-        return ActivateSettingsWindow(existing_window, kActivateSettings);
-
-    return OpenSiblingApplication(L"MetasequoiaImeSettings.exe", nullptr);
+    RunOffCallerThread([]() { OpenSettingsSection(kActivateSettings, nullptr); });
 }
 
-// 打开设置并停在某一页：已在运行就投对应消息，否则带参数启动（参数与消息由 settings_app.cpp 解释）。
-static bool OpenSettingsSection(UINT message, const wchar_t *argument)
+void OpenSettingsAboutApplication()
 {
-    if (const HWND existing_window = FindWindowW(kSettingsWindowClass, nullptr))
-        return ActivateSettingsWindow(existing_window, message);
-
-    std::wstring module_path(32768, L'\0');
-    const DWORD length = GetModuleFileNameW(nullptr, module_path.data(), static_cast<DWORD>(module_path.size()));
-    if (length == 0 || length >= module_path.size())
-        return false;
-    module_path.resize(length);
-
-    const std::filesystem::path application_path =
-        std::filesystem::path(module_path).parent_path() / L"MetasequoiaImeSettings.exe";
-    const HINSTANCE result = ShellExecuteW(nullptr, L"open", application_path.c_str(), argument,
-                                           application_path.parent_path().c_str(), SW_SHOWNORMAL);
-    return reinterpret_cast<INT_PTR>(result) > 32;
+    RunOffCallerThread([]() { OpenSettingsSection(kOpenSettingsAbout, L"--about"); });
 }
 
-bool OpenSettingsAboutApplication()
+void OpenSettingsVoiceApplication()
 {
-    return OpenSettingsSection(kOpenSettingsAbout, L"--about");
-}
-
-bool OpenSettingsVoiceApplication()
-{
-    return OpenSettingsSection(kOpenSettingsVoice, L"--voice");
+    RunOffCallerThread([]() { OpenSettingsSection(kOpenSettingsVoice, L"--voice"); });
 }
 
 // 这是真正要求退出的通道（Server 自己也要终止），所以发 kQuitSettings 而不是 WM_CLOSE
@@ -103,9 +130,9 @@ bool CloseSettingsApplication()
     return !application_window || PostMessageW(application_window, kQuitSettings, 0, 0) != FALSE;
 }
 
-bool OpenEmojiPanelApplication()
+void OpenEmojiPanelApplication()
 {
-    return OpenSiblingApplication(L"MetasequoiaImeEmojiPanel.exe", kEmojiPanelWindowClass);
+    RunOffCallerThread([]() { OpenSiblingApplication(L"MetasequoiaImeEmojiPanel.exe", kEmojiPanelWindowClass); });
 }
 
 bool CloseEmojiPanelApplication()
@@ -113,9 +140,9 @@ bool CloseEmojiPanelApplication()
     return CloseApplication(kEmojiPanelWindowClass);
 }
 
-bool OpenKeyboardPanelApplication()
+void OpenKeyboardPanelApplication()
 {
-    return OpenSiblingApplication(L"MetasequoiaImeKeyboardPanel.exe", kKeyboardPanelWindowClass);
+    RunOffCallerThread([]() { OpenSiblingApplication(L"MetasequoiaImeKeyboardPanel.exe", kKeyboardPanelWindowClass); });
 }
 
 bool CloseKeyboardPanelApplication()
@@ -123,9 +150,10 @@ bool CloseKeyboardPanelApplication()
     return CloseApplication(kKeyboardPanelWindowClass);
 }
 
-bool OpenHandwritingPanelApplication()
+void OpenHandwritingPanelApplication()
 {
-    return OpenSiblingApplication(L"MetasequoiaImeHandwritingPanel.exe", kHandwritingPanelWindowClass);
+    RunOffCallerThread(
+        []() { OpenSiblingApplication(L"MetasequoiaImeHandwritingPanel.exe", kHandwritingPanelWindowClass, false); });
 }
 
 bool CloseHandwritingPanelApplication()

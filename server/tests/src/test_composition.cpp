@@ -110,6 +110,18 @@ TEST_CASE(composition_v_mode_follows_the_configured_trigger)
     REQUIRE_EQ(composition.segmented_pinyin, std::string("v'1+2"));
 }
 
+TEST_CASE(composition_numpad_digits_are_literal_only_while_marked_and_present)
+{
+    Composition composition;
+    REQUIRE(!composition.SpecialModeActive("su3", Trigger::Off) && !composition.WubiLiteral("abc1", Trigger::Off));
+    composition.EnterMode(SpecialMode::NumpadDigits);
+    REQUIRE(!composition.AnyModeEntered());
+    REQUIRE(composition.SpecialModeActive("abc1", Trigger::Off) && composition.WubiLiteral("abc1", Trigger::Off));
+    REQUIRE(!composition.SpecialModeActive("abc", Trigger::Off) && !composition.WubiLiteral("abc", Trigger::Off));
+    composition.ApplyReadout(Readout("", ""), {false, Trigger::Off});
+    REQUIRE(!composition.InMode(SpecialMode::NumpadDigits));
+}
+
 TEST_CASE(composition_mode_shapes_reject_text_the_mode_does_not_take)
 {
     Composition composition;

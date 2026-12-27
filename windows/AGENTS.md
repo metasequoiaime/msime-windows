@@ -89,7 +89,8 @@
 ## 按键失败：不回放
 
 被吃掉的键要么被处理，要么被有意吞掉；绝不交还宿主，也绝不处理两次。会话在组合中途出错时
-清掉组合、从空开始，失败那一刻已排队的键一并吞掉（它们是按即将丢弃的组合分类的）。不要
+结束组合、从空开始（传输失败时已打的字留在文档里，见下表），失败那一刻已排队的键一并吞掉
+（它们是按出错前的组合分类的）。不要
 重新引入按键回放或恢复前缀：回放带来过闪烁、双上屏和重试循环（#259、#481、#498）。
 
 失败经 `_FailDeferredKey`（有在飞的键）或 `_ResetSessionAfterFailure`（没有）处理，由
@@ -99,9 +100,15 @@
 | 类别 | 原因 | 动作 |
 |---|---|---|
 | Stale | focus token、组合纪元、reset token 或焦点代已被取代 | 只丢这颗键，不再发起重置 |
-| Resync | 宿主拒绝 edit session（S_FALSE、E_NOTIMPL 等）、RequestEditSession 失败、异步投递失败，以及 OnEndEdit 组合属性检查、文档不匹配等非传输问题 | 丢键、吞队列、本地取消组合；不轮换 token、不关管道，闸门重开时在同一 token 上发 HideCandidateWnd 清 Server 组合 |
-| Transport | 写失败、回复读失败/坏帧、`TransportUnavailable`、`DefinitelyNotSent`、`DeliveryAmbiguous`、提交回复 1500 ms 窗口耗尽、已在等回复的提交键在同一焦点下被组合纪元取代、worker 断开 | 丢键、吞队列、完整重置（新 focus token、重开回复管道） |
+| Resync | 宿主拒绝 edit session（S_FALSE、E_NOTIMPL 等）、RequestEditSession 失败、异步投递失败，以及 OnEndEdit 组合属性检查、文档不匹配等非传输问题（换文档这一种留字不删字） | 丢键、吞队列、本地取消组合；不轮换 token、不关管道，闸门重开时在同一 token 上发 HideCandidateWnd 清 Server 组合 |
+| Transport | 写失败、回复读失败/坏帧、`TransportUnavailable`、`DefinitelyNotSent`、`DeliveryAmbiguous`、提交回复 1500 ms 窗口耗尽、已在等回复的提交键在同一焦点下被组合纪元取代（用户自己把光标点走的除外，按 Stale；切换语言请求不除外）、worker 断开 | 丢键、吞队列、完整重置（新 focus token、重开回复管道）；组合里已打的字原样留在文档里并结束组合 |
 | Offline | 离线原始通道里的宿主失败 | 丢键、吞队列，保留本地组合（此时它是唯一权威） |
+
+Transport 重置按 `_EndCompositionBeforeSessionRestart` 同一种方式留字（`empty` 预编辑样式写入已选的词和
+键入的原文）。三处仍删掉组合：语音预览、失败的那颗键是 Esc（按键码判断，各方案一样；注音候选列表开着时 Esc 只收列表，
+不算取消）、同一文档里切换了顶层 context
+（那是焦点切换，只是借完整重置换 token）。重置记号带着「留不留字」（`LocalResetText`），开重置的
+一方决定。
 
 翻页与高亮移动键（PageUp/PageDown/Up/Down/Tab）的回复只是确认，缺失是软错过，不拆管道、不清
 队列；其余候选键可能上屏，保留「歧义即丢键 + 传输重置」。提交回复的总窗口是
@@ -128,7 +135,7 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
 - TSF 激活/停用与窗口瞬时失焦不是同一事件。切换到别的输入法使用 `ClientDeactivated`；宿主内部
   的临时焦点变化使用 suspended/reset 流程。Excel 单元格编辑、浏览器和 Windows Text Input Host
   对焦点的处理不同，修改时都要回归。
-- 重新激活会话（`RequireNamedpipeFocusActivation`）、别的进程或别的线程认领会话，都会让 Server 从空开始：还留着的组字要经 `_EndCompositionBeforeSessionRestart` 原样留字并结束，见[决策记录](../.agents/notes/implemented/input-behavior/end-composition-on-session-restart.md)。
+- 重新激活会话（`RequireNamedpipeFocusActivation`）、别的进程或别的线程认领会话，都会让 Server 从空开始：还留着的组字要经 `_EndCompositionBeforeSessionRestart` 原样留字并结束，见[决策记录](../.agents/notes/implemented/input-behavior/end-composition-on-session-restart.md)。用户把光标点到组字外也走这条，且已申请的编辑会话照常跑。
 - 候选 presenter teardown 时要先隐藏并清除**当前 Server 会话**，同时防止旧 cleanup 消息清掉
   新 composition 的候选；保留现有 session-active 与 async-cleanup 防护。
 - Server 不可用时只能提交 TSF 已确定拥有的本地原始输入。没有候选权威时不要猜测候选文本；空格、数字、
@@ -228,7 +235,7 @@ Release：
 .\scripts\lcompile-release.ps1 32
 ```
 
-本目录的 `windows_ipc_contract` 在 x64/x86 上验证协议布局、版本握手与语音分帧；CI 还构建 Server 和 GUI 框架，并在锁定词库上运行 Server 测试。这些检查不能替代真实 TSF 宿主行为回归。按改动范围做手工回归：
+本目录的 `windows_ipc_contract` 在 x64/x86 上验证协议布局、版本握手与语音分帧；CI 还构建 Server 和 GUI 框架，并在锁定词库上运行 Server 测试。这些检查不能替代真实 TSF 宿主行为回归。按改动范围在真实软件里回归，agent 怎么测见[根 `AGENTS.md`](../AGENTS.md#在实际软件里实测)：
 
 - 至少验证 x64 宿主；协议、注册、资源或发布改动同时验证 x86 DLL；
 - 输入首键、连续输入、空格/数字键盘选词、翻页、退格、光标移动和标点提交；

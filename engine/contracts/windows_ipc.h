@@ -15,17 +15,18 @@ using FanyImeWireChar = wchar_t;
 using FanyImeWireChar = char16_t;
 #endif
 
-inline const wchar_t *FANY_IME_SHARED_MEMORY = L"Local\\FanyImeSharedMemory";
+inline const wchar_t *const FANY_IME_SHARED_MEMORY = L"Local\\FanyImeSharedMemory";
 inline const int BUFFER_SIZE = 4096;
 
-inline const wchar_t *FANY_IME_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeNamedPipe";
-inline const wchar_t *FANY_IME_TO_TSF_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeToTsfNamedPipe";
-inline const wchar_t *FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeToTsfWorkerThreadNamedPipe";
-inline const wchar_t *FANY_IME_AUX_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeAuxNamedPipe";
-inline const wchar_t *FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeTsfDiagnosticNamedPipe";
+inline const wchar_t *const FANY_IME_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeNamedPipe";
+inline const wchar_t *const FANY_IME_TO_TSF_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeToTsfNamedPipe";
+inline const wchar_t *const FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE =
+    L"\\\\.\\pipe\\FanyImeToTsfWorkerThreadNamedPipe";
+inline const wchar_t *const FANY_IME_AUX_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeAuxNamedPipe";
+inline const wchar_t *const FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeTsfDiagnosticNamedPipe";
 // Dedicated Tauri-to-Server voice lifecycle channel. It never carries TSF
 // frames and cannot be confused with the legacy Aux endpoint.
-inline const wchar_t *FANY_IME_VOICE_CONTROL_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeVoiceControlNamedPipe";
+inline const wchar_t *const FANY_IME_VOICE_CONTROL_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeVoiceControlNamedPipe";
 // Named pipes live in the machine-global namespace, so appending the decimal
 // Windows session ID isolates concurrent desktop and RDP sessions from
 // colliding or squatting each other's endpoints.
@@ -45,7 +46,7 @@ inline constexpr size_t FANY_IME_TSF_DIAGNOSTIC_MAX_FRAME_BYTES = 16 * 1024;
 // namespace, so the pipe name must carry a session suffix (fast user switching
 // and RDP sessions could otherwise collide); both sides append the decimal
 // ProcessIdToSessionId(GetCurrentProcessId()) result.
-inline const wchar_t *FANY_IME_STATS_PIPE_NAME_PREFIX = L"\\\\.\\pipe\\FanyImeStatsNamedPipe-";
+inline const wchar_t *const FANY_IME_STATS_PIPE_NAME_PREFIX = L"\\\\.\\pipe\\FanyImeStatsNamedPipe-";
 inline constexpr uint32_t FANY_IME_STATS_MAGIC = 0x54415453; // "STAT"
 inline constexpr uint32_t FANY_IME_STATS_VERSION = 1;
 inline constexpr size_t FANY_IME_STATS_MAX_FRAME_BYTES = 16 * 1024;
@@ -229,6 +230,10 @@ constexpr std::uint32_t PagingHelpcodeRewrite = 0x00400000u;
 // The DLL only sets it after the Server sent CandidateSelectKeysChanged; the Server decides by the flag, not by its
 // configuration, so a setting changed while the key is queued cannot split the two sides.
 constexpr std::uint32_t CandidateSlotSelect = 0x00040000u;
+// KeyEvent only: a numpad digit the DLL inserted into its composition buffer instead of using it to select a candidate
+// (FanyImeNumpadDigitInput). The Server inserts the same digit at the caret. It decides by the flag, not by its
+// configuration, and strips it before any key-modifier policy runs.
+constexpr std::uint32_t NumpadDigitInput = 0x00020000u;
 
 // The client will consume an exact text reply even with an empty romaji body.
 constexpr std::uint32_t JapaneseUnitEditKey = 0x00080000u;

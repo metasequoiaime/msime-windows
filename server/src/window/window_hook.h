@@ -1,7 +1,6 @@
 #include <Windows.h>
 
 inline HHOOK g_hHook = NULL;
-inline HHOOK g_mouseHook = NULL;
 
 void InitServerCapsLockState();
 int GetServerCapsLockState();

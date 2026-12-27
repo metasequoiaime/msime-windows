@@ -358,12 +358,35 @@ void CommitReplyPoller::FailSuperseded(const AsyncKeyRequest &request)
     // may already have committed while the host ended the composition. Dropping
     // it as stale would leave the Server ahead of TSF. A focus change already
     // discarded everything the key belonged to, so that one stays stale.
-    if (request.commitReplyDeadlineTick != 0 && _effects.IsFocusSessionCurrent(request.focusToken))
+    if (request.commitReplyDeadlineTick != 0 && !request.leftBehind &&
+        _effects.IsFocusSessionCurrent(request.focusToken))
     {
         FailUnanswered(request.requestId, request.deferredReplayToken);
         return;
     }
     _effects.FailDeferredKey(request.deferredReplayToken, DeferredKeyFailureReason::Superseded);
+}
+
+bool CommitReplyPoller::LeaveWaitingCommits()
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    for (const auto &entry : _pending)
+    {
+        if (entry.second.message == WM_AsyncLanguageSwitchMode)
+        {
+            return false;
+        }
+    }
+    bool left = false;
+    for (auto &entry : _pending)
+    {
+        if (entry.second.commitReplyDeadlineTick != 0)
+        {
+            entry.second.leftBehind = true;
+            left = true;
+        }
+    }
+    return left;
 }
 
 void CommitReplyPoller::Clear()

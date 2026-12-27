@@ -1,6 +1,7 @@
 import re
 
 _TOKEN = re.compile(r""""(?:\\.|[^"\\\n])*"|\b\d[\w']*|'(?:\\.|[^'\\\n])*'|^[ \t]*\#(?:[^\n]*\\\n)*[^\n]*|[{};]""", re.M)
+_QUOTED = re.compile(r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""")
 _NAMESPACE_HEAD = re.compile(r'\bnamespace\b[\w\s:]*$|\bextern\s*"C"\s*$')
 _NOT_A_VARIABLE = re.compile(
     r"(?:using|typedef|template|class|struct|enum|union|friend|static_assert|extern|namespace)\b"
@@ -29,13 +30,13 @@ def file_scope_variables(code):
     scopes, start, aggregate = [], 0, ""
     for match in _TOKEN.finditer(code):
         token = match.group()
-        head = code[start : match.start()]
         if token.lstrip().startswith("#"):
             start = match.end()
         elif token == "{":
-            scope = _scope_opened_by(head, scopes)
-            if scope == "block" and not scopes and _AGGREGATE_BODY.search(head):
-                aggregate = head
+            nested = "block" in scopes or "initializer" in scopes
+            scope = "block" if nested else _scope_opened_by(code[start : match.start()])
+            if scope == "block" and not scopes and _AGGREGATE_BODY.search(code[start : match.start()]):
+                aggregate = code[start : match.start()]
             scopes.append(scope)
             if scope == "namespace":
                 start = match.end()
@@ -43,6 +44,7 @@ def file_scope_variables(code):
             if scopes and scopes.pop() != "initializer" and not {"block", "initializer"}.intersection(scopes):
                 start = match.end()
         elif token == ";" and (not scopes or scopes[-1] == "namespace"):
+            head = code[start : match.start()]
             name = _mutable_variable(_declaring(aggregate, head))
             if name:
                 yield name, start + len(head) - len(head.lstrip())
@@ -57,12 +59,13 @@ def _declaring(aggregate, head):
     return f"{aggregate[: _AGGREGATE_BODY.search(aggregate).start()]} Aggregate {head}"
 
 
-def _scope_opened_by(head, scopes):
-    if "block" in scopes:
-        return "block"
+def _scope_opened_by(head):
     if _NAMESPACE_HEAD.search(head):
         return "namespace"
     head = _DECLTYPE.sub("decltype_t", _ALIGNAS.sub("", head))
+    unquoted = _QUOTED.sub("", head)
+    if unquoted.count("(") > unquoted.count(")"):
+        return "initializer"
     if _LAMBDA_INITIALIZER.search(head):
         return "initializer"
     if _AGGREGATE.search(head):
@@ -73,7 +76,8 @@ def _scope_opened_by(head, scopes):
 
 
 def _mutable_variable(statement):
-    text = _ALIGNAS.sub("", _LINKED_DEFINITION.sub("", " ".join(statement.split())))
+    linked = " ".join(statement.split()).replace("EXTERN_C ", 'extern "C" ', 1)
+    text = _ALIGNAS.sub("", _LINKED_DEFINITION.sub("", linked))
     text = _ELABORATED.sub(r"\1", _DECLTYPE.sub("decltype_t", text))
     if not text or _NOT_A_VARIABLE.match(text) or re.search(r"\boperator\b", text):
         return None
