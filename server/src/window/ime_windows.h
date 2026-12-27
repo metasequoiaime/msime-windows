@@ -33,6 +33,10 @@ void ApplyConfiguredFloatingToolbarVisibility(const wchar_t *reason = L"unspecif
 // Needed because "use a different input method for each app window" never sends a
 // terminal deactivation when focus moves to a window that uses another IME.
 void ScheduleFloatingToolbarForegroundReconcile();
+// Subscribes to what only an enabled toolbar (or caret badge) needs. UI thread only.
+void SyncFloatingToolbarListeners();
+// Queues one pass of applying the loaded config to the running windows. Safe from any thread.
+void RequestConfiguredStateSync();
 // Use instead of ShowWindow(SW_HIDE) on the toolbar host: a toolbar whose
 // presenter never came up is only cloaked, never hidden.
 void HideFloatingToolbarHost();

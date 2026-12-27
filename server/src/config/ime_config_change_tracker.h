@@ -15,10 +15,12 @@ template <typename Snapshot> class ImeConfigChangeTracker
         std::optional<Snapshot> current;
         const auto read = [&] { current.emplace(capture()); };
         std::optional<ImeConfigRevision> revision;
+        missed_ = false;
         if (seen_)
         {
             revision = TryReloadAndReadImeConfig(read);
-            if (!revision)
+            missed_ = !revision;
+            if (missed_)
                 return std::nullopt;
         }
         else
@@ -33,6 +35,12 @@ template <typename Snapshot> class ImeConfigChangeTracker
         return previous;
     }
 
+    bool LastPollMissed() const
+    {
+        return missed_;
+    }
+
   private:
     std::optional<std::pair<ImeConfigRevision, Snapshot>> seen_;
+    bool missed_ = false;
 };

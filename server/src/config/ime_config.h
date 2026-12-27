@@ -285,6 +285,12 @@ bool NotifyImeServerStopForBackup();
 std::string MergeConfigIntoTemplate(const std::string &template_text, const std::string &user_text,
                                     const std::string &baseline_text);
 bool ReloadImeConfigIfChanged();
+// Whether config.toml or the provider store differ from what is loaded, i.e. a reload is still owed.
+bool ImeConfigReloadPending();
+// Blocks until stop is signalled. Calls changed once watching starts, after config.toml or the provider store
+// change, and at least as often as the periodic content check is due.
+// stop is a Win32 event handle.
+void WatchImeConfigFiles(void *stop, const std::function<void()> &changed);
 
 // Identifies the loaded config: two equal revisions hold the same file contents.
 struct ImeConfigRevision

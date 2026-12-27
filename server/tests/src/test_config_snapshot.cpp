@@ -146,6 +146,7 @@ TEST_CASE(a_poll_does_not_wait_for_an_edit_and_reports_it_next_time)
     ImeConfigChangeTracker<std::string> tracker;
     const auto poll = [&] { return tracker.Poll([] { return GetConfiguredCandidateFont(); }); };
     REQUIRE(!poll());
+    REQUIRE(!tracker.LastPollMissed());
 
     ime_config_detail::WriteFileBytes(config.File(), kLong.Text());
     std::promise<bool> reported;
@@ -161,7 +162,9 @@ TEST_CASE(a_poll_does_not_wait_for_an_edit_and_reports_it_next_time)
 
     REQUIRE(answered);
     REQUIRE(!report.get());
+    REQUIRE(tracker.LastPollMissed());
     const auto before = poll();
+    REQUIRE(!tracker.LastPollMissed());
     REQUIRE(before && kShort.IsFont(*before));
     REQUIRE(kLong.IsFont(GetConfiguredCandidateFont()));
     config.Load("");
