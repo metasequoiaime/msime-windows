@@ -23,6 +23,16 @@ target_compile_definitions(test_host_pointer_dispatch PRIVATE NOMINMAX=1)
 target_link_libraries(test_host_pointer_dispatch PRIVATE msimeui)
 add_test(NAME host_pointer_dispatch COMMAND test_host_pointer_dispatch)
 
+add_executable(test_tray_menu_open
+    portable/main.cpp
+    src/test_tray_menu_open.cpp
+    ../src/settings/settings_launcher.cpp
+    ../src/utils/serial_task_runner.cpp)
+target_include_directories(test_tray_menu_open PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(test_tray_menu_open PRIVATE NOMINMAX=1 MSIME_SETTINGS_LAUNCHER_TEST)
+target_link_libraries(test_tray_menu_open PRIVATE user32 shell32 ole32)
+add_test(NAME tray_menu_open COMMAND test_tray_menu_open)
+
 add_executable(test_shadow_overlay
     portable/main.cpp
     src/test_shadow_overlay.cpp
@@ -316,6 +326,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_non_ascii_path.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_host_settings_view.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_rules.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_snapshot.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_table_parity.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_table_values.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_collocation_model.cpp"
@@ -324,6 +335,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_network_proxy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_update_download.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_dictionary_replay_non_ascii_path.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_dictionary_recovery.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_skin_catalog_non_ascii_path.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_skin_catalog_colors.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_skin_catalog_bases.cpp"
@@ -376,6 +388,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/config/host_settings_view.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/engine_input_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/model_path_cache.cpp"
+    "${CMAKE_SOURCE_DIR}/src/session/dictionary_recovery.cpp"
     "${CMAKE_SOURCE_DIR}/src/session/session_factory.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/common_utils.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/hanzi_pinyin.cpp"
@@ -454,7 +467,8 @@ target_compile_definitions(${TEST_EXECUTABLE_NAME}
     "MSIME_GRAM_MODEL_HOLDER_EXE=\"$<TARGET_FILE:gram_model_holder>\""
 )
 
-add_dependencies(${TEST_EXECUTABLE_NAME} ${DICTIONARY_REPLAY_EXECUTABLE_NAME} gram_model_holder)
+# test_dictionary_recovery runs the build tool from the same directory as the replay tool.
+add_dependencies(${TEST_EXECUTABLE_NAME} ${DICTIONARY_REPLAY_EXECUTABLE_NAME} ${DICTIONARY_BUILD_EXECUTABLE_NAME} gram_model_holder)
 
 target_link_libraries(${TEST_EXECUTABLE_NAME}
     PRIVATE

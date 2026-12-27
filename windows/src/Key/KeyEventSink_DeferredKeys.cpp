@@ -1287,7 +1287,7 @@ void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind)
 
     if (kind == DeferredKeyFailureKind::Transport)
     {
-        MarkNamedpipeSessionDirtyForOwner(this);
+        MarkNamedpipeSessionDirtyForOwner(this, LocalResetText::Keep);
     }
     else if (kind == DeferredKeyFailureKind::Resync)
     {
@@ -1377,7 +1377,16 @@ void CMetasequoiaIME::_FailDeferredKey(uint64_t replayToken, DeferredKeyFailureR
     // the host and never sent again. A delivered commit whose reply was lost
     // may already have run on the Server; resending it would pick again from a
     // page the first run may have reordered, so the user chooses again.
+    const bool zhuyinListOpen = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+                                Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed);
+    const LocalResetText resetText =
+        LocalResetTextForFailedKey(static_cast<UINT>(_deferredKeyInFlight.wParam), zhuyinListOpen);
     _ResetSessionAfterFailure(kind);
+    if (resetText == LocalResetText::Discard)
+    {
+        _focus.DiscardTypedTextOnLocalReset();
+    }
 }
 
 void CMetasequoiaIME::_ScheduleDeferredKeyDownDrain()

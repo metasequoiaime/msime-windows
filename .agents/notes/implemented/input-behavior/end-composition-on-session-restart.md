@@ -8,6 +8,8 @@ Status: implemented
 
 切到别的进程时只记下这件事，回来才结束：离开期间文档里仍是组字，截图或一闪而过的弹窗不改动文档。嵌在本进程窗口里的输入框可以属于别的进程，前台此时仍是本进程，所以还看焦点窗口属于哪个进程；焦点窗口取不到时只看前台。查不到前台窗口按离开处理：留字最多是拼音变成文字，不留可能丢字。语音预览只在确知前台是别的进程时取消，不看焦点窗口。
 
+结束前把停在组字里的光标移到组字末尾，接着打的字不会插进拼音中间；用户已经点到别处的光标不动。
+
 预编辑样式为 `empty` 时文档里什么都没显示，写入已选的词和键入的原文，和离线时留字一致。语音预览和 Server 不可用时的本地组字不受影响。
 
 ## 理由
@@ -24,7 +26,7 @@ Server 只服务最后一个激活或发键的客户端，一个客户端对应�
 
 ## 怎么套用
 
-新增会让 Server 清掉组合的会话切换时，在 `RequireNamedpipeFocusActivation` 旁边调用 `_EndCompositionBeforeSessionRestart`。传输失败走 [按键处理失败时丢键，不回放](no-replay-on-key-failure.md)，不归这条。
+新增会让 Server 清掉组合的会话切换时，在 `RequireNamedpipeFocusActivation` 旁边调用 `_EndCompositionBeforeSessionRestart`。传输失败走 [按键处理失败时丢键，不回放](no-replay-on-key-failure.md)，不归这条；两条留字走同一个编辑会话。
 
 ## 相关
 

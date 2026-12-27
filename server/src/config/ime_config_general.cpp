@@ -2,7 +2,6 @@
 #include "config/bool_config_items.h"
 #include "config/ime_config_internal.h"
 #include "engine/local_modes/date_time_format.h"
-#include <atomic>
 #include <string>
 #include "clipboard/clipboard_history.h"
 #include "engine/contracts/v_mode_input.h"
@@ -12,15 +11,13 @@ using namespace ime_config_detail;
 
 bool GetConfiguredDiagnosticLogEnabled()
 {
-    return g_diagnostic_log_enabled.load(std::memory_order_relaxed);
+    return CurrentImeSettings()->diagnostic_log_enabled;
 }
 
 bool SetConfiguredDiagnosticLogEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("general", "diagnostic_log", enabled ? "true" : "false"))
-        return false;
-    g_diagnostic_log_enabled.store(enabled, std::memory_order_relaxed);
-    return true;
+    return StoreSetting("general", "diagnostic_log", enabled ? "true" : "false", &ImeSettings::diagnostic_log_enabled,
+                        enabled);
 }
 
 bool GetConfiguredTsfDiagnosticLogEnabled()
@@ -33,9 +30,9 @@ bool GetConfiguredStatisticsEnabled()
     return GetConfiguredBool(BoolConfig::StatisticsEnabled);
 }
 
-const std::string &GetConfiguredStatisticsRetention()
+std::string GetConfiguredStatisticsRetention()
 {
-    return g_statistics_retention;
+    return CurrentImeSettings()->statistics_retention;
 }
 
 bool SetConfiguredStatisticsRetention(const std::string &retention)
@@ -44,10 +41,8 @@ bool SetConfiguredStatisticsRetention(const std::string &retention)
     MsimeStats::Retention parsed = MsimeStats::Retention::Forever;
     if (!MsimeStats::ParseRetention(retention, parsed))
         return false;
-    if (!WriteConfiguredValue("statistics", "retention", EscapeTomlBasicString(retention)))
-        return false;
-    g_statistics_retention = retention;
-    return true;
+    return StoreSetting("statistics", "retention", EscapeTomlBasicString(retention), &ImeSettings::statistics_retention,
+                        retention);
 }
 
 bool GetConfiguredEnglishCandidatesEnabled()
@@ -57,28 +52,24 @@ bool GetConfiguredEnglishCandidatesEnabled()
 
 bool GetConfiguredCandidateTranslationsEnabled()
 {
-    return g_candidate_translations_enabled;
+    return CurrentImeSettings()->candidate_translations_enabled;
 }
 
 bool SetConfiguredCandidateTranslationsEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("general", "candidate_translations", enabled ? "true" : "false"))
-        return false;
-    g_candidate_translations_enabled = enabled;
-    return true;
+    return StoreSetting("general", "candidate_translations", enabled ? "true" : "false",
+                        &ImeSettings::candidate_translations_enabled, enabled);
 }
 
 bool GetConfiguredEnglishCandidateTranslationsEnabled()
 {
-    return g_english_candidate_translations_enabled.load(std::memory_order_relaxed);
+    return CurrentImeSettings()->english_candidate_translations_enabled;
 }
 
 bool SetConfiguredEnglishCandidateTranslationsEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("general", "english_candidate_translations", enabled ? "true" : "false"))
-        return false;
-    g_english_candidate_translations_enabled.store(enabled, std::memory_order_relaxed);
-    return true;
+    return StoreSetting("general", "english_candidate_translations", enabled ? "true" : "false",
+                        &ImeSettings::english_candidate_translations_enabled, enabled);
 }
 
 bool GetConfiguredCandidateTranslationShowPos()
@@ -93,34 +84,32 @@ bool GetConfiguredCandidateTranslationSingleSense()
 
 namespace
 {
-bool WriteGeneralSwitch(const char *key, std::atomic_bool &target, bool value)
+bool WriteGeneralSwitch(const char *key, bool ImeSettings::*target, bool value)
 {
-    if (!WriteConfiguredValue("general", key, value ? "true" : "false"))
-        return false;
-    target.store(value, std::memory_order_relaxed);
-    return true;
+    return StoreSetting("general", key, value ? "true" : "false", target, value);
 }
 } // namespace
 
 bool GetConfiguredEnglishCandidateTranslationShowPos()
 {
-    return g_english_candidate_translation_show_pos.load(std::memory_order_relaxed);
+    return CurrentImeSettings()->english_candidate_translation_show_pos;
 }
 
 bool SetConfiguredEnglishCandidateTranslationShowPos(bool show)
 {
-    return WriteGeneralSwitch("english_candidate_translation_show_pos", g_english_candidate_translation_show_pos, show);
+    return WriteGeneralSwitch("english_candidate_translation_show_pos",
+                              &ImeSettings::english_candidate_translation_show_pos, show);
 }
 
 bool GetConfiguredEnglishCandidateTranslationSingleSense()
 {
-    return g_english_candidate_translation_single_sense.load(std::memory_order_relaxed);
+    return CurrentImeSettings()->english_candidate_translation_single_sense;
 }
 
 bool SetConfiguredEnglishCandidateTranslationSingleSense(bool single)
 {
     return WriteGeneralSwitch("english_candidate_translation_single_sense",
-                              g_english_candidate_translation_single_sense, single);
+                              &ImeSettings::english_candidate_translation_single_sense, single);
 }
 
 bool GetConfiguredCandidateTranslationPhonetics()
@@ -130,42 +119,38 @@ bool GetConfiguredCandidateTranslationPhonetics()
 
 bool GetConfiguredEnglishCandidatePhonetics()
 {
-    return g_english_candidate_phonetics.load(std::memory_order_relaxed);
+    return CurrentImeSettings()->english_candidate_phonetics;
 }
 
 bool SetConfiguredEnglishCandidatePhonetics(bool show)
 {
-    return WriteGeneralSwitch("english_candidate_phonetics", g_english_candidate_phonetics, show);
+    return WriteGeneralSwitch("english_candidate_phonetics", &ImeSettings::english_candidate_phonetics, show);
 }
 
 int GetConfiguredEnglishMixedInputMinChars()
 {
-    return g_english_mixed_input_min_chars;
+    return CurrentImeSettings()->english_mixed_input_min_chars;
 }
 
 bool SetConfiguredEnglishMixedInputMinChars(int min_chars)
 {
     if (min_chars < kEnglishMixedInputMinCharsMin || min_chars > kEnglishMixedInputMinCharsMax)
         return false;
-    if (!WriteConfiguredValue("general", "cn_en_mixed_input_min_chars", std::to_string(min_chars)))
-        return false;
-    g_english_mixed_input_min_chars = min_chars;
-    return true;
+    return StoreSetting("general", "cn_en_mixed_input_min_chars", std::to_string(min_chars),
+                        &ImeSettings::english_mixed_input_min_chars, min_chars);
 }
 
 int GetConfiguredEnglishMixedInputFirstPageCount()
 {
-    return g_english_mixed_input_first_page_count;
+    return CurrentImeSettings()->english_mixed_input_first_page_count;
 }
 
 bool SetConfiguredEnglishMixedInputFirstPageCount(int count)
 {
     if (count < kEnglishMixedInputFirstPageCountMin || count > kEnglishMixedInputFirstPageCountMax)
         return false;
-    if (!WriteConfiguredValue("general", "cn_en_mixed_input_first_page_count", std::to_string(count)))
-        return false;
-    g_english_mixed_input_first_page_count = count;
-    return true;
+    return StoreSetting("general", "cn_en_mixed_input_first_page_count", std::to_string(count),
+                        &ImeSettings::english_mixed_input_first_page_count, count);
 }
 
 bool GetConfiguredEmojiMixedInputEnabled()
@@ -209,7 +194,7 @@ metasequoia::PrefixCompletionOptions GetConfiguredPrefixCompletionOptions()
 {
     metasequoia::PrefixCompletionOptions options;
     options.enabled = GetConfiguredBool(BoolConfig::PrefixCompletion);
-    options.minimum_chars = g_assoc_prefix_completion_min_chars;
+    options.minimum_chars = CurrentImeSettings()->assoc_prefix_completion_min_chars;
     return options;
 }
 
@@ -226,7 +211,7 @@ bool GetConfiguredAssocSentenceCollocationEnabled()
 }
 std::string GetConfiguredAssocSentenceCollocationModel()
 {
-    return g_assoc_sentence_collocation_model;
+    return CurrentImeSettings()->assoc_sentence_collocation_model;
 }
 
 // 激活某个 octagram 模型包（单选）。空串 = 未选择任何模型（整句加成关闭），设置页单选
@@ -234,47 +219,43 @@ std::string GetConfiguredAssocSentenceCollocationModel()
 // 生效，无需重启。
 bool SetConfiguredAssocSentenceCollocationModel(const std::string &model_id)
 {
-    if (!WriteConfiguredValue("association", "sentence_collocation_model", EscapeTomlBasicString(model_id)))
-    {
-        return false;
-    }
-    g_assoc_sentence_collocation_model = model_id;
-    return true;
+    return StoreSetting("association", "sentence_collocation_model", EscapeTomlBasicString(model_id),
+                        &ImeSettings::assoc_sentence_collocation_model, model_id);
 }
 
 double GetConfiguredAssocSentenceCollocationWeight()
 {
-    return g_assoc_sentence_collocation_weight;
+    return CurrentImeSettings()->assoc_sentence_collocation_weight;
 }
 
 int GetConfiguredAssocSentenceCollocationMaxLength()
 {
-    return g_assoc_sentence_collocation_max_length;
+    return CurrentImeSettings()->assoc_sentence_collocation_max_length;
 }
 
 int GetConfiguredAssocSentenceCollocationMinLength()
 {
-    return g_assoc_sentence_collocation_min_length;
+    return CurrentImeSettings()->assoc_sentence_collocation_min_length;
 }
 
 double GetConfiguredAssocSentenceCollocationPenalty()
 {
-    return g_assoc_sentence_collocation_penalty;
+    return CurrentImeSettings()->assoc_sentence_collocation_penalty;
 }
 
 double GetConfiguredAssocSentenceCollocationNonPenalty()
 {
-    return g_assoc_sentence_collocation_non_penalty;
+    return CurrentImeSettings()->assoc_sentence_collocation_non_penalty;
 }
 
 double GetConfiguredAssocSentenceCollocationWeakPenalty()
 {
-    return g_assoc_sentence_collocation_weak_penalty;
+    return CurrentImeSettings()->assoc_sentence_collocation_weak_penalty;
 }
 
 double GetConfiguredAssocSentenceCollocationRearPenalty()
 {
-    return g_assoc_sentence_collocation_rear_penalty;
+    return CurrentImeSettings()->assoc_sentence_collocation_rear_penalty;
 }
 
 bool GetConfiguredAssocSentenceShowNextOnDuplicate()
@@ -288,17 +269,13 @@ bool GetConfiguredAssocSentenceSourceBadge()
 }
 bool GetConfiguredRadicalModeEnabled()
 {
-    return g_radical_mode_enabled;
+    return CurrentImeSettings()->radical_mode_enabled;
 }
 
 bool SetConfiguredRadicalModeEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("utility", "radical_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_radical_mode_enabled = enabled;
-    return true;
+    return StoreSetting("utility", "radical_mode", enabled ? "true" : "false", &ImeSettings::radical_mode_enabled,
+                        enabled);
 }
 
 bool GetConfiguredQuickPhraseCandidatesEnabled()
@@ -328,40 +305,32 @@ bool GetConfiguredDateTimeMenuEnabled()
 
 namespace
 {
-bool WriteDateTimeFormat(const char *key, const std::string &pattern, std::string &current)
+bool WriteDateTimeFormat(const char *key, const std::string &pattern, std::string ImeSettings::*field)
 {
     const bool usable = pattern.empty() || metasequoia::local_modes::check_date_time_format(pattern) ==
                                                metasequoia::local_modes::DateTimeFormatError::None;
-    if (!usable || !WriteConfiguredValue("utility", key, EscapeTomlBasicString(pattern)))
-    {
-        return false;
-    }
-    std::lock_guard<std::mutex> lock(g_date_time_format_mutex);
-    current = pattern;
-    return true;
+    return usable && StoreSetting("utility", key, EscapeTomlBasicString(pattern), field, pattern);
 }
 } // namespace
 
 std::string GetConfiguredDateTimeDateFormat()
 {
-    std::lock_guard<std::mutex> lock(g_date_time_format_mutex);
-    return g_date_time_date_format;
+    return CurrentImeSettings()->date_time_date_format;
 }
 
 bool SetConfiguredDateTimeDateFormat(const std::string &pattern)
 {
-    return WriteDateTimeFormat("date_time_date_format", pattern, g_date_time_date_format);
+    return WriteDateTimeFormat("date_time_date_format", pattern, &ImeSettings::date_time_date_format);
 }
 
 std::string GetConfiguredDateTimeTimeFormat()
 {
-    std::lock_guard<std::mutex> lock(g_date_time_format_mutex);
-    return g_date_time_time_format;
+    return CurrentImeSettings()->date_time_time_format;
 }
 
 bool SetConfiguredDateTimeTimeFormat(const std::string &pattern)
 {
-    return WriteDateTimeFormat("date_time_time_format", pattern, g_date_time_time_format);
+    return WriteDateTimeFormat("date_time_time_format", pattern, &ImeSettings::date_time_time_format);
 }
 
 bool GetConfiguredDateTimeModeEnabled()
@@ -430,17 +399,21 @@ std::wstring FormatDateTimeModeWorkerPayload()
 
 bool GetConfiguredClipboardHistoryEnabled()
 {
-    return g_clipboard_history_enabled;
+    return CurrentImeSettings()->clipboard_history_enabled;
 }
 
 bool SetConfiguredClipboardHistoryEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("utility", "clipboard_history", enabled ? "true" : "false"))
-    {
+    bool was_enabled = false;
+    const bool stored = EditImeSettings([&](ImeSettings &settings) {
+        if (!WriteConfiguredValue("utility", "clipboard_history", enabled ? "true" : "false"))
+            return false;
+        was_enabled = settings.clipboard_history_enabled;
+        settings.clipboard_history_enabled = enabled;
+        return true;
+    });
+    if (!stored)
         return false;
-    }
-    const bool was_enabled = g_clipboard_history_enabled;
-    g_clipboard_history_enabled = enabled;
     if (was_enabled && !enabled)
         ClipboardHistory::Clear();
     ClipboardMonitor::Sync(enabled);
@@ -449,92 +422,67 @@ bool SetConfiguredClipboardHistoryEnabled(bool enabled)
 
 bool GetConfiguredLanguageBarEnabled()
 {
-    return g_language_bar_enabled;
+    return CurrentImeSettings()->language_bar_enabled;
 }
 
 bool SetConfiguredLanguageBarEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("language_bar", "enabled", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_language_bar_enabled = enabled;
-    return true;
+    return StoreSetting("language_bar", "enabled", enabled ? "true" : "false", &ImeSettings::language_bar_enabled,
+                        enabled);
 }
 
 bool GetConfiguredLanguageBarShowImeMode()
 {
-    return g_language_bar_show_ime_mode;
+    return CurrentImeSettings()->language_bar_show_ime_mode;
 }
 
 bool SetConfiguredLanguageBarShowImeMode(bool enabled)
 {
-    if (!WriteConfiguredValue("language_bar", "show_ime_mode", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_language_bar_show_ime_mode = enabled;
-    return true;
+    return StoreSetting("language_bar", "show_ime_mode", enabled ? "true" : "false",
+                        &ImeSettings::language_bar_show_ime_mode, enabled);
 }
 
 bool GetConfiguredLanguageBarShowDoubleSingleByte()
 {
-    return g_language_bar_show_double_single_byte;
+    return CurrentImeSettings()->language_bar_show_double_single_byte;
 }
 
 bool SetConfiguredLanguageBarShowDoubleSingleByte(bool enabled)
 {
-    if (!WriteConfiguredValue("language_bar", "show_double_single_byte", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_language_bar_show_double_single_byte = enabled;
-    return true;
+    return StoreSetting("language_bar", "show_double_single_byte", enabled ? "true" : "false",
+                        &ImeSettings::language_bar_show_double_single_byte, enabled);
 }
 
 bool GetConfiguredLanguageBarShowPunctuation()
 {
-    return g_language_bar_show_punctuation;
+    return CurrentImeSettings()->language_bar_show_punctuation;
 }
 
 bool SetConfiguredLanguageBarShowPunctuation(bool enabled)
 {
-    if (!WriteConfiguredValue("language_bar", "show_punctuation", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_language_bar_show_punctuation = enabled;
-    return true;
+    return StoreSetting("language_bar", "show_punctuation", enabled ? "true" : "false",
+                        &ImeSettings::language_bar_show_punctuation, enabled);
 }
 
 bool GetConfiguredDrDictEnabled()
 {
-    return g_dr_dict_enabled.load(std::memory_order_relaxed);
+    return CurrentImeSettings()->dr_dict_enabled;
 }
 
 bool SetConfiguredDrDictEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("dr_dict", "enabled", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_dr_dict_enabled.store(enabled, std::memory_order_relaxed);
-    return true;
+    return StoreSetting("dr_dict", "enabled", enabled ? "true" : "false", &ImeSettings::dr_dict_enabled, enabled);
 }
 
 bool GetConfiguredDrDictLookupCandidateHotkeySwitch()
 {
-    return g_dr_dict_lookup_candidate_hotkey.load(std::memory_order_relaxed);
+    return CurrentImeSettings()->dr_dict_lookup_candidate_hotkey;
 }
 
 bool SetConfiguredDrDictLookupCandidateHotkey(bool enabled)
 {
-    if (!WriteConfiguredValue("dr_dict", "lookup_candidate_ctrl_shift_enter", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    g_dr_dict_lookup_candidate_hotkey.store(enabled, std::memory_order_relaxed);
-    return true;
+    return StoreSetting("dr_dict", "lookup_candidate_ctrl_shift_enter", enabled ? "true" : "false",
+                        &ImeSettings::dr_dict_lookup_candidate_hotkey, enabled);
 }
 
 bool GetConfiguredDrDictLookupCandidateHotkey()

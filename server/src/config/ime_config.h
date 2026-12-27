@@ -299,16 +299,18 @@ struct ImeConfigRevision
 };
 // Runs read while no reload is in progress and says which load it saw.
 ImeConfigRevision ReadLoadedImeConfig(const std::function<void()> &read);
+// 重新载入并读取；别的线程正在载入或改设置（可能在等落盘）时不等，直接返回空，由调用方下次再来。
+std::optional<ImeConfigRevision> TryReloadAndReadImeConfig(const std::function<void()> &read);
 const std::filesystem::path &GetImeConfigPath();
-const std::string &GetConfiguredSessionBackend();
+std::string GetConfiguredSessionBackend();
 int GetConfiguredCandidatePageSize();
 bool SetConfiguredCandidatePageSize(int page_size);
-const std::string &GetConfiguredCandidateFont();
+std::string GetConfiguredCandidateFont();
 bool SetConfiguredCandidateFont(const std::string &font);
-const std::string &GetConfiguredCandidateEnglishFont();
+std::string GetConfiguredCandidateEnglishFont();
 bool SetConfiguredCandidateEnglishFont(const std::string &font);
-const std::string &GetConfiguredCandidateDefaultFont();
-const std::vector<std::string> &GetConfiguredCandidateFallbackFonts();
+std::string GetConfiguredCandidateDefaultFont();
+std::vector<std::string> GetConfiguredCandidateFallbackFonts();
 bool SetConfiguredCandidateFallbackFonts(const std::vector<std::string> &fonts);
 std::vector<std::string> GetConfiguredCandidateFallbackFontFamilies();
 bool SetConfiguredCandidateDefaultFont(const std::string &font);
@@ -317,7 +319,7 @@ bool SetConfiguredCandidateFontSize(int font_size);
 int GetConfiguredCandidateWindowPreeditFontSize();
 bool SetConfiguredCandidateWindowPreeditFontSize(int font_size);
 // 候选译文（含音标）的字体与字号。字体为空跟随候选窗主字体；字号 0 为自动（候选字号的 78%）。
-const std::string &GetConfiguredCandidateTranslationFont();
+std::string GetConfiguredCandidateTranslationFont();
 bool SetConfiguredCandidateTranslationFont(const std::string &font);
 int GetConfiguredCandidateTranslationFontSize();
 bool SetConfiguredCandidateTranslationFontSize(int font_size);
@@ -328,11 +330,11 @@ bool GetConfiguredTsfDiagnosticLogEnabled();
 bool GetConfiguredStatisticsEnabled();
 // 统计保留策略：forever|30d|90d|180d|365d，默认 forever。缺键或非法值一律回落
 // forever——坏配置绝不能导致自动清理误删数据；setter 校验枚举才落盘。
-const std::string &GetConfiguredStatisticsRetention();
+std::string GetConfiguredStatisticsRetention();
 bool SetConfiguredStatisticsRetention(const std::string &retention);
-const std::string &GetConfiguredCandidateTextColor();
+std::string GetConfiguredCandidateTextColor();
 bool SetConfiguredCandidateTextColor(const std::string &color);
-const std::string &GetConfiguredFirstCandidateTextColor();
+std::string GetConfiguredFirstCandidateTextColor();
 bool SetConfiguredFirstCandidateTextColor(const std::string &color);
 bool GetConfiguredFirstCandidateBackground();
 // Installed font family names for settings dropdowns (cached after first call).
@@ -346,7 +348,7 @@ SchemeType GetConfiguredActiveInputScheme();
 std::string GetConfiguredInputSchemeName();
 bool SetConfiguredInputScheme(const std::string &scheme);
 bool IsZhuyinDictionaryAvailable();
-const std::string &GetConfiguredInputMode();
+std::string GetConfiguredInputMode();
 bool SetConfiguredInputMode(const std::string &mode);
 FanyImeMultilingualInput::Target GetConfiguredLanguageSwitchTarget();
 bool SetConfiguredLanguageSwitchTarget(FanyImeMultilingualInput::Target target);
@@ -363,7 +365,7 @@ bool JapaneseCommaPeriodPagingActive();
 bool GetConfiguredJapaneseBracketCandidates();
 japanese::PreeditStyle GetConfiguredJapanesePreeditStyle(bool candidate_window);
 bool SetConfiguredJapanesePreeditStyle(bool candidate_window, const std::string &value);
-const std::string &GetConfiguredCharacterSet();
+std::string GetConfiguredCharacterSet();
 bool SetConfiguredCharacterSet(const std::string &character_set);
 bool GetConfiguredJapaneseShortcutEnabled();
 bool SetConfiguredJapaneseShortcutEnabled(bool enabled);
@@ -374,7 +376,7 @@ bool SetConfiguredCharacterSetShortcutEnabled(bool enabled);
 bool GetConfiguredPinyinCommitShortcutEnabled();
 bool SetConfiguredPinyinCommitShortcutEnabled(bool enabled);
 // "chinese" | "english" — default CN/EN when activating this IME.
-const std::string &GetConfiguredDefaultImeMode();
+std::string GetConfiguredDefaultImeMode();
 bool SetConfiguredDefaultImeMode(const std::string &mode);
 // "app" | "global" — per-app memory vs unified CN/EN across apps.
 bool IsConfiguredImeModeScopeGlobal();
@@ -393,9 +395,9 @@ inline FanyImeInputStateShortcuts::Values InputStateShortcutViews(const InputSta
         views[i] = values[i];
     return views;
 }
-const InputStateShortcutValues &GetConfiguredInputStateShortcuts();
+InputStateShortcutValues GetConfiguredInputStateShortcuts();
 bool SetConfiguredInputStateShortcut(std::size_t index, const std::string &binding);
-const std::string &GetConfiguredShuangpinSchema();
+std::string GetConfiguredShuangpinSchema();
 // 当前双拼方案是否把 ing 放在分号键上（微软、搜狗、紫光），此时分号在音节第二位是输入键。
 bool IsConfiguredShuangpinSemicolonFinal();
 // 内置方案名，或 custom/<文件名> 形式的自定义方案；自定义方案要能解析通过才会写入。
@@ -421,7 +423,7 @@ struct ParsedCustomShuangpin
     std::vector<std::string> errors;
 };
 ParsedCustomShuangpin ParseCustomShuangpinSchema(const std::string &toml_text, const std::string &schema);
-const std::string &GetConfiguredWubiSchema();
+std::string GetConfiguredWubiSchema();
 bool SetConfiguredWubiSchema(const std::string &schema);
 // 五笔拼音混输：独立开关，同一串字母同时给五笔码表和全拼。
 bool GetConfiguredWubiMixedPinyin();
@@ -453,8 +455,8 @@ bool GetConfiguredWubiFourCodeAutoCommit();
 // 完整四码后再敲字母时上屏首选并把字母留作下一组合开头。关闭只在混输开启时生效
 // （字母并入混输串）；混输关闭时字母无处容纳，仍按顶字上屏，保证多敲的键不丢。
 bool GetConfiguredWubiFifthCodeTopCommit();
-const std::string &GetConfiguredShuangpinPreeditMode();
-const std::string &GetConfiguredTsfPreeditStyle();
+std::string GetConfiguredShuangpinPreeditMode();
+std::string GetConfiguredTsfPreeditStyle();
 bool SetConfiguredTsfPreeditStyle(const std::string &style);
 // 双拼方案下行内预编辑显示转换后的全拼：原始按键样式不带分词符号，拼音分词样式带。
 // 开启后原始按键样式在双拼下由 Server 回包驱动，TSF 实际收到的样式见 GlobalSettings。
@@ -533,7 +535,7 @@ bool IsConfiguredDirectHelpcodeEndTriggerActive();
 bool IsConfiguredDirectHelpcodeEndTriggerKey(wchar_t ch);
 // DirectHelpcodeEndTriggerChanged 的载荷（FanyImeEndHelpcode::PayloadFor，不带大写位）：此刻生效的引导键。
 std::wstring FormatDirectHelpcodeEndTriggerWorkerPayload();
-const std::string &GetConfiguredShuangpinHelpcodeSchema();
+std::string GetConfiguredShuangpinHelpcodeSchema();
 bool SetConfiguredShuangpinHelpcodeSchema(const std::string &schema);
 bool GetConfiguredQuanpinHelpcodeEnabled();
 bool SetConfiguredQuanpinHelpcodeEnabled(bool enabled);
@@ -572,7 +574,7 @@ metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinOptions();
 metasequoia::FuzzyPinyinOptions GetConfiguredFuzzyPinyinRuleStates();
 // key is the config key without section, e.g. "fuzzy_n_l"; unknown keys return false.
 bool SetConfiguredFuzzyPinyinRule(const std::string &key, bool enabled);
-const std::string &GetConfiguredQuanpinHelpcodeSchema();
+std::string GetConfiguredQuanpinHelpcodeSchema();
 bool SetConfiguredQuanpinHelpcodeSchema(const std::string &schema);
 // User helpcode tables under <data>/helpcodes/custom, rescanned on every call so a file dropped
 // there shows up the next time the settings page asks. Names fall back to the file stem.
@@ -595,7 +597,7 @@ bool GetConfiguredCaretStateIndicatorEnabled();
 // in the same window or another one. Only meaningful while the indicator
 // itself is enabled.
 bool GetConfiguredCaretStateIndicatorOnFocus();
-const std::string &GetConfiguredCaretStateIndicatorPosition();
+std::string GetConfiguredCaretStateIndicatorPosition();
 bool SetConfiguredCaretStateIndicatorPosition(const std::string &position);
 struct FloatingToolbarItemsConfig
 {
@@ -607,7 +609,7 @@ struct FloatingToolbarItemsConfig
     bool handwriting = false;
     bool settings = true;
 };
-const FloatingToolbarItemsConfig &GetConfiguredFloatingToolbarItems();
+FloatingToolbarItemsConfig GetConfiguredFloatingToolbarItems();
 bool SetConfiguredFloatingToolbarItemEnabled(const std::string &item, bool enabled);
 // User scale independent of system DPI (0.75 / 1.0 / 1.25 / 1.5).
 double GetConfiguredFloatingToolbarScale();
@@ -790,7 +792,7 @@ bool SetConfiguredEnumerationCommaSlashEnabled(bool enabled);
 // Worker payload for EnumerationCommaKeysChanged (FanyImeEnumerationComma::PayloadFor).
 std::wstring FormatEnumerationCommaWorkerPayload();
 // "follow" | "chinese" | "english" — punctuation stays put when switching CN/EN.
-const std::string &GetConfiguredPunctuationLock();
+std::string GetConfiguredPunctuationLock();
 bool SetConfiguredPunctuationLock(const std::string &lock);
 // Worker payload for PunctuationLockChanged: "0" follow / "1" Chinese / "2" English.
 std::wstring FormatPunctuationLockWorkerPayload();
@@ -819,7 +821,7 @@ bool GetConfiguredCandidateWindowFixedHeight();
 double GetConfiguredCandidateWindowFixedHeightRatio();
 bool SetConfiguredCandidateWindowFixedHeightRatio(double ratio);
 // AI 联想候选词的来源徽标样式（"robot" | "whale"），出厂 "robot"（🤖）。
-const std::string &GetConfiguredCandidateAiBadgeStyle();
+std::string GetConfiguredCandidateAiBadgeStyle();
 bool SetConfiguredCandidateAiBadgeStyle(const std::string &style);
 // 设置窗口关闭后隐藏驻留多久再退出进程：
 // "off" | "1m" | "5m" | "10m" | "30m" | "60m" | "forever"，默认 "10m"。
@@ -832,12 +834,12 @@ bool GetConfiguredSettingsTraditional();
 bool GetConfiguredAutoDownloadUpdate();
 // "fluent" | "wechat" | "wechat_scroll" | "graphite" | "willow_green" | "autumn_osmanthus" | "microsoft"
 // — candidate-window and floating-toolbar skin.
-const std::string &GetConfiguredCandidateSkin();
+std::string GetConfiguredCandidateSkin();
 bool SetConfiguredCandidateSkin(const std::string &skin);
 const std::string &GetConfiguredCandidateWindowPreeditStyle();
 // 双拼方案下候选窗预编辑显示转换后的全拼分词。
 bool GetConfiguredCandidateWindowPreeditShuangpinQuanpin();
-const std::string &GetConfiguredThemeMode();
+std::string GetConfiguredThemeMode();
 bool SetConfiguredThemeMode(const std::string &mode);
 const std::string &GetConfiguredThemeSettings();
 const std::string &GetConfiguredThemeCand();
@@ -853,23 +855,23 @@ VoiceInputConfig GetConfiguredVoiceInput();
 bool SetConfiguredVoiceInputString(const std::string &key, const std::string &value);
 bool SetConfiguredVoiceInputBool(const std::string &key, bool value);
 bool SetConfiguredVoiceInputInt(const std::string &key, int value);
-const AiAssistantConfig &GetConfiguredAiAssistant();
+AiAssistantConfig GetConfiguredAiAssistant();
 // Replaces the whole provider registry (settings page "save providers"). Persists the store,
 // keeps the active provider valid (falls back to the first entry when it disappeared) and
 // re-resolves the active endpoint/model/token.
 bool SetAiAssistantProviders(const std::vector<AiAssistant::AiProvider> &entries);
-const TencentTmtConfig &GetConfiguredTencentTmt();
+TencentTmtConfig GetConfiguredTencentTmt();
 bool SetConfiguredTencentTmtString(const std::string &key, const std::string &value);
-const CustomTranslationConfig &GetConfiguredCustomTranslation();
+CustomTranslationConfig GetConfiguredCustomTranslation();
 bool SetConfiguredCustomTranslationBool(const std::string &key, bool value);
 bool SetConfiguredCustomTranslationString(const std::string &key, const std::string &value);
-const AliyunMtConfig &GetConfiguredAliyunMt();
+AliyunMtConfig GetConfiguredAliyunMt();
 bool SetConfiguredAliyunMtBool(const std::string &key, bool value);
 bool SetConfiguredAliyunMtString(const std::string &key, const std::string &value);
-const NiuTransConfig &GetConfiguredNiuTrans();
+NiuTransConfig GetConfiguredNiuTrans();
 bool SetConfiguredNiuTransBool(const std::string &key, bool value);
 bool SetConfiguredNiuTransString(const std::string &key, const std::string &value);
-const BilibiliTranslateConfig &GetConfiguredBilibiliTranslate();
+BilibiliTranslateConfig GetConfiguredBilibiliTranslate();
 bool SetConfiguredBilibiliTranslateString(const std::string &key, const std::string &value);
 bool IsValidTranslationProvider(const std::string &provider);
 // 英文候选可选的目标语种：中文，加上中文候选可选的除英语外的那些。
@@ -883,7 +885,7 @@ bool SetConfiguredNetworkString(const std::string &key, const std::string &value
 // Accepts "host:port" or "http://host:port[/]"; returns the normalized "host:port", or an empty string when the
 // value is not a usable HTTP proxy (other schemes such as socks5:// are rejected: WinHTTP cannot speak them).
 std::string NormalizeNetworkProxyServer(const std::string &value);
-const FrequencyAdjustmentConfig &GetConfiguredFrequencyAdjustment();
+FrequencyAdjustmentConfig GetConfiguredFrequencyAdjustment();
 bool SetConfiguredFrequencyAdjustmentString(const std::string &key, const std::string &value);
 bool SetConfiguredFrequencyAdjustmentInt(const std::string &key, int value);
 // [sync] 段。快照按值返回：后台上传线程与设置页会同时读它。

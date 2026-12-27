@@ -668,7 +668,7 @@ bool IsRadicalCandidateListActive()
                /*raw=*/typing::Session().Engine()->get_pinyin_sequence_with_cases());
 }
 
-const std::string &ShownCandidateCharacterSet()
+std::string ShownCandidateCharacterSet()
 {
     // 主列表按记下的字形展开过写法，显示与上屏要用同一个字形，所以读记下的值。
     // 译文页、日期页的项没有展开过写法，切换字形时也不换写法（见 RespellCandidatesForCharacterSetChange），
