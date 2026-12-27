@@ -48,6 +48,20 @@ python -m unittest discover -s tests -p 'test_product_lock.py'
 python scripts/product_lock.py fetch-dictionaries --staging-root /tmp/msime-product-data
 ```
 
+## 发版前实测
+
+CI 只证明代码能编译、逻辑测试通过，不会在真实软件里打字。提升到 `main` 之后又没有人工落点，所以实测放在提升之前；没测完或有失败项，就不提升。
+
+1. **装上要发的那个提交。** 用 `develop` 上准备提升的提交打完整包（`installer/test.ps1` 或 dev-build workflow）安装。实测之后 `develop` 又合入输入相关的改动时，受影响的项目要重测。
+2. **跑基础项。** 在 Chrome、Edge、Windows Terminal 里各跑一遍：中文输入与空格上屏、数字选词、翻页、退格、Esc、标点、中英文切换、切走再切回窗口、无间隔连打。协议、注册或安装器有改动时，再加一个 32 位软件。
+3. **跑本次改动项。** 对照上次提升以来的 `fix:` 和 `feat:`，逐条到对应的软件里测；带开关的功能，开和关都测。
+4. **微信这类软件由用户手动测。** 把要测的步骤列成清单交给用户，等到结果再提升。
+5. **留下记录。** 在提升 PR 里写明测的提交、软件版本、通过和失败的项目，以及没测的项目和原因。
+
+把自动构建转成正式发布之前，下载 Release 上那个签好名的安装包装一次，重跑第 2 步：本地包和正式包的签名、词库来源不同，本地通过不能代表正式包没问题。
+
+agent 做实测时遵守[根 `AGENTS.md` 的规矩](../../AGENTS.md#在实际软件里实测)，安装和占用前台都要先征得用户同意。
+
 ## 发布链条
 
 对外发布走 `.github/workflows/release.yml`，产出的就是历来挂在本仓 Release 上的 `MetasequoiaIME_Setup_v<版本>.exe`。本地测试打包见 [CONTRIBUTING.md](../../CONTRIBUTING.md#打一个可安装的包)。

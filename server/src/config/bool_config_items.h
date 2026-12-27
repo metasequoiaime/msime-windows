@@ -88,6 +88,7 @@ enum class BoolConfig : std::size_t
     SecondThirdCtrl,
     QuanpinQuoteSelectsThird,
     TabJumpsOutOfPair,
+    NumpadTypesDigits,
     ShowSpHelpcodeInCandidateWindow,
     ShowQpHelpcodeInCandidateWindow,
     PagingHelpcodeMinusEqual,
@@ -98,6 +99,7 @@ enum class BoolConfig : std::size_t
     LookupPreeditCtrlAltEnter,
     EnglishPopup,
     StatisticsEnabled,
+    SettingsRememberWindowSize,
     Count
 };
 
@@ -201,6 +203,7 @@ inline constexpr std::array<BoolConfigItem, static_cast<std::size_t>(BoolConfig:
     {BoolConfig::SecondThirdCtrl, "input", "second_third_ctrl", false},
     {BoolConfig::QuanpinQuoteSelectsThird, "input", "quanpin_quote_selects_third", false},
     {BoolConfig::TabJumpsOutOfPair, "input", "tab_jumps_out_of_pair", false},
+    {BoolConfig::NumpadTypesDigits, "input", "numpad_types_digits", false},
     {BoolConfig::ShowSpHelpcodeInCandidateWindow, "helpcode", "show_sp_helpcode_in_candidate_window", true},
     {BoolConfig::ShowQpHelpcodeInCandidateWindow, "helpcode", "show_qp_helpcode_in_candidate_window", true},
     {BoolConfig::PagingHelpcodeMinusEqual, "helpcode", "paging_helpcode_minus_equal", false},
@@ -213,6 +216,7 @@ inline constexpr std::array<BoolConfigItem, static_cast<std::size_t>(BoolConfig:
     // 本机输入统计，默认关闭。关闭是整个统计链路的门控：线程收到帧也只丢弃，
     // 不会创建 stats.db，这是隐私契约里可观察的那一半。
     {BoolConfig::StatisticsEnabled, "statistics", "enabled", false},
+    {BoolConfig::SettingsRememberWindowSize, "appearance", "settings_remember_window_size", true},
 }};
 
 namespace bool_config_detail

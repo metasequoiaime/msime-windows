@@ -65,7 +65,8 @@ ShuangpinDictionary::ShuangpinDictionary(const ShuangpinProfile &profile, metase
     // 最多可以输出 64 个汉字，拼音最多可以接受 128 个字符
 
     quanpin_db_path_ = metasequoia::path_to_utf8(paths_.dictionary(metasequoia::assets::main_dictionary));
-    int exit = sqlite3_open(quanpin_db_path_.c_str(), &quanpin_db_);
+    // 不带 SQLITE_OPEN_CREATE，理由见 QuanpinDictionary 的构造函数。
+    int exit = sqlite3_open_v2(quanpin_db_path_.c_str(), &quanpin_db_, SQLITE_OPEN_READWRITE, nullptr);
     if (exit != SQLITE_OK)
     {
         (void)0;

@@ -13,6 +13,11 @@ bool IsLetter(unsigned char ch)
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
 }
 
+bool HasDigit(const std::string &raw)
+{
+    return std::any_of(raw.begin(), raw.end(), [](unsigned char ch) { return ch >= '0' && ch <= '9'; });
+}
+
 bool StartsWith(const std::string &raw, char prefix)
 {
     return !raw.empty() && raw.front() == prefix;
@@ -43,6 +48,7 @@ bool Composition::AnyModeEntered() const
 {
     auto typed_modes = modes_;
     typed_modes.reset(static_cast<std::size_t>(SpecialMode::JapaneseBracket));
+    typed_modes.reset(static_cast<std::size_t>(SpecialMode::NumpadDigits));
     return typed_modes.any();
 }
 
@@ -118,6 +124,13 @@ bool Composition::EnglishModeHasInput(const std::string &raw) const
     return EnglishModeActive(raw) && raw.size() > 1;
 }
 
+// 小键盘敲进过数字、且数字还在的串（abc123）：整串原样，不当拼音或五笔码去查。引擎会跳过切不开的数字照样给候选，
+// 选中就把数字丢了。数字删光后回到普通输入。只看标记不看字符不行：注音的输入串本来就有数字。
+bool Composition::NumpadDigitsActive(const std::string &raw) const
+{
+    return InMode(SpecialMode::NumpadDigits) && HasDigit(raw);
+}
+
 // V 模式没有单独的触发标记：V（全拼还有 v）后面紧跟数字或左括号就是，和 TSF 用同一条规则
 // （engine/contracts/v_mode_input.h），所以小写 v 开头的 vip 仍是普通输入。
 bool Composition::VModeActive(const std::string &raw, FanyImeVModeInput::Trigger trigger)
@@ -131,7 +144,7 @@ bool Composition::VModeActive(const std::string &raw, FanyImeVModeInput::Trigger
 bool Composition::TypedTextModeActive(const std::string &raw, FanyImeVModeInput::Trigger trigger) const
 {
     return RadicalActive(raw) || DateTimeActive(raw) || EmojiActive(raw) || KaomojiActive(raw) || SymbolActive(raw) ||
-           JianpinActive(raw) || EnglishModeActive(raw) || VModeActive(raw, trigger);
+           JianpinActive(raw) || EnglishModeActive(raw) || VModeActive(raw, trigger) || NumpadDigitsActive(raw);
 }
 
 bool Composition::SpecialModeActive(const std::string &raw, FanyImeVModeInput::Trigger trigger) const
@@ -143,7 +156,8 @@ bool Composition::WubiLiteral(const std::string &raw, FanyImeVModeInput::Trigger
 {
     // T 模式按触发标记认，不按 DateTimeActive 的形状认：模式里敲了主体不收的键
     // （TdatE），组合只是不再出日期，里面的字母仍然不是要上屏的五笔码（tdat）。
-    return (InMode(SpecialMode::DateTime) && StartsWith(raw, 'T')) || VModeActive(raw, trigger);
+    return (InMode(SpecialMode::DateTime) && StartsWith(raw, 'T')) || VModeActive(raw, trigger) ||
+           NumpadDigitsActive(raw);
 }
 
 CompositionView Composition::View() const
@@ -186,7 +200,7 @@ void Composition::ApplyReadout(const EngineReadout &readout, const CompositionCo
             // aligned, including their caret coordinates.
             segmented_pinyin.insert(0, 1, 'R');
             raw_input_with_cases.insert(0, 1, 'R');
-            ++caret_position;
+            caret_position = CaretAfterReadout(caret_position, true);
         }
         // Keep preedit identical to the typed special-mode sequence.
         if (TypedTextModeActive(raw_input_with_cases, context.v_mode_trigger))

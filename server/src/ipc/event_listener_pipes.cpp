@@ -10,6 +10,7 @@
 #include <thread>
 #include "ipc.h"
 #include "ipc/focus_session_policy.h"
+#include "ipc/pipe_monitor_pace.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
 #include "fmt/xchar.h"
@@ -985,6 +986,8 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
     }
 
     const wchar_t *pipeName = pipeRole == FanyImePipeRole::ToTsf ? L"to-tsf-pipe" : L"to-tsf-worker-pipe";
+    FanyImeIpc::PipeMonitorPace pace;
+    uint64_t mainRegistrationId = 0;
     while (pipe_running && IsPipeClientRegistrationCurrent(hello.client_id, pipeRole, registrationId))
     {
         DWORD bytesAvailable = 0;
@@ -993,7 +996,9 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
             LogPipeReadFailure(pipeName, 0);
             break;
         }
-        Sleep(20);
+        const auto wait = pace.NextWait(mainRegistrationId, std::chrono::steady_clock::now());
+        mainRegistrationId =
+            WaitForPipeClientChange(hello.client_id, pipeRole, registrationId, mainRegistrationId, wait, pipe_running);
     }
 
     const PipeClientUnregisterResult result =
@@ -1091,6 +1096,7 @@ void AuxPipeEventListenerLoopThread()
                     // and models. kStopExitCode makes the Watchdog exit with us instead
                     // of relaunching, so the settings process can apply files without a
                     // writer on the other end.
+                    DiagnosticLog::Flush();
                     ExitProcess(WatchdogProtocol::kStopExitCode);
                 }
                 else if (message == L"ConfigChanged" || message == L"InputSchemeChanged" ||

@@ -3,9 +3,11 @@
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
 #include "msimeui/Window.h"
+#include "utils/surface_theme_config.h"
 
 #include <algorithm>
 #include <cmath>
+#include <combaseapi.h>
 #include <cstring>
 #include <cwctype>
 #include <thread>
@@ -157,6 +159,51 @@ bool LooksLikeChineseRecognizer(const winrt::hstring &name)
     std::transform(value.begin(), value.end(), value.begin(), [](wchar_t ch) { return std::towlower(ch); });
     return value.find(L"\u4e2d\u6587") != std::wstring::npos || value.find(L"\u7b80\u4f53") != std::wstring::npos ||
            value.find(L"chinese") != std::wstring::npos || value.find(L"zh-cn") != std::wstring::npos;
+}
+
+// 读不到的进程按最高算：普通权限读不到令牌的，多半就是权限更高的。
+DWORD IntegrityLevel(DWORD processId)
+{
+    constexpr DWORD kUnreadable = MAXDWORD;
+    const winrt::handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId)};
+    winrt::handle token;
+    if (!process || !OpenProcessToken(process.get(), TOKEN_QUERY, token.put()))
+        return kUnreadable;
+    alignas(TOKEN_MANDATORY_LABEL) BYTE buffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE] = {};
+    DWORD size = 0;
+    if (!GetTokenInformation(token.get(), TokenIntegrityLevel, buffer, sizeof(buffer), &size))
+        return kUnreadable;
+    const PSID sid = reinterpret_cast<const TOKEN_MANDATORY_LABEL *>(buffer)->Label.Sid;
+    return *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1);
+}
+
+struct RecognizerHolder
+{
+    winrt::Windows::UI::Input::Inking::InkRecognizerContainer container;
+};
+
+// 识别器建一次、用到进程退出，不要改回每次识别新建：用过的 InkRecognizerContainer 析构时会和 InkObjCore.dll
+// 自己的后台线程竞态，偶发访问违规，try/catch 接不住。这里有意不释放。
+// 只能在 MTA 线程上调用。没装中文手写包时返回空、不缓存，装好后不用重开手写板。
+const winrt::Windows::UI::Input::Inking::InkRecognizerContainer *ChineseRecognizerContainer()
+{
+    static const RecognizerHolder *kept = nullptr;
+    if (kept)
+        return &kept->container;
+
+    winrt::Windows::UI::Input::Inking::InkRecognizerContainer container;
+    for (const auto &recognizer : container.GetRecognizers())
+    {
+        if (!LooksLikeChineseRecognizer(recognizer.Name()))
+            continue;
+        container.SetDefaultRecognizer(recognizer);
+        // 每次识别的工作线程都会退出；没有这个引用，MTA 会随最后一个线程一起拆掉，留下的识别器就失效了。
+        CO_MTA_USAGE_COOKIE cookie = {};
+        winrt::check_hresult(CoIncrementMTAUsage(&cookie));
+        kept = new RecognizerHolder{container};
+        return &kept->container;
+    }
+    return nullptr;
 }
 
 bool ContainsCjk(const std::wstring &text)
@@ -343,7 +390,7 @@ bool HandwritingPanel::OnMouseUp(const POINT &point, WPARAM)
         Recognize();
     }
     else if (pressedCandidate_ != kInvalid && pressedCandidate_ == HitCandidate(p))
-        CopyCandidate(pressedCandidate_);
+        SelectCandidate(pressedCandidate_);
     else if (Contains(undoRect_, p))
     {
         if (!strokes_.empty())
@@ -382,18 +429,8 @@ void HandwritingPanel::Recognize()
             using namespace winrt::Windows::Foundation::Numerics;
             using namespace winrt::Windows::UI::Input::Inking;
 
-            InkRecognizerContainer recognizerContainer;
-            bool hasChineseRecognizer = false;
-            for (const auto &recognizer : recognizerContainer.GetRecognizers())
-            {
-                if (LooksLikeChineseRecognizer(recognizer.Name()))
-                {
-                    recognizerContainer.SetDefaultRecognizer(recognizer);
-                    hasChineseRecognizer = true;
-                    break;
-                }
-            }
-            if (!hasChineseRecognizer)
+            const InkRecognizerContainer *recognizerContainer = ChineseRecognizerContainer();
+            if (!recognizerContainer)
             {
                 error = L"\u672a\u627e\u5230\u7b80\u4f53\u4e2d\u6587\u624b\u5199\u8bc6\u522b\u5668";
                 return;
@@ -413,7 +450,7 @@ void HandwritingPanel::Recognize()
 
             std::vector<std::wstring> chineseCandidates;
             std::vector<std::wstring> otherCandidates;
-            const auto results = recognizerContainer.RecognizeAsync(strokeContainer, InkRecognitionTarget::All).get();
+            const auto results = recognizerContainer->RecognizeAsync(strokeContainer, InkRecognitionTarget::All).get();
             for (const auto &result : results)
             {
                 for (const auto &candidate : result.GetTextCandidates())
@@ -438,41 +475,113 @@ void HandwritingPanel::Recognize()
     worker.join();
 
     if (!error.empty())
-        hint_ = L"Windows Ink \u8bc6\u522b\u5931\u8d25\uff1a" + error;
+        hint_ = L"Windows Ink 识别失败：" + error;
+    else if (candidates_.empty())
+        hint_ = L"未识别到内容，请确认已安装中文手写包";
     else
-        hint_ = candidates_.empty() ? L"\u672a\u8bc6\u522b\u5230\u5185\u5bb9\uff0c\u8bf7\u786e\u8ba4\u5df2\u5b89\u88c5"
-                                      L"\u4e2d\u6587\u624b\u5199\u5305"
-                                    : L"\u70b9\u51fb\u5019\u9009\u7ed3\u679c\u5373\u53ef\u590d\u5236";
+        hint_ = ReadSelectAction() == HandwritingDelivery::SelectAction::DirectCommit ? L"点击候选结果即可直接上屏"
+                                                                                      : L"点击候选结果即可复制";
 }
 
-void HandwritingPanel::CopyCandidate(size_t index)
+HandwritingDelivery::SelectAction HandwritingPanel::ReadSelectAction() const
 {
-    if (index >= candidates_.size() || !window_ || !OpenClipboard(window_->GetHandle()))
-        return;
+    return HandwritingDelivery::ParseSelectActionValue(SurfaceThemeConfig::ReadString("handwriting", "select_action"));
+}
+
+HandwritingDelivery::Target HandwritingPanel::FindTarget() const
+{
+    using HandwritingDelivery::Target;
+    const HWND foreground = GetForegroundWindow();
+    if (!window_ || !foreground || foreground == window_->GetHandle())
+        return Target::None;
+    wchar_t windowClass[256] = {};
+    const int length = GetClassNameW(foreground, windowClass, ARRAYSIZE(windowClass));
+    if (length <= 0 || !HandwritingDelivery::IsTextTargetWindowClass({windowClass, static_cast<size_t>(length)}))
+        return Target::None;
+    DWORD processId = 0;
+    GetWindowThreadProcessId(foreground, &processId);
+    return IntegrityLevel(processId) > IntegrityLevel(GetCurrentProcessId()) ? Target::Blocked : Target::Ready;
+}
+
+bool HandwritingPanel::CopyTextToClipboard(std::wstring_view text) const
+{
+    if (!window_ || !OpenClipboard(window_->GetHandle()))
+        return false;
     EmptyClipboard();
-    const SIZE_T bytes = (candidates_[index].size() + 1) * sizeof(wchar_t);
+    const SIZE_T bytes = (text.size() + 1) * sizeof(wchar_t);
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    bool copied = false;
     if (memory)
     {
-        void *destination = GlobalLock(memory);
+        auto *destination = static_cast<wchar_t *>(GlobalLock(memory));
         if (destination)
         {
-            memcpy(destination, candidates_[index].c_str(), bytes);
+            if (!text.empty())
+                memcpy(destination, text.data(), text.size() * sizeof(wchar_t));
+            destination[text.size()] = L'\0';
             GlobalUnlock(memory);
             if (SetClipboardData(CF_UNICODETEXT, memory))
+            {
                 memory = nullptr;
+                copied = true;
+            }
         }
         if (memory)
             GlobalFree(memory);
     }
     CloseClipboard();
-    hint_ = L"\u5df2\u590d\u5236\uff1a" + candidates_[index];
+    return copied;
+}
+
+void HandwritingPanel::SelectCandidate(size_t index)
+{
+    if (index >= candidates_.size() || !window_)
+        return;
+
+    const std::wstring chosen = candidates_[index];
+    const HandwritingDelivery::SelectAction action = ReadSelectAction();
+    const HandwritingDelivery::DeliveryOutcome outcome = HandwritingDelivery::DeliverCandidate(
+        action, FindTarget(), chosen,
+        [](std::vector<INPUT> &inputs) -> UINT {
+            return inputs.empty() ? 0 : SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
+        },
+        [this](std::wstring_view text) { return CopyTextToClipboard(text); });
+
+    if (HandwritingDelivery::ShouldClearCanvas(outcome))
+    {
+        strokes_.clear();
+        candidates_.clear();
+        hoveredCandidate_ = kInvalid;
+    }
+
+    switch (outcome)
+    {
+    case HandwritingDelivery::DeliveryOutcome::Committed:
+        hint_ = L"已上屏：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::Copied:
+        hint_ = L"已复制：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::FallbackCopiedNoTarget:
+        hint_ = L"无活动输入框，已复制：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::FallbackCopiedSendBlocked:
+        hint_ = L"无法直接上屏，已复制：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::PartialCommit:
+        hint_ = L"上屏未完成：" + chosen;
+        break;
+    case HandwritingDelivery::DeliveryOutcome::ClipboardFailed:
+        hint_ = L"未能输出：" + chosen;
+        break;
+    }
 }
 
 void HandwritingPanel::Clear()
 {
     strokes_.clear();
     candidates_.clear();
+    hoveredCandidate_ = kInvalid;
     hint_ = L"\u5df2\u6e05\u7a7a\uff0c\u8bf7\u91cd\u65b0\u4e66\u5199";
 }
 

@@ -4,15 +4,15 @@
 
 #include <string>
 
-inline WCHAR szWindowClass[] = L"metasequoiaime_windows";
+inline constexpr WCHAR szWindowClass[] = L"metasequoiaime_windows";
 
 /* 候选窗口 */
-inline WCHAR lpWindowNameCand[] = L"metaseuqoiaimecandwnd";
+inline constexpr WCHAR lpWindowNameCand[] = L"metaseuqoiaimecandwnd";
 /* 菜单窗口 */
-inline WCHAR lpWindowNameMenu[] = L"metaseuqoiaimemenuwnd";
+inline constexpr WCHAR lpWindowNameMenu[] = L"metaseuqoiaimemenuwnd";
 /* floating toolbar 窗口 */
-inline WCHAR lpWindowNameFtb[] = L"metaseuqoiaimeftbwnd";
-inline WCHAR lpWindowNameCaretState[] = L"metasequoiaimecaretstatewnd";
+inline constexpr WCHAR lpWindowNameFtb[] = L"metaseuqoiaimeftbwnd";
+inline constexpr WCHAR lpWindowNameCaretState[] = L"metasequoiaimecaretstatewnd";
 
 LRESULT RegisterCandidateWindowMessage();
 LRESULT RegisterIMEWindowsClass(WNDCLASSEX &, HINSTANCE);
@@ -33,6 +33,10 @@ void ApplyConfiguredFloatingToolbarVisibility(const wchar_t *reason = L"unspecif
 // Needed because "use a different input method for each app window" never sends a
 // terminal deactivation when focus moves to a window that uses another IME.
 void ScheduleFloatingToolbarForegroundReconcile();
+// Subscribes to what only an enabled toolbar (or caret badge) needs. UI thread only.
+void SyncFloatingToolbarListeners();
+// Queues one pass of applying the loaded config to the running windows. Safe from any thread.
+void RequestConfiguredStateSync();
 // Use instead of ShowWindow(SW_HIDE) on the toolbar host: a toolbar whose
 // presenter never came up is only cloaked, never hidden.
 void HideFloatingToolbarHost();

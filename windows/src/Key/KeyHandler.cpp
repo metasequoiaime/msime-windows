@@ -649,7 +649,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContex
 
         pRangeComposition->Release();
 
-        if (!isCovered)
+        if (!isCovered && !_focus.LocalResetWaitsForQueuedSessions())
         {
             DebugTsfIssue47(L"composition-selection-outside", requestId, 0, wch, CATEGORY_COMPOSING, FUNCTION_INPUT, 1,
                             _IsComposing(), pCompositionProcessorEngine->GetVirtualKeyLength(), S_FALSE);
@@ -673,6 +673,10 @@ HRESULT CMetasequoiaIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContex
                     static_cast<uint64_t>(previousLength));
 
 Exit:
+    if (!isCovered && _focus.LocalResetWaitsForQueuedSessions())
+    {
+        pContext->SetSelection(ec, 1, &tfSelection);
+    }
     tfSelection.range->Release();
     return workerResult;
 }

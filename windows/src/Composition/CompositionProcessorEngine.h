@@ -70,6 +70,8 @@ class CCompositionProcessorEngine
     // engine/contracts/v_mode_input.h，前缀由 Server 的 VModeChanged 决定。
     static bool IsVModeInputKey(WCHAR wch, _In_reads_opt_(length) const WCHAR *buffer, DWORD_PTR length,
                                 DWORD_PTR caret);
+    // 「小键盘输入数字」开着时，组字途中的小键盘 0~9 是输入，不选词。规则见 engine/contracts/numpad_digit_input.h。
+    static bool IsNumpadDigitInputKey(UINT uCode, WCHAR wch, UINT modifiers, DWORD_PTR length, bool japaneseMode);
     // V 模式里字母是选词键，a 是第一个候选。规则与 Server 同一条（engine/contracts/v_mode_input.h），
     // 这里只用来把键归到 SELECT_BY_NUMBER，选哪个由 Server 回。
     static bool IsVModeSelectionLetterKey(UINT uCode, _In_reads_opt_(length) const WCHAR *buffer, DWORD_PTR length);
@@ -252,7 +254,6 @@ class CCompositionProcessorEngine
                                  _In_z_ LPCWSTR pwszTooltipValue, DWORD dwOnIconIndex, DWORD dwOffIconIndex,
                                  _Outptr_result_maybenull_ CLangBarItemButton **ppLangBarItemButton, BOOL isSecureMode);
     void SetInitialCandidateListRange();
-    void SetDefaultCandidateTextFont();
     void InitializeMetasequoiaIMECompartment(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
 
     class XPreservedKey;

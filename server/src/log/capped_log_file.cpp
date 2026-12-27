@@ -6,10 +6,8 @@
 
 namespace
 {
-std::wstring Timestamp()
+std::wstring Format(const SYSTEMTIME &now)
 {
-    SYSTEMTIME now{};
-    GetLocalTime(&now);
     wchar_t buffer[40]{};
     swprintf_s(buffer, L"%04u-%02u-%02u %02u:%02u:%02u.%03u", static_cast<unsigned>(now.wYear),
                static_cast<unsigned>(now.wMonth), static_cast<unsigned>(now.wDay), static_cast<unsigned>(now.wHour),
@@ -21,6 +19,14 @@ std::wstring Timestamp()
 
 namespace DiagnosticLog
 {
+Stamp Stamp::Now()
+{
+    Stamp stamp;
+    GetLocalTime(&stamp.time);
+    stamp.thread_id = GetCurrentThreadId();
+    return stamp;
+}
+
 bool CappedLogFile::Rotate()
 {
     WIN32_FILE_ATTRIBUTE_DATA attributes{};
@@ -36,10 +42,10 @@ bool CappedLogFile::Rotate()
     return true;
 }
 
-void CappedLogFile::AppendRecord(const std::wstring &line) const
+void CappedLogFile::AppendRecord(const std::wstring &line, const Stamp &stamp) const
 {
-    const std::wstring record = Timestamp() + L" [p" + std::to_wstring(GetCurrentProcessId()) + L":t" +
-                                std::to_wstring(GetCurrentThreadId()) + L"] " + line + L"\r\n";
+    const std::wstring record = Format(stamp.time) + L" [p" + std::to_wstring(GetCurrentProcessId()) + L":t" +
+                                std::to_wstring(stamp.thread_id) + L"] " + line + L"\r\n";
     const std::string utf8 = wstring_to_string(record);
 
     HANDLE file = CreateFileW(path_.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
@@ -56,15 +62,16 @@ void CappedLogFile::AppendRecord(const std::wstring &line) const
     CloseHandle(file);
 }
 
-void CappedLogFile::Append(const std::wstring &line, const std::function<std::wstring()> &session_header)
+void CappedLogFile::Append(const std::wstring &line, const std::function<std::wstring()> &session_header,
+                           const Stamp &stamp)
 {
     if (!Rotate())
         return;
     if (!headed_)
     {
-        AppendRecord(session_header());
+        AppendRecord(session_header(), stamp);
         headed_ = true;
     }
-    AppendRecord(line);
+    AppendRecord(line, stamp);
 }
 } // namespace DiagnosticLog

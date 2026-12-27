@@ -35,7 +35,8 @@
       FlagThatSendsTextOut)                                                                                            \
     X(EnglishCandidateTranslations, english_candidate_translations, "en_gloss", "general",                             \
       "english_candidate_translations", false, FlagThatSendsTextOut)                                                   \
-    X(TabJumpsOutOfPair, tab_jumps_out_of_pair, "tab_pair", "input", "tab_jumps_out_of_pair", false, Flag)
+    X(TabJumpsOutOfPair, tab_jumps_out_of_pair, "tab_pair", "input", "tab_jumps_out_of_pair", false, Flag)             \
+    X(NumpadTypesDigits, numpad_types_digits, "numpad", "input", "numpad_types_digits", false, Flag)
 
 namespace FanyImeHostSettings
 {

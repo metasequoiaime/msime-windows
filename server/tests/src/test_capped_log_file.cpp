@@ -48,10 +48,11 @@ TEST_CASE(a_log_that_cannot_be_rotated_stops_growing_and_resumes_once_it_can)
     REQUIRE(size_while_held <= kLimit + kOneRecord);
     const size_t written = CountOf(Contents(path), "xxxx\r\n");
 
-    log.Append(L"after", header);
+    log.Append(L"after", header, {{2001, 2, 6, 3, 4, 5, 6, 7}, 42});
     REQUIRE_EQ(CountOf(Contents(path.wstring() + L".1"), "xxxx\r\n"), written);
     const std::string fresh = Contents(path);
     REQUIRE(fresh.find("[session]") != std::string::npos);
-    REQUIRE(fresh.find("after") != std::string::npos);
+    REQUIRE(fresh.find("2001-02-03 04:05:06.007") != std::string::npos);
+    REQUIRE(fresh.find(":t42] after") != std::string::npos);
     std::filesystem::remove_all(directory);
 }
