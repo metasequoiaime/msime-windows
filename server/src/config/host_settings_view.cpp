@@ -29,6 +29,7 @@ constexpr auto dr_dict_lookup_candidate = &GetConfiguredDrDictLookupCandidateHot
 constexpr auto candidate_translations = &GetConfiguredCandidateTranslationsEnabled;
 constexpr auto english_candidate_translations = &GetConfiguredEnglishCandidateTranslationsEnabled;
 constexpr auto tab_jumps_out_of_pair = &GetConfiguredTabJumpsOutOfPairEnabled;
+constexpr auto numpad_types_digits = &GetConfiguredNumpadTypesDigitsEnabled;
 } // namespace Configured
 
 int PunctuationLockValue(const std::string &name)

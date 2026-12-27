@@ -1129,7 +1129,7 @@ VisualPtr BuildShortcutPage(PageContext &context)
             VisualPtr keys;
         };
         const std::vector<Entry> entries = {
-            {L"选择候选（小键盘数字同样可用）", Keys({L"Space", L"~或", L"1", L"|–", L"9"})},
+            {L"选择候选（未开启“小键盘输入数字”时，小键盘同样可用）", Keys({L"Space", L"~或", L"1", L"|–", L"9"})},
             {L"选择第二 / 第三候选（需在“输入”中勾选，左右 Shift、左右 Ctrl 也可一并勾选）", Keys({L";", L"|/", L"'"})},
             {L"向前 / 向后翻页", Keys({L"-", L"|/", L"="})},
             {L"向前 / 向后翻页", Keys({L",", L"|/", L"."})},

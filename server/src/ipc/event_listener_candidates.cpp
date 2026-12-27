@@ -885,6 +885,10 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
         // V 模式：数字转中文或算式结果。候选来源是 Generated，选中时直接上屏，不进词库、不调频。
         items = metasequoia::local_modes::query_v_mode(current_input.substr(1));
     }
+    else if (typing::Session().composition().NumpadDigitsActive(current_input))
+    {
+        items.emplace_back(current_input, current_input, 1, CandidateSource::Fallback);
+    }
     else if (IsSpecialModeCompositionActive(current_input))
     {
         // A K/U/T/E/M/S/J/Y special-mode prefix that is not yet a complete input (e.g.

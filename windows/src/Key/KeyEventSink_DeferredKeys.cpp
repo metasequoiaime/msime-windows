@@ -814,6 +814,15 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         }
     }
 
+    // 小键盘输入数字：与同步路径同一条规则，按影子状态算。
+    if (shadow.imeOpen && CCompositionProcessorEngine::IsNumpadDigitInputKey(
+                              *classifiedCode, *classifiedWch, capturedModifiers, shadow.rawInput.size(),
+                              FanyImeTemporaryJapanese::IsMode(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
+                                                               shadow.rawInput.data(), shadow.rawInput.size())))
+    {
+        return setKeyState(CATEGORY_COMPOSING, FUNCTION_INPUT);
+    }
+
     // 二三候选的 ; '，与同步路径的 IsCandidateSlotCharacterKey 同一条规则，按影子状态算：日语模式下照旧，英文候选模式里
     // 单引号仍是输入。生效时单引号不再是手动隔音符；分号让给下面的 ing 韵母和辅助码引导键。
     const bool candidateSlotCharacterKey =

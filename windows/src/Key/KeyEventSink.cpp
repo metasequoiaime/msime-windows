@@ -28,6 +28,7 @@
 #include <chrono>
 #include "../../../engine/contracts/ipc_negotiation.h"
 #include "../../../engine/contracts/dictionary_lookup_keys.h"
+#include "../../../engine/contracts/numpad_digit_input.h"
 #include "KeyEventSinkInternal.h"
 #include "JisKanaKey.h"
 #include "JapanesePairPunctuation.h"
@@ -1561,6 +1562,11 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             // 二三候选键（; ' 或松开的左右 Shift / Ctrl）：Server 见到这个标记就把它改写成数字 2 / 3，之后与数字选词
             // 同一条路径。分类时已经按当时的设置判过，这里不再查：设置刚改时两边仍按同一颗键走。
             Global::ModifiersDown |= FanyImePipeFlags::CandidateSlotSelect;
+        }
+        if (KeystrokeState.Function == FUNCTION_INPUT && FanyImeNumpadDigitInput::IsNumpadDigit(code))
+        {
+            // 小键盘数字已经判成输入：Server 见到标记就照着插进输入串，不当选词键。设置不在这里重查，理由同上。
+            Global::ModifiersDown |= FanyImePipeFlags::NumpadDigitInput;
         }
         if (KeystrokeState.Function == FUNCTION_LANGUAGE_SWITCH_MODE)
         {

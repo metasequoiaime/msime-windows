@@ -96,6 +96,22 @@ TEST_CASE(key_rules_decoding_turns_numpad_and_slot_keys_into_digits)
     REQUIRE(Means<typing::Select>(second, Typed("V1")));
 }
 
+TEST_CASE(key_rules_marked_numpad_digits_are_input_and_unmarked_ones_select)
+{
+    const auto marked = Press(VK_NUMPAD3, L'3', FanyImePipeFlags::NumpadDigitInput);
+    REQUIRE(marked.numpad_digit_input && marked.key.modifiers == 0);
+    for (const SchemeType scheme : {SchemeType::Quanpin, SchemeType::Shuangpin, SchemeType::Wubi})
+    {
+        const auto snapshot = Typed("abc", scheme);
+        REQUIRE(Means<typing::Edit>(marked, snapshot));
+        REQUIRE_EQ(std::get<typing::InsertChar>(typing::SymbolKeyInput(marked, snapshot)->change).value, '3');
+        REQUIRE(Means<typing::Select>(Press(VK_NUMPAD3, L'3'), snapshot));
+        REQUIRE(Means<typing::Select>(Press('3', L'3'), snapshot));
+    }
+    const auto main_row = Press('3', L'3', FanyImePipeFlags::NumpadDigitInput);
+    REQUIRE(!main_row.numpad_digit_input && main_row.key.modifiers == 0);
+}
+
 TEST_CASE(key_rules_control_turns_backspace_and_arrows_into_unit_edits)
 {
     const auto change = [](UINT keycode, UINT modifiers) {

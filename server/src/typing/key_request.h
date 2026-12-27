@@ -77,6 +77,7 @@ struct KeyRequest
     bool horizontal_arrow = false;
     bool direct_end_trigger_rewrite = false;
     bool paging_helpcode_rewrite = false;
+    bool numpad_digit_input = false;
     UINT language_switch_request = 0;
     ClientCapabilities client;
     KeySettings settings;
