@@ -462,7 +462,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Discards the queued keys and the composition after a failure: Resync
     // cancels locally and clears the Server composition on the current focus
     // token, Transport runs the full reset, Offline keeps the local composition.
-    void _ResetSessionAfterFailure(DeferredKeyFailureKind kind);
+    void _ResetSessionAfterFailure(DeferredKeyFailureKind kind, LocalResetText text = LocalResetText::Discard);
     bool _IsDeferredKeyReplayCurrent(uint64_t replayToken, uint64_t focusGeneration,
                                      _In_opt_ ITfContext *expectedContext) const;
     void _CompleteDeferredKeyReplay(uint64_t replayToken);
@@ -538,7 +538,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Opens the local reset gate without rotating the focus token or closing a
     // pipe. When the gate closes again, HideCandidateWnd clears the Server
     // composition on the same token.
-    bool _RequestLocalResync();
+    bool _RequestLocalResync(LocalResetText text);
     void _OnLocalSessionResetReleased(UINT resetToken);
     void _ArmEmptyDeferredProjection();
     void _ReleaseIdleDeferredProjection();

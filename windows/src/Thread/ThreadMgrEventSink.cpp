@@ -117,7 +117,7 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
                                                           NamedpipeSessionTakenByAnotherThread()) ||
                 !_EndCompositionBeforeSessionRestart())
             {
-                _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync);
+                _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync, DocumentSwitchResetText(_inlinePreview));
             }
         }
         if (compositionDocumentMgr)
@@ -238,7 +238,8 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
     {
         ITfDocumentMgr *pCandidateListDocumentMgr = nullptr;
         ITfContext *pTfContext = _pCandidateListUIPresenter->_GetContextDocument();
-        if ((nullptr != pTfContext) && SUCCEEDED(pTfContext->GetDocumentMgr(&pCandidateListDocumentMgr)))
+        if ((nullptr != pTfContext) && SUCCEEDED(pTfContext->GetDocumentMgr(&pCandidateListDocumentMgr)) &&
+            pCandidateListDocumentMgr)
         {
             if (_IsSameComObject(pCandidateListDocumentMgr, pDocMgrFocus))
             {
