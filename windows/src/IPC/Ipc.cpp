@@ -83,19 +83,12 @@ size_t diagnosticLogQueuedUnits = 0;
 uint32_t diagnosticLogDroppedCount = 0;
 bool diagnosticFlushScheduled = false;
 std::atomic<uint64_t> issue47Sequence{0};
-std::atomic<bool> pipeSessionIdResolved{false};
-std::atomic<DWORD> pipeSessionId{0};
 
 DWORD CurrentPipeSessionId()
 {
-    if (!pipeSessionIdResolved.load(std::memory_order_acquire))
-    {
-        DWORD sessionId = 0;
-        ProcessIdToSessionId(GetCurrentProcessId(), &sessionId);
-        pipeSessionId.store(sessionId, std::memory_order_relaxed);
-        pipeSessionIdResolved.store(true, std::memory_order_release);
-    }
-    return pipeSessionId.load(std::memory_order_acquire);
+    DWORD sessionId = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &sessionId);
+    return sessionId;
 }
 
 std::wstring BuildCurrentSessionPipeName(const wchar_t *baseName)
