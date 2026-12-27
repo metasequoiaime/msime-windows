@@ -153,7 +153,8 @@ void CMetasequoiaIME::_PlaceKeptTextCaret(TfEditCookie ec, _In_ ITfContext *pCon
 void CMetasequoiaIME::_HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In_ ITfContext *pContext)
 {
     const KeptTextCaret caret = _CaptureKeptTextCaret(ec, pContext);
-    if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Empty)
+    if (GlobalSettings::getTsfPreeditStyle() == GlobalSettings::TsfPreeditStyle::Empty &&
+        !(_focus.LocalResetWaitsForQueuedSessions() && _inlinePreview == InlinePreview::Spelling))
     {
         const std::wstring typed = _ApplyCharacterWidthForCommit(BuildOfflineCommitText(
             GlobalIme::word_for_creating_word, _pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString(), L'\0'));
@@ -166,7 +167,10 @@ void CMetasequoiaIME::_HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In
         }
     }
     _PlaceKeptTextCaret(ec, pContext, caret);
-    _inlinePreview = InlinePreview::None;
+    if (!_focus.LocalResetWaitsForQueuedSessions())
+    {
+        _inlinePreview = InlinePreview::None;
+    }
     _DeleteCandidateList(FALSE, pContext);
     _ClearCreatingWordState();
     _TerminateComposition(ec, pContext, TRUE);

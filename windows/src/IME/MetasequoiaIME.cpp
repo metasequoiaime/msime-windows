@@ -485,7 +485,10 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
         // valid; the pending gate alone already fences worker deliveries.
         _focus.ForgetAcknowledgement();
     }
-    _ClearPendingIpcRequests();
+    if (!_focus.LocalResetWaitsForQueuedSessions())
+    {
+        _ClearPendingIpcRequests();
+    }
 
     if (_localResetEditSessionQueued)
     {
@@ -577,14 +580,14 @@ HRESULT CMetasequoiaIME::_RequestCompositionResetEditSession(_In_ ITfContext *pC
     return _InvokeKeyHandler(pContext, 0, L'\0', 0, keyState, FANY_IME_NO_REQUEST_ID, {}, resetToken);
 }
 
-bool CMetasequoiaIME::_EndCompositionBeforeSessionRestart()
+bool CMetasequoiaIME::_EndCompositionBeforeSessionRestart(LocalResetText text)
 {
-    if (!_IsComposing() || _inlinePreview == InlinePreview::Voice || _IsServerUnavailableFallbackActive() ||
-        _focus.IsLocalResetPending())
+    if (!_IsComposing() || _inlinePreview == InlinePreview::Voice || _focus.IsLocalResetPending() ||
+        (_IsServerUnavailableFallbackActive() && text != LocalResetText::KeepBehindQueuedSessions))
     {
         return false;
     }
-    const UINT resetToken = BeginNamedpipeLocalSessionReset(LocalResetText::Keep);
+    const UINT resetToken = BeginNamedpipeLocalSessionReset(text);
     if (resetToken == 0)
     {
         return false;

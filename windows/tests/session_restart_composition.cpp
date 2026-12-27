@@ -70,7 +70,11 @@ struct FocusState
 {
     bool LocalResetKeepsTypedText() const
     {
-        return openedResetText == LocalResetText::Keep;
+        return openedResetText != LocalResetText::Discard;
+    }
+    bool LocalResetWaitsForQueuedSessions() const
+    {
+        return openedResetText == LocalResetText::KeepBehindQueuedSessions;
     }
     bool resetPending = false;
     bool IsLocalResetPending() const
@@ -133,6 +137,7 @@ struct CMetasequoiaIME
     HRESULT _SetCompositionTextAndSelection(TfEditCookie, ITfContext *, CStringRange *range)
     {
         document = range->text;
+        _inlinePreview = InlinePreview::None;
         return 0;
     }
     void _DebugCompositionRecovery(const wchar_t *, HRESULT)
@@ -166,7 +171,7 @@ struct CMetasequoiaIME
     {
     }
 
-    bool _EndCompositionBeforeSessionRestart();
+    bool _EndCompositionBeforeSessionRestart(LocalResetText text = LocalResetText::Keep);
     HRESULT _RequestCompositionResetEditSession(ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
     void _HandleKeepTypedTextAndEndComposition(TfEditCookie ec, ITfContext *pContext);
@@ -228,6 +233,18 @@ int main()
         openedResetText = LocalResetText::Keep;
         ime._RequestLocalSessionReset(&context, 1);
         Expect(ime.document.empty(), "a voice preview goes even when the reset keeps typed text");
+    }
+    for (const InlinePreview preview : {InlinePreview::None, InlinePreview::Spelling})
+    {
+        CMetasequoiaIME ime;
+        Type(ime, L"nihao");
+        ime._inlinePreview = preview;
+        ime.offline = true;
+        ime.engine.buffer = L"nihao";
+        GlobalSettings::style = GlobalSettings::TsfPreeditStyle::Empty;
+        ime._EndCompositionBeforeSessionRestart(LocalResetText::KeepBehindQueuedSessions);
+        Expect(ime.document == (preview == InlinePreview::None ? L"nihao" : L""),
+               "a caret that left keeps the typed text, except a preview set to vanish");
     }
     for (int left = 0; left < 3; ++left)
     {

@@ -113,7 +113,8 @@ class FocusSession
 
     bool IsOpenFor(std::uint64_t token) const
     {
-        return token != 0 && AcknowledgedToken() == token && !IsLocalResetPending() && ExpectedToken() == token;
+        return token != 0 && AcknowledgedToken() == token &&
+               (!IsLocalResetPending() || LocalResetWaitsForQueuedSessions()) && ExpectedToken() == token;
     }
 
     FanyImeFocusRecovery::FallbackFacts FallbackFacts(bool fallbackActive, bool composing) const
@@ -142,7 +143,13 @@ class FocusSession
 
     bool LocalResetKeepsTypedText() const
     {
-        return localResetText_.load(std::memory_order_acquire) == LocalResetText::Keep;
+        return localResetText_.load(std::memory_order_acquire) != LocalResetText::Discard;
+    }
+
+    bool LocalResetWaitsForQueuedSessions() const
+    {
+        return IsLocalResetPending() &&
+               localResetText_.load(std::memory_order_acquire) == LocalResetText::KeepBehindQueuedSessions;
     }
 
     void DiscardTypedTextOnLocalReset()

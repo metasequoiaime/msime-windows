@@ -197,7 +197,8 @@ bool CMetasequoiaIME::_PostWorkerCompartmentSwitch(UINT messageType, uint64_t fo
 {
     constexpr size_t maxPendingSwitches = 64;
     if (messageType < Global::DataToTsfWorkerThreadMsgType::SwitchToEnglish ||
-        messageType > Global::DataToTsfWorkerThreadMsgType::SwitchToHalfwidth || !_focus.IsOpenFor(focusToken))
+        messageType > Global::DataToTsfWorkerThreadMsgType::SwitchToHalfwidth || !_focus.AcceptsDeliveries() ||
+        !_focus.IsOpenFor(focusToken))
     {
         return false;
     }
