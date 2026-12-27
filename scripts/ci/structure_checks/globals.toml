@@ -555,6 +555,14 @@ remove = "归菜单对象"
 names = ["g_trayMenuAnchor"]
 
 [[group]]
+file = "server/src/window/ime_windows_menu.cpp"
+what = "托盘菜单打开期间的全局鼠标钩子"
+owner = "托盘菜单"
+writers = "WndProcMenuWindow"
+keep = "窗口过程没有上下文参数，钩子句柄要从菜单打开留到收起时卸载"
+names = ["g_menuMouseHook"]
+
+[[group]]
 file = "server/src/window/ime_windows_toolbar.cpp"
 what = "工具栏摆放、自动隐藏和前台窗口状态"
 owner = "工具栏"
@@ -598,12 +606,11 @@ names = ["g_isHiddenDueToFullscreen"]
 file = "server/src/window/window_hook.h"
 what = "系统钩子句柄"
 owner = "window_hook.cpp"
-writers = "CreateCandidateWindow 装键盘钩子；菜单开合时装卸鼠标钩子"
+writers = "CreateCandidateWindow 装键盘钩子"
 keep = "卸载钩子和钩子回调都要拿到句柄"
-names = ["g_hHook", "g_mouseHook"]
+names = ["g_hHook"]
 [group.users]
 g_hHook = ["server/src/window/ime_windows.cpp", "server/src/window/window_hook.cpp"]
-g_mouseHook = ["server/src/window/ime_windows_menu.cpp", "server/src/window/window_hook.cpp"]
 
 [[group]]
 file = "ui/src/DeviceResources.cpp"
