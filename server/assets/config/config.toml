@@ -718,6 +718,8 @@ polish_text = false
 stream_inline_preedit = false
 # 上屏方式: tsf | sendinput | ctrl_v
 commit_mode = "tsf"
+# 语音识别完成后同时将结果复制到剪贴板（不影响原有上屏方式）
+copy_to_clipboard = false
 
 #
 # Soft Keyboard

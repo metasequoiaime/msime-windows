@@ -1233,7 +1233,7 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
         g_host.result_card.show(voice_session, card_text);
     };
 
-    if (config.copy_to_clipboard && ctx.mode != VoiceInput::VoiceCommitMode::CtrlV)
+    if (config.copy_to_clipboard && config.commit_mode != "ctrl_v")
     {
         CopyUnicodeTextToClipboard(text);
     }
