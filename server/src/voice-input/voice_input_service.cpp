@@ -306,7 +306,9 @@ void ControlLoop()
 bool ShouldInstallKeyboardHook(const VoiceInputConfig &config)
 {
     return config.enabled &&
-           (config.hotkey_ralt || config.hotkey_ctrl_f9 || config.hotkey_ctrl_win || config.hotkey_rctrl_ralt);
+           (config.hotkey_ralt || config.hotkey_ctrl_f9 || config.hotkey_ctrl_win || config.hotkey_rctrl_ralt ||
+            VoiceInput::ParseCustomHotkey(config.custom_hotkey_hold).valid() ||
+            VoiceInput::ParseCustomHotkey(config.custom_hotkey_toggle).valid());
 }
 
 void ResetKeyboardShortcutState()

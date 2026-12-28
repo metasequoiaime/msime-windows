@@ -26,6 +26,10 @@ struct VoiceInputConfig
     bool hotkey_ctrl_win = false;
     bool hotkey_rctrl_ralt = false;
     bool hotkey_hold_space_lock = true;
+    // Custom hold-to-talk hotkey, e.g. "F2", "RCtrl", "Ctrl+Alt+S", "0x71".
+    std::string custom_hotkey_hold;
+    // Custom toggle-recording hotkey, e.g. "F8", "Ctrl+Shift+V".
+    std::string custom_hotkey_toggle;
     // doubao | openai | siliconflow | groq | local
     std::string asr_provider = "local";
     // asr_provider == "local" 时使用的本地模型 id（voice-input/local_asr_catalog.h）；空 = 未选择。

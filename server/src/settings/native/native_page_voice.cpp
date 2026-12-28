@@ -233,6 +233,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
     std::shared_ptr<Hideable> localVadLinkBox;
     bool localPollPending = false;
 
+    std::shared_ptr<InputBox> customHotkeyHold;
+    std::shared_ptr<InputBox> customHotkeyToggle;
     std::shared_ptr<InputBox> appKey;
     std::shared_ptr<InputBox> asrModel;
     std::shared_ptr<InputBox> asrToken;
@@ -713,6 +715,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             return;
         const SettingsModel &model = context.model;
         enabled->SetChecked(model.GetBool("voice_input.enabled"));
+        customHotkeyHold->SetText(Widen(model.GetString("voice_input.custom_hotkey_hold")));
+        customHotkeyToggle->SetText(Widen(model.GetString("voice_input.custom_hotkey_toggle")));
         appKey->SetText(Widen(model.GetString("voice_input.asr_app_key")));
         asrEndpoint->SetText(Widen(model.GetString("voice_input.asr_endpoint")));
         asrModel->SetText(Widen(model.GetString("voice_input.asr_model")));
@@ -875,6 +879,22 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 options->Add(BindCheck(context, hotkeys[i].first, hotkeys[i].second));
             }
             column->Add(options);
+            auto customGrid = std::make_shared<FormGrid>();
+            auto commitHotkey = [this](const char *path) {
+                return [this, path](const std::wstring &text) { Write(path, Narrow(Trim(text))); };
+            };
+            InputBox::Options holdOpts;
+            holdOpts.placeholder = L"例如 F2、RCtrl、Ctrl+Alt+S（留空禁用）";
+            customHotkeyHold = std::make_shared<InputBox>(holdOpts);
+            customHotkeyHold->SetOnCommit(commitHotkey("voice_input.custom_hotkey_hold"));
+            customGrid->Add(std::make_shared<Field>(L"自定义长按录音键", customHotkeyHold, true));
+
+            InputBox::Options toggleOpts;
+            toggleOpts.placeholder = L"例如 F8、Ctrl+Shift+V（留空禁用）";
+            customHotkeyToggle = std::make_shared<InputBox>(toggleOpts);
+            customHotkeyToggle->SetOnCommit(commitHotkey("voice_input.custom_hotkey_toggle"));
+            customGrid->Add(std::make_shared<Field>(L"自定义点按开关键", customHotkeyToggle, true));
+            column->Add(customGrid);
             page.AddSection(column);
         }
 
