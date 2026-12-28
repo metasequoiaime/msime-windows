@@ -39,6 +39,7 @@ dependencies are installed beside it as DLLs rather than linked into it.
   Boost                   BSL-1.0       https://www.boost.org/
   miniaudio               MIT-0         https://github.com/mackron/miniaudio
   sherpa-onnx (C API)     Apache-2.0    https://github.com/k2-fsa/sherpa-onnx
+  TinyASR (C API)         GPL-3.0+      https://github.com/dkaraush/tinyasr
 
 Interface resources
 -------------------
@@ -61,8 +62,14 @@ this repository rather than separate projects; the GUI framework was MSIME-UI
 and the engine was MSIME-Engine, until those repositories were archived or, in
 the engine's case, imported and specialized for Windows. See engine/UPSTREAM.md.
 
+TinyASR's C API header (engine/voice/third_party/tinyasr/tinyasr.h) is licensed
+under the GNU General Public License version 3 or later, so the same text covers
+it. The TinyASR library itself is not in the installer (see "Downloaded on
+request" below).
+
 Sources:
   engine/, ui/ and server/assets/settings/ in this repository
+  https://github.com/dkaraush/tinyasr
 
 ------------------------------------------------------------------------------
 2. googlepinyinime-rev, OpenCC, cpp-pinyin and sherpa-onnx - Apache License 2.0
@@ -1220,8 +1227,13 @@ the source and license beside each one:
   SenseVoice-Small            FunASR Model License 1.1
                                           https://github.com/FunAudioLLM/SenseVoice
   Fun-ASR-Nano-2512           Apache-2.0  https://github.com/FunAudioLLM/Fun-ASR
+  TinyASR runtime and model   GPL-3.0+    https://github.com/dkaraush/tinyasr
 
-The models are the ONNX conversions published by the k2-fsa/sherpa-onnx project.
+The X-ASR, SenseVoice and Fun-ASR models are the ONNX conversions published by
+the k2-fsa/sherpa-onnx project. The TinyASR runtime is built by this project from
+the unmodified upstream commit 39021c5372df3d311c9968583c60331e03ab097b with
+scripts/package-tinyasr.py, and hosted together with the upstream Chinese model.
+Upstream trained the model primarily on YODAS v3 (ESPnet, CC BY 3.0).
 
 ------------------------------------------------------------------------------
 Bundled data files

@@ -642,8 +642,8 @@ hotkey_hold_space_lock = true
 # 新装默认 local；升级用户保留原来的服务商。
 asr_provider = "local"
 # asr_provider = "local" 时使用的本地模型：
-#   x-asr-zh-en-streaming | x-asr-zh-en-offline | sense-voice-small | fun-asr-nano
-# 默认中英流式：边说边出字，内存占用最小。留空表示尚未选择。
+#   x-asr-zh-en-streaming | x-asr-zh-en-offline | sense-voice-small | fun-asr-nano | tinyasr-zh
+# 默认中英流式：边说边出字，内存占用较小。留空表示尚未选择。
 local_asr_model = "x-asr-zh-en-streaming"
 # 豆包鉴权方式: api_key | legacy
 #   api_key：新版控制台，只需一个 API Key，填入 asr_token 即可，asr_app_key 不使用。
