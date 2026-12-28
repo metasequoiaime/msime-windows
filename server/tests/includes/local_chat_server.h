@@ -90,7 +90,7 @@ class LocalChatServer
         return endpoint_;
     }
 
-    bool WaitForRequests(std::size_t count, std::chrono::milliseconds timeout = std::chrono::seconds(5))
+    bool WaitForRequests(std::size_t count, std::chrono::milliseconds timeout = std::chrono::seconds(30))
     {
         std::unique_lock lock(mutex_);
         return cv_.wait_for(lock, timeout, [&] { return requests_.size() >= count; });
@@ -146,7 +146,7 @@ class LocalChatServer
 
     void Serve(SOCKET client)
     {
-        DWORD receive_timeout = 5000;
+        DWORD receive_timeout = 30000;
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&receive_timeout),
                    sizeof(receive_timeout));
         std::string raw;

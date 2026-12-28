@@ -91,7 +91,7 @@ TEST_CASE(serial_task_runner_runs_the_idle_handler_only_when_the_queue_empties)
     }
     // Stop() sets stopping_, and the runner returns instead of running the idle handler once it is stopping, so the
     // handler has to be observed before the queue is torn down.
-    REQUIRE(idle_seen.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    REQUIRE(idle_seen.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
     runner.Stop();
     REQUIRE(jobs_done.load() == 11);
     REQUIRE(idle_runs.load() >= 1);

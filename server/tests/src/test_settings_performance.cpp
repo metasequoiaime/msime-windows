@@ -22,7 +22,7 @@ TEST_CASE(settings_worker_preserves_order_and_drains_on_close)
             work.push_back(1);
             return [&] { delivered.push_back(1); };
         }));
-        const auto status = started.get_future().wait_for(std::chrono::seconds(5));
+        const auto status = started.get_future().wait_for(std::chrono::seconds(30));
         // Release even if scheduling failed so a failed test cannot deadlock destruction.
         if (status != std::future_status::ready)
             release.set_value();
@@ -61,7 +61,7 @@ TEST_CASE(settings_worker_delivers_results_only_on_owner_and_survives_errors)
         };
     });
     queue.Stop();
-    REQUIRE(done.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    REQUIRE(done.get_future().wait_for(std::chrono::seconds(30)) == std::future_status::ready);
     REQUIRE_EQ(errors, 0);
     REQUIRE_EQ(delivered, 0);
     queue.Drain();

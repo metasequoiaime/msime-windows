@@ -23,6 +23,7 @@
 #include "engine/core/prefix_completion_options.h"
 #include "window/caret_state_indicator_policy.h"
 #include "engine/contracts/multilingual_input.h"
+#include "utils/common_utils.h"
 
 namespace ime_config_detail
 {
@@ -79,7 +80,7 @@ class ConfigFileLock
   public:
     ConfigFileLock()
     {
-        handle_ = CreateMutexW(nullptr, FALSE, L"Local\\MetasequoiaIme.ConfigFile");
+        handle_ = CreateMutexW(nullptr, FALSE, CommonUtils::get_config_file_mutex_name().c_str());
         if (handle_)
         {
             const DWORD result = WaitForSingleObject(handle_, 5000);

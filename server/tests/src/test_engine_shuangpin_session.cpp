@@ -93,32 +93,32 @@ class ScopedConfigRoot
 class ScopedHelpcodesEnabled
 {
   public:
-    ScopedHelpcodesEnabled()
-        : shuangpin_(ime_config_detail::CurrentImeSettings()->shuangpin_helpcode_enabled),
-          quanpin_(ime_config_detail::CurrentImeSettings()->quanpin_helpcode_enabled)
+    ScopedHelpcodesEnabled() : previous_(*ime_config_detail::CurrentImeSettings())
     {
-        Set(true, true);
+        ime_config_detail::EditImeSettings([](ime_config_detail::ImeSettings &settings) {
+            settings.shuangpin_helpcode_enabled = true;
+            settings.quanpin_helpcode_enabled = true;
+            settings.shuangpin_helpcode_schema = "lantian";
+            settings.quanpin_helpcode_schema = "lantian";
+            return true;
+        });
     }
     ~ScopedHelpcodesEnabled()
     {
-        Set(shuangpin_, quanpin_);
+        ime_config_detail::EditImeSettings([this](ime_config_detail::ImeSettings &settings) {
+            settings.shuangpin_helpcode_enabled = previous_.shuangpin_helpcode_enabled;
+            settings.quanpin_helpcode_enabled = previous_.quanpin_helpcode_enabled;
+            settings.shuangpin_helpcode_schema = previous_.shuangpin_helpcode_schema;
+            settings.quanpin_helpcode_schema = previous_.quanpin_helpcode_schema;
+            return true;
+        });
     }
 
     ScopedHelpcodesEnabled(const ScopedHelpcodesEnabled &) = delete;
     ScopedHelpcodesEnabled &operator=(const ScopedHelpcodesEnabled &) = delete;
 
   private:
-    static void Set(bool shuangpin, bool quanpin)
-    {
-        ime_config_detail::EditImeSettings([&](ime_config_detail::ImeSettings &settings) {
-            settings.shuangpin_helpcode_enabled = shuangpin;
-            settings.quanpin_helpcode_enabled = quanpin;
-            return true;
-        });
-    }
-
-    bool shuangpin_;
-    bool quanpin_;
+    const ime_config_detail::ImeSettings previous_;
 };
 
 bool HasCandidateWithCanonicalPrefix(const EngineInputSession &session, const char *prefix)

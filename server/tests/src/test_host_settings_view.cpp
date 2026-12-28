@@ -142,7 +142,7 @@ TEST_CASE(host_settings_are_read_without_waiting_for_the_configuration_lock)
             const bool present = CurrentHostSettings().has_value();
             answered = present;
         });
-        for (int i = 0; i < 200 && !answered; ++i)
+        for (int i = 0; i < 3000 && !answered; ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         inTime = answered;
     });

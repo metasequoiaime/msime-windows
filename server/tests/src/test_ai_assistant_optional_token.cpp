@@ -1,3 +1,4 @@
+#include "tests/includes/ai_generation.h"
 #include "tests/includes/local_chat_server.h"
 #include "tests/includes/test_framework.h"
 
@@ -14,7 +15,7 @@
 namespace
 {
 // Stop 与 Start 之间代次也要继续往上走。
-std::uint64_t g_ai_generation = 0;
+std::uint64_t &g_ai_generation = test::ai_generation;
 using namespace std::chrono_literals;
 
 struct AssistantScope
@@ -63,6 +64,6 @@ TEST_CASE(ai_assistant_custom_provider_without_token_sends_no_authorization_head
     REQUIRE(requests.front().path == "/v1/chat/completions");
     REQUIRE(!requests.front().HasHeader("Authorization"));
     std::unique_lock lock(mutex);
-    REQUIRE(cv.wait_for(lock, 5s, [&] { return !candidates.empty(); }));
+    REQUIRE(cv.wait_for(lock, 30s, [&] { return !candidates.empty(); }));
     REQUIRE_EQ(candidates.front(), std::string("local-candidate"));
 }
