@@ -238,6 +238,20 @@ TEST_CASE(update_download_open_verified_installer_rejects_a_mismatch)
     fs::remove_all(directory, ec);
 }
 
+TEST_CASE(update_download_accepts_only_known_release_publishers_after_a_certificate_change)
+{
+    const std::wstring certum = L"C=CN, S=Hubei, L=Qianjiang, O=Open Source Developer, CN=Open Source Developer LU FAN";
+    const std::wstring signpath = L"CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US";
+    REQUIRE(IsTrustedPublisherChange(certum, certum));
+    REQUIRE(IsTrustedPublisherChange(certum, signpath));
+    REQUIRE(IsTrustedPublisherChange(signpath, certum));
+    REQUIRE(!IsTrustedPublisherChange(certum, L"CN=Someone Else, C=US"));
+    REQUIRE(!IsTrustedPublisherChange(certum, L"CN=SignPath Foundation Fake, C=US"));
+    REQUIRE(!IsTrustedPublisherChange(certum, L"O=SignPath Foundation, CN=Someone Else"));
+    REQUIRE(!IsTrustedPublisherChange(certum, L""));
+    REQUIRE(!IsTrustedPublisherChange(L"CN=Local Test", signpath));
+}
+
 TEST_CASE(update_download_unsigned_file_is_a_definite_signature_failure)
 {
     namespace fs = std::filesystem;

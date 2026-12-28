@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cwctype>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <regex>
@@ -791,6 +792,24 @@ bool CurrentExecutableRequiresSignature()
     return InspectCurrentExecutableSignature().state != SelfSigState::Unsigned;
 }
 
+bool IsTrustedPublisherChange(const std::wstring &self_subject, const std::wstring &installer_subject)
+{
+    if (installer_subject.empty())
+        return false;
+    if (_wcsicmp(installer_subject.c_str(), self_subject.c_str()) == 0)
+        return true;
+    // 正式版会从项目自己的证书换到 SignPath（docs/code-signing-policy.md）。只比主题相同的话，换证书那一版
+    // 所有人都收不到更新。
+    const auto is_release_publisher = [](const std::wstring &subject) {
+        static constexpr const wchar_t *kNames[] = {L"SignPath Foundation", L"Open Source Developer LU FAN"};
+        const std::wstring padded = L", " + subject + L",";
+        return std::any_of(std::begin(kNames), std::end(kNames), [&](const wchar_t *name) {
+            return padded.find(L", CN=" + std::wstring(name) + L",") != std::wstring::npos;
+        });
+    };
+    return is_release_publisher(self_subject) && is_release_publisher(installer_subject);
+}
+
 SignatureCheck VerifyAuthenticode(const std::filesystem::path &path, HANDLE locked_file)
 {
     std::wstring installer_subject;
@@ -800,11 +819,8 @@ SignatureCheck VerifyAuthenticode(const std::filesystem::path &path, HANDLE lock
     const SelfSignatureInfo self = InspectCurrentExecutableSignature();
     if (self.state == SelfSigState::Unverifiable)
         return SignatureCheck::Unverifiable;
-    if (self.state == SelfSigState::Signed &&
-        (installer_subject.empty() || _wcsicmp(installer_subject.c_str(), self.subject.c_str()) != 0))
-    {
+    if (self.state == SelfSigState::Signed && !IsTrustedPublisherChange(self.subject, installer_subject))
         return SignatureCheck::Invalid;
-    }
     return SignatureCheck::Valid;
 }
 

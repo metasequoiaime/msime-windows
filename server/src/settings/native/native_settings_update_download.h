@@ -148,6 +148,9 @@ void HoldInstallerUntilExit(HANDLE file, HANDLE process);
 // 更新流程强制校验安装包签名并核对发布者主题，不允许清单用 signed=false 跳过校验。
 bool CurrentExecutableRequiresSignature();
 
+// 安装包的签名者能不能接替当前程序的签名者：主题相同，或两边都是正式版用过、将要用的发布者。
+bool IsTrustedPublisherChange(const std::wstring &self_subject, const std::wstring &installer_subject);
+
 // 核对安装包的 Authenticode 签名、信任链和发布者主题（当当前程序已签名时）。
 // 传入已加读锁的 locked_file 时直接验证该句柄，避免校验与启动之间的路径替换。
 SignatureCheck VerifyAuthenticode(const std::filesystem::path &path, HANDLE locked_file = INVALID_HANDLE_VALUE);
