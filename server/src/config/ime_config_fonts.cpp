@@ -1,5 +1,5 @@
 // 系统字体：用 DirectWrite 枚举字体族（GDI 兜底），并把配置里的字体名解析成 DirectWrite 系统集合能找到的族名。
-#include "config/ime_config.h"
+#include "config/ime_config_internal.h"
 #include <Windows.h>
 #include <dwrite.h>
 #include <wrl/client.h>
@@ -136,6 +136,26 @@ std::string ResolveSystemFontFamilyForCss(const std::string &font)
             return remember(wstring_to_string(name));
     }
     return remember(font);
+}
+
+bool ime_config_detail::SystemFontCovers(const std::string &font, char32_t character)
+{
+    const ComPtr<IDWriteFactory> factory = GetSharedFontFactory();
+    ComPtr<IDWriteFontCollection> collection;
+    if (font.empty() || !factory || FAILED(factory->GetSystemFontCollection(&collection)) || !collection)
+        return false;
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    const std::wstring name = string_to_wstring(ResolveSystemFontFamilyForCss(font));
+    if (FAILED(collection->FindFamilyName(name.c_str(), &index, &exists)) || !exists)
+        return false;
+    ComPtr<IDWriteFontFamily> family;
+    ComPtr<IDWriteFont> face;
+    BOOL covered = FALSE;
+    return SUCCEEDED(collection->GetFontFamily(index, &family)) &&
+           SUCCEEDED(family->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                                  DWRITE_FONT_STYLE_NORMAL, &face)) &&
+           SUCCEEDED(face->HasCharacter(static_cast<UINT32>(character), &covered)) && covered;
 }
 
 const std::vector<std::string> &GetSystemFontFamilies()

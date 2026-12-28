@@ -68,6 +68,38 @@ TEST_CASE(shipped_japanese_font_default_and_upgrade_preserve_choice)
     }
 }
 
+TEST_CASE(upgrade_keeps_the_han_font_candidates_were_drawn_with)
+{
+    using namespace ime_config_detail;
+    const auto covers = [](const std::string &font, char32_t character) {
+        return font == "KaiTi" || font == "Noto Sans SC" || font == "Yu Gothic UI" ||
+               (font == "Han Only" && character == U'中');
+    };
+    const auto upgrade = [&covers](const std::string &english, const std::string &fallbacks,
+                                   const std::string &extra = std::string()) {
+        auto values = ParseTomlAssignments("[appearance]\nfont = \"Noto Sans SC\"\nenglish_font = \"" + english +
+                                           "\"\nfallback_fonts = " + fallbacks + "\n" + extra);
+        InheritLanguageFonts(values, covers);
+        const auto japanese = values.find(MakeTomlAssignmentId("appearance", "japanese_font"));
+        return values.at(MakeTomlAssignmentId("appearance", "font")) + "|" +
+               (japanese == values.end() ? std::string() : japanese->second);
+    };
+    const std::string stock = "[\"Noto Sans SC\", \"Microsoft YaHei\"]";
+    REQUIRE_EQ(upgrade("Segoe UI", stock), std::string("\"Noto Sans SC\"|"));
+    REQUIRE_EQ(upgrade("KaiTi", stock), std::string("\"KaiTi\"|\"KaiTi\""));
+    REQUIRE_EQ(upgrade("Yu Gothic UI", stock), std::string("\"Yu Gothic UI\"|\"Yu Gothic UI\""));
+    REQUIRE_EQ(upgrade("Segoe UI", "[\"Missing\", \"KaiTi\"]"), std::string("\"KaiTi\"|\"KaiTi\""));
+    REQUIRE_EQ(upgrade("Han Only", stock), std::string("\"Han Only\"|"));
+    REQUIRE_EQ(upgrade("Segoe UI", "[]"), std::string("\"Noto Sans SC\"|"));
+    // 已经有日文字体的配置不再改动。
+    REQUIRE_EQ(upgrade("KaiTi", stock, "japanese_font = \"Meiryo UI\"\n"),
+               std::string("\"Noto Sans SC\"|\"Meiryo UI\""));
+
+    std::map<std::string, std::string> fresh;
+    InheritLanguageFonts(fresh, covers);
+    REQUIRE(fresh.empty());
+}
+
 TEST_CASE(radical_mode_upgrade_inherits_renamed_unicode_mode_switch)
 {
     const std::string next = "[utility]\nradical_mode = true\n";

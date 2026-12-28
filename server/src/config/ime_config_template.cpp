@@ -117,6 +117,7 @@ std::string MergeTomlIntoTemplate(const std::string &template_text, std::map<std
                                    (default_font == user_values.end() ? "\"Microsoft YaHei\"" : default_font->second) +
                                    "]";
     }
+    InheritLanguageFonts(user_values, SystemFontCovers);
     // Shift+U 由 Unicode 码位输入改成了部件拆字反查，开关从 utility.unicode_mode 改名为
     // utility.radical_mode。旧键已不在模板里、会被丢弃：关掉过它的用户（Shift+U 直接打大写 U）
     // 升级后不能被悄悄重新打开。
@@ -435,6 +436,52 @@ bool BackupCorruptConfig(const std::string &corrupt_text)
 
 namespace ime_config_detail
 {
+void InheritLanguageFonts(std::map<std::string, std::string> &user_values,
+                          const std::function<bool(const std::string &, char32_t)> &covers)
+{
+    const auto japanese_id = MakeTomlAssignmentId("appearance", "japanese_font");
+    if (user_values.empty() || user_values.count(japanese_id) != 0)
+        return;
+    const auto parsed = [&user_values](const char *key) {
+        const auto found = user_values.find(MakeTomlAssignmentId("appearance", key));
+        try
+        {
+            return found == user_values.end() ? toml::table{} : toml::parse("value = " + found->second);
+        }
+        catch (const toml::parse_error &)
+        {
+            return toml::table{};
+        }
+    };
+    static const std::string kStockFont = "Noto Sans SC";
+    const std::string font = parsed("font")["value"].value_or(kStockFont);
+    // 原来汉字先用主字体（english_font），它没有汉字时用第一款有汉字的补充字体；font 本身不起作用。
+    std::string shown = parsed("english_font")["value"].value_or(std::string());
+    if (!covers(shown, U'中'))
+    {
+        shown.clear();
+        const toml::table fallback = parsed("fallback_fonts");
+        if (const toml::array *fonts = fallback["value"].as_array())
+        {
+            for (const auto &entry : *fonts)
+            {
+                const std::string name = entry.value_or(std::string());
+                if (name == font || covers(name, U'中'))
+                {
+                    shown = name;
+                    break;
+                }
+            }
+        }
+    }
+    if (shown.empty())
+        return;
+    user_values[MakeTomlAssignmentId("appearance", "font")] = EscapeTomlBasicString(shown);
+    // 一直用出厂字体的人，日文跟随新默认；自己选过字体的人，日文候选也保持那款。
+    if (shown != kStockFont && covers(shown, U'あ'))
+        user_values[japanese_id] = EscapeTomlBasicString(shown);
+}
+
 bool NeedsSalvage(const std::string &text)
 {
     std::error_code error;
