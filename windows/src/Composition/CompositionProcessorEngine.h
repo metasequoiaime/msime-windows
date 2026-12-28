@@ -9,6 +9,8 @@
 #include "Compartment.h"
 #include "define.h"
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 class CCompositionProcessorEngine
@@ -166,6 +168,9 @@ class CCompositionProcessorEngine
     // Punctuation
     BOOL IsPunctuation(WCHAR wch);
     const WCHAR *GetPunctuation(WCHAR wch);
+    // True when the remembered 《》 depth is about to decide the mark and the text before the caret should confirm it.
+    bool NestDepthNeedsContext(WCHAR wch);
+    void FollowNestContext(const void *field, std::optional<std::wstring_view> textBefore, bool unreadable);
     // Smart punctuation (rime digit_separators-style): after ASCII letters/digits,
     // keep ',' '.' ':' as ASCII instead of mapping to Chinese punctuation.
     static BOOL IsSmartAsciiPunctuationKey(WCHAR wch);

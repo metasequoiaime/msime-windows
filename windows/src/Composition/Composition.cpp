@@ -220,7 +220,7 @@ WCHAR CMetasequoiaIME::_GetPrecedingDocumentChar(TfEditCookie ec, _In_ ITfContex
 }
 
 int CMetasequoiaIME::_GetPrecedingDocumentChars(TfEditCookie ec, _In_ ITfContext *pContext,
-                                                _Out_writes_(count) WCHAR *buffer, int count)
+                                                _Out_writes_(count) WCHAR *buffer, int count, bool *readable)
 {
     if (pContext == nullptr || buffer == nullptr || count <= 0)
     {
@@ -270,6 +270,11 @@ int CMetasequoiaIME::_GetPrecedingDocumentChars(TfEditCookie ec, _In_ ITfContext
                 {
                     readCount = static_cast<int>(fetched);
                 }
+            }
+            // A shift that yields no matching text comes from a store that does not expose it.
+            if (readable != nullptr)
+            {
+                *readable = SUCCEEDED(hr) && readCount == -shifted;
             }
         }
         pClone->Release();
@@ -388,6 +393,34 @@ bool CMetasequoiaIME::_IsChineseAsciiSpacingActive() const
     return Global::hostState.ChineseAsciiSpacingEnabled.load(std::memory_order_relaxed) &&
            !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
            !Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed);
+}
+
+void CMetasequoiaIME::_PrepareNestPunctuation(ITfContext *pContext, WCHAR wch, const TfEditCookie *ec,
+                                              std::wstring_view pending)
+{
+    CCompositionProcessorEngine *engine = _pCompositionProcessorEngine;
+    if (engine == nullptr || pContext == nullptr || (wch != L'<' && wch != L'>'))
+    {
+        return;
+    }
+    // A transitory context may hold only the composition or, as in Chromium, the whole field: reading nothing from one
+    // says nothing about the document.
+    TF_STATUS status = {};
+    const bool transitory = FAILED(pContext->GetStatus(&status)) || (status.dwStaticFlags & TF_SS_TRANSITORY) != 0;
+    bool unreadable = transitory;
+    std::optional<std::wstring> before;
+    if (ec != nullptr && engine->NestDepthNeedsContext(wch))
+    {
+        WCHAR buffer[256];
+        bool readable = false;
+        const int count = _GetPrecedingDocumentChars(*ec, pContext, buffer, ARRAYSIZE(buffer), &readable);
+        unreadable = !readable || (transitory && count == 0);
+        if (!unreadable)
+        {
+            before = std::wstring(buffer, count).append(pending);
+        }
+    }
+    engine->FollowNestContext(pContext, before, unreadable);
 }
 
 FanyImeChineseAsciiSpacing::Neighbor CMetasequoiaIME::_ReadChineseAsciiSpacingNeighbor(TfEditCookie ec,

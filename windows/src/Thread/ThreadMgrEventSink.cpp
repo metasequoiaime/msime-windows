@@ -293,6 +293,9 @@ STDAPI CMetasequoiaIME::OnPushContext(_In_ ITfContext *pContext)
 STDAPI CMetasequoiaIME::OnPopContext(_In_ ITfContext *pContext)
 {
     _HandleFocusedContextStackChange(pContext);
+    pContext->AddRef();
+    _poppedContexts.push_back(pContext);
+    _PostPoppedContextReminder();
     return S_OK;
 }
 

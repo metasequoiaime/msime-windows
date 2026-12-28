@@ -156,6 +156,46 @@ class HandleGuard
     HANDLE handle_;
 };
 
+bool QueryFinalPath(HANDLE handle, std::wstring &out)
+{
+    const DWORD needed = GetFinalPathNameByHandleW(handle, nullptr, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (needed == 0)
+        return false;
+    std::wstring buffer(needed, L'\0');
+    const DWORD written =
+        GetFinalPathNameByHandleW(handle, buffer.data(), needed, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (written == 0 || written >= needed)
+        return false;
+    buffer.resize(written);
+    out = std::move(buffer);
+    return true;
+}
+
+bool HandleIsReparsePoint(HANDLE handle)
+{
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(handle, &info))
+        return true;
+    return (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+}
+
+std::wstring WideFromAscii(const char *name)
+{
+    std::wstring wide;
+    for (const char *p = name; p && *p != '\0'; ++p)
+        wide.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*p)));
+    return wide;
+}
+
+std::wstring StripExtendedPrefix(const std::wstring &final_path)
+{
+    if (final_path.rfind(L"\\\\?\\UNC\\", 0) == 0)
+        return L"\\\\" + final_path.substr(8);
+    if (final_path.rfind(L"\\\\?\\", 0) == 0 && final_path.size() - 4 < MAX_PATH)
+        return final_path.substr(4);
+    return final_path;
+}
+
 // 失败返回中文原因；成功时 g_api 可用。调用方持有 g_runtime_mutex。
 std::string LoadRuntimeLocked()
 {
@@ -163,29 +203,69 @@ std::string LoadRuntimeLocked()
         return {};
     if (!RuntimeInstalled())
         return "本地识别运行库尚未下载，请在设置的“语音输入”里下载模型";
-    const fs::path directory = RuntimeDirectory();
-    // 先把每个 DLL 以拒绝写入、删除的方式打开并校验，句柄一直留到全部载入之后：这期间文件换不掉，
-    // 载入的就是校验过的那一份。
+    const fs::path directory = RuntimeDirectory().lexically_normal().make_preferred();
+
+    // 从卷根以下逐级锁住全部祖先目录，拒绝整条路径上的任何符号链接/目录联接：
+    // 只锁文件句柄或末段目录挡不住在校验和 LoadLibraryExW 之间切换上级目录联接。
+    std::vector<fs::path> ancestors;
+    const fs::path root = directory.root_path();
+    for (fs::path cur = directory; !cur.empty() && cur != root; cur = cur.parent_path())
+    {
+        ancestors.push_back(cur);
+        if (cur == cur.parent_path())
+            break;
+    }
+    std::reverse(ancestors.begin(), ancestors.end());
+    if (ancestors.empty())
+        return "本地识别运行库目录异常，请在设置里删除后重新下载";
+
+    std::vector<HandleGuard> dir_locks;
+    for (const fs::path &dir : ancestors)
+    {
+        HandleGuard handle(CreateFileW(dir.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                                       nullptr));
+        if (handle.get() == INVALID_HANDLE_VALUE || HandleIsReparsePoint(handle.get()))
+            return "本地识别运行库目录异常，请在设置里删除后重新下载";
+        dir_locks.push_back(std::move(handle));
+    }
+    std::wstring runtime_final_dir;
+    if (!QueryFinalPath(dir_locks.back().get(), runtime_final_dir))
+        return "本地识别运行库目录异常，请在设置里删除后重新下载";
+
+    // 先把每个 DLL 以拒绝写入、删除、跟踪重解析点的方式打开并校验，句柄一直留到全部载入之后：
+    // 这期间文件和整条目录链都换不掉，载入的就是校验过的那一份。
     std::vector<HandleGuard> locks;
+    std::vector<std::wstring> load_paths;
     for (const RuntimeLibrary &library : RuntimeLibraries())
     {
-        const fs::path path = directory / library.name;
+        const fs::path path = (directory / library.name).lexically_normal().make_preferred();
         HandleGuard file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+                                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT,
+                                     nullptr));
         if (file.get() == INVALID_HANDLE_VALUE)
             return std::string("本地识别运行库缺少 ") + library.name + "，请在设置里重新下载";
+        std::wstring file_final_path;
+        if (HandleIsReparsePoint(file.get()) || !QueryFinalPath(file.get(), file_final_path))
+            return std::string("本地识别运行库 ") + library.name + " 校验失败，请在设置里删除后重新下载";
+        const std::wstring expected_final = runtime_final_dir + L"\\" + WideFromAscii(library.name);
+        if (_wcsicmp(file_final_path.c_str(), expected_final.c_str()) != 0)
+            return std::string("本地识别运行库 ") + library.name + " 校验失败，请在设置里删除后重新下载";
         LARGE_INTEGER size{};
         if (!GetFileSizeEx(file.get(), &size) || size.QuadPart != library.size ||
             Sha256Hex(file.get()) != library.sha256)
             return std::string("本地识别运行库 ") + library.name + " 校验失败，请在设置里删除后重新下载";
         locks.push_back(std::move(file));
+        load_paths.push_back(StripExtendedPrefix(file_final_path));
     }
     HMODULE sherpa = nullptr;
-    for (const RuntimeLibrary &library : RuntimeLibraries())
+    for (std::size_t i = 0; i < RuntimeLibraries().size(); ++i)
     {
-        const fs::path path = (directory / library.name).lexically_normal().make_preferred();
-        HMODULE module =
-            LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        const RuntimeLibrary &library = RuntimeLibraries()[i];
+        // 不传 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR：runtime 位于用户可写目录，避免从那里解析
+        // 未校验的传递依赖（如 CRT/系统 DLL）。已校验的三个库按依赖顺序载入，后续导入直接命中内存模块。
+        HMODULE module = LoadLibraryExW(load_paths[i].c_str(), nullptr,
+                                        LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
         if (!module)
             return std::string("无法载入本地识别运行库 ") + library.name + "（错误 " + std::to_string(GetLastError()) +
                    "）";

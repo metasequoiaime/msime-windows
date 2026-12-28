@@ -125,6 +125,7 @@ class CCharAfterInputEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         *following_ = _pTextService->_GetCharAfterInput(ec, _pContext);
         return S_OK;
     }
@@ -1740,8 +1741,14 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                 // mapping below is equivalent and skips a pointless session.
                 punctuationCommitText.clear();
             }
+            else if (_pCompositionProcessorEngine->NestDepthNeedsContext(wch))
+            {
+                // Only the edit session can read the text before the caret.
+                punctuationCommitText.clear();
+            }
             else
             {
+                _PrepareNestPunctuation(pContext, wch, nullptr, {});
                 punctuationCommitText = _pCompositionProcessorEngine->ResolvePunctuation(wch, 0);
             }
             _PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, requestId, std::move(punctuationCommitText), 0,

@@ -25,6 +25,7 @@
 
 STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
 {
+    const auto sessionScope = _pTextService->_EnterEditSession();
     DeferredReplayCompletion<CMetasequoiaIME> deferredReplayCompletion{_pTextService, _deferredReplayToken};
 
     const bool isLocalReset = _localResetToken != 0;

@@ -254,6 +254,25 @@ if(WIN32)
     target_compile_features(test_session_restart_composition PRIVATE cxx_std_17)
     add_test(NAME session_restart_composition COMMAND test_session_restart_composition)
 
+    set(book_title_modes_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Composition/CompositionProcessorEngine_Modes.cpp")
+    set(book_title_composition_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Composition/Composition.cpp")
+    set(book_title_handler_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyHandler.cpp")
+    set(book_title_sink_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyEventSink.cpp")
+    set(book_title_window_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IME/MetasequoiaIME_WindowProc.cpp")
+    set(book_title_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_book_title_fixture.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${book_title_modes_source}" "${book_title_composition_source}" "${book_title_handler_source}"
+        "${book_title_sink_source}" "${book_title_window_source}" "${book_title_generator}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/fixture_source.py")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${book_title_generator}"
+        "${book_title_modes_source}" "${book_title_composition_source}" "${book_title_handler_source}"
+        "${book_title_sink_source}" "${book_title_window_source}"
+        "${CMAKE_CURRENT_BINARY_DIR}/book_title_source.h" COMMAND_ERROR_IS_FATAL ANY)
+    add_executable(test_book_title_nesting book_title_nesting.cpp)
+    target_include_directories(test_book_title_nesting PRIVATE ../src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(test_book_title_nesting PRIVATE UNICODE _UNICODE)
+    target_compile_features(test_book_title_nesting PRIVATE cxx_std_17)
+    add_test(NAME book_title_nesting COMMAND test_book_title_nesting)
+
     add_executable(test_temporary_japanese_input temporary_japanese_input.cpp)
     target_include_directories(test_temporary_japanese_input PRIVATE ../src/Header)
     target_compile_features(test_temporary_japanese_input PRIVATE cxx_std_17)
@@ -328,3 +347,11 @@ add_executable(test_host_settings_channel host_settings_channel.cpp)
 target_include_directories(test_host_settings_channel PRIVATE ../src)
 target_compile_features(test_host_settings_channel PRIVATE cxx_std_17)
 add_test(NAME host_settings_channel COMMAND test_host_settings_channel)
+
+add_executable(test_process_elevation process_elevation.cpp)
+target_include_directories(test_process_elevation PRIVATE ../src)
+target_compile_features(test_process_elevation PRIVATE cxx_std_17)
+if(WIN32)
+    target_link_libraries(test_process_elevation PRIVATE advapi32)
+endif()
+add_test(NAME process_elevation COMMAND test_process_elevation)

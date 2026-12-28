@@ -101,6 +101,7 @@ bool HasActiveComposingProperty(_In_ ITfContext *context, TfEditCookie ecReadOnl
 STDAPI CMetasequoiaIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCookie ecReadOnly,
                                   __RPC__in_opt ITfEditRecord *pEditRecord)
 {
+    const auto sessionScope = _EnterEditSession();
     if (!IsNamedpipeFocusStateOwner(this) || !Global::g_connected)
     {
         return S_OK;
