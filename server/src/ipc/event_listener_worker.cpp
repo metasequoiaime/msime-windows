@@ -1029,10 +1029,17 @@ void WorkerThread()
                 std::to_string(GetConfiguredCandidateFontSize()) + '|' +
                 std::to_string(GetConfiguredCandidateWindowPreeditFontSize()) + '|' +
                 GetConfiguredCandidateEnglishFont() + '|' + GetConfiguredCandidateFont() + '|' +
-                GetConfiguredCandidateSkin() + '|' + GetConfiguredCandidateTranslationFont() + '|' +
+                GetConfiguredCandidateJapaneseFont() + '|' + GetActiveInputMode() + '|' + GetConfiguredCandidateSkin() +
+                '|' + GetConfiguredCandidateTranslationFont() + '|' +
                 std::to_string(GetConfiguredCandidateTranslationFontSize());
-            const bool fit_layout_changed = fit_layout_signature != layout_signature;
-            fit_layout_signature = layout_signature;
+            std::string signature_with_fallbacks = layout_signature;
+            for (const auto &font : GetConfiguredCandidateFallbackFonts())
+            {
+                signature_with_fallbacks += '|';
+                signature_with_fallbacks += font;
+            }
+            const bool fit_layout_changed = fit_layout_signature != signature_with_fallbacks;
+            fit_layout_signature = signature_with_fallbacks;
             const bool page_size_changed =
                 typing::Session().candidate_list().ui.page_size != pageSize ||
                 (fit_layout_changed && !typing::Session().candidate_list().ui.fitted_counts.empty());

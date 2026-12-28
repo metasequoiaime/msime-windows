@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <utility>
 
@@ -159,13 +160,71 @@ D2D1_POINT_2F SnapTextOriginToPixelGrid(ID2D1RenderTarget *target, IDWriteTextLa
     return origin;
 }
 
-ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const std::wstring &fontFamily,
-                                                 const std::wstring &text, float fontSize,
-                                                 DWRITE_FONT_WEIGHT fontWeight, float width, float height,
-                                                 DWRITE_TEXT_ALIGNMENT textAlignment,
-                                                 DWRITE_PARAGRAPH_ALIGNMENT paragraphAlignment,
-                                                 DWRITE_WORD_WRAPPING wordWrapping,
-                                                 const std::vector<std::wstring> &fallbackFamilies)
+namespace
+{
+bool IsCjkCodepoint(std::uint32_t codepoint)
+{
+    static constexpr std::uint32_t kRanges[][2] = {
+        {0x2E80, 0x2EFF},   {0x2F00, 0x2FDF},   {0x3000, 0x303F},   {0x3040, 0x30FF},   {0x3100, 0x312F},
+        {0x31A0, 0x31BF},   {0x31C0, 0x31EF},   {0x3200, 0x32FF},   {0x3300, 0x33FF},   {0x3400, 0x4DBF},
+        {0x4E00, 0x9FFF},   {0xF900, 0xFAFF},   {0xFF00, 0xFFEF},   {0x20000, 0x2A6DF}, {0x2A700, 0x2B73F},
+        {0x2B740, 0x2B81F}, {0x2B820, 0x2CEAF}, {0x2CEB0, 0x2EBEF}, {0x30000, 0x3134F},
+    };
+    for (const auto &range : kRanges)
+    {
+        if (codepoint >= range[0] && codepoint <= range[1])
+            return true;
+    }
+    return false;
+}
+} // namespace
+
+void ApplyLanguageFontFamily(IDWriteTextLayout *layout, const std::wstring &text, const std::wstring &fontFamily)
+{
+    if (!layout || fontFamily.empty() || text.empty())
+        return;
+    const UINT32 length = static_cast<UINT32>(text.size());
+    bool hasRun = false;
+    bool runIsCjk = false;
+    UINT32 runStart = 0;
+    for (UINT32 i = 0; i < length;)
+    {
+        std::uint32_t codepoint = static_cast<std::uint32_t>(text[i]);
+        UINT32 units = 1;
+        if (codepoint >= 0xD800 && codepoint <= 0xDBFF && i + 1 < length)
+        {
+            const std::uint32_t low = static_cast<std::uint32_t>(text[i + 1]);
+            if (low >= 0xDC00 && low <= 0xDFFF)
+            {
+                codepoint = 0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00);
+                units = 2;
+            }
+        }
+        const bool cjk = IsCjkCodepoint(codepoint);
+        if (!hasRun)
+        {
+            hasRun = true;
+            runStart = i;
+            runIsCjk = cjk;
+        }
+        else if (cjk != runIsCjk)
+        {
+            if (runIsCjk)
+                layout->SetFontFamilyName(fontFamily.c_str(), {runStart, i - runStart});
+            runStart = i;
+            runIsCjk = cjk;
+        }
+        i += units;
+    }
+    if (hasRun && runIsCjk)
+        layout->SetFontFamilyName(fontFamily.c_str(), {runStart, length - runStart});
+}
+
+ComPtr<IDWriteTextLayout> CreateCachedTextLayout(
+    IDWriteFactory *factory, const std::wstring &fontFamily, const std::wstring &text, float fontSize,
+    DWRITE_FONT_WEIGHT fontWeight, float width, float height, DWRITE_TEXT_ALIGNMENT textAlignment,
+    DWRITE_PARAGRAPH_ALIGNMENT paragraphAlignment, DWRITE_WORD_WRAPPING wordWrapping,
+    const std::vector<std::wstring> &fallbackFamilies, const std::wstring &languageFontFamily)
 {
     ComPtr<IDWriteTextLayout> layout;
     if (!factory)
@@ -229,6 +288,7 @@ ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const 
     {
         layout.Reset();
     }
+    ApplyLanguageFontFamily(layout.Get(), displayText, languageFontFamily);
     // 很多字体把记号画到圆圈的排版宽度之外、被裁掉；Segoe UI 能叠在圆圈上。
     if (layout && IsCircledCombiningMarks(displayText))
         layout->SetFontFamilyName(L"Segoe UI", {0, static_cast<UINT32>(displayText.size())});

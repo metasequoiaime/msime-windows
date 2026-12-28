@@ -1,4 +1,5 @@
 #include "engine/contracts/webview/validator.h"
+#include "settings/native/native_page_skin_common.h"
 #include "settings/native/native_settings_pages.h"
 #include "tests/includes/settings_window_harness.h"
 #include "tests/includes/test_framework.h"
@@ -175,4 +176,34 @@ TEST_CASE(fallback_fonts_can_be_added_one_after_another)
     REQUIRE(scene.FallbackDropdowns().size() == 3);
     scene.Choose(scene.FallbackDropdowns()[2], "KaiTi");
     scene.RequireList({"Noto Sans SC", "SimSun", "KaiTi"});
+}
+
+TEST_CASE(candidate_preview_uses_the_font_of_the_selected_input_language)
+{
+    std::vector<std::string> sent;
+    native_settings::SettingsModel model([&sent](const std::string &message) { sent.push_back(message); });
+    const auto snapshot = [&model](const char *mode) {
+        model.Receive(Json{{"type", "configSnapshot"},
+                           {"data",
+                            {{"input", {{"mode", mode}}},
+                             {"appearance",
+                              {{"english_font_css_family", "Segoe UI"},
+                               {"font_css_family", "Noto Sans SC"},
+                               {"japanese_font_css_family", "Noto Sans JP"},
+                               {"fallback_font_css_families", Json::array({"Microsoft YaHei", "Noto Sans JP"})}}}}}}
+                          .dump());
+    };
+    snapshot("chinese");
+    auto font = native_settings::skinpreview::ReadCandidateFont(model);
+    REQUIRE(font.primary == L"Segoe UI");
+    REQUIRE(font.languageFont == L"Noto Sans SC");
+    const std::vector<std::wstring> chineseFallbacks{L"Noto Sans SC", L"Microsoft YaHei", L"Noto Sans JP"};
+    REQUIRE(font.fallbacks == chineseFallbacks);
+
+    snapshot("japanese");
+    font = native_settings::skinpreview::ReadCandidateFont(model);
+    REQUIRE(font.primary == L"Segoe UI");
+    REQUIRE(font.languageFont == L"Noto Sans JP");
+    const std::vector<std::wstring> japaneseFallbacks{L"Noto Sans JP", L"Microsoft YaHei"};
+    REQUIRE(font.fallbacks == japaneseFallbacks);
 }

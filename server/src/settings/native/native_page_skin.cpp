@@ -422,6 +422,7 @@ std::string SkinPage::ContentKey(const skinpreview::CandidateFont &font) const
     key += "\x1f";
     key += std::to_string(static_cast<int>(previewKind_));
     key += "\x1f" + Narrow(font.primary);
+    key += "\x1f" + Narrow(font.languageFont);
     for (const auto &family : font.fallbacks)
         key += "\x1e" + Narrow(family);
     key += "\x1f" + model_->GetString("input.mode", "chinese");

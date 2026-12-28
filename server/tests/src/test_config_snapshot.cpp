@@ -129,15 +129,18 @@ TEST_CASE(settings_changed_from_two_threads_at_once_are_all_kept)
     };
     std::thread fonts(change, &SetConfiguredCandidateFont, 'c');
     std::thread english(change, &SetConfiguredCandidateEnglishFont, 'd');
+    std::thread japanese(change, &SetConfiguredCandidateJapaneseFont, 'f');
     change(&SetConfiguredCandidateDefaultFont, 'e');
     fonts.join();
     english.join();
+    japanese.join();
 
     REQUIRE_EQ(failures.load(), 0);
     for (int pass = 0; pass < 2; ++pass)
     {
         REQUIRE_EQ(GetConfiguredCandidateFont(), Mark('c', 40));
         REQUIRE_EQ(GetConfiguredCandidateEnglishFont(), Mark('d', 40));
+        REQUIRE_EQ(GetConfiguredCandidateJapaneseFont(), Mark('f', 40));
         REQUIRE_EQ(GetConfiguredCandidateDefaultFont(), Mark('e', 40));
         config.Reload();
     }

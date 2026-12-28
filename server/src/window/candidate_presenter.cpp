@@ -140,7 +140,10 @@ struct CandidatePresenter::SkinSelection
     std::string skinId;
     std::string themeCand;
     bool light = false;
-    std::string font;
+    // 窗口界面文字（右键菜单等）沿用中文主字体，与旧行为一致。
+    std::string chineseFont;
+    // 当前输入语言使用的字体，同时也是 fallbackFonts 的第一项。
+    std::string languageFont;
     int fontSize = 0;
     int preeditFontSize = 0;
     std::string layout;
@@ -180,7 +183,13 @@ CandidatePresenter::SkinSelection CandidatePresenter::ReadSkinSelection()
     // with, so the resolved mode must participate in the fingerprint.
     skin.light = ResolveConfiguredTheme(GetConfiguredThemeCand()) == "light";
     skin.themeCand = GetConfiguredThemeCand();
-    skin.font = GetConfiguredCandidateFont();
+    // 临时日文组字（中文模式下的日文输入）同样按日文渲染候选。
+    const auto composition = Global::published_composition.Load();
+    const bool japanese = composition->japanese_romaji || composition->japanese_kana ||
+                          composition->temporary_japanese || GetActiveInputMode() == "japanese";
+    skin.chineseFont = GetConfiguredCandidateFont();
+    skin.fallbackFonts = GetConfiguredCandidateFontFallbacksForLanguage(japanese ? "japanese" : "chinese");
+    skin.languageFont = skin.fallbackFonts.empty() ? std::string{} : skin.fallbackFonts.front();
     skin.fontSize = GetConfiguredCandidateFontSize();
     skin.preeditFontSize = GetConfiguredCandidateWindowPreeditFontSize();
     skin.layout = GetConfiguredCandidateWindowLayout();
@@ -197,7 +206,6 @@ CandidatePresenter::SkinSelection CandidatePresenter::ReadSkinSelection()
     skin.pageSize = GetConfiguredCandidatePageSize();
     skin.reloadRevision = GetCandidateSkinReloadRevision();
     skin.systemTransparency = SystemTransparencyEnabled();
-    skin.fallbackFonts = GetConfiguredCandidateFallbackFonts();
     return skin;
 }
 
@@ -399,9 +407,10 @@ void CandidatePresenter::ApplySkin(const SkinSelection &skin)
         return;
     }
     std::ostringstream fingerprint;
-    fingerprint << skin.skinId << '|' << skin.themeCand << '|' << (skin.light ? 'L' : 'D') << '|' << skin.font << '|'
-                << skin.fontSize << '|' << skin.preeditFontSize << '|' << skin.layout << '|' << skin.textColor << '|'
-                << skin.firstTextColor << '|' << skin.firstBackground << '|' << skin.preeditStyle;
+    fingerprint << skin.skinId << '|' << skin.themeCand << '|' << (skin.light ? 'L' : 'D') << '|' << skin.chineseFont
+                << '|' << skin.languageFont << '|' << skin.fontSize << '|' << skin.preeditFontSize << '|' << skin.layout
+                << '|' << skin.textColor << '|' << skin.firstTextColor << '|' << skin.firstBackground << '|'
+                << skin.preeditStyle;
     fingerprint << '|' << skin.englishFont << '|' << skin.fitContent;
     // 译文字体只在候选词翻译开着时生效，开关本身也要进指纹。
     fingerprint << '|' << skin.translationFontActive << '|' << skin.translationFont.size() << ':'
@@ -435,6 +444,7 @@ void CandidatePresenter::ApplySkin(const SkinSelection &skin)
     settings.fontSize = static_cast<float>((std::max)(12, skin.fontSize));
     settings.preeditFontSize = static_cast<float>((std::max)(12, skin.preeditFontSize));
     settings.fontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(skin.englishFont));
+    settings.languageFontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(skin.languageFont));
     settings.resolveFontFamily = [](const std::string &family) {
         return string_to_wstring(ResolveSystemFontFamilyForCss(family));
     };
@@ -481,7 +491,7 @@ void CandidatePresenter::ApplySkin(const SkinSelection &skin)
     impl_->menuHover = tokens.menuHover;
 
     msimeui::Theme theme = msimeui::ThemeManager::GetCurrent();
-    theme.textInputFontFamily = string_to_wstring(skin.font);
+    theme.textInputFontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(skin.chineseFont));
     if (theme.textInputFontFamily.empty())
     {
         theme.textInputFontFamily = L"Microsoft YaHei UI";

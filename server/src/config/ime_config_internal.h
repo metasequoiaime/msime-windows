@@ -152,6 +152,7 @@ struct ImeSettings
     InputStateShortcutValues input_state_shortcuts;
     int candidate_page_size = 8;
     std::string candidate_font = "Noto Sans SC";
+    std::string candidate_japanese_font = "Noto Sans JP";
     std::string candidate_english_font = "Segoe UI";
     std::string candidate_default_font = "Microsoft YaHei";
     std::vector<std::string> candidate_fallback_fonts = {"Noto Sans SC", "Microsoft YaHei"};
@@ -325,7 +326,14 @@ void LoadBoolConfigItems(const toml::table &tbl, ImeSettings &settings);
 void LoadChoiceConfigItems(const toml::table &tbl, ImeSettings &settings);
 void ProtectPlaintextCredentials();
 
+// ime_config_fonts.cpp
+// 系统里装了这款字体，并且它有这个字。
+bool SystemFontCovers(const std::string &family, char32_t character);
+
 // ime_config_template.cpp
+// 老配置没有 japanese_font 时，把升级前候选窗实际在用的汉字字体填进 font（和 japanese_font）。
+void InheritLanguageFonts(std::map<std::string, std::string> &user_values,
+                          const std::function<bool(const std::string &, char32_t)> &covers);
 void RecoverLegacyAcpMangledConfig();
 void SyncConfigWithInstalledTemplate();
 

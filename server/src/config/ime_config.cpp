@@ -563,6 +563,9 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         settings.candidate_font = tbl["appearance"]["font"].value_or(std::string("Noto Sans SC"));
         if (settings.candidate_font.empty())
             settings.candidate_font = "Noto Sans SC";
+        settings.candidate_japanese_font = tbl["appearance"]["japanese_font"].value_or(std::string("Noto Sans JP"));
+        if (settings.candidate_japanese_font.empty())
+            settings.candidate_japanese_font = "Noto Sans JP";
         settings.candidate_english_font = tbl["appearance"]["english_font"].value_or(std::string("Segoe UI"));
         if (settings.candidate_english_font.empty())
             settings.candidate_english_font = "Segoe UI";

@@ -311,8 +311,13 @@ const std::filesystem::path &GetImeConfigPath();
 std::string GetConfiguredSessionBackend();
 int GetConfiguredCandidatePageSize();
 bool SetConfiguredCandidatePageSize(int page_size);
+// 候选窗按语言使用的字体：中文用 appearance.font，日文用 appearance.japanese_font。
 std::string GetConfiguredCandidateFont();
 bool SetConfiguredCandidateFont(const std::string &font);
+std::string GetConfiguredCandidateJapaneseFont();
+bool SetConfiguredCandidateJapaneseFont(const std::string &font);
+// 某种语言的候选字形回落顺序（不含英文主字体）：该语言字体在前，随后是 fallback_fonts，去重。
+std::vector<std::string> GetConfiguredCandidateFontFallbacksForLanguage(const std::string &language);
 std::string GetConfiguredCandidateEnglishFont();
 bool SetConfiguredCandidateEnglishFont(const std::string &font);
 std::string GetConfiguredCandidateDefaultFont();

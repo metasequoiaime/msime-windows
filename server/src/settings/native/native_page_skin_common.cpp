@@ -137,12 +137,25 @@ CandidateFont ReadCandidateFont(const SettingsModel &model)
     const std::string primary = model.GetString("appearance.english_font_css_family");
     if (!primary.empty())
         font.primary = Widen(primary);
+    // 预览按设置里选中的输入语言套用对应语言字体，候选窗本身按实时输入语言切换。
+    const bool japanese = model.GetString("input.mode", "chinese") == "japanese";
+    const auto append_fallback = [&font](const std::string &family) {
+        if (family.empty())
+            return;
+        const std::wstring wide = Widen(family);
+        if (std::find(font.fallbacks.begin(), font.fallbacks.end(), wide) == font.fallbacks.end())
+            font.fallbacks.push_back(wide);
+    };
+    const std::string languageFont =
+        model.GetString(japanese ? "appearance.japanese_font_css_family" : "appearance.font_css_family");
+    append_fallback(languageFont);
+    font.languageFont = Widen(languageFont);
     if (const Json *fallbacks = model.Find("appearance.fallback_font_css_families"); fallbacks && fallbacks->is_array())
     {
         for (const auto &item : *fallbacks)
         {
-            if (item.is_string() && !item.get<std::string>().empty())
-                font.fallbacks.push_back(Widen(item.get<std::string>()));
+            if (item.is_string())
+                append_fallback(item.get<std::string>());
         }
     }
     return font;
@@ -485,6 +498,7 @@ void CandidatePreview::Set(const SettingsModel &model, const std::string &skinId
     settings.preeditFontSize = options.preeditFontSize > 0.0f ? options.preeditFontSize : font.size;
     settings.fontFamily = font.primary;
     settings.fallbackFontFamilies = font.fallbacks;
+    settings.languageFontFamily = font.languageFont;
     settings.textColor = options.textColor;
     settings.firstTextColor = options.firstTextColor;
     settings.firstBackground = options.firstBackground;
