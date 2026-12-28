@@ -209,14 +209,16 @@ bool IsInstalledSystemTipModule()
 
 std::wstring ReadInstalledServerImagePath()
 {
-    wchar_t path[32768]{};
-    DWORD bytes = sizeof(path);
+    // On the heap: this runs on host threads whose stacks may be small.
+    std::wstring path(32768, L'\0');
+    DWORD bytes = static_cast<DWORD>(path.size() * sizeof(wchar_t));
     const LSTATUS status = RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\Metasequoia\\MetasequoiaIME", L"ServerPath",
-                                        RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, path, &bytes);
-    if (status != ERROR_SUCCESS || path[0] == L'\0')
+                                        RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, path.data(), &bytes);
+    if (status != ERROR_SUCCESS)
     {
         return {};
     }
+    path.resize(wcslen(path.c_str()));
     return path;
 }
 

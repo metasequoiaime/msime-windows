@@ -296,7 +296,9 @@ bool PipeClientIdMatchesConnectedProcess(HANDLE pipe, uint64_t client_id)
 }
 
 // AuxPipe admits Low-IL and AppContainer TSF hosts so TerminalDeactivation can
-// still reach the Server. Privileged lifecycle/config commands therefore verify
+// still reach the Server. LangbarRightClick comes from whichever host has focus,
+// including those and elevated ones, and only opens the tray menu, so it is not
+// gated either. Privileged lifecycle/config commands therefore verify
 // the caller's token and (for RestartServer/StopServerForBackup) executable.
 bool IsAuthorizedControlPipeClient(HANDLE pipe, bool require_settings_process)
 {
@@ -1080,8 +1082,7 @@ void AuxPipeListenerLoop(HANDLE listeningPipe, FanyImeIpc::PipeNames names)
                 int top = 0;
                 int right = 0;
                 int bottom = 0;
-                if (swscanf_s(message.c_str(), L"LangbarRightClick|%d|%d|%d|%d", &left, &top, &right, &bottom) == 4 &&
-                    IsAuthorizedControlPipeClient(listeningPipe, false))
+                if (swscanf_s(message.c_str(), L"LangbarRightClick|%d|%d|%d|%d", &left, &top, &right, &bottom) == 4)
                 {
                     FanyImeNamedpipeData pipeData = {};
                     pipeData.event_type = FanyImePipeEventType::LangbarRightClick;

@@ -6,6 +6,7 @@
 #include "engine/contracts/ipc_negotiation.h"
 #include "statistics/stats_pipe.h"
 #include "tests/includes/test_framework.h"
+#include <aclapi.h>
 #include <sddl.h>
 
 TEST_CASE(ipc_reverse_pipes_buffer_multiple_complete_frames)
@@ -327,6 +328,15 @@ TEST_CASE(ipc_pipe_first_instance_and_peer_verification)
     constexpr DWORD kPipeMode = PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
     HANDLE server_pipe = CreateNamedPipeW(pipe_name.c_str(), kPipeOpenMode, kPipeMode, 1, 256, 256, 0, &sa);
     REQUIRE(server_pipe != INVALID_HANDLE_VALUE);
+
+    // App container hosts compare the pipe owner with their own account.
+    PSID owner = nullptr;
+    PSECURITY_DESCRIPTOR pipe_sd = nullptr;
+    REQUIRE_EQ(GetSecurityInfo(server_pipe, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr,
+                               nullptr, &pipe_sd),
+               static_cast<DWORD>(ERROR_SUCCESS));
+    REQUIRE(EqualSid(owner, reinterpret_cast<TOKEN_USER *>(user_buf.data())->User.Sid) != FALSE);
+    LocalFree(pipe_sd);
 
     // FILE_FLAG_FIRST_PIPE_INSTANCE must reject a second listener trying to squat on the same pipe name.
     HANDLE duplicate_pipe = CreateNamedPipeW(pipe_name.c_str(), kPipeOpenMode, kPipeMode, 1, 256, 256, 0, &sa);

@@ -30,7 +30,9 @@ static_assert(kPipeClientAccessMask == 0x0012019Bu,
 // account both connect to the server and add instances to its pipe names. The DACL is therefore limited to
 // LocalSystem, the account this server runs as, and app containers, the last of which get connect-only rights so UWP
 // text input still reaches the server. The low mandatory label keeps low integrity and app container hosts able to
-// write to the pipe. Returns an empty string when the owner SID is unknown; the caller must fail pipe creation instead
+// write to the pipe. The owner is spelled out because app container hosts identify the server by it: a full
+// administrator token (UAC off, built-in Administrator) would otherwise make BUILTIN\Administrators the owner.
+// Returns an empty string when the owner SID is unknown; the caller must fail pipe creation instead
 // of falling back to a permissive descriptor.
 inline std::wstring BuildPipeSecurityDescriptorSddl(const std::wstring &owner_sid)
 {
@@ -39,7 +41,7 @@ inline std::wstring BuildPipeSecurityDescriptorSddl(const std::wstring &owner_si
         return std::wstring();
     }
 
-    return L"S:(ML;;NW;;;LW)D:(A;;FA;;;SY)(A;;FA;;;" + owner_sid + L")(A;;0x12019b;;;AC)";
+    return L"O:" + owner_sid + L"S:(ML;;NW;;;LW)D:(A;;FA;;;SY)(A;;FA;;;" + owner_sid + L")(A;;0x12019b;;;AC)";
 }
 
 inline DWORD CurrentPipeSessionId()
