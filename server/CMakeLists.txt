@@ -541,6 +541,9 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ZLIB::ZLIB)
 target_link_libraries(${PROJECT_NAME} PRIVATE d2d1 dwrite dwmapi shell32 shcore ole32 oleaut32 oleacc bcrypt wintrust crypt32)
 target_link_libraries(${PROJECT_NAME} PRIVATE oleaut32)
 
+# settings_launcher.cpp 也编进设置程序，那里没有诊断日志。
+target_compile_definitions(${MY_EXECUTABLE_NAME} PRIVATE MSIME_SERVER_DIAGNOSTIC_LOG)
+
 # The helper executables below already build at /W4. The server itself -- the process that owns
 # every network call and the skin loader -- was still at the default /W3.
 if(MSVC)

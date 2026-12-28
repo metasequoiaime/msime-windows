@@ -115,7 +115,7 @@ std::string HttpGet(const std::string &url)
             : nullptr;
     if (request)
     {
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
         WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
     }
     DWORD status = 0;
@@ -241,6 +241,34 @@ bool BackgroundIsDownloading(const update_channel::DownloadProgress &progress, c
     return progress.updated_at <= now && now - progress.updated_at < 120;
 }
 
+std::wstring ResolveLockedInstallerPath(HANDLE file)
+{
+    const DWORD needed = GetFinalPathNameByHandleW(file, nullptr, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (needed == 0)
+        return {};
+    std::wstring final_path(needed, L'\0');
+    const DWORD written =
+        GetFinalPathNameByHandleW(file, final_path.data(), needed, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (written == 0 || written >= needed)
+        return {};
+    final_path.resize(written);
+    if (final_path.rfind(L"\\\\?\\UNC\\", 0) == 0)
+        final_path = L"\\\\" + final_path.substr(8);
+    else if (final_path.rfind(L"\\\\?\\", 0) == 0 && final_path.size() - 4 < MAX_PATH)
+        final_path = final_path.substr(4);
+    const std::filesystem::path parsed(final_path);
+    const std::filesystem::path root = parsed.root_path();
+    for (std::filesystem::path cur = parsed.parent_path(); !cur.empty() && cur != root; cur = cur.parent_path())
+    {
+        const DWORD attrs = GetFileAttributesW(cur.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            return {};
+        if (cur == cur.parent_path())
+            break;
+    }
+    return final_path;
+}
+
 // 下载线程上的收尾：先用清单摘要重新核对一遍磁盘上的文件，并在启动前验证签名，
 // 再拉起安装程序。整段都在后台线程上跑：100 MB 的摘要加一遍 WinVerifyTrust（杀毒
 // 软件还会跟着扫）放在窗口线程上会让设置窗口卡住好几秒。只读句柄一直拿到安装程序
@@ -254,8 +282,16 @@ std::string VerifyAndLaunchInstaller(const std::filesystem::path &path, const st
     HANDLE file = INVALID_HANDLE_VALUE;
     if (!update_download::OpenVerifiedInstaller(path, expected_digest, file))
         return "err\n安装包在打开前核对失败，请重试";
+    const std::wstring launch_path = ResolveLockedInstallerPath(file);
+    if (launch_path.empty())
+    {
+        CloseHandle(file);
+        return "err\n安装包路径校验失败，请从发布页手动下载";
+    }
+    const bool verify_sig = require_signature || update_download::CurrentExecutableRequiresSignature();
     const update_download::SignatureCheck signature =
-        require_signature ? update_download::VerifyAuthenticode(path) : update_download::SignatureCheck::Valid;
+        verify_sig ? update_download::VerifyAuthenticode(std::filesystem::path(launch_path), file)
+                   : update_download::SignatureCheck::Valid;
     if (signature == update_download::SignatureCheck::Invalid)
     {
         CloseHandle(file);
@@ -274,9 +310,10 @@ std::string VerifyAndLaunchInstaller(const std::filesystem::path &path, const st
     info.cbSize = sizeof(info);
     info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
     info.lpVerb = L"open";
-    info.lpFile = path.c_str();
-    const std::filesystem::path working_directory = path.parent_path();
-    info.lpDirectory = working_directory.c_str();
+    info.lpFile = launch_path.c_str();
+    wchar_t system_dir[MAX_PATH]{};
+    const UINT system_dir_len = GetSystemDirectoryW(system_dir, MAX_PATH);
+    info.lpDirectory = (system_dir_len > 0 && system_dir_len < MAX_PATH) ? system_dir : nullptr;
     info.nShow = SW_SHOWNORMAL;
     const bool opened = ShellExecuteExW(&info) != FALSE;
     const DWORD launch_error = opened ? ERROR_SUCCESS : GetLastError();

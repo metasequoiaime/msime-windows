@@ -1062,3 +1062,79 @@ TEST_CASE(input_session_lets_go_of_the_replaced_model_on_its_next_configuration_
         WriteMinimalGramFile(target);
     }
 }
+
+TEST_CASE(gram_db_rejects_malformed_headers_and_bounds_out_of_range_trie_nodes)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = test::TempRoot() / (L"msime-gram-bounds-" + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    REQUIRE(!ec);
+
+    const auto write_u32 = [](std::string &buf, size_t offset, std::uint32_t value) {
+        buf[offset + 0] = static_cast<char>(value & 0xFFu);
+        buf[offset + 1] = static_cast<char>((value >> 8) & 0xFFu);
+        buf[offset + 2] = static_cast<char>((value >> 16) & 0xFFu);
+        buf[offset + 3] = static_cast<char>((value >> 24) & 0xFFu);
+    };
+    const auto make_header = [&write_u32](size_t total_bytes, std::uint32_t array_size, std::int32_t offset) {
+        std::string bytes(total_bytes, '\0');
+        const std::string magic = "Rime::Grammar/";
+        bytes.replace(0, magic.size(), magic);
+        write_u32(bytes, 36, array_size);
+        write_u32(bytes, 40, static_cast<std::uint32_t>(offset));
+        return bytes;
+    };
+
+    const fs::path probe = dir / L"crafted.gram";
+    const fs::path empty_probe = dir / L"empty.gram";
+    const fs::path corrupt_probe = dir / L"corrupt.gram";
+    const fs::path reopen_bad_probe = dir / L"reopen-bad.gram";
+    {
+        gram::GramDb db;
+        const gram::GrammarConfig config{};
+
+        // 截断头与错误魔数都必须拒绝打开。
+        WriteTextFile(probe, std::string(20, '\0'));
+        REQUIRE(!db.open(probe));
+        REQUIRE(!db.valid());
+
+        WriteTextFile(probe, std::string(44, 'X'));
+        REQUIRE(!db.open(probe));
+        REQUIRE(!db.valid());
+
+        // 负偏移、越界偏移与超大 array_size 都不能通过映射边界校验。
+        WriteTextFile(probe, make_header(44, 1, -4));
+        REQUIRE(!db.open(probe));
+        WriteTextFile(probe, make_header(44, 1, static_cast<std::int32_t>(0x80000000u)));
+        REQUIRE(!db.open(probe));
+        WriteTextFile(probe, make_header(44, 1, 0x7FFFFFFF));
+        REQUIRE(!db.open(probe));
+        WriteTextFile(probe, make_header(44, 10, 4));
+        REQUIRE(!db.open(probe));
+        WriteTextFile(probe, make_header(64, 0xFFFFFFFFu, 4));
+        REQUIRE(!db.open(probe));
+
+        // 空表（array_size == 0）允许打开，但查询必须安全返回未命中惩罚。
+        WriteTextFile(empty_probe, make_header(44, 0, 4));
+        REQUIRE(db.open(empty_probe));
+        REQUIRE(db.valid());
+        REQUIRE_EQ(db.query("你好", "世界", true, config), config.non_collocation_penalty);
+
+        // 合法映射长度但 trie 根节点 base 指向越界位置：Darts 边界检查必须拦截，不能越界读。
+        std::string corrupt_trie = make_header(60, 4, 4);
+        write_u32(corrupt_trie, 44, 0x7FFFFF00u);
+        WriteTextFile(corrupt_probe, corrupt_trie);
+        REQUIRE(db.open(corrupt_probe));
+        REQUIRE(db.valid());
+        REQUIRE_EQ(db.query("你好", "世界", true, config), config.non_collocation_penalty);
+
+        // 对已打开的实例再次打开损坏文件时，必须清掉旧映射，不能残留 valid() == true。
+        WriteTextFile(reopen_bad_probe, std::string(12, '\0'));
+        REQUIRE(!db.open(reopen_bad_probe));
+        REQUIRE(!db.valid());
+    }
+
+    fs::remove_all(dir, ec);
+}
