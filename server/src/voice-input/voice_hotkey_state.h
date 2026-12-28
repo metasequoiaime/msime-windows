@@ -495,8 +495,7 @@ class HotkeyState
     bool ConsumeSuppressedKey(DWORD vk, bool up)
     {
         const bool suppress_custom = vk != 0 && vk == suppress_custom_vk_.load();
-        const bool consumed =
-            (vk == VK_RMENU && suppress_ralt_) || (IsWinKey(vk) && suppress_win_) || suppress_custom;
+        const bool consumed = (vk == VK_RMENU && suppress_ralt_) || (IsWinKey(vk) && suppress_win_) || suppress_custom;
         if (up && vk == VK_RMENU)
             suppress_ralt_ = false;
         if (up && IsWinKey(vk))
