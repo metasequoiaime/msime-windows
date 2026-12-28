@@ -147,6 +147,52 @@ WCHAR ReadCharAfterInput(CMetasequoiaIME *textService, ITfContext *context, TfCl
     return SUCCEEDED(requestResult) && SUCCEEDED(sessionResult) ? following : 0;
 }
 
+class CSelectionNotEmptyEditSession : public CEditSessionBase
+{
+  public:
+    CSelectionNotEmptyEditSession(CMetasequoiaIME *textService, ITfContext *context, bool *selected)
+        : CEditSessionBase(textService, context), selected_(selected)
+    {
+    }
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec) override
+    {
+        *selected_ = false;
+        TF_SELECTION selection = {};
+        ULONG fetched = 0;
+        if (FAILED(_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) || fetched != 1 ||
+            selection.range == nullptr)
+        {
+            return S_OK;
+        }
+        BOOL empty = TRUE;
+        if (SUCCEEDED(selection.range->IsEmpty(ec, &empty)))
+        {
+            *selected_ = empty == FALSE;
+        }
+        selection.range->Release();
+        return S_OK;
+    }
+
+  private:
+    bool *selected_;
+};
+
+bool HasNonEmptyDocumentSelection(CMetasequoiaIME *textService, ITfContext *context, TfClientId clientId)
+{
+    if (!context)
+        return false;
+    bool selected = false;
+    auto *session = new (std::nothrow) CSelectionNotEmptyEditSession(textService, context, &selected);
+    if (!session)
+        return false;
+    HRESULT sessionResult = E_FAIL;
+    const HRESULT requestResult =
+        context->RequestEditSession(clientId, session, TF_ES_SYNC | TF_ES_READ, &sessionResult);
+    session->Release();
+    return SUCCEEDED(requestResult) && SUCCEEDED(sessionResult) && selected;
+}
+
 void ApplyVimModeEscape(CCompositionProcessorEngine *engine, ITfThreadMgr *threadMgr, TfClientId clientId, WPARAM key,
                         LPARAM keyFlags, bool eaten, bool compositionActive, bool deferredKeysPending)
 {
@@ -584,6 +630,19 @@ BOOL CMetasequoiaIME::_IsKeyEaten(             //
             !freshCompositionState &&
             (isComposing || (candidateMode != CANDIDATE_NONE) ||
              (pCompositionProcessorEngine && pCompositionProcessorEngine->GetVirtualKeyLength() > 0));
+
+        if (!freshCompositionState && !isInputInProgress &&
+            Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+            FanyImeTemporaryJapanese::IsScriptKey(*pCodeOut) && (shortcutModifiers & 0b00000111u) == 0 &&
+            GlobalIme::word_for_creating_word.empty() && HasNonEmptyDocumentSelection(this, pContext, _tfClientId))
+        {
+            if (pKeyState)
+            {
+                pKeyState->Category = CATEGORY_COMPOSING;
+                pKeyState->Function = FUNCTION_JAPANESE_SELECTION_SCRIPT;
+            }
+            return TRUE;
+        }
 
         // CapsLock alphabet (and idle Zhuyin Dachen) keys belong to the application unless input is already in progress
         const bool zhuyinActive = Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
@@ -1078,7 +1137,8 @@ STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARA
             if (_IsKeyEaten(pContext, static_cast<UINT>(wParam), &smartCode, &smartWch, &smartState, nullptr, false,
                             lParam) &&
                 (smartState.Function == FUNCTION_SMART_PUNCTUATION_CONVERT ||
-                 smartState.Function == FUNCTION_SMART_PUNCTUATION_REVERT))
+                 smartState.Function == FUNCTION_SMART_PUNCTUATION_REVERT ||
+                 smartState.Function == FUNCTION_JAPANESE_SELECTION_SCRIPT))
             {
                 *pIsEaten = TRUE;
                 _NoteKeyForSmartPunctuation(smartCode, smartWch, true, smartState.Function);
@@ -1243,13 +1303,21 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
         WCHAR probeWch = L'\0';
         UINT probeCode = 0;
         if (_IsKeyEaten(pContext, static_cast<UINT>(wParam), &probeCode, &probeWch, &probeState, nullptr, false,
-                        lParam) &&
-            (probeState.Function == FUNCTION_SMART_PUNCTUATION_CONVERT ||
-             probeState.Function == FUNCTION_SMART_PUNCTUATION_REVERT))
+                        lParam))
         {
-            *pIsEaten = TRUE;
-            _RequestSmartPunctuationEditSession(pContext, probeWch, probeState.Function, expectedFocusGeneration);
-            return KeyDownDispatchResult::Complete;
+            if (probeState.Function == FUNCTION_SMART_PUNCTUATION_CONVERT ||
+                probeState.Function == FUNCTION_SMART_PUNCTUATION_REVERT)
+            {
+                *pIsEaten = TRUE;
+                _RequestSmartPunctuationEditSession(pContext, probeWch, probeState.Function, expectedFocusGeneration);
+                return KeyDownDispatchResult::Complete;
+            }
+            if (probeState.Function == FUNCTION_JAPANESE_SELECTION_SCRIPT)
+            {
+                *pIsEaten = TRUE;
+                _RequestJapaneseSelectionScriptEditSession(pContext, probeCode, expectedFocusGeneration);
+                return KeyDownDispatchResult::Complete;
+            }
         }
     }
 
@@ -1350,6 +1418,15 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
                       KeystrokeState.Function == FUNCTION_SMART_PUNCTUATION_REVERT))
     {
         _RequestSmartPunctuationEditSession(pContext, wch, KeystrokeState.Function, expectedFocusGeneration);
+        if (deferredReplayToken != 0)
+        {
+            _CompleteDeferredKeyReplay(deferredReplayToken);
+        }
+        return KeyDownDispatchResult::Complete;
+    }
+    if (*pIsEaten && KeystrokeState.Function == FUNCTION_JAPANESE_SELECTION_SCRIPT)
+    {
+        _RequestJapaneseSelectionScriptEditSession(pContext, code, expectedFocusGeneration);
         if (deferredReplayToken != 0)
         {
             _CompleteDeferredKeyReplay(deferredReplayToken);

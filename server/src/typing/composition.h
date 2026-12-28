@@ -133,6 +133,9 @@ struct Composition
     bool japanese_kana = false;
     bool temporary_japanese = false;
     bool japanese_minus_guard = false;
+    // 日语脚本转换（F6-F9）正在显示的文字对应的原始罗马音拼写。非空表示当前组合
+    // 是转换结果，再次按 F6-F9 时以这段读音重新转换。
+    std::string japanese_script_reading;
     std::string segmented_pinyin;
     // 双拼会话的原串切分与转换后的全拼切分，给外观里「双拼显示全拼」两个开关用。只在
     // shuangpin_forms_source 仍等于 segmented_pinyin 时有效：特殊模式、英文模式等改写了
@@ -186,6 +189,7 @@ struct Composition
         japanese_kana = false;
         temporary_japanese = false;
         japanese_minus_guard = false;
+        japanese_script_reading.clear();
         segmented_pinyin.clear();
         shuangpin_raw_segmentation.clear();
         shuangpin_quanpin_segmentation.clear();
@@ -205,6 +209,7 @@ struct Composition
         // The composition is still alive (a longer phrase is possible), so the
         // selection history stays; only the finished word resets.
         creating_word.clear();
+        japanese_script_reading.clear();
     }
 
     // Record the state the user is leaving when a selection continues the word.

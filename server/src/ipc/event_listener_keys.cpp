@@ -24,6 +24,7 @@ typing::ClientCapabilities ReadClientCapabilities(uint64_t client_id)
     client.japanese_unit_editing = reply.ClientNegotiatedJapaneseUnitEditing(client_id);
     client.japanese_candidate_keys = reply.ClientNegotiatedJapaneseCandidateKeys(client_id);
     client.japanese_script_keys = reply.ClientNegotiatedJapaneseScriptKeys(client_id);
+    client.japanese_script_composition = reply.ClientNegotiatedJapaneseScriptComposition(client_id);
     client.japanese_bracket_candidates = reply.ClientNegotiatedJapaneseBracketCandidates(client_id);
     client.japanese_mode_shortcut = reply.ClientNegotiatedJapaneseModeShortcut(client_id);
     client.language_switch_request = reply.ClientNegotiatedLanguageSwitchRequest(client_id);
@@ -124,6 +125,7 @@ typing::KeySnapshot TakeKeySnapshot(const typing::TypingSession &session, const 
     snapshot.has_selection_history = !composition.selection_history.empty();
     snapshot.any_mode_entered = composition.AnyModeEntered();
     snapshot.display_raw = composition.raw_input_with_cases;
+    snapshot.japanese_script_reading = composition.japanese_script_reading;
     snapshot.caret = composition.caret_position;
     snapshot.temporary_japanese_mode = composition.InMode(typing::SpecialMode::TemporaryJapanese);
     snapshot.paging_helpcode_armed_raw = composition.paging_helpcode_armed_raw;

@@ -39,6 +39,7 @@ struct KeySnapshot
     bool has_pinyin_sequence = false;
     std::string raw;
     std::string display_raw;
+    std::string japanese_script_reading;
     std::size_t caret = 0;
     bool temporary_japanese_mode = false;
     std::string paging_helpcode_armed_raw;

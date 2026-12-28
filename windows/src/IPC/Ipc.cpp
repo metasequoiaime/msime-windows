@@ -801,7 +801,7 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
                 FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
                 FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::JapaneseBracketCandidates |
                 FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot |
-                FanyImeProtocol::ServerLanguageSwitchHotkey);
+                FanyImeProtocol::ServerLanguageSwitchHotkey | FanyImeProtocol::JapaneseScriptComposition);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.
@@ -1234,6 +1234,12 @@ bool SupportsJapaneseScriptKeys()
 {
     return hPipe && hPipe != INVALID_HANDLE_VALUE &&
            (negotiatedServerCapabilities & FanyImeProtocol::JapaneseScriptKeys) != 0;
+}
+
+bool SupportsJapaneseScriptComposition()
+{
+    return hPipe && hPipe != INVALID_HANDLE_VALUE &&
+           (negotiatedServerCapabilities & FanyImeProtocol::JapaneseScriptComposition) != 0;
 }
 
 bool SupportsJapaneseModeShortcut()

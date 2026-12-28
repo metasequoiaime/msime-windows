@@ -38,7 +38,7 @@ constexpr std::uint32_t kCurrentClientCapabilities =
     FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
     FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText | FanyImeProtocol::VerbatimCandidate |
     FanyImeProtocol::JapaneseBracketCandidates | FanyImeProtocol::LanguageSwitchTarget |
-    FanyImeProtocol::HostSettingsSnapshot;
+    FanyImeProtocol::HostSettingsSnapshot | FanyImeProtocol::JapaneseScriptComposition;
 constexpr std::uint32_t kLegacyClientCapabilities = 0;
 
 struct Recorded
@@ -97,6 +97,10 @@ class RecordingReplyOutlet final : public typing::ReplyOutlet
     bool ClientNegotiatedJapaneseScriptKeys(uint64_t) override
     {
         return Negotiated(FanyImeProtocol::JapaneseScriptKeys);
+    }
+    bool ClientNegotiatedJapaneseScriptComposition(uint64_t) override
+    {
+        return Negotiated(FanyImeProtocol::JapaneseScriptComposition);
     }
     bool ClientNegotiatedJapaneseModeShortcut(uint64_t) override
     {
@@ -1480,6 +1484,26 @@ TEST_CASE(typing_a_letter_pushes_the_listed_japanese_bracket_out_and_starts_a_ne
                  L"1\t" + bracket);
     REQUIRE(!typing::Session().composition().JapaneseBracketActive());
     REQUIRE_EQ(Raw(), std::string("k"));
+}
+
+TEST_CASE(typing_japanese_script_keys_keep_the_composition_until_enter)
+{
+    const JapaneseTyping japanese;
+    Type(138, "nihongo");
+    REQUIRE_EQ(Raw(), std::string("nihongo"));
+
+    const Reply katakana = PressForReply(138, VK_F7, 0);
+    REQUIRE_EQ(katakana.type, static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
+    REQUIRE(katakana.text == L"\tニホンゴ\tニホンゴ");
+    REQUIRE_EQ(Raw(), std::string());
+    REQUIRE(typing::Session().composition().creating_word.active);
+    REQUIRE(typing::Session().composition().creating_word.prefix_text == "ニホンゴ");
+
+    const Reply halfwidth = PressForReply(138, VK_F8, 0);
+    REQUIRE(halfwidth.text == L"\tﾆﾎﾝｺﾞ\tﾆﾎﾝｺﾞ");
+    const Reply hiragana = PressForReply(138, VK_F6, 0);
+    REQUIRE(hiragana.text == L"\tにほんご\tにほんご");
+    REQUIRE_EQ(Raw(), std::string());
 }
 
 TEST_CASE(typing_japanese_unit_editing_restores_the_composition_or_is_ignored)

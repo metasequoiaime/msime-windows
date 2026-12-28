@@ -782,7 +782,7 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
                    FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
                    FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::JapaneseBracketCandidates |
                    FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot |
-                   FanyImeProtocol::ServerLanguageSwitchHotkey);
+                   FanyImeProtocol::ServerLanguageSwitchHotkey | FanyImeProtocol::JapaneseScriptComposition);
     std::lock_guard lock(g_pipe_clients_mutex);
     auto it = g_pipe_clients.find(hello.client_id);
     if (it == g_pipe_clients.end() || registration_id == 0 || it->second.main_registration_id != registration_id)
@@ -910,6 +910,14 @@ bool ClientNegotiatedJapaneseScriptKeys(uint64_t client_id)
     const auto it = g_pipe_clients.find(client_id);
     return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
            (it->second.protocol.capabilities & FanyImeProtocol::JapaneseScriptKeys) != 0;
+}
+
+bool ClientNegotiatedJapaneseScriptComposition(uint64_t client_id)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return it != g_pipe_clients.end() && !it->second.protocol.legacy &&
+           (it->second.protocol.capabilities & FanyImeProtocol::JapaneseScriptComposition) != 0;
 }
 
 bool ClientNegotiatedJapaneseModeShortcut(uint64_t client_id)

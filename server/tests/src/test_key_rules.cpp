@@ -62,6 +62,28 @@ TEST_CASE(key_rules_first_japanese_page_takes_minus_as_long_vowel)
     REQUIRE(Means<typing::Browse>(request, snapshot));
 }
 
+TEST_CASE(key_rules_full_japanese_script_keys_keep_converting_in_place)
+{
+    auto request = Press(VK_F7, 0);
+    request.settings.japanese_input_mode = true;
+    request.client.japanese_script_keys = true;
+    request.client.japanese_script_composition = true;
+    auto snapshot = Typed("nihongo", SchemeType::JapaneseRomaji);
+    REQUIRE(Means<typing::ConvertJapaneseScript>(request, snapshot));
+    auto legacy = request;
+    legacy.client.japanese_script_composition = false;
+    REQUIRE(Means<typing::CommitText>(legacy, snapshot));
+
+    snapshot.creating_word_active = true;
+    snapshot.creating_word_prefix = "ニホンゴ";
+    snapshot.japanese_script_reading = "nihongo";
+    snapshot.raw.clear();
+    snapshot.display_raw.clear();
+    snapshot.has_pinyin_sequence = false;
+    snapshot.caret = 0;
+    REQUIRE(Means<typing::ConvertJapaneseScript>(request, snapshot));
+}
+
 TEST_CASE(key_rules_semicolon_and_guide_keys_follow_the_spelling)
 {
     auto ing = Press(VK_OEM_1, L';');

@@ -158,6 +158,29 @@ class CSmartPunctuationFallbackEditSession : public CEditSessionBase
     uint64_t _focusToken;
 };
 
+class CJapaneseSelectionScriptEditSession : public CEditSessionBase
+{
+  public:
+    CJapaneseSelectionScriptEditSession(CMetasequoiaIME *pTextService, ITfContext *pContext, UINT keycode,
+                                        uint64_t focusToken)
+        : CEditSessionBase(pTextService, pContext), _keycode(keycode), _focusToken(focusToken)
+    {
+    }
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec) override
+    {
+        if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext))
+        {
+            return S_FALSE;
+        }
+        return _pTextService->_ExecuteJapaneseSelectionScript(ec, _pContext, _keycode);
+    }
+
+  private:
+    UINT _keycode;
+    uint64_t _focusToken;
+};
+
 class CDeferredApplicationTextEditSession : public CEditSessionBase
 {
   public:
@@ -345,6 +368,32 @@ HRESULT CMetasequoiaIME::_RequestSmartPunctuationEditSession(_In_ ITfContext *pC
         }
     }
     return hr;
+}
+
+HRESULT CMetasequoiaIME::_RequestJapaneseSelectionScriptEditSession(_In_ ITfContext *pContext, UINT keycode,
+                                                                    uint64_t expectedFocusGeneration)
+{
+    if (pContext == nullptr)
+    {
+        return E_INVALIDARG;
+    }
+    if (expectedFocusGeneration == 0 || expectedFocusGeneration != _deferredKeyFocusGeneration)
+    {
+        return S_FALSE;
+    }
+
+    CJapaneseSelectionScriptEditSession *pEditSession =
+        new (std::nothrow) CJapaneseSelectionScriptEditSession(this, pContext, keycode, _CaptureFocusSessionToken());
+    if (pEditSession == nullptr)
+    {
+        return E_OUTOFMEMORY;
+    }
+
+    HRESULT editSessionHr = E_FAIL;
+    const HRESULT requestHr =
+        pContext->RequestEditSession(_tfClientId, pEditSession, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &editSessionHr);
+    pEditSession->Release();
+    return FAILED(requestHr) ? requestHr : editSessionHr;
 }
 
 void CMetasequoiaIME::_QueuePendingServerCandidate(UINT msgType, _In_z_ const WCHAR *pCandidateString)
