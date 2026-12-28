@@ -42,6 +42,7 @@ struct FanyImeNamedpipeDataToTsfWorkerThread
 struct VoiceInputConfig
 {
     bool end_sound = false;
+    bool copy_to_clipboard = false;
     std::string commit_mode = "tsf", asr_provider;
 };
 struct RecognitionResult
@@ -211,6 +212,10 @@ bool SendVoiceCompositionToTsfWorker(std::uint64_t client, std::uint64_t epoch, 
 bool FastVerifiedSendInput(const std::wstring &, const VoiceInput::Target &)
 {
     ++g_send_input;
+    return true;
+}
+bool CopyUnicodeTextToClipboard(const std::wstring &)
+{
     return true;
 }
 bool CommitCtrlVViaClipboard(const std::wstring &, const VoiceInput::Target &, std::uint64_t)
