@@ -124,6 +124,70 @@ void TestReadiness()
     CHECK(!result.error.empty());
 }
 
+bool CreateDirectoryJunction(const std::filesystem::path &link, const std::filesystem::path &target)
+{
+    std::wstring command = L"cmd.exe /c mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\"";
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup,
+                        &process))
+    {
+        return false;
+    }
+    WaitForSingleObject(process.hProcess, 10000);
+    DWORD exit_code = 1;
+    GetExitCodeProcess(process.hProcess, &exit_code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return exit_code == 0;
+}
+
+// 运行库目录或其祖先目录是目录联接（重解析点）时必须在载入 DLL 前拒绝。
+void TestRejectsReparsePointRuntime()
+{
+    wchar_t temp[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, temp);
+    const std::filesystem::path outside =
+        std::filesystem::path(temp) / (L"msime-local-asr-outside-" + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    std::filesystem::remove_all(outside, ec);
+    const std::filesystem::path outside_runtime = outside / L"runtime";
+    Touch(outside_runtime);
+    std::ofstream(outside_runtime / "onnxruntime_providers_shared.dll") << "not a dll";
+
+    {
+        DataDir data(std::filesystem::path(temp) /
+                     (L"msime-local-asr-junction-" + std::to_wstring(GetCurrentProcessId())));
+        const local_asr::ModelEntry &streaming = *local_asr::FindModel("x-asr-zh-en-streaming");
+        Touch(local_asr::ModelDirectory(streaming));
+        std::filesystem::create_directories(local_asr::Root());
+        const std::filesystem::path runtime_link = local_asr::RuntimeDirectory();
+        CHECK(CreateDirectoryJunction(runtime_link, outside_runtime));
+        const local_asr::RecognitionResult result =
+            local_asr::Recognize(std::vector<float>(16000, 0.0f), streaming.id, "zh-cn");
+        RemoveDirectoryW(runtime_link.c_str());
+        CHECK(result.text.empty());
+        CHECK(result.error.find("目录异常") != std::string::npos);
+    }
+
+    {
+        DataDir data(std::filesystem::path(temp) /
+                     (L"msime-local-asr-ancestor-junction-" + std::to_wstring(GetCurrentProcessId())));
+        const local_asr::ModelEntry &streaming = *local_asr::FindModel("x-asr-zh-en-streaming");
+        Touch(outside / streaming.id);
+        std::filesystem::create_directories(data.path / L"models");
+        const std::filesystem::path root_link = local_asr::Root();
+        CHECK(CreateDirectoryJunction(root_link, outside));
+        const local_asr::RecognitionResult result =
+            local_asr::Recognize(std::vector<float>(16000, 0.0f), streaming.id, "zh-cn");
+        RemoveDirectoryW(root_link.c_str());
+        CHECK(result.text.empty());
+        CHECK(result.error.find("目录异常") != std::string::npos);
+    }
+
+    std::filesystem::remove_all(outside, ec);
+}
+
 // 流式会话：只有流式模型能开；没下载就不开；运行库载不进来时 Finish 报错而不是挂住或崩溃。
 void TestStreamingSession()
 {
@@ -329,6 +393,7 @@ int main()
     {
         TestCatalog();
         TestReadiness();
+        TestRejectsReparsePointRuntime();
         TestStreamingSession();
         TestTidy();
         TestVadSegmentStart();
