@@ -800,7 +800,8 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
                 FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
                 FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
                 FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::JapaneseBracketCandidates |
-                FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot);
+                FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot |
+                FanyImeProtocol::ServerLanguageSwitchHotkey);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.

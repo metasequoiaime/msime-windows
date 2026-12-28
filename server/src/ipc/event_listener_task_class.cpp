@@ -41,6 +41,7 @@ TaskClass ClassifyTask(TaskType type)
     case TaskType::UiClearCandidatePosition:
     // A key the user just pressed, like any other; the keys after it must see its cleared composition.
     case TaskType::UiDictionaryPreeditLookup:
+    case TaskType::LanguageSwitchHotkey:
     case TaskType::ReloadInputSession:
     case TaskType::EnsureInputSessionMatchesConfig:
     // The page split it reports must land before the next key pages or selects.

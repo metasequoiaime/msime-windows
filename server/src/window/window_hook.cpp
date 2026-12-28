@@ -8,6 +8,9 @@
 #include "defines/globals.h"
 #include "defines/defines.h"
 #include "ipc/event_listener.h"
+#include "ipc/ipc.h"
+#include "window/hotkey_claim.h"
+#include "window/language_switch_hotkey_policy.h"
 #include "watchdog/watchdog_protocol.h"
 #include "log/ftb_diag_log.h"
 #include <atomic>
@@ -22,6 +25,7 @@ std::atomic<int> g_caps_lock{0};
 // Low-level hooks get every typematic repeat of a held key with no repeat
 // flag, but Windows toggles Caps Lock only on the first press.
 bool g_caps_key_held = false;
+FanyImeUi::LanguageSwitchHotkey g_language_switch_hotkey;
 
 void PublishServerCapsLockState(int enabled)
 {
@@ -71,6 +75,10 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
     {
         g_caps_key_held = false;
     }
+    if (nCode == HC_ACTION && (wParam == WM_KEYUP || wParam == WM_SYSKEYUP))
+    {
+        g_language_switch_hotkey.OnKeyUp(reinterpret_cast<KBDLLHOOKSTRUCT *>(lParam)->vkCode);
+    }
 
     // When Alt is held, Windows normally reports the following non-system key
     // as WM_SYSKEYDOWN rather than WM_KEYDOWN.  Handle both; otherwise all of
@@ -91,6 +99,28 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         bool alt = IsKeyPressed(VK_MENU);
         bool shift = IsKeyPressed(VK_SHIFT);
         bool win = IsKeyPressed(VK_LWIN) || IsKeyPressed(VK_RWIN);
+
+        // Ctrl+Alt+Space 切换语言：和 Ctrl+Alt+Enter 一样，按着 Alt 的键很多宿主不交给 TSF。只在开关勾选、
+        // 前台输入框用的是水杉、别的程序没注册这个全局热键时吃掉；吃掉之后 TSF 收不到这一下，不会再切第二次。
+        PipeClientActivation switch_target;
+        const auto language_switch = g_language_switch_hotkey.OnKeyDown(
+            p->vkCode, {ctrl, alt, shift, win},
+            [&] {
+                if (GetConfiguredSwitchLanguageCtrlAltSpaceEnabled())
+                {
+                    switch_target = LanguageSwitchHotkeyTarget();
+                }
+                return switch_target.client_id;
+            },
+            [] { return IsHotKeyClaimed(MOD_CONTROL | MOD_ALT, VK_SPACE); });
+        if (language_switch.toggle_client != 0)
+        {
+            FanyNamedPipe::EnqueueLanguageSwitchHotkey(switch_target.client_id, switch_target.epoch);
+        }
+        if (language_switch.consume)
+        {
+            return 1;
+        }
 
         // Ctrl + Shift + Win + K opens the standalone screen keyboard. Consume the
         // shortcut so the foreground application does not receive a stray K.

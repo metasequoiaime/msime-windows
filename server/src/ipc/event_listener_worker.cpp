@@ -897,6 +897,13 @@ void WorkerThread()
             break;
         }
 
+        case TaskType::LanguageSwitchHotkey: {
+            SessionOutlets().reply.SendToTsfWorkerThreadClientViaNamedpipe(
+                task.client_id, task.activation_epoch,
+                Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchLanguageByHotkey, L"");
+            break;
+        }
+
         case TaskType::UiPinCandidate:
         case TaskType::UiDeleteCandidate:
         case TaskType::UiFixCandidatePosition:
@@ -1746,6 +1753,23 @@ void EnqueueDictionaryPreeditLookup()
     }
     pipe_queueCv.notify_one();
 }
+void EnqueueLanguageSwitchHotkey(uint64_t client_id, uint64_t activation_epoch)
+{
+    if (!pipe_running)
+    {
+        return;
+    }
+    {
+        std::lock_guard lock(queueMutex);
+        Task task;
+        task.type = TaskType::LanguageSwitchHotkey;
+        task.client_id = client_id;
+        task.activation_epoch = activation_epoch;
+        PushTaskLocked(std::move(task));
+    }
+    pipe_queueCv.notify_one();
+}
+
 void EnqueueCandidateUiExpand()
 {
     if (!pipe_running)

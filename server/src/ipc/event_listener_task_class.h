@@ -39,6 +39,8 @@ enum class TaskType
     UiExpandCandidates,
     // DR Dict 查预编辑（Ctrl+Alt+Enter），键盘钩子在候选窗显示时投递。
     UiDictionaryPreeditLookup,
+    // Ctrl+Alt+Space 切换语言，键盘钩子认出后投递。
+    LanguageSwitchHotkey,
     ReloadInputSession,
     EnsureInputSessionMatchesConfig,
     ApplyCandidatePageSize,

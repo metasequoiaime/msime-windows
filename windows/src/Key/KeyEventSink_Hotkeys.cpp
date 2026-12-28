@@ -435,6 +435,16 @@ bool CMetasequoiaIME::_QueueInputHotkey(_In_ ITfContext *pContext, REFGUID hotke
     return *pIsEaten != FALSE;
 }
 
+// The Server took the Space of Ctrl+Alt+Space, and the host may never have shown us its Alt either. Disarm the
+// bare-Ctrl and bare-Shift toggles, or releasing the chord would switch a second time.
+void CMetasequoiaIME::_HandleServerLanguageSwitchHotkey(_In_ ITfContext *pContext)
+{
+    _shiftHotkeyArmed = false;
+    _ctrlHotkeyArmed = false;
+    BOOL eaten = FALSE;
+    (void)_QueueInputHotkey(pContext, Global::MetasequoiaIMEGuidImeModePreserveKey02, &eaten);
+}
+
 bool CMetasequoiaIME::_TryQueueCandidateSlotRelease(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
                                                     bool hookVerified)
 {

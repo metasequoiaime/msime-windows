@@ -157,6 +157,13 @@ can start a Roman Japanese composition from an empty state (an old DLL would
 swallow the reply) advertises the bit. Other clients keep the existing direct
 `CommitExactText` behavior.
 
+### Language switch caught by the Server
+
+`ServerLanguageSwitchHotkey` (bit 25) is optional. Many hosts never hand Alt chords to TSF, so the Server's keyboard
+hook recognises Ctrl+Alt+Space and sends Worker `SwitchLanguageByHotkey` (opcode 56, no payload) to the active client,
+which runs the same path as its own hotkey. The Server takes the key only from a client that negotiated the bit; for
+every other client it leaves the chord to the application.
+
 ### Host settings snapshot
 
 `HostSettingsSnapshot` (bit 24) is optional. Only clients that negotiate it receive Worker `HostSettingsSnapshot`

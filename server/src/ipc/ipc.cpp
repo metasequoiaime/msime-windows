@@ -781,7 +781,8 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
                    FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
                    FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
                    FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::JapaneseBracketCandidates |
-                   FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot);
+                   FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot |
+                   FanyImeProtocol::ServerLanguageSwitchHotkey);
     std::lock_guard lock(g_pipe_clients_mutex);
     auto it = g_pipe_clients.find(hello.client_id);
     if (it == g_pipe_clients.end() || registration_id == 0 || it->second.main_registration_id != registration_id)
@@ -1486,6 +1487,23 @@ bool PipeClientOwnsForegroundInput(uint64_t client_id)
         return false;
     }
     return ClientOwnsForegroundInput(foreground, client_id);
+}
+
+PipeClientActivation LanguageSwitchHotkeyTarget()
+{
+    const PipeClientActivation active = GetActivePipeClient();
+    if (!PipeClientOwnsForegroundInput(active.client_id))
+    {
+        return {};
+    }
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(active.client_id);
+    if (it == g_pipe_clients.end() || it->second.protocol.legacy ||
+        (it->second.protocol.capabilities & FanyImeProtocol::ServerLanguageSwitchHotkey) == 0)
+    {
+        return {};
+    }
+    return active;
 }
 
 void ShutdownPipeClients()

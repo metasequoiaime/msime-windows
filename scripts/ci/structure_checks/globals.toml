@@ -514,6 +514,14 @@ keep = "低级键盘钩子回调没有上下文参数"
 names = ["g_caps_lock", "g_caps_key_held"]
 
 [[group]]
+file = "server/src/window/window_hook.cpp"
+what = "Ctrl+Alt+Space 切语言热键的按住状态"
+owner = "window_hook.cpp"
+writers = "LowLevelKeyboardProc"
+keep = "低级键盘钩子回调没有上下文参数"
+names = ["g_language_switch_hotkey"]
+
+[[group]]
 file = "server/src/window/window_hook.h"
 what = "系统钩子句柄"
 owner = "window_hook.cpp"

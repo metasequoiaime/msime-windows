@@ -326,6 +326,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_client_activation_gate.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_floating_toolbar_size_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_floating_toolbar_visibility_policy.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_language_switch_hotkey_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_caret_state_indicator_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_tray_menu_placement.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_menu_placement.cpp"

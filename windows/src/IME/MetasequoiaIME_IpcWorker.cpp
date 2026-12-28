@@ -493,6 +493,10 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             // UI thread drops ours if the focus session and composition epoch are still the ones it saw.
             pIME->_PostServerTextDelivery(WM_CancelServerComposition, L"");
         }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SwitchLanguageByHotkey)
+        {
+            pIME->_PostServerTextDelivery(WM_SwitchLanguageByServerHotkey, L"");
+        }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UiLessCandidatesChanged)
         {
             // Whether this thread is UI-less is only known on the TSF thread; the handler checks.

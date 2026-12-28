@@ -295,6 +295,9 @@ bool IsForegroundInputThreadConnectedPipeClient();
 // the thread owning that window's keyboard focus (a child window on an attached
 // input queue). Shared with the pipe routing checks.
 bool PipeClientOwnsForegroundInput(uint64_t client_id);
+// The activation that should switch language for a Ctrl+Alt+Space caught now: the active client, when it owns the
+// foreground input and negotiated ServerLanguageSwitchHotkey. client_id is 0 otherwise.
+PipeClientActivation LanguageSwitchHotkeyTarget();
 void ShutdownPipeClients();
 bool SendToTsfClientViaNamedpipe(uint64_t client_id, uint64_t activation_epoch, UINT msg_type, uint64_t request_id,
                                  const std::wstring &pipeData);
