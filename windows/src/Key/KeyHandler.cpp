@@ -1755,6 +1755,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
         else if (pCompositionProcessorEngine)
         {
             const WCHAR preceding = candidate.empty() ? 0 : candidate.back();
+            _PrepareNestPunctuation(pContext, wch, &ec, candidate);
             punctuationStr = candidate + _ResolveSmartPunctuation(wch, preceding);
         }
         else
@@ -1847,6 +1848,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
                 {
                     // A key that is not Chinese punctuation (e.g. '/' or '\' not configured for 、)
                     // still commits itself after the candidate.
+                    _PrepareNestPunctuation(pContext, wch, &ec, candidate);
                     const std::wstring resolved = _ResolveSmartPunctuation(wch, preceding);
                     punctuationStr = candidate + (resolved.empty() ? std::wstring(1, wch) : resolved);
                 }
@@ -1863,6 +1865,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
         // Pure punctuation (no candidate prefix): choose ASCII vs Chinese from
         // the character immediately before the caret / composition.
         const WCHAR preceding = _GetPrecedingCharForSmartPunctuation(ec, pContext);
+        _PrepareNestPunctuation(pContext, wch, &ec, {});
         punctuationStr = _ResolveSmartPunctuation(wch, preceding);
     }
 

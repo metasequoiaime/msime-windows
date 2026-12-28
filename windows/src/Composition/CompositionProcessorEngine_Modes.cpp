@@ -215,6 +215,39 @@ const WCHAR *CCompositionProcessorEngine::GetPunctuation(WCHAR wch)
     return 0;
 }
 
+bool CCompositionProcessorEngine::NestDepthNeedsContext(WCHAR wch)
+{
+    const CPunctuationNestPair *pair = _PunctuationNestPair.GetAt(0);
+    return wch == pair->_punctuation_begin._Code && pair->_nestCount > 0 && !Global::LockKeepsAsciiPunctuation();
+}
+
+void CCompositionProcessorEngine::FollowNestContext(const void *field, std::optional<std::wstring_view> textBefore,
+                                                    bool unreadable)
+{
+    CPunctuationNestPair *pair = _PunctuationNestPair.GetAt(0);
+    if (textBefore)
+    {
+        // Count what is still open on the last line; an inner mark only counts inside an outer one.
+        const WCHAR outer = pair->_punctuation_begin._Punctuation[0], inner = pair->_pairPunctuation_begin[0];
+        int depth = 0;
+        for (const WCHAR ch : *textBefore)
+        {
+            if (ch == L'\r' || ch == L'\n' || ch == L'\u2028' || ch == L'\u2029')
+                depth = 0;
+            else if (ch == outer || (ch == inner && depth > 0))
+                ++depth;
+            else if ((ch == pair->_punctuation_end._Punctuation[0] || ch == pair->_pairPunctuation_end[0]) && depth > 0)
+                --depth;
+        }
+        pair->_nestCount = depth;
+    }
+    else if (unreadable && pair->_field != field)
+    {
+        pair->_nestCount = 0;
+    }
+    pair->_field = field;
+}
+
 void CCompositionProcessorEngine::BalanceNestPairAfterAutoClose(WCHAR openingCode)
 {
     for (UINT k = 0; k < _PunctuationNestPair.Count(); k++)

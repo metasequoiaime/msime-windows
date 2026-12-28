@@ -51,6 +51,7 @@ class CPunctuationCommitEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         DeferredReplayCompletion<CMetasequoiaIME> completion{_pTextService, _deferredReplayToken};
 
         if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext) ||
@@ -110,6 +111,7 @@ class CSmartPunctuationEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         // The document/state may already belong to another focus session by
         // the time the request is serviced; the key was claimed synchronously,
         // so there is nothing to hand back to the host here.
@@ -142,6 +144,7 @@ class CSmartPunctuationFallbackEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext))
         {
             return S_FALSE;
@@ -167,6 +170,7 @@ class CDeferredApplicationTextEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         const bool replayCurrent =
             _pTextService->_IsDeferredKeyReplayCurrent(_replayToken, _focusGeneration, _pContext);
         const bool fallbackActive = _pTextService->_IsServerUnavailableFallbackActive();
