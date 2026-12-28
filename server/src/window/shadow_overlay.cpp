@@ -196,7 +196,7 @@ bool ShadowOverlay::Repaint()
     {
         return false;
     }
-    resources_.SetDpiOverride(static_cast<FLOAT>(GetDpiForWindow(owner_)));
+    resources_.SetDpiOverride(dpi_ > 0.0f ? dpi_ : static_cast<FLOAT>(GetDpiForWindow(owner_)));
     for (int attempt = 0; attempt < 2; ++attempt)
     {
         RECT client{};
@@ -225,6 +225,11 @@ bool ShadowOverlay::Repaint()
         }
     }
     return false;
+}
+
+void ShadowOverlay::SetDpi(float dpi)
+{
+    dpi_ = dpi;
 }
 
 void ShadowOverlay::PaintIfChanged(const PaintKey &key)

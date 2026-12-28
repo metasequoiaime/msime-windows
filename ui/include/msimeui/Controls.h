@@ -214,6 +214,8 @@ class Popup : public Visual
   public:
     explicit Popup(std::shared_ptr<Visual> child);
 
+    static Thickness BuiltInShadowReach();
+
     void SetAnchorRect(const RectF &anchorRect);
     void SetPlacement(PopupPlacement placement);
     void SetOffset(float x, float y);

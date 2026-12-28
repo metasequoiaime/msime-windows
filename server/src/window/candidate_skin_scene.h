@@ -209,6 +209,10 @@ class CandidateSkinScene
     // StackPanel 给每个子元素的都是整个高度，候选窗高过上限时列表会被排到卡片外面，
     // 只看列表自己的 bounds 看不出来。第一次 Apply 之前为 0。
     float ListVisibleBottom() const;
+    msimeui::RectF CardOutline(float &radiusDip) const;
+    bool PaintsOutsideCard() const;
+    std::vector<msimeui::RectF> PartsPastCard() const;
+    void PaintOutsideCard(msimeui::DeviceResources &deviceResources);
     const std::shared_ptr<msimeui::TextBlock> &Preedit() const
     {
         return preedit_;
@@ -262,6 +266,11 @@ class CandidateSkinScene
     // 正画着的词：同一个词不再重新量字号。
     std::wstring decorationWordShown_;
     std::shared_ptr<msimeui::Card> card_;
+    std::vector<msimeui::ShadowPass> shadowPasses_;
+    msimeui::ShadowCache outsideShadow_;
+    float cardRadiusDip_ = 0.0f;
+    bool hasDecorations_ = false;
+    float cardStrokeDip_ = 0.0f;
     // 卡片与 v2 挂件层放在同一格里：挂件层测量为 0，格子仍由卡片决定，挂件按 anchor 画到卡片外沿。
     // 网格按子元素顺序绘制：下层挂件、卡片、上层挂件。
     std::shared_ptr<msimeui::Grid> overlayGrid_;

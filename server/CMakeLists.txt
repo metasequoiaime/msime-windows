@@ -446,6 +446,8 @@ set(SRC_FILES
     "./src/utils/thread_priority.h"
     "./src/utils/window_utils.cpp"
     "./src/utils/window_utils.h"
+    "./src/window/candidate_click_through.cpp"
+    "./src/window/candidate_click_through.h"
     "./src/window/candidate_presenter.cpp"
     "./src/window/candidate_presenter.h"
     "./src/window/candidate_layout_limits.h"
