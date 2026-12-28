@@ -318,7 +318,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // first, up to `count`. Returns how many were actually read; a shallow text
     // store accepts the shift but exposes nothing, which reads back as 0.
     int _GetPrecedingDocumentChars(TfEditCookie ec, _In_ ITfContext *pContext, _Out_writes_(count) WCHAR *buffer,
-                                   int count);
+                                   int count, _Out_opt_ bool *readable = nullptr);
+    void _PrepareNestPunctuation(_In_opt_ ITfContext *pContext, WCHAR wch, _In_opt_ const TfEditCookie *ec,
+                                 std::wstring_view pending);
     // Character immediately after the caret (0 if unavailable). Only meaningful
     // outside a composition.
     WCHAR _GetFollowingDocumentChar(TfEditCookie ec, _In_ ITfContext *pContext);

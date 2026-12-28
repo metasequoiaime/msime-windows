@@ -345,4 +345,5 @@ class CPunctuationNestPair
     WCHAR _pairPunctuation_end[3];
 
     int _nestCount;
+    const void *_field = nullptr;
 };
