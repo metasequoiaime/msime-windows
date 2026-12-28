@@ -87,6 +87,7 @@ class CCommitCandidateAndContinueEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         // Focus or composition may have moved between the posted message and this grant; the
         // delivery belongs to whichever session scheduled it and must not land in the next one.
         if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext) ||
@@ -1072,8 +1073,8 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         // it gets the commit reply budget and is never resent once delivered.
         // Under Zhuyin, VK_DOWN while the candidate list is closed opens the
         // list and waits for CompositionRestored carrying the new list state.
-        const bool zhuyinOpeningList = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
-                                       !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+        const bool zhuyinOpeningList = Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                       !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
                                        code == VK_DOWN &&
                                        !Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed);
         const bool navigationOnly = IsCandidateNavigationOnlyKey(code) && !zhuyinOpeningList;
@@ -1180,13 +1181,18 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
                 pIME->_CompleteDeferredKeyReplay(request.deferredReplayToken);
                 break;
             }
-            if (reply.msgType == Global::DataFromServerMsgType::NormalVerbatim)
+            // 《 or 〈 depends on the text before the caret, which only the edit session reads. The candidate takes
+            // the verbatim route there, so its width is applied here.
+            const bool verbatim = reply.msgType == Global::DataFromServerMsgType::NormalVerbatim;
+            if (verbatim || ((wch == L'<' || wch == L'>') && !reply.text.empty()))
             {
                 // Pass the candidate alone: the punctuation handler appends this
                 // key's punctuation and keeps the candidate width untouched.
                 pIME->_PostAsyncKeyRequest(WM_AsyncPunctuationCommit, code, wch, request.requestId,
-                                           std::move(reply.text), request.focusToken, request.compositionEpoch,
-                                           request.deferredReplayToken, FUNCTION_PUNCTUATION_VERBATIM);
+                                           verbatim ? std::move(reply.text)
+                                                    : pIME->_ApplyCharacterWidthForCommit(reply.text),
+                                           request.focusToken, request.compositionEpoch, request.deferredReplayToken,
+                                           FUNCTION_PUNCTUATION_VERBATIM);
                 break;
             }
             std::wstring commitText = std::move(reply.text);
@@ -1257,6 +1263,10 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         {
             pIME->_FailDeferredKey(request.deferredReplayToken, DeferredKeyFailureReason::AsyncPostFailed);
         }
+        break;
+    }
+    case WM_ReleasePoppedContext: {
+        pIME->_DrainPoppedContexts(true);
         break;
     }
     case WM_CleanupCandidatePresenter: {

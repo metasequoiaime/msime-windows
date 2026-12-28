@@ -197,8 +197,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
 
     if (!pipe_probe)
     {
-        RegisterCandidateWindowMessage();
-
         WNDCLASSEX wcex;
         RegisterIMEWindowsClass(wcex, hInstance);
     }

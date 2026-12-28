@@ -23,7 +23,7 @@ WCHAR SmartPunctuationAsciiForCurrentLanguage(WCHAR chinese, WCHAR key)
     // Japanese 、 usually comes from the comma key; converting it like the
     // Chinese enumeration comma (\ or /) would make the same-key revert
     // surprising, so it follows the key that was actually pressed.
-    if (Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && chinese == L'、')
+    if (Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) && chinese == L'、')
         return FanyImeTemporaryJapanese::EnumerationMarkAscii(key);
     return CCompositionProcessorEngine::GetSmartPunctuationAscii(chinese);
 }
@@ -220,7 +220,7 @@ WCHAR CMetasequoiaIME::_GetPrecedingDocumentChar(TfEditCookie ec, _In_ ITfContex
 }
 
 int CMetasequoiaIME::_GetPrecedingDocumentChars(TfEditCookie ec, _In_ ITfContext *pContext,
-                                                _Out_writes_(count) WCHAR *buffer, int count)
+                                                _Out_writes_(count) WCHAR *buffer, int count, bool *readable)
 {
     if (pContext == nullptr || buffer == nullptr || count <= 0)
     {
@@ -270,6 +270,11 @@ int CMetasequoiaIME::_GetPrecedingDocumentChars(TfEditCookie ec, _In_ ITfContext
                 {
                     readCount = static_cast<int>(fetched);
                 }
+            }
+            // A shift that yields no matching text comes from a store that does not expose it.
+            if (readable != nullptr)
+            {
+                *readable = SUCCEEDED(hr) && readCount == -shifted;
             }
         }
         pClone->Release();
@@ -385,9 +390,37 @@ WCHAR CMetasequoiaIME::_GetPrecedingCharForSmartPunctuation(TfEditCookie ec, _In
 bool CMetasequoiaIME::_IsChineseAsciiSpacingActive() const
 {
     // 日语模式和注音方案不补，和 Server 的 SchemeAllowsChineseAsciiSpacing 一致。
-    return Global::ChineseAsciiSpacingEnabled.load(std::memory_order_relaxed) &&
-           !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
-           !Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed);
+    return Global::hostState.ChineseAsciiSpacingEnabled.load(std::memory_order_relaxed) &&
+           !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+           !Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed);
+}
+
+void CMetasequoiaIME::_PrepareNestPunctuation(ITfContext *pContext, WCHAR wch, const TfEditCookie *ec,
+                                              std::wstring_view pending)
+{
+    CCompositionProcessorEngine *engine = _pCompositionProcessorEngine;
+    if (engine == nullptr || pContext == nullptr || (wch != L'<' && wch != L'>'))
+    {
+        return;
+    }
+    // A transitory context may hold only the composition or, as in Chromium, the whole field: reading nothing from one
+    // says nothing about the document.
+    TF_STATUS status = {};
+    const bool transitory = FAILED(pContext->GetStatus(&status)) || (status.dwStaticFlags & TF_SS_TRANSITORY) != 0;
+    bool unreadable = transitory;
+    std::optional<std::wstring> before;
+    if (ec != nullptr && engine->NestDepthNeedsContext(wch))
+    {
+        WCHAR buffer[256];
+        bool readable = false;
+        const int count = _GetPrecedingDocumentChars(*ec, pContext, buffer, ARRAYSIZE(buffer), &readable);
+        unreadable = !readable || (transitory && count == 0);
+        if (!unreadable)
+        {
+            before = std::wstring(buffer, count).append(pending);
+        }
+    }
+    engine->FollowNestContext(pContext, before, unreadable);
 }
 
 FanyImeChineseAsciiSpacing::Neighbor CMetasequoiaIME::_ReadChineseAsciiSpacingNeighbor(TfEditCookie ec,
@@ -733,8 +766,8 @@ void CMetasequoiaIME::_FinishPairStepOver()
 bool CMetasequoiaIME::_IsPairedJapaneseBracketComposition()
 {
     if (_pComposition == nullptr || _pCompositionProcessorEngine == nullptr ||
-        !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) ||
-        !Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) ||
+        !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) ||
+        !Global::hostState.PairedPunctuationEnabled.load(std::memory_order_relaxed) ||
         Global::IsPairedPunctuationExcludedProcess(Global::current_process_name))
     {
         return false;
@@ -1220,11 +1253,11 @@ bool CMetasequoiaIME::_CanInterceptSmartPunctuationConvert()
 {
     const SmartPunctuationAction &state = _smartPunctuationAction;
     if (state.kind != SmartPunctuationAction::Kind::ChineseCommitted ||
-        !Global::SmartPunctuationEnabled.load(std::memory_order_relaxed))
+        !Global::hostState.SmartPunctuationEnabled.load(std::memory_order_relaxed))
     {
         return false;
     }
-    if (!Global::SmartPunctuationSpaceConvertEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.SmartPunctuationSpaceConvertEnabled.load(std::memory_order_relaxed))
     {
         return false;
     }
@@ -1238,8 +1271,8 @@ bool CMetasequoiaIME::_CanInterceptSmartPunctuationRevert(WCHAR wch)
 {
     const SmartPunctuationAction &state = _smartPunctuationAction;
     if (state.kind != SmartPunctuationAction::Kind::AsciiConverted || wch == 0 || wch != state.triggerKey ||
-        !Global::SmartPunctuationEnabled.load(std::memory_order_relaxed) ||
-        !Global::SmartPunctuationRepeatToChineseEnabled.load(std::memory_order_relaxed))
+        !Global::hostState.SmartPunctuationEnabled.load(std::memory_order_relaxed) ||
+        !Global::hostState.SmartPunctuationRepeatToChineseEnabled.load(std::memory_order_relaxed))
     {
         return false;
     }
@@ -1266,7 +1299,7 @@ void CMetasequoiaIME::_WriteDirectSmartPunctuationState(WCHAR triggerKey, WCHAR 
 void CMetasequoiaIME::_NoteCommittedChinesePunctuation(const std::wstring &committedText, bool autoClosedPair,
                                                        WCHAR beforeChar, WCHAR key)
 {
-    if (committedText.empty() || !Global::SmartPunctuationEnabled.load(std::memory_order_relaxed))
+    if (committedText.empty() || !Global::hostState.SmartPunctuationEnabled.load(std::memory_order_relaxed))
     {
         // The feature being off at commit time must not arm a conversion that
         // a later re-enable would consume.
@@ -1394,7 +1427,7 @@ std::wstring CMetasequoiaIME::_ResolveSmartPunctuation(WCHAR wch, WCHAR precedin
     // the previous commit is no longer the most recent input.
     _ClearSmartPunctuationAction();
 
-    const bool smartEnabled = Global::SmartPunctuationEnabled.load(std::memory_order_relaxed);
+    const bool smartEnabled = Global::hostState.SmartPunctuationEnabled.load(std::memory_order_relaxed);
     std::wstring resolved = _pCompositionProcessorEngine->ResolvePunctuation(wch, precedingChar);
     if (!CCompositionProcessorEngine::IsSmartAsciiPunctuationKey(wch) || !smartEnabled)
     {
@@ -1410,8 +1443,8 @@ std::wstring CMetasequoiaIME::_ResolveSmartPunctuation(WCHAR wch, WCHAR precedin
     // the preceding character class is on; record it so the same key can
     // revert to Chinese within the window.
     const bool committedAscii = resolved.size() == 1 && resolved[0] == wch &&
-                                (Global::SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
-                                 Global::SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed));
+                                (Global::hostState.SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
+                                 Global::hostState.SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed));
     if (committedAscii)
     {
         const std::wstring fallback = _pCompositionProcessorEngine->ResolvePunctuation(wch, 0);
@@ -1438,7 +1471,7 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ IT
     // the key normally. An early return must not leave the key armed.
     _ClearSmartPunctuationAction();
 
-    const bool smartEnabled = Global::SmartPunctuationEnabled.load(std::memory_order_relaxed);
+    const bool smartEnabled = Global::hostState.SmartPunctuationEnabled.load(std::memory_order_relaxed);
     if (function == FUNCTION_SMART_PUNCTUATION_CONVERT)
     {
         const std::wstring plainSpace = _ApplyCharacterWidthForCommit(L" ");
@@ -1473,7 +1506,7 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ IT
         }
 
         if (!CCompositionProcessorEngine::IsSmartPunctuationChinese(left) ||
-            !Global::SmartPunctuationSpaceConvertEnabled.load(std::memory_order_relaxed))
+            !Global::hostState.SmartPunctuationSpaceConvertEnabled.load(std::memory_order_relaxed))
         {
             return insertPlainSpace();
         }
@@ -1543,7 +1576,7 @@ HRESULT CMetasequoiaIME::_ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ IT
         return insertHr;
     };
 
-    if (!smartEnabled || !Global::SmartPunctuationRepeatToChineseEnabled.load(std::memory_order_relaxed) ||
+    if (!smartEnabled || !Global::hostState.SmartPunctuationRepeatToChineseEnabled.load(std::memory_order_relaxed) ||
         state.kind != SmartPunctuationAction::Kind::AsciiConverted || state.chineseLeft == 0)
     {
         return insertChinesePunctuation();
@@ -1754,7 +1787,7 @@ void CMetasequoiaIME::_SetComposition(_In_ ITfComposition *pComposition)
 bool CMetasequoiaIME::_CaptureCompositionStats(TfEditCookie ec, _In_ ITfComposition *pComposition,
                                                _Out_opt_ MsimeStats::CharClassCounts *deferredCounts)
 {
-    if (!Global::StatisticsEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.StatisticsEnabled.load(std::memory_order_relaxed))
     {
         // Nothing to capture while the switch is off: no range read, no
         // classification, no pipe. The capture flag stays untouched so a

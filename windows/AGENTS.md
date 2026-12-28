@@ -86,6 +86,16 @@
 - 改协议后至少构建 TSF 的 x64/x86，并运行 Server 侧的 IPC 协议测试
   `tests/src/test_ipc_protocol_constants.cpp` 所属测试目标。
 
+### 新增一个 Server 下发的设置
+
+1. `engine/contracts/windows_ipc.h` 加消息号并抬 `MaxKnown`。
+2. `src/Global/HostState.h` 加一个原子量字段。
+3. `src/IPC/HostSettingFrames.cpp` 的 `kRules` 加一行：消息号、载荷校验、写哪个字段。漏了这一行，`tests/host_setting_frames.cpp` 变红，该消息对宿主没有作用。
+4. 同一个测试加一条用例：载荷、应当变化的字段、应当投递的窗口消息。
+5. Server 端在连接建立时下发，设置变化时广播。
+
+坏帧默认丢弃、不拆管道；只有 `ZhuyinSchemeChanged` 与 `ZhuyinCandidateListOpenChanged` 沿用拆管道的旧行为。
+
 ## 按键失败：不回放
 
 被吃掉的键要么被处理，要么被有意吞掉；绝不交还宿主，也绝不处理两次。会话在组合中途出错时

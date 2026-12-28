@@ -127,15 +127,15 @@ class ServerWindowOutlet final : public typing::WindowOutlet
   public:
     HWND CandidateWindow() override
     {
-        return ::global_hwnd;
+        return ::host_windows.candidate;
     }
     HWND CaretStateWindow() override
     {
-        return ::global_hwnd_caret_state;
+        return ::host_windows.caret_state;
     }
     HWND ToolbarWindow() override
     {
-        return ::global_hwnd_ftb;
+        return ::host_windows.toolbar;
     }
     BOOL PostWindowMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam) override
     {

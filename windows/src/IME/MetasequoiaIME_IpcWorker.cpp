@@ -20,7 +20,7 @@
 #include <vector>
 #include "FanyLog.h"
 #include "Ipc.h"
-#include "Config/PunctuationLock.h"
+#include "IPC/HostSettingFrames.h"
 #include "../../../engine/contracts/voice_insert_receipt.h"
 #include "CommonUtils.h"
 #include "Global/FanyDefines.h"
@@ -350,7 +350,8 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             continue;
         }
 
-        bool validFrame = true;
+        const HostSettingFrames::Rule *setting = HostSettingFrames::Find(buf.msg_type);
+        bool validFrame = !setting || setting->valid(buf.data);
         if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitCurCandidate ||
             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitCandidateAndContinue ||
             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InsertText ||
@@ -372,136 +373,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         }
         if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InsertVoiceText)
             validFrame = FanyImeVoiceInsert::Decode(buf.data).receipt != 0;
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingCommaPeriodChanged)
-        {
-            // Accepted forms: "0", "1", "0|raw", "1|pinyin", "0|empty".
-            // Legacy clients only inspected data[0]; keep that contract.
-            bool hasTerminator = false;
-            for (const wchar_t ch : buf.data)
-            {
-                if (ch == L'\0')
-                {
-                    hasTerminator = true;
-                    break;
-                }
-            }
-            const bool pagingOk = buf.data[0] == L'0' || buf.data[0] == L'1';
-            if (!hasTerminator || !pagingOk)
-            {
-                validFrame = false;
-            }
-            else if (buf.data[1] == L'\0')
-            {
-                // Legacy "0"/"1" payload.
-            }
-            else if (buf.data[1] == L'|')
-            {
-                validFrame = GlobalSettings::isKnownTsfPreeditStyleWide(buf.data + 2);
-            }
-            else
-            {
-                validFrame = false;
-            }
-        }
-        if (validFrame &&
-            (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationRepeatToChineseChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationSpaceConvertChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectDigitChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectLetterChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PairedPunctuationChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MicrosoftShuangpinChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeSemicolonChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeUppercaseChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LegacyLanguageCycleChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::AiContextUploadChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinSchemeChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinCandidateListOpenChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
-             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged))
-        {
-            bool hasTerminator = false;
-            for (const wchar_t ch : buf.data)
-            {
-                if (ch == L'\0')
-                {
-                    hasTerminator = true;
-                    break;
-                }
-            }
-            validFrame = hasTerminator && (buf.data[0] == L'0' || buf.data[0] == L'1') && buf.data[1] == L'\0';
-        }
-        if (validFrame && (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged ||
-                           buf.msg_type == Global::DataToTsfWorkerThreadMsgType::VModeChanged))
-        {
-            bool hasTerminator = false;
-            for (const wchar_t ch : buf.data)
-            {
-                if (ch == L'\0')
-                {
-                    hasTerminator = true;
-                    break;
-                }
-            }
-            validFrame = hasTerminator && (buf.data[0] == L'0' || buf.data[0] == L'1' || buf.data[0] == L'2') &&
-                         buf.data[1] == L'\0';
-        }
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged)
-        {
-            validFrame = FanyImeManualPunctuation::DecodePayload(buf.data) != FanyImeManualPunctuation::None;
-        }
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged)
-        {
-            bool hasTerminator = false;
-            for (const wchar_t ch : buf.data)
-            {
-                if (ch == L'\0')
-                {
-                    hasTerminator = true;
-                    break;
-                }
-            }
-            const auto isFlag = [](wchar_t ch) { return ch == L'0' || ch == L'1'; };
-            validFrame = hasTerminator && buf.data[3] == L'\0' && isFlag(buf.data[0]) && isFlag(buf.data[1]) &&
-                         isFlag(buf.data[2]);
-        }
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LanguageSwitchTargetChanged)
-        {
-            FanyImeMultilingualInput::Target target = FanyImeMultilingualInput::Target::Follow;
-            validFrame = buf.data[1] == L'\0' && FanyImeMultilingualInput::DecodeTargetPayload(buf.data[0], target);
-        }
-        if (validFrame && buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged)
-        {
-            validFrame = FanyImeTemporaryJapanese::IsValidPolicyFrame(buf.data, sizeof(buf.data) / sizeof(buf.data[0]));
-        }
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeChanged)
-        {
-            validFrame = FanyImeDirectHelpcode::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
-        }
-        if (validFrame && (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EndHelpcodeTriggersChanged ||
-                           buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeEndTriggerChanged))
-        {
-            validFrame = FanyImeEndHelpcode::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
-        }
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged)
-        {
-            validFrame = FanyImePagingHelpcode::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
-        }
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EnumerationCommaKeysChanged)
-        {
-            validFrame = FanyImeEnumerationComma::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
-        }
-        if (validFrame && buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged)
-        {
-            validFrame = FanyImeCandidateSelectKeys::IsValidPayload(buf.data[0]) && buf.data[1] == L'\0';
-        }
         if (validFrame && (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
                            buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitVoiceComposition))
         {
@@ -553,39 +424,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 pIME->_ResetVoiceCompositionAssemble();
             }
             // Soft config/control frames: drop without killing the worker pipe.
-            if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingCommaPeriodChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationRepeatToChineseChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationSpaceConvertChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectDigitChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectLetterChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PairedPunctuationChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MicrosoftShuangpinChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeSemicolonChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeUppercaseChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EndHelpcodeTriggersChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EnumerationCommaKeysChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeEndTriggerChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LegacyLanguageCycleChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LanguageSwitchTargetChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::AiContextUploadChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged ||
-                buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::VModeChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged ||
-                buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged ||
+            if ((setting && !setting->invalidDisconnects) ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PipeReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FocusSessionReady ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
@@ -665,92 +504,22 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             const uint64_t expectedFocusToken = pIME->_focus.ExpectedToken();
             pIME->_PostWorkerCompartmentSwitch(buf.msg_type, expectedFocusToken);
         }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingCommaPeriodChanged)
+        else if (setting)
         {
-            const bool enabled = buf.data[0] == L'1';
-            Global::PagingCommaPeriodEnabled.store(enabled, std::memory_order_relaxed);
-            if (buf.data[1] == L'|')
+            if (setting->currentConnectionOnly &&
+                pIME->_workerPipeGeneration.load(std::memory_order_acquire) != workerGeneration)
+                continue;
+            if (setting->apply)
             {
-                GlobalSettings::setTsfPreeditStyleFromWide(buf.data + 2);
+                setting->apply(buf.data, {pIME->_serverStripsSensitiveFlag, pIME->_temporaryJapanesePolicy,
+                                          [pIME](UINT message, WPARAM wparam) {
+                                              const HWND ownerWindow = pIME->_msgWndHandle;
+                                              if (ownerWindow && IsWindow(ownerWindow))
+                                              {
+                                                  PostMessage(ownerWindow, message, wparam, 0);
+                                              }
+                                          }});
             }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationChanged)
-        {
-            Global::SmartPunctuationEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationRepeatToChineseChanged)
-        {
-            Global::SmartPunctuationRepeatToChineseEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationSpaceConvertChanged)
-        {
-            Global::SmartPunctuationSpaceConvertEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectDigitChanged)
-        {
-            Global::SmartPunctuationDirectDigitEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SmartPunctuationDirectLetterChanged)
-        {
-            Global::SmartPunctuationDirectLetterEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PairedPunctuationChanged)
-        {
-            Global::PairedPunctuationEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::HorizontalArrowSelectionChanged)
-        {
-            Global::HorizontalArrowSelectionEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MicrosoftShuangpinChanged)
-        {
-            Global::MicrosoftShuangpinEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeChanged)
-        {
-            Global::MidSentenceHelpcodeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeSemicolonChanged)
-        {
-            Global::MidSentenceHelpcodeSemicolonEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeChanged)
-        {
-            Global::DirectHelpcodeSlashEnabled.store(FanyImeDirectHelpcode::SlashFromPayload(buf.data[0]),
-                                                     std::memory_order_relaxed);
-            Global::DirectHelpcodeEnabled.store(FanyImeDirectHelpcode::EnabledFromPayload(buf.data[0]),
-                                                std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DirectHelpcodeEndTriggerChanged)
-        {
-            // 大写字母在直接辅助码里本身是辅码，不当引导键，Server 也不会发这一位。
-            Global::DirectHelpcodeEndTriggerKeys.store(
-                FanyImeEndHelpcode::FlagsFromPayload(buf.data[0]) &
-                    (FanyImeEndHelpcode::kBacktick | FanyImeEndHelpcode::kSemicolon),
-                std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PagingHelpcodeKeysChanged)
-        {
-            Global::PagingHelpcodeKeys.store(FanyImePagingHelpcode::GroupsFromPayload(buf.data[0]),
-                                             std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::MidSentenceHelpcodeUppercaseChanged)
-        {
-            Global::MidSentenceHelpcodeUppercaseEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EndHelpcodeTriggersChanged)
-        {
-            Global::EndHelpcodeTriggers.store(FanyImeEndHelpcode::FlagsFromPayload(buf.data[0]),
-                                              std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::EnumerationCommaKeysChanged)
-        {
-            Global::EnumerationCommaKeys.store(FanyImeEnumerationComma::KeysFromPayload(buf.data[0]),
-                                               std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::VModeChanged)
-        {
-            Global::VModeTrigger.store(FanyImeVModeInput::TriggerFromPayload(buf.data[0]), std::memory_order_relaxed);
         }
         else if (buf.msg_type == FanyImeWorkerReplyType::HostSettingsSnapshot)
         {
@@ -758,137 +527,6 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             if (pIME->_hostSettings.Receive(buf.data, workerGeneration) && ownerWindow && IsWindow(ownerWindow))
             {
                 PostMessage(ownerWindow, WM_ApplyHostSettings, 0, 0);
-            }
-        }
-        else if (buf.msg_type == FanyImeWorkerReplyType::TemporaryJapanesePolicyChanged)
-        {
-            if (pIME->_workerPipeGeneration.load(std::memory_order_acquire) != workerGeneration)
-                continue;
-            const FanyImeTemporaryJapanese::Policy policy = FanyImeTemporaryJapanese::FromPayload(buf.data[0]);
-            pIME->_temporaryJapanesePolicy.store(policy, std::memory_order_relaxed);
-            // The mode is global and broadcast to every client, so each one keeps English punctuation
-            // while it is on, whichever application toggled it. The owner thread ignores repeats.
-            const HWND ownerWindow = pIME->_msgWndHandle;
-            if (ownerWindow && IsWindow(ownerWindow))
-            {
-                PostMessage(ownerWindow, WM_SyncEnglishCandidatesPunctuation,
-                            (policy & FanyImeTemporaryJapanese::EnglishCandidates) != 0 ? 1 : 0, 0);
-            }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ManualPunctuationChanged)
-        {
-            Global::ManualPunctuation.Adopt(FanyImeManualPunctuation::DecodePayload(buf.data) ==
-                                            FanyImeManualPunctuation::Chinese);
-            const HWND ownerWindow = pIME->_msgWndHandle;
-            if (ownerWindow && IsWindow(ownerWindow))
-            {
-                PostMessage(ownerWindow, WM_ApplyManualPunctuation, 0, 0);
-            }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged)
-        {
-            Global::JapaneseInputModeEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-            const HWND ownerWindow = pIME->_msgWndHandle;
-            if (ownerWindow && IsWindow(ownerWindow))
-            {
-                // Another TSF thread of this process may have stored the new language already, so the
-                // owner thread compares with what it applied itself and ignores repeats.
-                PostMessage(ownerWindow, WM_ApplyManualPunctuation, TRUE, 0);
-                PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 0, 0);
-                // CN↔JP keeps KEYBOARD_OPENCLOSE unchanged but is still a
-                // language switch for the width-follows-language setting.
-                PostMessage(ownerWindow, WM_SyncCharacterWidthFollowsLanguage, 0, 0);
-            }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinSchemeChanged)
-        {
-            const bool enabled = buf.data[0] == L'1';
-            Global::ZhuyinSchemeEnabled.store(enabled, std::memory_order_relaxed);
-            if (!enabled)
-            {
-                Global::ZhuyinCandidateListOpen.store(false, std::memory_order_relaxed);
-            }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ZhuyinCandidateListOpenChanged)
-        {
-            Global::ZhuyinCandidateListOpen.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::LanguageSwitchTargetChanged)
-        {
-            FanyImeMultilingualInput::Target target = FanyImeMultilingualInput::Target::Follow;
-            if (FanyImeMultilingualInput::DecodeTargetPayload(buf.data[0], target))
-            {
-                Global::LanguageSwitchTarget.store(target, std::memory_order_relaxed);
-            }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged)
-        {
-            Global::TsfDiagnosticLogEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::StatisticsEnabledChanged)
-        {
-            Global::StatisticsEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::AiContextUploadChanged)
-        {
-            pIME->_serverStripsSensitiveFlag.store(true, std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DateTimeModeChanged)
-        {
-            StoreDateTimeMode(Global::DateTimeModeEnabled, buf.data[0]);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DiscardSpellingOnBlurChanged)
-        {
-            Global::DiscardSpellingOnBlurEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::ChineseAsciiSpacingChanged)
-        {
-            Global::ChineseAsciiSpacingEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::FullwidthFollowsLanguageChanged)
-        {
-            Global::FullwidthFollowsLanguageEnabled.store(buf.data[0] == L'1', std::memory_order_relaxed);
-            Global::ChineseFullwidthEnabled.store(buf.data[1] == L'1', std::memory_order_relaxed);
-            Global::JapaneseFullwidthEnabled.store(buf.data[2] == L'1', std::memory_order_relaxed);
-            const HWND ownerWindow = pIME->_msgWndHandle;
-            if (ownerWindow && IsWindow(ownerWindow))
-            {
-                PostMessage(ownerWindow, WM_SyncCharacterWidthFollowsLanguage, 0, 0);
-            }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CandidateSelectKeysChanged)
-        {
-            Global::CandidateSelectKeys.store(FanyImeCandidateSelectKeys::FlagsFromPayload(buf.data[0]),
-                                              std::memory_order_relaxed);
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged)
-        {
-            int lock = Global::PunctuationLock::Follow;
-            if (buf.data[0] == L'1')
-            {
-                lock = Global::PunctuationLock::AlwaysChinese;
-            }
-            else if (buf.data[0] == L'2')
-            {
-                lock = Global::PunctuationLock::AlwaysEnglish;
-            }
-            HostSettings::PunctuationLock::Pushed(lock);
-            const HWND ownerWindow = pIME->_msgWndHandle;
-            if (ownerWindow && IsWindow(ownerWindow))
-            {
-                PostMessage(ownerWindow, WM_ApplyPunctuationLock, 0, 0);
-            }
-        }
-        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged)
-        {
-            const bool capsLockEnabled = buf.data[0] == L'1';
-            Global::CapsLockEnabled.store(capsLockEnabled, std::memory_order_relaxed);
-            const HWND ownerWindow = pIME->_msgWndHandle;
-            if (ownerWindow && IsWindow(ownerWindow))
-            {
-                PostMessage(ownerWindow, WM_RefreshLanguageBarTheme, 1, 0);
-                // Covers the threads whose key sink did not see the press.
-                PostMessage(ownerWindow, WM_SyncCapsLockPunctuation, capsLockEnabled ? 1 : 0, 0);
             }
         }
     }

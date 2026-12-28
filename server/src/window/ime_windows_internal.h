@@ -77,27 +77,6 @@ std::wstring DescribeCandidateHostState();
 
 namespace ime_windows_detail
 {
-extern bool g_is_ime_active;
-extern int g_last_placed_caret_x;
-extern int g_last_placed_caret_y;
-extern bool g_candidate_session_anchor_valid;
-extern POINT g_candidate_session_anchor;
-extern int g_candidate_dpi_change_suppress_count;
-
-struct SuppressCandidateDpiChange
-{
-    SuppressCandidateDpiChange()
-    {
-        ++g_candidate_dpi_change_suppress_count;
-    }
-    ~SuppressCandidateDpiChange()
-    {
-        --g_candidate_dpi_change_suppress_count;
-    }
-    SuppressCandidateDpiChange(const SuppressCandidateDpiChange &) = delete;
-    SuppressCandidateDpiChange &operator=(const SuppressCandidateDpiChange &) = delete;
-};
-
 // ime_windows.cpp
 bool IsSystemLightDarkToggle(UINT message, LPARAM lParam);
 void SetHostWindowCloaked(HWND hwnd, bool cloaked);
@@ -110,6 +89,8 @@ bool IsCandidateHostPaintedVisible(HWND hwnd);
 bool CandidateCaretNeedsStableFollow(HWND hwnd, POINT caret);
 
 // ime_windows_toolbar.cpp
+bool IsImeActive();
+void SetImeActive(bool active);
 int ConfiguredFloatingToolbarWidth();
 int ConfiguredFloatingToolbarHeight();
 bool FloatingToolbarItemsEqual(const FloatingToolbarItemsConfig &left, const FloatingToolbarItemsConfig &right);

@@ -87,7 +87,7 @@ bool ResolveEnumerationCommaKey(WCHAR wch, _Out_ bool *isEnumerationComma)
         *isEnumerationComma = false;
         return false;
     }
-    *isEnumerationComma = (Global::EnumerationCommaKeys.load(std::memory_order_relaxed) & bit) != 0;
+    *isEnumerationComma = (Global::hostState.EnumerationCommaKeys.load(std::memory_order_relaxed) & bit) != 0;
     return true;
 }
 } // namespace
@@ -215,6 +215,39 @@ const WCHAR *CCompositionProcessorEngine::GetPunctuation(WCHAR wch)
     return 0;
 }
 
+bool CCompositionProcessorEngine::NestDepthNeedsContext(WCHAR wch)
+{
+    const CPunctuationNestPair *pair = _PunctuationNestPair.GetAt(0);
+    return wch == pair->_punctuation_begin._Code && pair->_nestCount > 0 && !Global::LockKeepsAsciiPunctuation();
+}
+
+void CCompositionProcessorEngine::FollowNestContext(const void *field, std::optional<std::wstring_view> textBefore,
+                                                    bool unreadable)
+{
+    CPunctuationNestPair *pair = _PunctuationNestPair.GetAt(0);
+    if (textBefore)
+    {
+        // Count what is still open on the last line; an inner mark only counts inside an outer one.
+        const WCHAR outer = pair->_punctuation_begin._Punctuation[0], inner = pair->_pairPunctuation_begin[0];
+        int depth = 0;
+        for (const WCHAR ch : *textBefore)
+        {
+            if (ch == L'\r' || ch == L'\n' || ch == L'\u2028' || ch == L'\u2029')
+                depth = 0;
+            else if (ch == outer || (ch == inner && depth > 0))
+                ++depth;
+            else if ((ch == pair->_punctuation_end._Punctuation[0] || ch == pair->_pairPunctuation_end[0]) && depth > 0)
+                --depth;
+        }
+        pair->_nestCount = depth;
+    }
+    else if (unreadable && pair->_field != field)
+    {
+        pair->_nestCount = 0;
+    }
+    pair->_field = field;
+}
+
 void CCompositionProcessorEngine::BalanceNestPairAfterAutoClose(WCHAR openingCode)
 {
     for (UINT k = 0; k < _PunctuationNestPair.Count(); k++)
@@ -278,7 +311,7 @@ WCHAR CCompositionProcessorEngine::GetSmartPunctuationAscii(WCHAR chinese)
     // 只勾 \ 转 \，勾了 / 转 /；两个都勾时保留历史行为转 /。
     if (chinese == L'、')
     {
-        const unsigned keys = Global::EnumerationCommaKeys.load(std::memory_order_relaxed);
+        const unsigned keys = Global::hostState.EnumerationCommaKeys.load(std::memory_order_relaxed);
         return (keys & FanyImeEnumerationComma::kSlash) != 0 ? L'/' : L'\\';
     }
     for (const SmartPunctuationMapping &mapping : kSmartPunctuationMap)
@@ -301,20 +334,20 @@ std::wstring CCompositionProcessorEngine::ResolvePunctuation(WCHAR wch, WCHAR pr
     // Direct ASCII output is opt-in (smart_punctuation_direct_digit and
     // smart_punctuation_direct_letter, both default off): the default path
     // leaves ',' '.' ':' to the reversible space conversion.
-    if (Global::SmartPunctuationEnabled.load(std::memory_order_relaxed) && IsSmartAsciiPunctuationKey(wch))
+    if (Global::hostState.SmartPunctuationEnabled.load(std::memory_order_relaxed) && IsSmartAsciiPunctuationKey(wch))
     {
         const bool afterDigit = precedingChar >= L'0' && precedingChar <= L'9';
         const bool afterLetter =
             (precedingChar >= L'A' && precedingChar <= L'Z') || (precedingChar >= L'a' && precedingChar <= L'z');
-        if ((afterDigit && Global::SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed)) ||
-            (afterLetter && Global::SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed)))
+        if ((afterDigit && Global::hostState.SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed)) ||
+            (afterLetter && Global::hostState.SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed)))
         {
             return std::wstring(1, wch);
         }
     }
 
     if (FanyImeTemporaryJapanese::ResolvesJapaneseMarks(
-            Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed), GetTemporaryJapanesePolicy(),
+            Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed), GetTemporaryJapanesePolicy(),
             _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength()))
     {
         if (const WCHAR mark = FanyImeTemporaryJapanese::JapaneseMark(wch); mark != 0)
@@ -433,9 +466,10 @@ void CCompositionProcessorEngine::SyncPunctuationWithImeMode(_In_ ITfThreadMgr *
                                                              BOOL isOpen)
 {
     const std::weak_ptr<const char> lifetime = _lifetime;
-    SetPunctuationMode(pThreadMgr, tfClientId,
-                       Global::PreferredPunctuationOpen(isOpen, Global::CapsLockEnabled.load(std::memory_order_relaxed),
-                                                        Global::EnglishCandidatesActive()));
+    SetPunctuationMode(
+        pThreadMgr, tfClientId,
+        Global::PreferredPunctuationOpen(isOpen, Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed),
+                                         Global::EnglishCandidatesActive()));
     if (lifetime.expired())
     {
         return;
@@ -447,10 +481,10 @@ void CCompositionProcessorEngine::SyncCharacterWidthWithImeMode(_In_ ITfThreadMg
                                                                 BOOL isOpen)
 {
     const int width = FanyCharacterWidthFollowsLanguage::WidthModeForLanguage(
-        Global::FullwidthFollowsLanguageEnabled.load(std::memory_order_relaxed), isOpen != FALSE,
-        Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
-        Global::ChineseFullwidthEnabled.load(std::memory_order_relaxed),
-        Global::JapaneseFullwidthEnabled.load(std::memory_order_relaxed));
+        Global::hostState.FullwidthFollowsLanguageEnabled.load(std::memory_order_relaxed), isOpen != FALSE,
+        Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+        Global::hostState.ChineseFullwidthEnabled.load(std::memory_order_relaxed),
+        Global::hostState.JapaneseFullwidthEnabled.load(std::memory_order_relaxed));
     if (width < 0)
     {
         return;
@@ -468,8 +502,8 @@ void CCompositionProcessorEngine::SyncCharacterWidthWithImeMode(_In_ ITfThreadMg
 bool CCompositionProcessorEngine::IsInChinesePunctuationState(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
 {
     return IsChinesePunctuationState(
-        GetIMEMode(pThreadMgr, tfClientId) != FALSE, Global::CapsLockEnabled.load(std::memory_order_relaxed),
-        Global::EnglishCandidatesActive(), Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed));
+        GetIMEMode(pThreadMgr, tfClientId) != FALSE, Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed),
+        Global::EnglishCandidatesActive(), Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed));
 }
 
 void CCompositionProcessorEngine::RememberManualPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId,
@@ -477,13 +511,13 @@ void CCompositionProcessorEngine::RememberManualPunctuation(_In_ ITfThreadMgr *p
 {
     if (!Global::IsPunctuationLocked() && IsInChinesePunctuationState(pThreadMgr, tfClientId))
     {
-        Global::ManualPunctuation.Pick(chinese != FALSE);
+        Global::hostState.ManualPunctuation.Pick(chinese != FALSE);
     }
 }
 
 void CCompositionProcessorEngine::ApplyAdoptedPunctuation(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
 {
-    if (!Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed))
     {
         ResyncPunctuationForLanguage(pThreadMgr, tfClientId);
     }
@@ -491,7 +525,7 @@ void CCompositionProcessorEngine::ApplyAdoptedPunctuation(_In_ ITfThreadMgr *pTh
 
 void CCompositionProcessorEngine::ResyncPunctuationForLanguage(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
 {
-    const bool capsLockEnabled = Global::CapsLockEnabled.load(std::memory_order_relaxed);
+    const bool capsLockEnabled = Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed);
     const bool englishCandidates = Global::EnglishCandidatesActive();
     if (FollowedPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId) != FALSE, capsLockEnabled, englishCandidates))
     {
@@ -502,7 +536,7 @@ void CCompositionProcessorEngine::ResyncPunctuationForLanguage(_In_ ITfThreadMgr
 
 bool CCompositionProcessorEngine::SyncPunctuationWithLanguage(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
 {
-    const bool japanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    const bool japanese = Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     if (_japanesePunctuationApplied == japanese)
     {
         return false;
@@ -535,9 +569,9 @@ void CCompositionProcessorEngine::SyncPunctuationWithEnglishCandidates(_In_ ITfT
     }
     _englishCandidatesPunctuationApplied = englishCandidates;
     SetPunctuationMode(pThreadMgr, tfClientId,
-                       Global::PreferredPunctuationOpen(GetIMEMode(pThreadMgr, tfClientId),
-                                                        Global::CapsLockEnabled.load(std::memory_order_relaxed),
-                                                        englishCandidates));
+                       Global::PreferredPunctuationOpen(
+                           GetIMEMode(pThreadMgr, tfClientId),
+                           Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed), englishCandidates));
 }
 
 void CCompositionProcessorEngine::ApplyPendingImeModeAfterCompositionCommit(_In_ ITfThreadMgr *pThreadMgr,
@@ -576,7 +610,7 @@ BOOL CCompositionProcessorEngine::GetIMEMode(_In_ ITfThreadMgr *pThreadMgr, TfCl
 void CCompositionProcessorEngine::SetPunctuationMode(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId, BOOL bOpen)
 {
     HostSettings::RefreshPunctuationLock();
-    _appliedPunctuationLock = Global::PunctuationLockMode.load(std::memory_order_relaxed);
+    _appliedPunctuationLock = Global::hostState.PunctuationLockMode.load(std::memory_order_relaxed);
     bOpen = Global::ResolvePunctuationOpen(bOpen);
 
     BOOL isOpen = FALSE;
@@ -706,7 +740,7 @@ void CCompositionProcessorEngine::InitializeMetasequoiaIMECompartment(_In_ ITfTh
 {
     // Default CN/EN on IME activate / switch-in (input.default_ime_mode).
     const BOOL openChinese = HostSettings::ConfiguredDefaultImeModeIsChinese();
-    Global::JapaneseInputModeEnabled.store(HostSettings::JapaneseInputMode(), std::memory_order_relaxed);
+    Global::hostState.JapaneseInputModeEnabled.store(HostSettings::JapaneseInputMode(), std::memory_order_relaxed);
     // Use the suppressing writer so the OPENCLOSE sink does not treat this as
     // a user choice and drop the defense we are about to arm.
     SetKeyboardOpenCompartment(pThreadMgr, tfClientId, openChinese);
@@ -722,9 +756,9 @@ void CCompositionProcessorEngine::InitializeMetasequoiaIMECompartment(_In_ ITfTh
     _suppressWidthPreferenceLearning = previousSuppression;
 
     _capsLockPunctuationKnown = true;
-    _capsLockPunctuationApplied = Global::CapsLockEnabled.load(std::memory_order_relaxed);
+    _capsLockPunctuationApplied = Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed);
     _englishCandidatesPunctuationApplied = Global::EnglishCandidatesActive();
-    _japanesePunctuationApplied = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    _japanesePunctuationApplied = Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     SyncPunctuationWithImeMode(pThreadMgr, tfClientId, openChinese);
 
     PrivateCompartmentsUpdated(pThreadMgr);
@@ -735,7 +769,8 @@ void CCompositionProcessorEngine::ApplyHostSettings(_In_ ITfThreadMgr *pThreadMg
     // The snapshot carries every setting. Resyncing also recomputes the character width, so an
     // unrelated change must not undo a width the user picked while a lock is on.
     if (ShowConfiguredLanguageBar(pThreadMgr, tfClientId) &&
-        PunctuationLockChanged(Global::PunctuationLockMode.load(std::memory_order_relaxed), _appliedPunctuationLock))
+        PunctuationLockChanged(Global::hostState.PunctuationLockMode.load(std::memory_order_relaxed),
+                               _appliedPunctuationLock))
     {
         ApplyPunctuationLock(pThreadMgr, tfClientId);
     }
@@ -763,7 +798,7 @@ void CCompositionProcessorEngine::SendCaretStateSwitchEvent(UINT eventType, bool
     if (FAILED(topResult) || !context)
         return;
     if (trigger == FanyImeCaretStateTrigger::UserToggle)
-        capsLockEnabled = Global::CapsLockEnabled.load(std::memory_order_relaxed);
+        capsLockEnabled = Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed);
     // Captured now so the punctuation badge's mode slot reflects this moment,
     // not whatever the toolbar snapshot says when the event is rendered.
     const bool imeOpen = GetIMEMode(_pOwnerThreadMgr, _tfClientId) != FALSE;
@@ -810,19 +845,19 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
         // 0: halfwidth, 1: fullwidth
         if (FanyCharacterWidthFollowsLanguage::ShouldLearnWidthPreference(
                 fakeThis->_suppressWidthPreferenceLearning,
-                Global::FullwidthFollowsLanguageEnabled.load(std::memory_order_relaxed),
+                Global::hostState.FullwidthFollowsLanguageEnabled.load(std::memory_order_relaxed),
                 fakeThis->GetIMEMode(pThreadMgr, fakeThis->_tfClientId) != FALSE))
         {
             const bool fullwidth = isDoubleSingleByte != FALSE;
-            const bool japanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
-            const bool previous = japanese ? Global::JapaneseFullwidthEnabled.load(std::memory_order_relaxed)
-                                           : Global::ChineseFullwidthEnabled.load(std::memory_order_relaxed);
+            const bool japanese = Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+            const bool previous = japanese ? Global::hostState.JapaneseFullwidthEnabled.load(std::memory_order_relaxed)
+                                           : Global::hostState.ChineseFullwidthEnabled.load(std::memory_order_relaxed);
             if (previous != fullwidth)
             {
                 if (japanese)
-                    Global::JapaneseFullwidthEnabled.store(fullwidth, std::memory_order_relaxed);
+                    Global::hostState.JapaneseFullwidthEnabled.store(fullwidth, std::memory_order_relaxed);
                 else
-                    Global::ChineseFullwidthEnabled.store(fullwidth, std::memory_order_relaxed);
+                    Global::hostState.ChineseFullwidthEnabled.store(fullwidth, std::memory_order_relaxed);
                 if (ownerWindow && IsWindow(ownerWindow))
                 {
                     PostMessage(ownerWindow, WM_NotifyFullwidthPreference, fullwidth ? 1 : 0, japanese ? 1 : 0);
@@ -888,7 +923,7 @@ HRESULT CCompositionProcessorEngine::CompartmentCallback(_In_ void *pv, REFGUID 
             fakeThis->ReleaseConfiguredImeModeDefense();
         }
         HostSettings::RefreshPunctuationLock();
-        fakeThis->_appliedPunctuationLock = Global::PunctuationLockMode.load(std::memory_order_relaxed);
+        fakeThis->_appliedPunctuationLock = Global::hostState.PunctuationLockMode.load(std::memory_order_relaxed);
         BOOL isPunctuation = FALSE;
         CCompartment CompartmentPunctuation(pThreadMgr, fakeThis->_tfClientId,
                                             Global::MetasequoiaIMEGuidCompartmentPunctuation);

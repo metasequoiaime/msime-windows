@@ -1302,6 +1302,65 @@ Registrar::Registrar(const char *name, std::function<void()> fn)
 }
 } // namespace test
 
+TEST_CASE(hook_swallows_only_the_keys_a_shortcut_consumes)
+{
+    ServiceFixture fixture;
+    const LRESULT pass = 0;
+    const LRESULT swallowed = 1;
+    REQUIRE_EQ(SendKey(VK_ESCAPE, true), pass);
+    REQUIRE_EQ(SendKey(VK_SPACE, true), pass);
+    REQUIRE_EQ(SendKey(VK_F9, true), pass);
+    REQUIRE_EQ(SendKey(VK_F9, false), pass);
+    REQUIRE_EQ(SendKey(VK_LCONTROL, true), pass);
+
+    ResetCapture();
+    REQUIRE_EQ(SendKey(VK_LWIN, true), swallowed);
+    PumpMessages();
+    REQUIRE(WaitCaptureEntered());
+    AllowCaptureStart();
+    REQUIRE(WaitRecording());
+    REQUIRE_EQ(SendKey(VK_SPACE, true), swallowed);
+    REQUIRE_EQ(SendKey(VK_SPACE, false), swallowed);
+    REQUIRE_EQ(SendKey(VK_LWIN, false), swallowed);
+    REQUIRE_EQ(SendKey(VK_LCONTROL, false), pass);
+    PumpMessages();
+    REQUIRE(VoiceInput::IsRecording());
+
+    const int stop_before = CaptureStopCount();
+    REQUIRE_EQ(SendKey(VK_ESCAPE, true), swallowed);
+    REQUIRE_EQ(SendKey(VK_ESCAPE, false), swallowed);
+    PumpMessages();
+    REQUIRE(WaitFor([stop_before] { return CaptureStopCount() > stop_before && !VoiceInput::IsRecording(); }));
+}
+
+TEST_CASE(key_up_of_a_consumed_shortcut_stays_consumed_after_ime_switch)
+{
+    ServiceFixture fixture;
+    const LRESULT pass = 0;
+    const LRESULT swallowed = 1;
+    REQUIRE_EQ(SendKey(VK_LCONTROL, true), pass);
+    REQUIRE_EQ(SendKey(VK_LWIN, true), swallowed);
+    VoiceInput::SetImeActive(false);
+    REQUIRE_EQ(SendKey(VK_LWIN, false), swallowed);
+    REQUIRE_EQ(SendKey(VK_LCONTROL, false), pass);
+    REQUIRE_EQ(SendKey(VK_LWIN, true), pass);
+    REQUIRE_EQ(SendKey(VK_LWIN, false), pass);
+}
+
+TEST_CASE(refresh_after_a_hotkey_change_stops_the_held_recording)
+{
+    ServiceFixture fixture;
+    StartGesture(Gesture::CtrlWin);
+    AllowCaptureStart();
+    REQUIRE(WaitRecording());
+
+    const int stop_before = CaptureStopCount();
+    SetConfig(TestConfig(true, false));
+    VoiceInput::RefreshKeyboardHook();
+    REQUIRE(WaitFor([stop_before] { return CaptureStopCount() > stop_before && !VoiceInput::IsRecording(); }));
+    REQUIRE_EQ(SendKey(VK_LWIN, false), LRESULT(0));
+}
+
 int main()
 {
     g_test_thread_id = std::this_thread::get_id();

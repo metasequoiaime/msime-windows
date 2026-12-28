@@ -63,15 +63,16 @@ void ApplySmallWindowTopmostStep(SmallWindowTopmostStep step)
     switch (step)
     {
     case SmallWindowTopmostStep::Candidate:
-        PinHostTopmost(::global_hwnd);
-        if (CandidatePresenter::Instance().IsBound() && FanyNamedPipe::IsCandidateWindowOnScreen() && ::global_hwnd)
+        PinHostTopmost(::host_windows.candidate);
+        if (CandidatePresenter::Instance().IsBound() && FanyNamedPipe::IsCandidateWindowOnScreen() &&
+            ::host_windows.candidate)
         {
             CandidatePresenter::Instance().Present();
         }
         break;
 
     case SmallWindowTopmostStep::FloatingToolbar:
-        PinHostTopmost(::global_hwnd_ftb);
+        PinHostTopmost(::host_windows.toolbar);
         if (FloatingToolbarPresenter::Instance().IsBound())
         {
             FloatingToolbarPresenter::Instance().Present();
@@ -85,7 +86,7 @@ void ApplySmallWindowTopmostStep(SmallWindowTopmostStep step)
         break;
 
     case SmallWindowTopmostStep::TrayMenu:
-        PinHostTopmost(::global_hwnd_menu);
+        PinHostTopmost(::host_windows.menu);
         if (TrayMenuPresenter::Instance().IsBound() && TrayMenuPresenter::Instance().IsOpenToUser())
         {
             TrayMenuPresenter::Instance().Present();
@@ -110,7 +111,7 @@ void CALLBACK SmallWindowTopmostTimerProc(HWND hwnd, UINT, UINT_PTR timerId, DWO
 // caller to pin inline rather than never.
 bool ScheduleStaggeredTopmost()
 {
-    const HWND timer_host = ::global_hwnd_ftb ? ::global_hwnd_ftb : ::global_hwnd;
+    const HWND timer_host = ::host_windows.toolbar ? ::host_windows.toolbar : ::host_windows.candidate;
     if (!timer_host)
     {
         return false;
@@ -225,14 +226,14 @@ bool AreSmallWindowsTopmostApplied()
 
 void RaiseTrayMenuAboveSmallWindows(const wchar_t * /*reason*/)
 {
-    if (!::global_hwnd_menu || !TrayMenuPresenter::Instance().IsBound())
+    if (!::host_windows.menu || !TrayMenuPresenter::Instance().IsBound())
     {
         return;
     }
     // A second HWND_TOPMOST is what actually lifts the menu within the topmost
     // band; HWND_TOP alone is unreliable with WS_EX_NOACTIVATE layered hosts.
     constexpr UINT flag = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE;
-    SetWindowPos(::global_hwnd_menu, HWND_TOPMOST, 0, 0, 0, 0, flag);
+    SetWindowPos(::host_windows.menu, HWND_TOPMOST, 0, 0, 0, 0, flag);
     if (TrayMenuPresenter::Instance().IsOpenToUser())
     {
         TrayMenuPresenter::Instance().Present();

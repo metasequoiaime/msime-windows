@@ -29,6 +29,7 @@ class CStartCompositionEditSession : public CEditSessionBase
 
 STDAPI CStartCompositionEditSession::DoEditSession(TfEditCookie ec)
 {
+    const auto sessionScope = _pTextService->_EnterEditSession();
     ITfInsertAtSelection *pInsertAtSelection = nullptr;
     ITfRange *pRangeInsert = nullptr;
     ITfContextComposition *pContextComposition = nullptr;

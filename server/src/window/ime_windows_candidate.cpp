@@ -34,6 +34,34 @@ using namespace ime_windows_detail;
 
 namespace
 {
+struct CandidatePlacementState
+{
+    int last_caret_x = Global::INVALID_Y;
+    int last_caret_y = Global::INVALID_Y;
+    bool session_anchor_valid = false;
+    POINT session_anchor{};
+    // SetWindowPos on the candidate host can synchronously deliver WM_DPICHANGED on
+    // the same call stack (hide, cross-monitor moves). Applying the suggested rect
+    // from that handler races the hide and can recurse until the UI thread stalls —
+    // seen when switching apps.
+    int dpi_change_suppress_count = 0;
+};
+CandidatePlacementState g_candidate_placement;
+
+struct SuppressCandidateDpiChange
+{
+    SuppressCandidateDpiChange()
+    {
+        ++g_candidate_placement.dpi_change_suppress_count;
+    }
+    ~SuppressCandidateDpiChange()
+    {
+        --g_candidate_placement.dpi_change_suppress_count;
+    }
+    SuppressCandidateDpiChange(const SuppressCandidateDpiChange &) = delete;
+    SuppressCandidateDpiChange &operator=(const SuppressCandidateDpiChange &) = delete;
+};
+
 // WM_DPICHANGED must remasure even when the caret has not moved.
 std::atomic<bool> g_candidate_force_layout{false};
 // A WM_HIDE_MAIN_WINDOW is armed on TIMER_ID_CANDIDATE_HIDE_GRACE rather than
@@ -118,8 +146,8 @@ void PinCandidateToScreenCorner(HWND hwnd)
 
 void NotePlacedCandidateCaret(POINT layoutCaret)
 {
-    g_last_placed_caret_x = layoutCaret.x;
-    g_last_placed_caret_y = layoutCaret.y;
+    g_candidate_placement.last_caret_x = layoutCaret.x;
+    g_candidate_placement.last_caret_y = layoutCaret.y;
     g_caret_fallback_placed = g_caret_fallback_valid && Global::caret_anchor.Load().y == Global::INVALID_Y;
 }
 
@@ -132,8 +160,8 @@ std::optional<RECT> DictionaryLookupCaret()
     const POINT caret = Global::caret_anchor.Load();
     if (caret.y != Global::INVALID_Y)
     {
-        anchor = !GetConfiguredCandidateWindowFollowCursor() && g_candidate_session_anchor_valid
-                     ? g_candidate_session_anchor
+        anchor = !GetConfiguredCandidateWindowFollowCursor() && g_candidate_placement.session_anchor_valid
+                     ? g_candidate_placement.session_anchor
                      : caret;
     }
     else if (g_caret_fallback_valid && !g_caret_fallback_pinned)
@@ -170,13 +198,13 @@ POINT GetCandidateLayoutCaret()
     {
         return caret;
     }
-    if (!g_candidate_session_anchor_valid)
+    if (!g_candidate_placement.session_anchor_valid)
     {
-        g_candidate_session_anchor = caret;
-        g_candidate_session_anchor_valid = true;
+        g_candidate_placement.session_anchor = caret;
+        g_candidate_placement.session_anchor_valid = true;
         CAND_DIAG_LOGF(L"candidate-position anchor-captured caret=({},{})", caret.x, caret.y);
     }
-    return g_candidate_session_anchor;
+    return g_candidate_placement.session_anchor;
 }
 
 bool IsCandidateHostPaintedVisible(HWND hwnd)
@@ -195,13 +223,13 @@ bool IsCandidateHostPaintedVisible(HWND hwnd)
 
 bool CandidateCaretNeedsStableFollow(HWND hwnd, POINT caret)
 {
-    if (g_last_placed_caret_x == Global::INVALID_Y || g_last_placed_caret_y == Global::INVALID_Y ||
-        g_caret_fallback_placed)
+    if (g_candidate_placement.last_caret_x == Global::INVALID_Y ||
+        g_candidate_placement.last_caret_y == Global::INVALID_Y || g_caret_fallback_placed)
     {
         return true;
     }
 
-    POINT previous{g_last_placed_caret_x, g_last_placed_caret_y};
+    POINT previous{g_candidate_placement.last_caret_x, g_candidate_placement.last_caret_y};
     if (MonitorFromPoint(previous, MONITOR_DEFAULTTONEAREST) != MonitorFromPoint(caret, MONITOR_DEFAULTTONEAREST))
     {
         return true;
@@ -428,9 +456,9 @@ void SyncConfiguredState(HWND hwnd, bool apply_input_scheme)
         RestartFloatingToolbarAutoHide(L"config-sync-auto-hide");
     }
     if (previous->caret_state_indicator != GetConfiguredCaretStateIndicatorEnabled() &&
-        !GetConfiguredCaretStateIndicatorEnabled() && ::global_hwnd_caret_state)
+        !GetConfiguredCaretStateIndicatorEnabled() && ::host_windows.caret_state)
     {
-        PostMessage(::global_hwnd_caret_state, WM_HIDE_CARET_STATE, 0, 0);
+        PostMessage(::host_windows.caret_state, WM_HIDE_CARET_STATE, 0, 0);
     }
     if (!FloatingToolbarItemsEqual(previous->floating_toolbar_items, GetConfiguredFloatingToolbarItems()))
     {
@@ -637,14 +665,14 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
 
     if (message == WM_IMEACTIVATE)
     {
-        g_is_ime_active = true;
+        SetImeActive(true);
         ApplyConfiguredFloatingToolbarVisibility(L"wm-imeactivate");
         return 0;
     }
 
     if (message == WM_IMEDEACTIVATE)
     {
-        g_is_ime_active = false;
+        SetImeActive(false);
         ApplyConfiguredFloatingToolbarVisibility(L"wm-imedeactivate");
         return 0;
     }
@@ -702,7 +730,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                            ? 0
                            : typing::FormatPreedit(*composition, preeditSettings).size(),
                        candidatePage->candidate_string.size(), reportedCaret.x, reportedCaret.y,
-                       GetConfiguredCandidateWindowFollowCursor(), g_candidate_session_anchor_valid,
+                       GetConfiguredCandidateWindowFollowCursor(), g_candidate_placement.session_anchor_valid,
                        DescribeCandidateHostState());
         EnsureSmallWindowsTopmost(L"show-candidate");
         const POINT layoutCaret = GetCandidateLayoutCaret();
@@ -777,7 +805,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         g_last_rendered_candidate_signature.clear();
         g_first_key_placement.EndComposition();
         KillTimer(hwnd, TIMER_ID_CANDIDATE_MOVE_SETTLE);
-        g_candidate_session_anchor_valid = false;
+        g_candidate_placement.session_anchor_valid = false;
         ResetCaretFallback(hwnd);
         ResetCandidatePlacementMemory();
         {
@@ -807,11 +835,13 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         const bool forceLayout = g_candidate_force_layout.exchange(false);
         const POINT layoutCaret = GetCandidateLayoutCaret();
         ArmCaretFallback(hwnd);
-        const bool sameCaret = g_last_placed_caret_x == layoutCaret.x && g_last_placed_caret_y == layoutCaret.y;
+        const bool sameCaret =
+            g_candidate_placement.last_caret_x == layoutCaret.x && g_candidate_placement.last_caret_y == layoutCaret.y;
         // Position locking applies only after the first usable anchor has been
         // placed. A deferred show still needs its first valid MoveCandidate, and
         // so does a card that is only standing on the fallback anchor.
-        const bool awaitingInitialPlacement = g_last_placed_caret_y == Global::INVALID_Y || g_caret_fallback_placed;
+        const bool awaitingInitialPlacement =
+            g_candidate_placement.last_caret_y == Global::INVALID_Y || g_caret_fallback_placed;
         if (!forceLayout && !GetConfiguredCandidateWindowFollowCursor() && !awaitingInitialPlacement)
         {
             CAND_DIAG_LOGF(L"candidate-position move-ignored locked_anchor=({},{}) reported=({},{})", layoutCaret.x,
@@ -821,7 +851,8 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         if (!forceLayout && !sameCaret && !CandidateCaretNeedsStableFollow(hwnd, layoutCaret))
         {
             CAND_DIAG_LOGF(L"candidate-position same-line-follow-suppressed anchor=({},{}) reported=({},{})",
-                           g_last_placed_caret_x, g_last_placed_caret_y, layoutCaret.x, layoutCaret.y);
+                           g_candidate_placement.last_caret_x, g_candidate_placement.last_caret_y, layoutCaret.x,
+                           layoutCaret.y);
             return 0;
         }
         if (!forceLayout && sameCaret && IsCandidateHostPaintedVisible(hwnd))
@@ -847,7 +878,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         // Never apply the suggested rect or re-layout while we are inside our own
         // SetWindowPos: that path is what delivers this message synchronously on
         // focus-switch hide, and re-entering stalls the server UI thread.
-        if (g_candidate_dpi_change_suppress_count > 0)
+        if (g_candidate_placement.dpi_change_suppress_count > 0)
         {
             return 0;
         }
@@ -1014,11 +1045,13 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                 break;
             }
             const POINT layoutCaret = GetCandidateLayoutCaret();
-            const bool sameCaret = g_last_placed_caret_x == layoutCaret.x && g_last_placed_caret_y == layoutCaret.y;
+            const bool sameCaret = g_candidate_placement.last_caret_x == layoutCaret.x &&
+                                   g_candidate_placement.last_caret_y == layoutCaret.y;
             if (!sameCaret && CandidateCaretNeedsStableFollow(hwnd, layoutCaret))
             {
-                CAND_DIAG_LOGF(L"candidate-layout settled-move last=({},{}) caret=({},{})", g_last_placed_caret_x,
-                               g_last_placed_caret_y, layoutCaret.x, layoutCaret.y);
+                CAND_DIAG_LOGF(L"candidate-layout settled-move last=({},{}) caret=({},{})",
+                               g_candidate_placement.last_caret_x, g_candidate_placement.last_caret_y, layoutCaret.x,
+                               layoutCaret.y);
                 FineTuneWindow(hwnd);
             }
             break;

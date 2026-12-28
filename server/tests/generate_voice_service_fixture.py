@@ -10,9 +10,17 @@ sys.path.insert(0, str(helper_dir))
 from fixture_source import extract_body
 
 source = source_path.read_text(encoding="utf-8")
-generated = "// Generated from voice_input_service.cpp; do not edit.\n"
+header = "// Generated from voice_input_service.cpp; do not edit.\n"
+state = header
+for name in ("InlineComposition", "ControlQueue", "VoiceSession"):
+    signature = f"struct {name}"
+    match = re.search(r"^" + signature + r"\n\{", source, re.MULTILINE)
+    if match is None:
+        raise ValueError(f"Production struct not found: {name}")
+    state += signature + "\n" + extract_body(source[match.start():], signature) + ";\n"
+output_path.with_name("voice_service_state.h").write_text(state, encoding="utf-8")
+generated = header
 for name in (
-    "LockTicketOf", "CurrentLockTicket", "ClearLockForRequest", "ClearRecordingLock",
     "ApplyLockRequest", "EnqueueControlCommand", "ControlLoop", "NormalizeCommitMode", "OwnerRouteValid",
     "SendVoiceCompositionToOwner", "ResetInlinePreeditState", "CancelInlinePreeditFor",
     "CancelInlinePreeditOnControlThread", "SendTextViaTsf", "CommitRecognizedText",

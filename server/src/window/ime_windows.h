@@ -14,7 +14,6 @@ inline constexpr WCHAR lpWindowNameMenu[] = L"metaseuqoiaimemenuwnd";
 inline constexpr WCHAR lpWindowNameFtb[] = L"metaseuqoiaimeftbwnd";
 inline constexpr WCHAR lpWindowNameCaretState[] = L"metasequoiaimecaretstatewnd";
 
-LRESULT RegisterCandidateWindowMessage();
 LRESULT RegisterIMEWindowsClass(WNDCLASSEX &, HINSTANCE);
 int CreateCandidateWindow(HINSTANCE);
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
@@ -40,6 +39,8 @@ void RequestConfiguredStateSync();
 // Use instead of ShowWindow(SW_HIDE) on the toolbar host: a toolbar whose
 // presenter never came up is only cloaked, never hidden.
 void HideFloatingToolbarHost();
+// Hides the toolbar while the foreground window looks fullscreen, and brings it back afterwards.
+void HideOrRestoreFloatingToolbarForFullscreen(HWND foreground);
 // Auto-hide settings (or the toolbar switch) changed: drop any auto-hidden or
 // mid-fade state, re-apply visibility and start the countdown from scratch.
 void RestartFloatingToolbarAutoHide(const wchar_t *reason);

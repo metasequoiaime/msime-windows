@@ -15,6 +15,7 @@
 #include "ipc/selection_replay_guard.h"
 #include "ipc/async_request_origin.h"
 #include "ipc/candidate_ui_owner.h"
+#include "ipc/candidate_menu_actions.h"
 #include "ipc/input_key_policy.h"
 #include "ipc/status_caps_lock_policy.h"
 #include "defines/defines.h"
@@ -81,7 +82,7 @@ int EnsureAuthoritativeCnMode()
 
 void PostCaretStatePosition(int x, int y)
 {
-    const HWND hwnd = ::global_hwnd_caret_state;
+    const HWND hwnd = ::host_windows.caret_state;
     // Visibility is owned by the UI thread, which ignores moves while hidden.
     if (!hwnd)
         return;
@@ -92,36 +93,76 @@ void PostCaretStatePosition(int x, int y)
 
 void PostHideCaretState()
 {
-    if (const HWND hwnd = ::global_hwnd_caret_state)
+    if (const HWND hwnd = ::host_windows.caret_state)
         PostMessage(hwnd, WM_HIDE_CARET_STATE, 0, 0);
 }
 
-// 日期时间候选的右键操作按格式 ID（item.pinyin）记，不按文字：日期文本每天都变。置顶挪进学到的
-// 顺序，固定位置借用 fixed_candidate_positions；删除没有意义（格式不是词库里的行），不做。
-void ApplyDateTimeCandidateUiAction(FanyNamedPipe::TaskType type, const WordItem &item, int fixed_position)
+class ServerCandidateMenuStore final : public FanyNamedPipe::CandidateMenuStore
 {
-    const std::string keyword = DateTimeKeywordForFormat(item.pinyin);
-    const std::string category = metasequoia::local_modes::date_time_category(keyword);
-    if (category.empty())
-        return;
-    const std::string user_db_path = user_dictionary::default_user_db_path();
-    const std::string context_key = user_dictionary::date_time_fixed_position_context(category);
-    switch (type)
+  public:
+    bool PinEnglish(const std::string &context_key, const std::vector<WordItem> &items, const std::string &entry_key,
+                    const std::string &word) override
     {
-    case FanyNamedPipe::TaskType::UiPinCandidate:
-        (void)user_dictionary::pin_date_time_format(
-            user_db_path, category, metasequoia::local_modes::date_time_format_ids(keyword), item.pinyin);
-        break;
-    case FanyNamedPipe::TaskType::UiFixCandidatePosition:
-        (void)user_dictionary::set_fixed_position(user_db_path, context_key, item.pinyin, item.pinyin, fixed_position);
-        break;
-    case FanyNamedPipe::TaskType::UiClearCandidatePosition:
-        (void)user_dictionary::clear_fixed_position(user_db_path, context_key, item.pinyin, item.pinyin);
-        break;
-    default:
-        break;
+        return user_dictionary::adjust_english_candidate_ranking(CommonUtils::get_ime_data_path() + "\\english.db",
+                                                                 user_dictionary::default_user_db_path(), context_key,
+                                                                 items, entry_key, word, "pin", 1, 1, true);
     }
-}
+    bool MoveEnglishSlotToFirst(const std::string &code) override
+    {
+        return user_dictionary::set_english_slot(user_dictionary::default_user_db_path(), code, 0);
+    }
+    bool PinWord(const std::string &context_key, const std::vector<WordItem> &items, const std::string &entry_key,
+                 const std::string &word, user_dictionary::DictionaryKind kind) override
+    {
+        return user_dictionary::adjust_candidate_ranking(CommonUtils::get_ime_data_path() + "\\msime.db",
+                                                         user_dictionary::default_user_db_path(), context_key, items,
+                                                         entry_key, word, "pin", 1, 1, true, nullptr, kind);
+    }
+    bool DeleteEnglish(const std::string &entry_key, const std::string &word) override
+    {
+        return user_dictionary::delete_english_candidate(CommonUtils::get_ime_data_path() + "\\english.db",
+                                                         user_dictionary::default_user_db_path(), entry_key, word);
+    }
+    bool DeleteJapanese(const std::string &entry_key, const std::string &word) override
+    {
+        return user_dictionary::record_delete(user_dictionary::default_user_db_path(),
+                                              user_dictionary::DictionaryKind::Japanese, entry_key, word);
+    }
+    bool DeleteEngineWord(const std::string &pinyin, const std::string &word, SchemeType scheme) override
+    {
+        return typing::Session().Engine()->remove_candidate(pinyin, word, scheme) ==
+               IInputSession::kRemoveCandidateSucceeded;
+    }
+    bool FixPosition(const std::string &context_key, const std::string &entry_key, const std::string &word,
+                     int position) override
+    {
+        return user_dictionary::set_fixed_position(user_dictionary::default_user_db_path(), context_key, entry_key,
+                                                   word, position);
+    }
+    bool ClearPosition(const std::string &context_key, const std::string &entry_key, const std::string &word) override
+    {
+        return user_dictionary::clear_fixed_position(user_dictionary::default_user_db_path(), context_key, entry_key,
+                                                     word);
+    }
+    bool PinDateTimeFormat(const std::string &category, const std::vector<std::string> &default_ids,
+                           const std::string &format_id) override
+    {
+        return user_dictionary::pin_date_time_format(user_dictionary::default_user_db_path(), category, default_ids,
+                                                     format_id);
+    }
+    void RememberVariant(const FanyImeIpc::VariantChoiceScope &scope, const WordItem &item) override
+    {
+        FanyNamedPipe::RememberOrForgetSelectedTraditionalVariant(scope, item);
+    }
+    void ForgetVariants(const FanyImeIpc::VariantChoiceScope &scope, const WordItem &item) override
+    {
+        FanyNamedPipe::ForgetTraditionalVariantsOfDeletedCandidate(scope, item);
+    }
+    void LogFailure(const std::wstring &line) override
+    {
+        CAND_DIAG_LOGF(L"{}", line);
+    }
+};
 
 // The pipe server accepts clients before the candidate window exists, so an
 // activation can arrive with nowhere to deliver it. Held here until the window
@@ -148,7 +189,7 @@ namespace FanyNamedPipe
 {
 void ReplayDeferredClientActivation()
 {
-    if (!::global_hwnd)
+    if (!::host_windows.candidate)
     {
         return;
     }
@@ -157,7 +198,7 @@ void ReplayDeferredClientActivation()
         return;
     }
     FTB_DIAG_LOGF(L"replaying client activation deferred until candidate window existed");
-    PostMessage(::global_hwnd, WM_IMEACTIVATE, 0, 0);
+    PostMessage(::host_windows.candidate, WM_IMEACTIVATE, 0, 0);
     HideCandidatePages();
 }
 
@@ -494,7 +535,7 @@ void WorkerThread()
                 CAND_DIAG_LOGF(L"move request coalesced caret=({},{})", anchor.x, anchor.y);
                 break;
             }
-            if (!PostMessage(::global_hwnd, WM_MOVE_CANDIDATE_WINDOW, 0, 0))
+            if (!PostMessage(::host_windows.candidate, WM_MOVE_CANDIDATE_WINDOW, 0, 0))
             {
                 g_candidate_move_msg_pending.store(false);
             }
@@ -534,7 +575,7 @@ void WorkerThread()
             auto *icon =
                 new (std::nothrow) RECT{anchor.x, anchor.y, static_cast<LONG>(task.pipe_data.keycode),
                                         static_cast<LONG>(task.pipe_data.modifiers_down & ~FanyImePipeFlags::UiLess)};
-            if (icon && !PostMessage(::global_hwnd_menu, WM_LANGBAR_RIGHTCLICK, 0, reinterpret_cast<LPARAM>(icon)))
+            if (icon && !PostMessage(::host_windows.menu, WM_LANGBAR_RIGHTCLICK, 0, reinterpret_cast<LPARAM>(icon)))
                 delete icon;
             break;
         }
@@ -636,7 +677,7 @@ void WorkerThread()
 
         case TaskType::ClientActivated: {
             CAND_DIAG_LOGF(L"client activated client={} epoch={} hwnd_present={}", task.client_id,
-                           task.activation_epoch, ::global_hwnd != nullptr);
+                           task.activation_epoch, ::host_windows.candidate != nullptr);
             VoiceInput::SetImeActive(true);
             PostHideCaretState();
             // Activation replaces all composition/candidate state from the
@@ -647,9 +688,9 @@ void WorkerThread()
             // pipe thread's own queue, where nothing reads it. Defer instead, so
             // an activation that races window creation is replayed rather than
             // swallowed.
-            if (::global_hwnd)
+            if (::host_windows.candidate)
             {
-                PostMessage(::global_hwnd, WM_IMEACTIVATE, 0, 0);
+                PostMessage(::host_windows.candidate, WM_IMEACTIVATE, 0, 0);
                 DismissCandidateWindow();
             }
             else
@@ -689,9 +730,9 @@ void WorkerThread()
             // from. Without a window the flag is already false, so only the
             // deferred activation needs cancelling.
             g_deferred_client_activation.store(false, std::memory_order_release);
-            if (::global_hwnd)
+            if (::host_windows.candidate)
             {
-                PostMessage(::global_hwnd, WM_IMEDEACTIVATE, 0, 0);
+                PostMessage(::host_windows.candidate, WM_IMEDEACTIVATE, 0, 0);
                 DismissCandidateWindow();
             }
             ClearState();
@@ -865,7 +906,6 @@ void WorkerThread()
         case TaskType::UiClearCandidatePosition: {
             // 这几个动作会改正在造的同一个词；造词排在后面落库会把删掉的词插回来。
             PhraseWrites().SettleAll();
-            WordItem item;
             const auto target = typing::Session().Engine() ? UiActionCandidate(task.candidate_painted_generation,
                                                                                task.candidate_one_based_index)
                                                            : std::nullopt;
@@ -875,116 +915,38 @@ void WorkerThread()
                                task.candidate_one_based_index, task.candidate_painted_generation);
                 break;
             }
-            item = *target;
-            if (metasequoia::local_modes::is_date_time_menu_item(item))
-            {
-                break;
-            }
-            if (item.source == CandidateSource::DateTime)
-            {
-                ApplyDateTimeCandidateUiAction(task.type, item, task.fixed_position);
-                if (typing::Session().candidate_list().DateTimePageActive())
-                    RebuildDateTimeCandidatePage();
-                else
-                    PrepareCandidateList(task.client_id, task.activation_epoch);
-                RequestShowCandidateWindow();
-                break;
-            }
-            if ((is_synthesized_source(item.source) && item.source != CandidateSource::EnglishDictionary &&
-                 !(item.source == CandidateSource::Generated && item.scheme == SchemeType::JapaneseRomaji)) ||
-                item.latin_word)
-            {
-                break;
-            }
-            // 注音候选来自只读的 msime-zhuyin.db（provider 是 kNoMutation），没有可写的用户层：置顶会按注音键写进
-            // 拼音主库和日志，删除、固定位置也无处生效。四个操作一律不做。
-            if (item.scheme == SchemeType::Zhuyin)
-            {
-                break;
-            }
-            // 长词前缀补全（#1343）的键比首选长：置顶会拿同页别的键的权重当阶梯，固定位置会把它钉在首选的
-            // 输入下面，下次首选换了它还占着那一格。删除照常，按它自己的完整读音删。
-            if (item.prefix_completion &&
-                (task.type == TaskType::UiPinCandidate || task.type == TaskType::UiFixCandidatePosition))
-            {
-                break;
-            }
-
-            const bool english_candidate = item.source == CandidateSource::EnglishDictionary;
+            const WordItem item = *target;
+            const CandidateUiAction action = task.type == TaskType::UiPinCandidate      ? CandidateUiAction::Pin
+                                             : task.type == TaskType::UiDeleteCandidate ? CandidateUiAction::Delete
+                                             : task.type == TaskType::UiFixCandidatePosition
+                                                 ? CandidateUiAction::FixPosition
+                                                 : CandidateUiAction::ClearPosition;
             const auto ranking_keys = RankingKeysForCandidate(item);
-            const FanyImeIpc::VariantChoiceScope variant_choice_scope = CurrentVariantChoiceScope(item);
-            const std::string context_key = english_candidate ? EnglishRankingContextKey() : ranking_keys.first;
-            const std::string entry_key = english_candidate ? item.pinyin : ranking_keys.second;
-
-            if (task.type == TaskType::UiPinCandidate)
+            CandidateMenuContext context{typing::Session().candidate_list().ui.items,
+                                         ranking_keys.first,
+                                         ranking_keys.second,
+                                         EnglishRankingContextKey(),
+                                         std::nullopt,
+                                         CurrentVariantChoiceScope(item),
+                                         ConfiguredWubiDictionaryKind()};
+            if (!typing::Session().english_input_mode() &&
+                !typing::Session().composition().EnglishModeHasInput(
+                    typing::Session().Engine()->get_pinyin_sequence_with_cases()))
+                context.english_slot_code = EnglishInputKey();
+            ServerCandidateMenuStore store;
+            const CandidateMenuRefresh refresh =
+                ApplyCandidateMenuAction(action, item, task.fixed_position, context, store);
+            if (refresh == CandidateMenuRefresh::None)
+                break;
+            if (refresh == CandidateMenuRefresh::Candidates)
             {
-                if (english_candidate)
-                {
-                    (void)user_dictionary::adjust_english_candidate_ranking(
-                        CommonUtils::get_ime_data_path() + "\\english.db", user_dictionary::default_user_db_path(),
-                        context_key, typing::Session().candidate_list().ui.items, entry_key, item.word, "pin", 1, 1,
-                        true);
-                    // 上面只把它排到英文里的第一；混输里还要把这个输入的英文槽位挪到首位。
-                    if (!typing::Session().english_input_mode() &&
-                        !typing::Session().composition().EnglishModeHasInput(
-                            typing::Session().Engine()->get_pinyin_sequence_with_cases()))
-                        (void)user_dictionary::set_english_slot(user_dictionary::default_user_db_path(),
-                                                                EnglishInputKey(), 0);
-                }
-                else
-                    (void)user_dictionary::adjust_candidate_ranking(
-                        CommonUtils::get_ime_data_path() + "\\msime.db", user_dictionary::default_user_db_path(),
-                        context_key, FanyImeIpc::FirstVariantsOnly(typing::Session().candidate_list().ui.items),
-                        entry_key, item.word, "pin", 1, 1, true, nullptr,
-                        item.scheme == SchemeType::JapaneseRomaji ? user_dictionary::DictionaryKind::Japanese
-                        : item.scheme == SchemeType::Wubi         ? ConfiguredWubiDictionaryKind()
-                                                                  : user_dictionary::DictionaryKind::Pinyin);
+                typing::Session().Engine()->reset_cache();
+                typing::Session().Engine()->recompute_candidates();
             }
-            else if (task.type == TaskType::UiDeleteCandidate)
-            {
-                if (english_candidate)
-                    (void)user_dictionary::delete_english_candidate(CommonUtils::get_ime_data_path() + "\\english.db",
-                                                                    user_dictionary::default_user_db_path(), entry_key,
-                                                                    item.word);
-                else if (item.scheme == SchemeType::JapaneseRomaji)
-                    (void)user_dictionary::record_delete(user_dictionary::default_user_db_path(),
-                                                         user_dictionary::DictionaryKind::Japanese, entry_key,
-                                                         item.word);
-                else if (utf8::distance(item.word.begin(), item.word.end()) == 1)
-                {
-                    break;
-                }
-                else
-                {
-                    // Pinyin candidates carry both the typed code and, when
-                    // available, the canonical quanpin database key.  Delete
-                    // with the canonical key so a raw shuangpin sequence is
-                    // not mistaken for an equally valid quanpin spelling.
-                    const std::string delete_pinyin =
-                        item.canonical_pinyin.empty() ? item.pinyin : item.canonical_pinyin;
-                    if (typing::Session().Engine()->remove_candidate(delete_pinyin, item.word, item.scheme) ==
-                        IInputSession::kRemoveCandidateSucceeded)
-                        ForgetTraditionalVariantsOfDeletedCandidate(variant_choice_scope, item);
-                }
-            }
-            else if (task.type == TaskType::UiFixCandidatePosition)
-            {
-                (void)user_dictionary::set_fixed_position(user_dictionary::default_user_db_path(), context_key,
-                                                          entry_key, item.word, task.fixed_position);
-            }
+            if (refresh == CandidateMenuRefresh::DateTime && typing::Session().candidate_list().DateTimePageActive())
+                RebuildDateTimeCandidatePage();
             else
-            {
-                (void)user_dictionary::clear_fixed_position(user_dictionary::default_user_db_path(), context_key,
-                                                            entry_key, item.word);
-            }
-            // 置顶、固定作用在整组写法上；用户点的若不是这组排第一的写法，按它改写法记录：点中的是地区默认
-            // 第一写法时删掉记录，否则记下它（见 RememberOrForgetSelectedTraditionalVariant）。下面紧接着重建列表，
-            // 要读到新记录，所以这里同步写。
-            if (task.type == TaskType::UiPinCandidate || task.type == TaskType::UiFixCandidatePosition)
-                RememberOrForgetSelectedTraditionalVariant(variant_choice_scope, item);
-            typing::Session().Engine()->reset_cache();
-            typing::Session().Engine()->recompute_candidates();
-            PrepareCandidateList(task.client_id, task.activation_epoch);
+                PrepareCandidateList(task.client_id, task.activation_epoch);
             RequestShowCandidateWindow();
             break;
         }
