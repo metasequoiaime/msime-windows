@@ -133,11 +133,11 @@ names = ["g_candidate_ui_owner"]
 
 [[group]]
 file = "server/src/ipc/event_listener_worker.cpp"
-what = "推迟的激活。候选窗还没建好时到达的激活，窗口建好后补发"
+what = "激活的投递闸。候选窗还没建好时记下激活，建好后补发；带锁"
 owner = "任务线程与界面线程"
-writers = "任务线程置位和撤销，ReplayDeferredClientActivation 取走"
-keep = "两条线程交接的标志"
-names = ["g_deferred_client_activation"]
+writers = "任务线程投递、记下和撤销，ReplayDeferredClientActivation 补发"
+keep = "两条线程交接的状态"
+names = ["g_client_activation"]
 
 [[group]]
 file = "server/src/ipc/event_listener_worker.cpp"

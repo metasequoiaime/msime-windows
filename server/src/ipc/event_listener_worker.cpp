@@ -34,6 +34,7 @@
 #include "english/english_ime.h"
 #include "config/ime_config.h"
 #include "conversion/chinese_converter.h"
+#include "ipc/client_activation_gate.h"
 #include "ipc/deferred_writes.h"
 #include "ipc/traditional_variant_choice_journal.h"
 #include "ipc/traditional_variant_expansion_policy.h"
@@ -167,7 +168,18 @@ class ServerCandidateMenuStore final : public FanyNamedPipe::CandidateMenuStore
 // The pipe server accepts clients before the candidate window exists, so an
 // activation can arrive with nowhere to deliver it. Held here until the window
 // creation path can replay it.
-std::atomic_bool g_deferred_client_activation{false};
+FanyImeIpc::ClientActivationGate g_client_activation;
+
+// PostMessage to a null window is not a no-op: it delivers to the calling thread's
+// own queue, where nothing reads it.
+bool PostToCandidateWindow(UINT message)
+{
+    const HWND window = ::host_windows.candidate;
+    if (!window)
+        return false;
+    PostMessage(window, message, 0, 0);
+    return true;
+}
 
 // 造完词紧接着打的键要能看到新词：按键前最多等这么久让写线程落库。期限从投递起算，不随按键累加；
 // 它必须远小于输入框端等上屏回复的 1.5 秒。
@@ -189,17 +201,13 @@ namespace FanyNamedPipe
 {
 void ReplayDeferredClientActivation()
 {
-    if (!::host_windows.candidate)
-    {
-        return;
-    }
-    if (!g_deferred_client_activation.exchange(false, std::memory_order_acq_rel))
-    {
-        return;
-    }
-    FTB_DIAG_LOGF(L"replaying client activation deferred until candidate window existed");
-    PostMessage(::host_windows.candidate, WM_IMEACTIVATE, 0, 0);
-    HideCandidatePages();
+    g_client_activation.Replay([] {
+        if (!PostToCandidateWindow(WM_IMEACTIVATE))
+            return false;
+        FTB_DIAG_LOGF(L"replaying client activation deferred until candidate window existed");
+        HideCandidatePages();
+        return true;
+    });
 }
 
 struct Task
@@ -684,18 +692,9 @@ void WorkerThread()
             // previous focus session. A terminal TIP activation also makes
             // the configured floating toolbar visible. Re-activation after a
             // suspension is idempotent and therefore does not flash it.
-            // PostMessage to a null window is not a no-op: it delivers to this
-            // pipe thread's own queue, where nothing reads it. Defer instead, so
-            // an activation that races window creation is replayed rather than
-            // swallowed.
-            if (::host_windows.candidate)
+            if (g_client_activation.Activate([] { return PostToCandidateWindow(WM_IMEACTIVATE); }))
             {
-                PostMessage(::host_windows.candidate, WM_IMEACTIVATE, 0, 0);
                 DismissCandidateWindow();
-            }
-            else
-            {
-                g_deferred_client_activation.store(true, std::memory_order_release);
             }
             ClearState();
 
@@ -729,10 +728,8 @@ void WorkerThread()
             // the replay would resurrect a toolbar the user just switched away
             // from. Without a window the flag is already false, so only the
             // deferred activation needs cancelling.
-            g_deferred_client_activation.store(false, std::memory_order_release);
-            if (::host_windows.candidate)
+            if (g_client_activation.Deactivate([] { return PostToCandidateWindow(WM_IMEDEACTIVATE); }))
             {
-                PostMessage(::host_windows.candidate, WM_IMEDEACTIVATE, 0, 0);
                 DismissCandidateWindow();
             }
             ClearState();
