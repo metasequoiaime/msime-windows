@@ -240,6 +240,7 @@ TEST_CASE(update_download_open_verified_installer_rejects_a_mismatch)
 
 TEST_CASE(update_download_accepts_only_known_release_publishers_after_a_certificate_change)
 {
+    using native_settings::update_download::IsTrustedPublisherChange;
     const std::wstring certum = L"C=CN, S=Hubei, L=Qianjiang, O=Open Source Developer, CN=Open Source Developer LU FAN";
     const std::wstring signpath = L"CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US";
     REQUIRE(IsTrustedPublisherChange(certum, certum));
