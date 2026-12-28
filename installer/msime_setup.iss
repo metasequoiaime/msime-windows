@@ -260,6 +260,16 @@ function GetFileAttributesW(lpFileName: String): Cardinal;
 function GetUserNameExW(NameFormat: Integer; lpNameBuffer: String; var nSize: Cardinal): Boolean;
   external 'GetUserNameExW@secur32.dll stdcall';
 
+function WTSQuerySessionInformationW(hServer: THandle; SessionId: Cardinal; InfoClass: Integer;
+  var Buffer: DWORD_PTR; var BytesReturned: Cardinal): Boolean;
+  external 'WTSQuerySessionInformationW@wtsapi32.dll stdcall';
+
+procedure WTSFreeMemory(Memory: DWORD_PTR);
+  external 'WTSFreeMemory@wtsapi32.dll stdcall';
+
+function lstrcpynW(Dest: String; Source: DWORD_PTR; MaxLength: Integer): DWORD_PTR;
+  external 'lstrcpynW@kernel32.dll stdcall';
+
 function IsReparsePoint(const Path: String): Boolean;
 var
   Attrs: Cardinal;
@@ -337,11 +347,41 @@ begin
   end;
 end;
 
+function QueryOwnSessionText(InfoClass: Integer): String;
+var
+  Memory: DWORD_PTR;
+  Bytes: Cardinal;
+  Index: Integer;
+begin
+  Result := '';
+  { $FFFFFFFF 即 WTS_CURRENT_SESSION。}
+  if not WTSQuerySessionInformationW(0, $FFFFFFFF, InfoClass, Memory, Bytes) then
+    exit;
+  if Bytes > 2 then
+  begin
+    SetLength(Result, Bytes div 2);
+    lstrcpynW(Result, Memory, Bytes div 2);
+    Index := Pos(#0, Result);
+    if Index > 0 then
+      SetLength(Result, Index - 1);
+  end;
+  WTSFreeMemory(Memory);
+end;
+
 function ResolveInstallUserPrincipal: String;
 var
   Buffer: String;
   Size: Cardinal;
 begin
+  { 标准账户安装时输入的是管理员的密码，安装程序以管理员身份运行，而打字的是登录这个会话的账户，
+    所以先问会话是谁的（5 = WTSUserName，7 = WTSDomainName）。没有登录用户时（部署工具）才用进程账户。}
+  Buffer := QueryOwnSessionText(5);
+  if Buffer <> '' then
+  begin
+    Result := QueryOwnSessionText(7) + '\' + Buffer;
+    StringChangeEx(Result, '"', '', True);
+    exit;
+  end;
   { 直接向 Windows LSA 查询 NameSamCompatible（DOMAIN\User），不依赖可被篡改的环境变量。}
   Size := 256;
   SetLength(Buffer, Size);
