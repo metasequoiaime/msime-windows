@@ -113,17 +113,17 @@ Settings EverythingChanged()
 void NothingReceivedYet()
 {
     Instance instance;
-    Global::PunctuationLockMode.store(Lock::AlwaysEnglish);
+    Global::hostState.PunctuationLockMode.store(Lock::AlwaysEnglish);
     CHECK(HostSettings::ConfiguredDefaultImeModeIsChinese());
     HostSettings::RefreshPunctuationLock();
-    CHECK(Global::PunctuationLockMode.load() == Lock::AlwaysEnglish);
+    CHECK(Global::hostState.PunctuationLockMode.load() == Lock::AlwaysEnglish);
 
     Write(FileText);
     CHECK(!HostSettings::ConfiguredDefaultImeModeIsChinese());
     CHECK(HostSettings::JapaneseInputMode());
     CHECK(!HostSettings::LanguageBar().punctuation);
     HostSettings::RefreshPunctuationLock();
-    CHECK(Global::PunctuationLockMode.load() == Lock::AlwaysChinese);
+    CHECK(Global::hostState.PunctuationLockMode.load() == Lock::AlwaysChinese);
 }
 
 void TheSnapshotAnswersEverything()
@@ -133,7 +133,7 @@ void TheSnapshotAnswersEverything()
     CHECK(instance.Receive(EverythingChanged()));
     CHECK(!HostSettings::ConfiguredDefaultImeModeIsChinese());
     CHECK(HostSettings::JapaneseInputMode());
-    CHECK(Global::PunctuationLockMode.load() == Lock::AlwaysEnglish);
+    CHECK(Global::hostState.PunctuationLockMode.load() == Lock::AlwaysEnglish);
     const auto bar = HostSettings::LanguageBar();
     CHECK(!bar.enabled && !bar.ime_mode && !bar.double_single_byte && !bar.punctuation);
     const auto keys = HostSettings::SwitchLanguageHotkeys();
@@ -174,13 +174,13 @@ void EachFieldComesFromItsOwnSource()
           "[language_bar]\nshow_punctuation = false\nshow_ime_mode = false\n");
     Settings older;
     older.present &= ~(Field::DefaultEnglish | Field::PunctuationLock | Field::LanguageBarPunctuation);
-    Global::PunctuationLockMode.store(Lock::Follow);
+    Global::hostState.PunctuationLockMode.store(Lock::Follow);
     CHECK(instance.Receive(older));
     CHECK(!HostSettings::ConfiguredDefaultImeModeIsChinese());
     CHECK(!HostSettings::JapaneseInputMode());
     CHECK(!HostSettings::LanguageBar().punctuation && HostSettings::LanguageBar().ime_mode);
     HostSettings::RefreshPunctuationLock();
-    CHECK(Global::PunctuationLockMode.load() == Lock::AlwaysChinese);
+    CHECK(Global::hostState.PunctuationLockMode.load() == Lock::AlwaysChinese);
 }
 
 Settings Locked(int lock)
@@ -192,7 +192,7 @@ Settings Locked(int lock)
 
 int StoredLock()
 {
-    return Global::PunctuationLockMode.load();
+    return Global::hostState.PunctuationLockMode.load();
 }
 
 void TheFileCannotMoveTheLockFromTheMomentASnapshotArrives()
@@ -239,7 +239,7 @@ void WhatDoesNotCarryTheLockDoesNotHoldIt()
     Instance instance;
     Settings older = Locked(Lock::AlwaysEnglish);
     older.present &= ~Field::PunctuationLock;
-    Global::PunctuationLockMode.store(Lock::Follow);
+    Global::hostState.PunctuationLockMode.store(Lock::Follow);
     CHECK(instance.Receive(older));
     CHECK(StoredLock() == Lock::Follow);
     HostSettings::RefreshPunctuationLock();
@@ -292,7 +292,7 @@ void ALateSnapshotOfAReplacedConnectionDoesNotMoveTheLock()
 {
     Instance instance;
     instance.connection.store(2);
-    Global::PunctuationLockMode.store(Lock::Follow);
+    Global::hostState.PunctuationLockMode.store(Lock::Follow);
     instance.lock.Received(Locked(Lock::AlwaysEnglish), 1);
     CHECK(StoredLock() == Lock::Follow);
 }
@@ -348,9 +348,9 @@ void AnUnreadableFileFallsBackToTheLastSnapshotOfTheProcess()
         Instance newer;
         CHECK(!HostSettings::ConfiguredDefaultImeModeIsChinese());
         CHECK(HostSettings::JapaneseInputMode());
-        Global::PunctuationLockMode.store(Lock::Follow);
+        Global::hostState.PunctuationLockMode.store(Lock::Follow);
         HostSettings::RefreshPunctuationLock();
-        CHECK(Global::PunctuationLockMode.load() == Lock::Follow);
+        CHECK(Global::hostState.PunctuationLockMode.load() == Lock::Follow);
         CHECK(!HostSettings::LanguageBar().enabled);
         CHECK(HostSettings::SwitchLanguageHotkeys().ctrl);
         CHECK(HostSettings::CandidateTranslationsEnabled());

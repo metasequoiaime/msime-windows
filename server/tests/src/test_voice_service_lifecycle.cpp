@@ -3,6 +3,7 @@
 #include "voice-input/voice_commit_policy.h"
 #include "voice-input/voice_control_policy.h"
 #include "voice-input/voice_insert_receipts.h"
+#include "voice-input/voice_recording_lock.h"
 #include "engine/contracts/voice_insert_receipt.h"
 #include <algorithm>
 #include <atomic>
@@ -15,6 +16,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -46,7 +48,9 @@ struct RecognitionResult
 {
     std::string text, error;
 };
-struct Capture
+namespace metasequoia::voice
+{
+struct AudioCapture
 {
     int stops = 0;
     void stop()
@@ -57,7 +61,8 @@ struct Capture
     {
         return false;
     }
-} g_capture;
+};
+} // namespace metasequoia::voice
 // 录音期间边收边识别的会话（豆包或本地流式）的替身。
 struct StreamingAsr
 {
@@ -105,7 +110,7 @@ struct WaveOverlay
     void set_actions_visible(bool)
     {
     }
-} g_overlay;
+};
 struct ResultCard
 {
     int shows = 0;
@@ -119,7 +124,7 @@ struct ResultCard
         ++shows;
         text = value;
     }
-} g_result_card;
+};
 struct CuePlayer
 {
     void shutdown()
@@ -128,23 +133,19 @@ struct CuePlayer
     void play_end()
     {
     }
-} g_cue_player;
-std::mutex g_send_mutex, g_control_mutex, g_mutex;
-VoiceInput::VoiceInsertReceipts g_voice_insert_receipts;
+};
+struct Host
+{
+    WaveOverlay overlay;
+    ResultCard result_card;
+    CuePlayer cue_player;
+} g_host;
 constexpr auto kVoiceInsertReceiptTimeout = std::chrono::milliseconds(5);
-std::condition_variable g_control_cv;
-std::deque<ControlRequest> g_control_commands;
-std::atomic<std::uint64_t> g_voice_session{1}, g_dismissed_overlay_session{0};
-std::atomic<bool> g_recording{true}, g_starting{false}, g_abort_start{false}, g_stream_inline_this_session{false},
-    g_ime_active{true};
-std::atomic<std::uintptr_t> g_lock_state{0};
-std::atomic<std::size_t> g_recorded_frames{kSampleRate};
-VoiceInput::Target g_inline_owner, g_target;
-std::uint64_t g_inline_owner_session = 0;
-std::wstring g_last_inline_preedit, g_inserted;
-std::vector<float> g_samples;
-std::unique_ptr<StreamingAsr> g_stream_asr;
-std::vector<std::future<void>> g_network_tasks;
+using VoiceInput::RecordingLock;
+#include "voice_service_state.h"
+VoiceSession g_session;
+VoiceInput::Target g_target;
+std::wstring g_inserted;
 std::function<void()> g_during_capture, g_during_recognition;
 bool g_fast_valid = true, g_route_valid = true;
 bool g_host_accepts_delivery = true;
@@ -197,7 +198,7 @@ bool SendToTsfWorkerThreadClientViaNamedpipe(std::uint64_t client, std::uint64_t
         if (g_before_host_receipt)
             g_before_host_receipt();
         if (accepts || rejects)
-            g_voice_insert_receipts.Record(client, payload.receipt, accepts);
+            g_session.composition.receipts.Record(client, payload.receipt, accepts);
     }
     else if (g_host_accepts_delivery)
         g_inserted += text;
@@ -255,11 +256,11 @@ std::string Polish(const std::string &text, const VoiceInputConfig &)
 }
 bool StartRecording()
 {
-    std::lock_guard<std::mutex> lock(g_send_mutex);
-    ++g_voice_session;
-    g_inline_owner_session = g_voice_session;
-    g_inline_owner = g_target;
-    g_recording = true;
+    std::lock_guard<std::mutex> lock(g_session.composition.send_mutex);
+    ++g_session.id;
+    g_session.composition.owner_session = g_session.id;
+    g_session.composition.owner = g_target;
+    g_session.recording = true;
     return true;
 }
 void StopRecording(std::uint64_t, std::uintptr_t = 0);
@@ -270,25 +271,25 @@ void DiscardRecording(const VoiceInputConfig &);
 
 void WaitForRecognition()
 {
-    for (auto &task : g_network_tasks)
+    for (auto &task : g_session.network_tasks)
         task.get();
-    g_network_tasks.clear();
+    g_session.network_tasks.clear();
 }
 void Reset()
 {
     WaitForRecognition();
-    g_control_commands.clear();
-    g_voice_session = 1;
-    g_recording = true;
-    g_starting = g_abort_start = g_stream_inline_this_session = false;
-    g_lock_state = 0;
-    g_lock_state = 0;
-    g_recorded_frames = kSampleRate;
-    g_capture.stops = 0;
-    g_result_card = {};
+    g_session.control.commands.clear();
+    g_session.id = 1;
+    g_session.recording = true;
+    g_session.starting = g_session.abort_start = g_session.composition.streaming = false;
+    g_session.ime_active = true;
+    g_session.lock.state = 0;
+    g_session.recorded_frames = kSampleRate;
+    g_session.capture.stops = 0;
+    g_host.result_card = {};
     g_target = {};
-    g_inline_owner = {};
-    g_inline_owner_session = 0;
+    g_session.composition.owner = {};
+    g_session.composition.owner_session = 0;
     g_during_capture = g_during_recognition = {};
     g_fast_valid = g_route_valid = g_host_accepts_delivery = true;
     g_negotiates_receipts = true;
@@ -305,9 +306,9 @@ void BindOwner()
     g_target.client = 3;
     g_target.epoch = 4;
     g_target.focus_token = 5;
-    g_inline_owner = g_target;
-    g_inline_owner_session = 1;
-    g_stream_inline_this_session = true;
+    g_session.composition.owner = g_target;
+    g_session.composition.owner_session = 1;
+    g_session.composition.streaming = true;
 }
 void RunPending()
 {
@@ -322,41 +323,41 @@ void TestQueuedStopCannotAdoptCancelledSession()
         BindOwner();
         EnqueueControlCommand(command);
         EnqueueCancelFromUi();
-        CHECK(g_control_commands.front().session_cookie == 1);
-        CHECK(g_control_commands.back().session_cookie == 2);
+        CHECK(g_session.control.commands.front().session_cookie == 1);
+        CHECK(g_session.control.commands.back().session_cookie == 2);
         RunPending();
         WaitForRecognition();
-        CHECK(!g_recording && g_capture.stops == 1);
-        CHECK(g_recognitions == 0 && g_result_card.shows == 0 && g_pipe_attempts == 0);
-        CHECK(g_cancels == 1 && g_inline_owner_session == 0);
+        CHECK(!g_session.recording && g_session.capture.stops == 1);
+        CHECK(g_recognitions == 0 && g_host.result_card.shows == 0 && g_pipe_attempts == 0);
+        CHECK(g_cancels == 1 && g_session.composition.owner_session == 0);
     }
 }
 void TestSessionAndLockFences()
 {
     Reset();
-    g_lock_state = 3; // Applied ticket 2 belongs to the cancelled recording.
+    g_session.lock.state = 3; // Applied ticket 2 belongs to the cancelled recording.
     EnqueueControlCommand(ControlCommand::Toggle, 2);
     EnqueueCancelFromUi();
-    CHECK(g_control_commands.front().session_cookie == 1);
-    CHECK(g_control_commands.front().lock_ticket == 2);
-    CHECK(g_control_commands.back().session_cookie == 2);
-    CHECK(g_control_commands.back().lock_ticket == 2);
+    CHECK(g_session.control.commands.front().session_cookie == 1);
+    CHECK(g_session.control.commands.front().lock_ticket == 2);
+    CHECK(g_session.control.commands.back().session_cookie == 2);
+    CHECK(g_session.control.commands.back().lock_ticket == 2);
     RunPending();
-    CHECK(!g_recording && g_capture.stops == 1 && g_recognitions == 0);
-    CHECK(g_lock_state == 0);
+    CHECK(!g_session.recording && g_session.capture.stops == 1 && g_recognitions == 0);
+    CHECK(g_session.lock.state == 0);
 
     Reset();
-    g_voice_session = 3;
-    g_lock_state = 5; // A newer recording owns applied ticket 4.
+    g_session.id = 3;
+    g_session.lock.state = 5; // A newer recording owns applied ticket 4.
     StopRecording(1, 2);
     CancelRecordingForSession(2, 2);
-    CHECK(g_recording && g_lock_state == 5 && g_capture.stops == 0);
+    CHECK(g_session.recording && g_session.lock.state == 5 && g_session.capture.stops == 0);
 
-    g_lock_state = 6; // New pending Lock must survive a valid Stop of ticket 2.
+    g_session.lock.state = 6; // New pending Lock must survive a valid Stop of ticket 2.
     StopRecording(3, 2);
-    CHECK(!g_recording && g_lock_state == 6);
+    CHECK(!g_session.recording && g_session.lock.state == 6);
     ApplyLockRequest(6);
-    CHECK(g_lock_state == 0);
+    CHECK(g_session.lock.state == 0);
     WaitForRecognition();
 }
 
@@ -377,7 +378,7 @@ void TestCancelDuringRecognition()
     release.set_value();
     WaitForRecognition();
     CHECK(running && g_recognitions == 1);
-    CHECK(g_result_card.shows == 0 && g_pipe_attempts == 0);
+    CHECK(g_host.result_card.shows == 0 && g_pipe_attempts == 0);
 }
 void TestCancelBeforeStopAndQueuedToggles()
 {
@@ -385,16 +386,16 @@ void TestCancelBeforeStopAndQueuedToggles()
     EnqueueCancelFromUi();
     EnqueueControlCommand(ControlCommand::Stop);
     RunPending();
-    CHECK(!g_recording && g_capture.stops == 1 && g_recognitions == 0);
+    CHECK(!g_session.recording && g_session.capture.stops == 1 && g_recognitions == 0);
     for (auto first : {ControlCommand::Start, ControlCommand::Toggle})
     {
         Reset();
-        g_recording = false;
+        g_session.recording = false;
         EnqueueControlCommand(first);
         EnqueueControlCommand(ControlCommand::Toggle);
         RunPending();
         WaitForRecognition();
-        CHECK(!g_recording && g_recognitions == 1 && g_capture.stops == 1);
+        CHECK(!g_session.recording && g_recognitions == 1 && g_session.capture.stops == 1);
     }
 }
 void TestFinalTargetCaptureCancellation()
@@ -402,10 +403,10 @@ void TestFinalTargetCaptureCancellation()
     Reset();
     g_during_capture = [] { EnqueueCancelFromUi(); };
     CommitRecognizedText("late", {}, false, {}, 1);
-    CHECK(g_result_card.shows == 0 && g_pipe_attempts == 0);
+    CHECK(g_host.result_card.shows == 0 && g_pipe_attempts == 0);
     // Even a result that would use the card stays silent once cancelled.
     CommitRecognizedText("late again", {}, false, {}, 1);
-    CHECK(g_result_card.shows == 0);
+    CHECK(g_host.result_card.shows == 0);
 }
 void TestStaleCancelPreservesNewRecording()
 {
@@ -413,8 +414,8 @@ void TestStaleCancelPreservesNewRecording()
     EnqueueControlCommand(ControlCommand::Start);
     EnqueueCancelFromUi();
     RunPending();
-    CHECK(g_recording && g_voice_session == 3 && g_inline_owner_session == 3);
-    CHECK(g_capture.stops == 0 && g_cancels == 0);
+    CHECK(g_session.recording && g_session.id == 3 && g_session.composition.owner_session == 3);
+    CHECK(g_session.capture.stops == 0 && g_cancels == 0);
 }
 void TestOwnerCancellationFences()
 {
@@ -422,17 +423,17 @@ void TestOwnerCancellationFences()
     {
         Reset();
         BindOwner();
-        g_recording = false;
-        g_voice_session = 2; // UI cookie differs from the owner recording.
+        g_session.recording = false;
+        g_session.id = 2; // UI cookie differs from the owner recording.
         if (scenario == 1)
             g_route_valid = false;
         if (scenario == 2)
             ++g_target.focus;
         if (scenario == 3)
-            g_during_capture = [] { g_inline_owner_session = 3; };
+            g_during_capture = [] { g_session.composition.owner_session = 3; };
         CancelRecordingForSession(2);
         CHECK(g_cancels == (scenario == 0 ? 1 : 0));
-        CHECK(g_inline_owner_session == (scenario == 3 ? 3 : 0));
+        CHECK(g_session.composition.owner_session == (scenario == 3 ? 3 : 0));
     }
 }
 void TestTsfPartialDeliveryKeepsFullCard()
@@ -443,7 +444,7 @@ void TestTsfPartialDeliveryKeepsFullCard()
     const std::string original(220, 'a');
     CommitRecognizedText(original, {}, false, g_target, 1);
     CHECK(g_pipe_attempts == 2 && !g_inserted.empty() && g_inserted.size() < original.size());
-    CHECK(g_result_card.shows == 1 && g_result_card.text == string_to_wstring(original));
+    CHECK(g_host.result_card.shows == 1 && g_host.result_card.text == string_to_wstring(original));
     CHECK(g_send_input == 0);
 }
 void TestTsfOnlyShowsCardWhenHostDoesNotConfirm()
@@ -458,8 +459,8 @@ void TestTsfOnlyShowsCardWhenHostDoesNotConfirm()
         CommitRecognizedText("voice", {}, false, g_target, 1);
         CHECK(g_pipe_attempts == 1);
         CHECK(g_inserted == (host_accepts_delivery ? L"voice" : L""));
-        CHECK(g_result_card.shows == (host_accepts_delivery ? 0 : 1));
-        CHECK(g_result_card.text == (host_accepts_delivery ? L"" : L"voice"));
+        CHECK(g_host.result_card.shows == (host_accepts_delivery ? 0 : 1));
+        CHECK(g_host.result_card.text == (host_accepts_delivery ? L"" : L"voice"));
         CHECK(g_send_input == 0);
     }
 }
@@ -471,7 +472,7 @@ void TestOlderTsfKeepsPipeOnlyBehavior()
     g_negotiates_receipts = false;
     CommitRecognizedText("voice", {}, false, g_target, 1);
     CHECK(g_pipe_attempts == 1 && g_inserted == L"voice");
-    CHECK(g_result_card.shows == 0 && g_send_input == 0);
+    CHECK(g_host.result_card.shows == 0 && g_send_input == 0);
 }
 
 void TestAllTsfChunksConfirmedDoesNotShowCard()
@@ -481,7 +482,7 @@ void TestAllTsfChunksConfirmedDoesNotShowCard()
     const std::string original(360, 'a');
     CommitRecognizedText(original, {}, false, g_target, 1);
     CHECK(g_pipe_attempts == 3 && g_inserted == string_to_wstring(original));
-    CHECK(g_result_card.shows == 0 && g_send_input == 0);
+    CHECK(g_host.result_card.shows == 0 && g_send_input == 0);
 }
 
 void TestReceiptTimeoutDoesNotShowStaleCard()
@@ -489,9 +490,9 @@ void TestReceiptTimeoutDoesNotShowStaleCard()
     Reset();
     BindOwner();
     g_host_accepts_delivery = false;
-    g_before_host_receipt = [] { ++g_voice_session; };
+    g_before_host_receipt = [] { ++g_session.id; };
     CommitRecognizedText("voice", {}, false, g_target, 1);
-    CHECK(g_result_card.shows == 0);
+    CHECK(g_host.result_card.shows == 0);
 }
 
 void TestRejectedChunkStopsLaterChunks()
@@ -504,17 +505,17 @@ void TestRejectedChunkStopsLaterChunks()
     // A later chunk must never land after the first one was refused, or the
     // field would hold the text with its beginning missing.
     CHECK(g_pipe_attempts == 1 && g_inserted.empty());
-    CHECK(g_result_card.shows == 1 && g_result_card.text == string_to_wstring(original));
+    CHECK(g_host.result_card.shows == 1 && g_host.result_card.text == string_to_wstring(original));
 }
 
 void TestCancelBetweenChunksStopsDelivery()
 {
     Reset();
     BindOwner();
-    g_before_host_receipt = [] { ++g_voice_session; };
+    g_before_host_receipt = [] { ++g_session.id; };
     const std::string original(360, 'a');
     CommitRecognizedText(original, {}, false, g_target, 1);
-    CHECK(g_pipe_attempts == 1 && g_result_card.shows == 0);
+    CHECK(g_pipe_attempts == 1 && g_host.result_card.shows == 0);
 }
 
 void TestAbandonSettlesOnlyThatClient()

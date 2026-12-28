@@ -300,7 +300,7 @@ HRESULT CTfTextLayoutSink::_GetTextExt(_Out_ RECT *lpRect, _Out_ POINT *lpAnchor
     if (verdict == CaretExtentVerdict::Keep)
     {
         pContextView->Release();
-        if (Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+        if (Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
         {
             QueueTsfDiagnosticLog(L"[candidate-layout] kept last anchor across transient TS_E_NOLAYOUT");
         }

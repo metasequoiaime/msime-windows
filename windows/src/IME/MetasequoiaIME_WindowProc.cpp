@@ -1073,8 +1073,8 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         // it gets the commit reply budget and is never resent once delivered.
         // Under Zhuyin, VK_DOWN while the candidate list is closed opens the
         // list and waits for CompositionRestored carrying the new list state.
-        const bool zhuyinOpeningList = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
-                                       !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+        const bool zhuyinOpeningList = Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                       !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
                                        code == VK_DOWN &&
                                        !Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed);
         const bool navigationOnly = IsCandidateNavigationOnlyKey(code) && !zhuyinOpeningList;

@@ -1,4 +1,5 @@
 #include "Key/DateTimeKeyPolicy.h"
+#include "Global/HostState.h"
 
 #include <atomic>
 #include <cstddef>
@@ -28,7 +29,7 @@ bool KeyAccepted(unsigned code, wchar_t ch, const std::wstring &text, std::size_
 
 int main()
 {
-    CHECK(!Global::DateTimeModeEnabled.load());
+    CHECK(!Global::hostState.DateTimeModeEnabled.load());
 
     std::atomic_bool modeSwitch{false};
     StoreDateTimeMode(modeSwitch, L'1');

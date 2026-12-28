@@ -18,6 +18,7 @@ struct ShowRequest
     bool uiLess = false;
 };
 
+bool IsShown();
 bool Show(HWND hwnd, const FanyImeUi::CaretStateBadge &badge, POINT caret, bool topmost);
 bool Reposition(HWND hwnd, POINT caret, bool topmost);
 void Hide(HWND hwnd);

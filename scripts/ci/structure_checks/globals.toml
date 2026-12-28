@@ -224,63 +224,14 @@ keep = "进程级缓存，避免每次读注册表"
 names = ["g_user_region"]
 
 [[group]]
-file = "server/src/defines/defines.h"
-what = "候选窗注册消息号。启动时注册一次，之后只读"
-owner = "窗口层"
-writers = "RegisterCandidateWindowMessage（main 在起管道线程前调用）"
-remove = "改成 const，用静态初始化注册，像 ime_windows_candidate.cpp 里别的消息号那样"
-names = ["WM_SHOW_MAIN_WINDOW", "WM_HIDE_MAIN_WINDOW", "WM_MOVE_CANDIDATE_WINDOW"]
-[group.users]
-WM_SHOW_MAIN_WINDOW = ["server/src/ipc/event_listener.cpp", "server/src/window/candidate_presenter.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp"]
-WM_HIDE_MAIN_WINDOW = ["server/src/ipc/event_listener.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp"]
-WM_MOVE_CANDIDATE_WINDOW = ["server/src/ipc/event_listener_worker.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp"]
-
-[[group]]
 file = "server/src/defines/globals.h"
-what = "四个小窗口句柄。任务线程和管道线程也在读"
+what = "四个小窗口的句柄（原子）。任务线程和管道线程也在读"
 owner = "界面线程"
 writers = "CreateCandidateWindow；状态提示窗销毁时 WndProcCaretStateWindow 置空"
-remove = "收进一个 HostWindows 对象，句柄用原子量"
-names = ["global_hwnd", "global_hwnd_menu", "global_hwnd_ftb", "global_hwnd_caret_state"]
+keep = "别的线程凭句柄投递消息，窗口过程凭它分派；建窗早于各对象，没有可以传参的上游"
+names = ["host_windows"]
 [group.users]
-global_hwnd = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/event_listener_worker.cpp", "server/src/ipc/session_outlets.cpp", "server/src/window/caret_state_indicator.cpp", "server/src/window/ime_windows.cpp", "server/src/window/small_windows.cpp", "server/src/window/window_hook.cpp"]
-global_hwnd_menu = ["server/src/ipc/event_listener_worker.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_menu.cpp", "server/src/window/small_windows.cpp", "server/src/window/window_hook.cpp"]
-global_hwnd_ftb = ["server/src/ipc/session_outlets.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_toolbar.cpp", "server/src/window/small_windows.cpp", "server/src/window/window_hook.cpp"]
-global_hwnd_caret_state = ["server/src/ipc/event_listener_worker.cpp", "server/src/ipc/session_outlets.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp"]
-
-[[group]]
-file = "server/src/defines/globals.h"
-what = "工具栏宿主尺寸。写完立刻读"
-owner = "工具栏"
-writers = "CreateCandidateWindow、LayoutFloatingToolbar、ApplyConfiguredFloatingToolbarSize、FloatingToolbarPresenter::RelayoutHost"
-remove = "改成局部变量或返回值"
-names = ["FTB_WND_WIDTH", "FTB_WND_HEIGHT"]
-[group.users]
-FTB_WND_WIDTH = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-FTB_WND_HEIGHT = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-
-[[group]]
-file = "server/src/defines/globals.h"
-what = "工具栏测量结果。内容尺寸和上次摆放用的阴影边距"
-owner = "工具栏"
-writers = "RelayoutHost、LayoutFloatingToolbar、WndProcFtbWindow"
-remove = "归工具栏对象，边距改成 optional<RECT>"
-names = ["FTB_CONTENT_WIDTH_DIP", "FTB_CONTENT_HEIGHT_DIP", "FTB_HOST_INSETS_PX", "FTB_HOST_INSETS_VALID"]
-[group.users]
-FTB_CONTENT_WIDTH_DIP = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-FTB_CONTENT_HEIGHT_DIP = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-FTB_HOST_INSETS_PX = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-FTB_HOST_INSETS_VALID = ["server/src/window/floating_toolbar_presenter.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-
-[[group]]
-file = "server/src/defines/globals.h"
-what = "状态提示窗是否在屏上"
-owner = "状态提示窗"
-writers = "WndProcCaretStateWindow"
-remove = "进光标状态提示的对象"
-names = ["is_global_wnd_caret_state_shown"]
-[group.users]
-is_global_wnd_caret_state_shown = ["server/src/window/ime_windows.cpp"]
+host_windows = ["server/src/ipc/event_listener_pipes.cpp", "server/src/ipc/event_listener_worker.cpp", "server/src/ipc/session_outlets.cpp", "server/src/window/caret_state_indicator.cpp", "server/src/window/ime_windows.cpp", "server/src/window/ime_windows_candidate.cpp", "server/src/window/ime_windows_menu.cpp", "server/src/window/ime_windows_toolbar.cpp", "server/src/window/small_windows.cpp", "server/src/window/window_hook.cpp"]
 
 [[group]]
 file = "server/src/dictionary-build/main.cpp"
@@ -452,43 +403,27 @@ names = ["g_muted", "g_manager", "g_notification", "g_active", "g_com_owned", "g
 
 [[group]]
 file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音录音会话的生命周期状态"
+what = "一次语音会话的状态：录音与识别、光标处预编辑与上屏、控制队列、Space 锁定票号"
 owner = "voice_input_service.cpp"
-writers = "控制线程上的 StartRecording、StopRecording、DiscardRecording、CancelRecording、AbortPendingStart、ControlLoop；音频回调 AudioCallback；浮层取消按钮经 EnqueueCancelFromUi；InvalidateVoiceSession、EnqueueControlCommand；SetImeActive、Initialize、Shutdown、MuteSystemAudioIfEnabled、RestoreSystemAudioIfMuted"
-remove = "收成一个会话对象，几个布尔换成具名状态"
-names = ["g_capture", "g_samples", "g_stream_asr", "g_recorded_frames", "g_voice_session", "g_dismissed_overlay_session", "g_network_tasks", "g_recording", "g_starting", "g_abort_start", "g_muted_system_audio", "g_ime_active"]
+writers = "控制线程、音频回调、网络任务、浮层取消按钮、SetImeActive、Initialize、Shutdown；预编辑几项由 composition.send_mutex 保护"
+keep = "低级键盘钩子、消息窗口过程与浮层回调都是系统回调，没有地方传上下文"
+names = ["g_session"]
 
 [[group]]
 file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音预编辑与上屏状态。内联几项由 g_send_mutex 保护，回执表 g_voice_insert_receipts 有自己的锁"
-owner = "voice_input_service.cpp"
-writers = "PushInlinePreedit、TryLateBindInlineOwner、ResetInlinePreeditState、StartRecording、InvalidateVoiceSession、浮层取消按钮经 EnqueueCancelFromUi；回执表由 SendTextViaTsf 登记等待，管道线程经 RecordTsfInsertReceipt、AbandonTsfInsertReceipts 写"
-remove = "收成一个上屏对象，内联状态的锁做它的成员；回执表保留自己的锁，等回执时仍不持有发送锁"
-names = ["g_voice_insert_receipts", "g_stream_inline_this_session", "g_inline_owner", "g_inline_owner_session", "g_last_inline_preedit"]
+what = "语音热键状态：各键是否按着、要吞掉哪些抬起、当前长按组合"
+owner = "voice_hotkey_state.h"
+writers = "键盘钩子经 HotkeyState::OnKey；RefreshKeyboardHook、Shutdown 复位；SetImeActive 只清当前长按"
+keep = "低级键盘钩子是系统回调，没有地方传上下文"
+names = ["g_hotkey"]
 
 [[group]]
 file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音控制队列与锁定票号"
+what = "语音服务的系统资源：浮层、结果卡、提示音、键盘钩子句柄、消息窗口"
 owner = "voice_input_service.cpp"
-writers = "Initialize、Shutdown、ControlLoop、EnqueueControlCommand、浮层取消按钮经 EnqueueCancelFromUi、RequestLock、ApplyLockRequest、ClearLockForRequest、ClearRecordingLock、ResetKeyboardShortcutState、SetImeActive"
-remove = "收成一个控制队列对象"
-names = ["g_control_thread", "g_control_commands", "g_lock_state", "g_next_lock_ticket"]
-
-[[group]]
-file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音热键状态与低级键盘钩子"
-owner = "voice_input_service.cpp"
-writers = "HandleKeyboardHook、ResetKeyboardShortcutState、ActivateHoldShortcut、RefreshKeyboardHook、SetImeActive"
-remove = "收成一个 HotkeyState，判定抽成纯函数"
-names = ["g_keyboard_hook", "g_ralt_pressed", "g_lctrl_pressed", "g_rctrl_pressed", "g_lwin_pressed", "g_rwin_pressed", "g_f9_pressed", "g_ctrl_f9_consumed", "g_suppress_ralt_until_up", "g_suppress_win_until_up", "g_active_hold_shortcut"]
-
-[[group]]
-file = "server/src/voice-input/voice_input_service.cpp"
-what = "语音的界面与基础设施"
-owner = "voice_input_service.cpp"
-writers = "Initialize、Shutdown、StartRecording、InvalidateVoiceSession、浮层取消按钮经 EnqueueCancelFromUi"
-remove = "由一个语音服务对象持有"
-names = ["g_initialized", "g_overlay", "g_result_card", "g_cue_player", "g_message_window"]
+writers = "Initialize、Shutdown、RefreshKeyboardHook"
+keep = "窗口句柄与钩子句柄，系统回调要用"
+names = ["g_host"]
 
 [[group]]
 file = "server/src/voice-input/voice_notice_window.cpp"
@@ -515,28 +450,12 @@ remove = "收成状态提示对象的成员"
 names = ["g_paletteCache", "g_state"]
 
 [[group]]
-file = "server/src/window/ime_windows.cpp"
-what = "输入法是否处于激活"
-owner = "工具栏"
-writers = "WndProcCandWindow、ApplyConfiguredFloatingToolbarVisibility"
-remove = "归工具栏对象"
-names = ["g_is_ime_active"]
-[group.users]
-g_is_ime_active = ["server/src/window/ime_windows_candidate.cpp", "server/src/window/ime_windows_toolbar.cpp"]
-
-[[group]]
-file = "server/src/window/ime_windows.cpp"
+file = "server/src/window/ime_windows_candidate.cpp"
 what = "候选窗定位状态：上次摆放的光标、本次组字的锚点、DPI 变化抑制计数"
 owner = "候选窗"
-writers = "ime_windows_candidate.cpp 的 WndProcCandWindow 和定位函数"
-remove = "收进 CandidateWindowState，组字结束统一 Reset"
-names = ["g_last_placed_caret_x", "g_last_placed_caret_y", "g_candidate_session_anchor_valid", "g_candidate_session_anchor", "g_candidate_dpi_change_suppress_count"]
-[group.users]
-g_last_placed_caret_x = ["server/src/window/ime_windows_candidate.cpp"]
-g_last_placed_caret_y = ["server/src/window/ime_windows_candidate.cpp"]
-g_candidate_session_anchor_valid = ["server/src/window/ime_windows_candidate.cpp"]
-g_candidate_session_anchor = ["server/src/window/ime_windows_candidate.cpp"]
-g_candidate_dpi_change_suppress_count = ["server/src/window/ime_windows_candidate.cpp", "server/src/window/ime_windows_internal.h"]
+writers = "WndProcCandWindow 和定位函数"
+remove = "并上下面的呈现与兜底定位状态，组字结束统一 Reset"
+names = ["g_candidate_placement"]
 
 [[group]]
 file = "server/src/window/ime_windows_candidate.cpp"
@@ -564,11 +483,11 @@ names = ["g_menuMouseHook"]
 
 [[group]]
 file = "server/src/window/ime_windows_toolbar.cpp"
-what = "工具栏摆放、自动隐藏和前台窗口状态"
+what = "工具栏控制器：激活与全屏隐藏标志、摆放、自动隐藏和前台窗口"
 owner = "工具栏"
-writers = "WndProcFtbWindow 和自动隐藏、前台核对函数"
-remove = "收成 FloatingToolbarController"
-names = ["g_ftb_placement", "g_ftb_auto_hidden", "g_ftb_auto_hide_armed", "g_ftb_auto_hide_fading", "g_ftb_auto_hide_deadline", "g_ftb_auto_hide_fade_start", "g_ftb_alpha_cleared", "g_last_foreground_window"]
+writers = "WndProcFtbWindow、显隐与自动隐藏函数；激活标志经 SetImeActive 由 WndProcCandWindow 写"
+keep = "窗口过程和系统事件回调没有上下文参数"
+names = ["g_toolbar"]
 
 [[group]]
 file = "server/src/window/small_windows.cpp"
@@ -593,14 +512,6 @@ owner = "window_hook.cpp"
 writers = "InitServerCapsLockState、SyncServerCapsLockState、LowLevelKeyboardProc"
 keep = "低级键盘钩子回调没有上下文参数"
 names = ["g_caps_lock", "g_caps_key_held"]
-
-[[group]]
-file = "server/src/window/window_hook.cpp"
-what = "工具栏是否因全屏而藏起"
-owner = "工具栏"
-writers = "OnWinEvent"
-remove = "归工具栏对象"
-names = ["g_isHiddenDueToFullscreen"]
 
 [[group]]
 file = "server/src/window/window_hook.h"
@@ -734,82 +645,13 @@ names = ["nextLocalSessionResetToken", "nextWorkerPipeGeneration", "latestSessio
 
 [[group]]
 file = "windows/src/IPC/Ipc.h"
-what = "后台下发、只由后台线程写的设置开关"
-owner = "后台管道线程"
-writers = "IpcWorkerThread"
-remove = "收进一个 HostState：只由后台线程写的设置对外只读，两边都写的单列"
-names = ["PagingCommaPeriodEnabled", "SmartPunctuationEnabled", "SmartPunctuationRepeatToChineseEnabled", "SmartPunctuationSpaceConvertEnabled", "SmartPunctuationDirectDigitEnabled", "SmartPunctuationDirectLetterEnabled", "PairedPunctuationEnabled", "FullwidthFollowsLanguageEnabled", "EnumerationCommaKeys", "HorizontalArrowSelectionEnabled", "MicrosoftShuangpinEnabled", "MidSentenceHelpcodeEnabled", "MidSentenceHelpcodeSemicolonEnabled", "MidSentenceHelpcodeUppercaseEnabled", "EndHelpcodeTriggers", "DirectHelpcodeEnabled", "DirectHelpcodeSlashEnabled", "DirectHelpcodeEndTriggerKeys", "PagingHelpcodeKeys", "VModeTrigger", "DiscardSpellingOnBlurEnabled", "ChineseAsciiSpacingEnabled", "CandidateSelectKeys", "ZhuyinSchemeEnabled", "LanguageSwitchTarget", "TsfDiagnosticLogEnabled", "StatisticsEnabled"]
-[group.users]
-PagingCommaPeriodEnabled = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-SmartPunctuationEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-SmartPunctuationRepeatToChineseEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-SmartPunctuationSpaceConvertEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-SmartPunctuationDirectDigitEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-SmartPunctuationDirectLetterEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-PairedPunctuationEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyHandler.cpp", "windows/src/UI/CandidateListUIPresenter.cpp"]
-FullwidthFollowsLanguageEnabled = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-EnumerationCommaKeys = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-HorizontalArrowSelectionEnabled = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp"]
-MicrosoftShuangpinEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-MidSentenceHelpcodeEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-MidSentenceHelpcodeSemicolonEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-MidSentenceHelpcodeUppercaseEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-EndHelpcodeTriggers = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-DirectHelpcodeEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-DirectHelpcodeSlashEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-DirectHelpcodeEndTriggerKeys = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp"]
-PagingHelpcodeKeys = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-VModeTrigger = ["windows/src/Composition/CompositionProcessorEngine.cpp", "windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-DiscardSpellingOnBlurEnabled = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyHandler.cpp"]
-ChineseAsciiSpacingEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-CandidateSelectKeys = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyEventSink_Hotkeys.cpp"]
-ZhuyinSchemeEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-LanguageSwitchTarget = ["windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp"]
-TsfDiagnosticLogEnabled = ["windows/src/Edit/TextEditSink.cpp", "windows/src/IME/MetasequoiaIME.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp", "windows/src/Tf/TfTextLayoutSink.cpp", "windows/src/Thread/ThreadMgrEventSink.cpp", "windows/src/UI/CandidateListUIPresenter.cpp"]
-StatisticsEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Statistics/stats_collector.cpp"]
-
-[[group]]
-file = "windows/src/IPC/Ipc.h"
-what = "后台下发、界面线程也写的状态"
-owner = "后台管道线程与各界面线程"
-writers = "IpcWorkerThread、ActivateEx、_ApplyCapsLockKeyDownSideEffects、CompartmentCallback、InitializeMetasequoiaIMECompartment、_HandleLanguageSwitchMode"
-remove = "收进一个 HostState：只由后台线程写的设置对外只读，两边都写的单列"
-names = ["CapsLockEnabled", "JapaneseInputModeEnabled", "ChineseFullwidthEnabled", "JapaneseFullwidthEnabled"]
-[group.users]
-CapsLockEnabled = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/LanguageBar/LanguageBar.cpp"]
-JapaneseInputModeEnabled = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine.cpp", "windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyHandler.cpp", "windows/src/LanguageBar/LanguageBar.cpp", "windows/src/UI/CandidateListUIPresenter.cpp"]
-ChineseFullwidthEnabled = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-JapaneseFullwidthEnabled = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
-
-[[group]]
-file = "windows/src/IPC/Ipc.h"
-what = "手动切过的中英文标点记忆"
-owner = "组字实例与后台线程"
-writers = "RememberManualPunctuation 记下，Ipc.cpp 上报后标记"
-remove = "收进一个 HostState：只由后台线程写的设置对外只读，两边都写的单列"
-names = ["ManualPunctuation"]
-[group.users]
-ManualPunctuation = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IPC/Ipc.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp"]
-
-[[group]]
-file = "windows/src/IPC/Ipc.h"
 what = "注音候选列表是否开着，是某一次组字的状态"
 owner = "组字实例"
-writers = "IpcWorkerThread、WindowProc、KeyHandler 的提交与取消函数"
+writers = "IpcWorkerThread 经 HostSettingFrames 的表、WindowProc、KeyHandler 的提交与取消函数"
 remove = "改成实例成员，后台帧经 PostMessage 交给本实例"
 names = ["ZhuyinCandidateListOpen"]
 [group.users]
-ZhuyinCandidateListOpen = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyHandler.cpp"]
-
-[[group]]
-file = "windows/src/Key/DateTimeKeyPolicy.h"
-what = "日期时间模式开关"
-owner = "后台管道线程"
-writers = "IpcWorkerThread 经 StoreDateTimeMode"
-remove = "收进一个 HostState：只由后台线程写的设置对外只读，两边都写的单列"
-names = ["DateTimeModeEnabled"]
-[group.users]
-DateTimeModeEnabled = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IME/MetasequoiaIME_IpcWorker.cpp"]
+ZhuyinCandidateListOpen = ["windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/IPC/HostSettingFrames.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyHandler.cpp"]
 
 [[group]]
 file = "windows/src/LanguageBar/LanguageBar.cpp"
@@ -844,11 +686,11 @@ remove = "在 SendStatsBatch 里现取现用"
 names = ["g_sessionIdResolved", "g_sessionId"]
 
 [[group]]
-file = "windows/src/IPC/Ipc.h"
-what = "中英文标点锁定"
-owner = "PunctuationLock"
-writers = "PunctuationLock.cpp 的 Connection::Received、Pushed（后台下发）和 ReadFromFile（各界面线程经 HostSettings::RefreshPunctuationLock），写入由 g_lock 串行"
-remove = "收进 HostState 两边都写的那一半，仍只经 PunctuationLock 写"
-names = ["PunctuationLockMode"]
+file = "windows/src/Global/HostState.h"
+what = "后台下发给输入框端的设置与状态，进程内各输入法实例共用；字段都是原子量（手动标点记忆自带原子量）"
+owner = "后台管道线程"
+writers = "IpcWorkerThread 经 HostSettingFrames 的表；中英文标点锁定只经 PunctuationLock；大写锁定、日语模式、全半角记忆另由各界面线程写"
+keep = "后台管道线程收到的值要给同进程所有界面线程读，按键判定里没有地方传上下文"
+names = ["hostState"]
 [group.users]
-PunctuationLockMode = ["windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/Config/PunctuationLock.cpp"]
+hostState = ["windows/src/Composition/Composition.cpp", "windows/src/Composition/CompositionProcessorEngine.cpp", "windows/src/Composition/CompositionProcessorEngine_KeyClassify.cpp", "windows/src/Composition/CompositionProcessorEngine_Modes.cpp", "windows/src/Config/PunctuationLock.cpp", "windows/src/Edit/TextEditSink.cpp", "windows/src/IME/MetasequoiaIME.cpp", "windows/src/IME/MetasequoiaIME_WindowProc.cpp", "windows/src/IPC/HostSettingFrames.cpp", "windows/src/IPC/Ipc.cpp", "windows/src/IPC/Ipc.h", "windows/src/Key/KeyEventSink.cpp", "windows/src/Key/KeyEventSink_DeferredKeys.cpp", "windows/src/Key/KeyEventSink_Hotkeys.cpp", "windows/src/Key/KeyHandler.cpp", "windows/src/LanguageBar/LanguageBar.cpp", "windows/src/Statistics/stats_collector.cpp", "windows/src/Tf/TfTextLayoutSink.cpp", "windows/src/Thread/ThreadMgrEventSink.cpp", "windows/src/UI/CandidateListUIPresenter.cpp"]

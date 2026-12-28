@@ -40,7 +40,7 @@ void StoreUnlessHeld(int lock)
 {
     const Exclusive guard;
     if (!HeldLocked())
-        Global::PunctuationLockMode.store(lock, std::memory_order_relaxed);
+        Global::hostState.PunctuationLockMode.store(lock, std::memory_order_relaxed);
 }
 } // namespace
 
@@ -74,7 +74,7 @@ void Connection::Received(const std::optional<FanyImeHostSettings::Settings> &se
         return;
     carriedOn_ = connection;
     if (connection == generation_.load(std::memory_order_acquire))
-        Global::PunctuationLockMode.store(settings->punctuation_lock, std::memory_order_relaxed);
+        Global::hostState.PunctuationLockMode.store(settings->punctuation_lock, std::memory_order_relaxed);
 }
 
 bool HeldBySnapshot()

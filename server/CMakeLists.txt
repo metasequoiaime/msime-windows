@@ -363,6 +363,7 @@ set(SRC_FILES
     "./src/ipc/session_outlets.cpp"
     "./src/typing/typing_session.cpp"
     "./src/ipc/event_listener_task_class.cpp"
+    "./src/ipc/candidate_menu_actions.cpp"
     "./src/ipc/event_listener_worker.cpp"
     "./src/ipc/ipc.cpp"
     "./src/ipc/ipc.h"

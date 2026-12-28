@@ -29,17 +29,6 @@ using namespace ime_windows_detail;
 
 namespace ime_windows_detail
 {
-bool g_is_ime_active = false;
-int g_last_placed_caret_x = Global::INVALID_Y;
-int g_last_placed_caret_y = Global::INVALID_Y;
-bool g_candidate_session_anchor_valid = false;
-POINT g_candidate_session_anchor{};
-// SetWindowPos on the candidate host can synchronously deliver WM_DPICHANGED on
-// the same call stack (hide, cross-monitor moves). Applying the suggested rect
-// from that handler races the hide and can recurse until the UI thread stalls —
-// seen when switching apps.
-int g_candidate_dpi_change_suppress_count = 0;
-
 // WM_SETTINGCHANGE lParam points to "ImmersiveColorSet" when the user flips
 // the Windows app light/dark theme. The presenters own their colors, so they
 // have to be told.
@@ -60,11 +49,11 @@ void SetHostWindowCloaked(HWND hwnd, bool cloaked)
     }
     BOOL value = cloaked ? TRUE : FALSE;
     const HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &value, sizeof(value));
-    if (hwnd == ::global_hwnd_ftb)
+    if (hwnd == ::host_windows.toolbar)
     {
         FloatingToolbarPresenter::Instance().FollowShadowOverlay();
     }
-    if (hwnd == ::global_hwnd)
+    if (hwnd == ::host_windows.candidate)
     {
         CAND_DIAG_LOGF(L"candidate-frame cloak requested={} hr={:#x} actual={} tick={}", cloaked,
                        static_cast<unsigned>(hr), IsHostWindowCloaked(hwnd), GetTickCount64());
@@ -161,24 +150,24 @@ namespace ime_windows_detail
 {
 std::wstring DescribeFloatingToolbarHostState()
 {
-    return DescribeHostWindowState(::global_hwnd_ftb);
+    return DescribeHostWindowState(::host_windows.toolbar);
 }
 } // namespace ime_windows_detail
 
 void SetCandidateHostCloaked(bool cloaked)
 {
-    SetHostWindowCloaked(::global_hwnd, cloaked);
+    SetHostWindowCloaked(::host_windows.candidate, cloaked);
 }
 
 std::wstring DescribeCandidateHostState()
 {
     return fmt::format(L"logical_shown={} {}", FanyNamedPipe::IsCandidateWindowOnScreen(),
-                       DescribeHostWindowState(::global_hwnd));
+                       DescribeHostWindowState(::host_windows.candidate));
 }
 
 std::wstring DescribeTrayMenuHostState()
 {
-    return DescribeHostWindowState(::global_hwnd_menu);
+    return DescribeHostWindowState(::host_windows.menu);
 }
 
 namespace
@@ -214,7 +203,7 @@ void ApplyConfiguredShuangpinSchema()
 
 void RequestConfiguredStateSync()
 {
-    PostMessage(::global_hwnd, WM_TIMER, TIMER_ID_CONFIG_SYNC, 0);
+    PostMessage(::host_windows.candidate, WM_TIMER, TIMER_ID_CONFIG_SYNC, 0);
 }
 
 void SyncFloatingToolbarListeners()
@@ -237,27 +226,18 @@ void SyncFloatingToolbarListeners()
     // Manager or an elevated console never reports a change. The poll is the fallback for
     // the toolbar, and for the caret badge, which relies on the same lost-activation repair.
     const bool poll = toolbar || GetConfiguredCaretStateIndicatorEnabled();
-    if (poll == polling_foreground || !::global_hwnd_ftb)
+    if (poll == polling_foreground || !::host_windows.toolbar)
         return;
     if (poll)
     {
-        polling_foreground =
-            SetTimer(::global_hwnd_ftb, TIMER_ID_FTB_FOREGROUND_POLL, kFloatingToolbarForegroundPollMs, nullptr) != 0;
+        polling_foreground = SetTimer(::host_windows.toolbar, TIMER_ID_FTB_FOREGROUND_POLL,
+                                      kFloatingToolbarForegroundPollMs, nullptr) != 0;
     }
     else
     {
-        KillTimer(::global_hwnd_ftb, TIMER_ID_FTB_FOREGROUND_POLL);
+        KillTimer(::host_windows.toolbar, TIMER_ID_FTB_FOREGROUND_POLL);
         polling_foreground = false;
     }
-}
-
-LRESULT RegisterCandidateWindowMessage()
-{
-
-    WM_SHOW_MAIN_WINDOW = RegisterWindowMessage(L"WM_SHOW_MAIN_WINDOW");
-    WM_HIDE_MAIN_WINDOW = RegisterWindowMessage(L"WM_HIDE_MAIN_WINDOW");
-    WM_MOVE_CANDIDATE_WINDOW = RegisterWindowMessage(L"WM_MOVE_CANDIDATE_WINDOW");
-    return 0;
 }
 
 LRESULT RegisterIMEWindowsClass(WNDCLASSEX &wcex, HINSTANCE hInstance)
@@ -334,7 +314,7 @@ int CreateCandidateWindow(HINSTANCE hInstance)
                               sizeof(disableTransitions));
     }
 
-    ::global_hwnd = hwnd_cand;
+    ::host_windows.candidate = hwnd_cand;
     CandidatePresenter::Instance().Bind(hwnd_cand);
     CAND_DIAG_LOGF(L"candidate host created {}", DescribeCandidateHostState());
 
@@ -376,14 +356,14 @@ int CreateCandidateWindow(HINSTANCE hInstance)
 #endif
         return 1;
     }
-    ::global_hwnd_menu = hwnd_menu;
+    ::host_windows.menu = hwnd_menu;
     TrayMenuPresenter::Instance().Bind(hwnd_menu);
 
     //
     // floating toolbar 窗口
     //
-    ::FTB_WND_WIDTH = ConfiguredFloatingToolbarWidth();
-    ::FTB_WND_HEIGHT = ConfiguredFloatingToolbarHeight();
+    const int ftbWidthDip = ConfiguredFloatingToolbarWidth();
+    const int ftbHeightDip = ConfiguredFloatingToolbarHeight();
     // Same as the tray menu: no redirection surface under the composition
     // visual. The auto-hide fade goes through the presenter's opacity.
     dwExStyle = WS_EX_NOREDIRECTIONBITMAP | //
@@ -391,9 +371,10 @@ int CreateCandidateWindow(HINSTANCE hInstance)
                 WS_EX_NOACTIVATE;           //
                                             // WS_EX_TOPMOST;                               //
     MonitorCoordinates ftbMonitor = GetMainMonitorCoordinates();
-    const int ftbShadowWidth = GetConfiguredFloatingToolbarShadow() ? ::FTB_WND_SHADOW_WIDTH : 0;
-    const int ftbWidth = static_cast<int>((::FTB_WND_WIDTH + ftbShadowWidth) * scale);
-    const int ftbHeight = static_cast<int>((::FTB_WND_HEIGHT + ftbShadowWidth) * scale);
+    constexpr int kInitialShadowMarginDip = 8;
+    const int ftbShadowWidth = GetConfiguredFloatingToolbarShadow() ? kInitialShadowMarginDip : 0;
+    const int ftbWidth = static_cast<int>((ftbWidthDip + ftbShadowWidth) * scale);
+    const int ftbHeight = static_cast<int>((ftbHeightDip + ftbShadowWidth) * scale);
     const int ftbTaskbarHeight = GetTaskbarHeight();
     const int ftbCornerInset = static_cast<int>(std::lround(10.0 * static_cast<double>(scale > 0 ? scale : 1.0f)));
     const int ftbX = ftbMonitor.right - ftbWidth - ftbCornerInset;
@@ -405,7 +386,7 @@ int CreateCandidateWindow(HINSTANCE hInstance)
                         lpWindowNameCaretState, WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, hInstance, nullptr);
     if (hwnd_caret_state)
     {
-        ::global_hwnd_caret_state = hwnd_caret_state;
+        ::host_windows.caret_state = hwnd_caret_state;
         SetLayeredWindowAttributes(hwnd_caret_state, 0, 245, LWA_ALPHA);
         ShowWindow(hwnd_caret_state, SW_HIDE);
     }
@@ -431,7 +412,7 @@ int CreateCandidateWindow(HINSTANCE hInstance)
 #endif
         return 1;
     }
-    ::global_hwnd_ftb = hwnd_ftb;
+    ::host_windows.toolbar = hwnd_ftb;
     FanyNamedPipe::RegisterStatusSnapshotWindow(hwnd_ftb);
     FloatingToolbarPresenter::Instance().Bind(hwnd_ftb);
 
@@ -489,7 +470,7 @@ int CreateCandidateWindow(HINSTANCE hInstance)
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-    if (message == WM_SHOWWINDOW && hwnd == ::global_hwnd)
+    if (message == WM_SHOWWINDOW && hwnd == ::host_windows.candidate)
     {
         CAND_DIAG_LOGF(L"host WM_SHOWWINDOW showing={} reason={} {}", wParam != FALSE,
                        static_cast<unsigned long long>(lParam), DescribeCandidateHostState());
@@ -497,31 +478,31 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 
     if (message == WM_APPLY_IME_CONFIG || message == WM_APPLY_IME_INPUT_SCHEME)
     {
-        if (hwnd != ::global_hwnd && ::global_hwnd && IsWindow(::global_hwnd))
+        if (hwnd != ::host_windows.candidate && ::host_windows.candidate && IsWindow(::host_windows.candidate))
         {
-            PostMessageW(::global_hwnd, message, wParam, lParam);
+            PostMessageW(::host_windows.candidate, message, wParam, lParam);
             return 0;
         }
     }
 
     /* 候选窗口 */
-    if (hwnd == ::global_hwnd)
+    if (hwnd == ::host_windows.candidate)
     {
         return WndProcCandWindow(hwnd, message, wParam, lParam);
     }
 
     /* tray icon 菜单窗口 */
-    if (hwnd == ::global_hwnd_menu)
+    if (hwnd == ::host_windows.menu)
     {
         return WndProcMenuWindow(hwnd, message, wParam, lParam);
     }
 
     /* floating toolbar 窗口 */
-    if (hwnd == ::global_hwnd_ftb)
+    if (hwnd == ::host_windows.toolbar)
     {
         return WndProcFtbWindow(hwnd, message, wParam, lParam);
     }
-    if (hwnd == ::global_hwnd_caret_state)
+    if (hwnd == ::host_windows.caret_state)
     {
         return WndProcCaretStateWindow(hwnd, message, wParam, lParam);
     }
@@ -547,7 +528,6 @@ LRESULT CALLBACK WndProcCaretStateWindow(HWND hwnd, UINT message, WPARAM wParam,
     {
         // The palette follows the next Show; a stale badge simply goes away.
         CaretStateIndicator::Hide(hwnd);
-        ::is_global_wnd_caret_state_shown = false;
         return 0;
     }
 
@@ -567,7 +547,6 @@ LRESULT CALLBACK WndProcCaretStateWindow(HWND hwnd, UINT message, WPARAM wParam,
     case WM_TIMER:
         if (CaretStateIndicator::HandleTimer(hwnd, wParam))
         {
-            ::is_global_wnd_caret_state_shown = false;
             return 0;
         }
         break;
@@ -575,26 +554,24 @@ LRESULT CALLBACK WndProcCaretStateWindow(HWND hwnd, UINT message, WPARAM wParam,
         std::unique_ptr<CaretStateIndicator::ShowRequest> request(
             reinterpret_cast<CaretStateIndicator::ShowRequest *>(lParam));
         if (!request ||
-            !FanyImeUi::ShouldShowCaretStateIndicator(GetConfiguredCaretStateIndicatorEnabled(), g_is_ime_active,
+            !FanyImeUi::ShouldShowCaretStateIndicator(GetConfiguredCaretStateIndicatorEnabled(), IsImeActive(),
                                                       request->uiLess, request->caret.x, request->caret.y) ||
             IsForegroundD3DExclusiveFullscreen())
         {
             CaretStateIndicator::Hide(hwnd);
-            ::is_global_wnd_caret_state_shown = false;
             return 0;
         }
         const bool topmost = EnsureSmallWindowsTopmost(L"show-caret-state");
-        ::is_global_wnd_caret_state_shown = CaretStateIndicator::Show(hwnd, request->badge, request->caret, topmost);
+        CaretStateIndicator::Show(hwnd, request->badge, request->caret, topmost);
         return 0;
     }
     case WM_MOVE_CARET_STATE: {
         std::unique_ptr<POINT> caret(reinterpret_cast<POINT *>(lParam));
-        if (::is_global_wnd_caret_state_shown &&
+        if (CaretStateIndicator::IsShown() &&
             (!caret || !FanyImeUi::IsUsableCaretAnchor(caret->x, caret->y) ||
              !CaretStateIndicator::Reposition(hwnd, *caret, EnsureSmallWindowsTopmost(L"move-caret-state"))))
         {
             CaretStateIndicator::Hide(hwnd);
-            ::is_global_wnd_caret_state_shown = false;
         }
         return 0;
     }
@@ -602,10 +579,9 @@ LRESULT CALLBACK WndProcCaretStateWindow(HWND hwnd, UINT message, WPARAM wParam,
         CaretStateIndicator::Hide(hwnd);
         // Posted messages are FIFO. Do not discard shows queued after this
         // hide: they belong to a newer state switch on the same UI thread.
-        ::is_global_wnd_caret_state_shown = false;
         return 0;
     case WM_NCDESTROY:
-        ::global_hwnd_caret_state = nullptr;
+        ::host_windows.caret_state = nullptr;
         DiscardPendingCaretStateRequests(hwnd);
         return DefWindowProc(hwnd, message, wParam, lParam);
     }

@@ -2,7 +2,6 @@
 
 #include "config/ime_config.h"
 #include "conversion/chinese_converter.h"
-#include "defines/globals.h"
 #include "global/globals.h"
 #include "ipc/event_listener.h"
 #include "ipc/ipc.h"
@@ -674,6 +673,11 @@ void FloatingToolbarPresenter::ApplyAppearance()
     RelayoutHost();
 }
 
+FloatingToolbarHostGeometry &FloatingToolbarPresenter::HostGeometry()
+{
+    return geometry_;
+}
+
 void FloatingToolbarPresenter::RelayoutHost(FLOAT scaleOverride, const RECT *suggestedRect)
 {
     if (!bound_ || !hwnd_ || !impl_ || !impl_->root)
@@ -685,10 +689,8 @@ void FloatingToolbarPresenter::RelayoutHost(FLOAT scaleOverride, const RECT *sug
     const SizeF measured = impl_->root->MeasureInLayout({2000.0f, impl_->imageMode ? 2000.0f : 240.0f});
     impl_->root->InvalidateArrange();
     impl_->root->ArrangeInLayout({0.0f, 0.0f, measured.width, measured.height});
-    ::FTB_CONTENT_WIDTH_DIP = measured.width;
-    ::FTB_CONTENT_HEIGHT_DIP = measured.height;
-    ::FTB_WND_WIDTH = static_cast<int>(std::ceil(measured.width));
-    ::FTB_WND_HEIGHT = static_cast<int>(std::ceil(measured.height));
+    geometry_.content_width_dip = measured.width;
+    geometry_.content_height_dip = measured.height;
     impl_->cardHeightDip = impl_->card ? impl_->card->GetBounds().height : 0.0f;
 
     FLOAT scale = scaleOverride > 0.0f ? scaleOverride : GetWindowScale(hwnd_);
@@ -716,10 +718,9 @@ void FloatingToolbarPresenter::RelayoutHost(FLOAT scaleOverride, const RECT *sug
     const RECT insets = ShadowInsetsPx(widthPx, heightPx, scale);
     impl_->layoutScale = scale;
     const POINT pos = PlaceResizedHost(hwnd_, widthPx, heightPx, suggestedRect, insets,
-                                       ::FTB_HOST_INSETS_VALID ? &::FTB_HOST_INSETS_PX : nullptr);
+                                       geometry_.insets_px ? &*geometry_.insets_px : nullptr);
     SetWindowPos(hwnd_, nullptr, pos.x, pos.y, widthPx, heightPx, SWP_NOZORDER | SWP_NOACTIVATE);
-    ::FTB_HOST_INSETS_PX = insets;
-    ::FTB_HOST_INSETS_VALID = true;
+    geometry_.insets_px = insets;
     // 背景图画在 (0, 0) 起、皮肤声明的大小上（窗口可能因按钮排到图外而更大）；形状要和它在屏幕上的像素一一对上。
     const float userScale = ToolbarUserScale();
     UpdateShape(static_cast<int>(std::lround(impl_->imageWidthDip * userScale * scale)),

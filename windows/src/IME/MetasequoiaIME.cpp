@@ -83,7 +83,7 @@ bool LaunchServerIfNeeded()
     // own Server lifecycle.
     if (IsCurrentProcessElevated())
     {
-        if (Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+        if (Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
         {
             QueueTsfDiagnosticLog(L"[msime]: Skipping Server launch from an elevated host process.");
         }
@@ -105,7 +105,7 @@ bool LaunchServerIfNeeded()
     const std::wstring serverPath = ReadServerPath();
     if (serverPath.empty() || GetFileAttributesW(serverPath.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
-        if (Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+        if (Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
         {
             QueueTsfDiagnosticLog(L"[msime]: Server path is unavailable; cannot revive Server.");
         }
@@ -1016,7 +1016,7 @@ STDAPI CMetasequoiaIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClient
         goto ExitError;
     }
 
-    Global::CapsLockEnabled.store((GetKeyState(VK_CAPITAL) & 0x0001) != 0, std::memory_order_relaxed);
+    Global::hostState.CapsLockEnabled.store((GetKeyState(VK_CAPITAL) & 0x0001) != 0, std::memory_order_relaxed);
 
     // Apply configured default CN/EN whenever switching back to this IME
     _pCompositionProcessorEngine->InitializeMetasequoiaIMECompartment(pThreadMgr, tfClientId);
