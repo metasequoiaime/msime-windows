@@ -76,6 +76,7 @@ const DWORD WM_SyncCharacterWidthFollowsLanguage = WM_USER + 37;
 const DWORD WM_NotifyFullwidthPreference = WM_USER + 38;
 const DWORD WM_ApplyManualPunctuation = WM_USER + 39;
 const DWORD WM_ApplyHostSettings = WM_USER + 40;
+const DWORD WM_ReleasePoppedContext = WM_USER + 41;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 constexpr ULONG_PTR PAIRED_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535051u;
 // Synthetic input that this tip generates carries a marker meaning "this tip
@@ -468,6 +469,24 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _DebugCompositionRecovery(_In_z_ const WCHAR *reason, HRESULT hr) const;
     bool _IsLocalSessionResetCurrent(UINT resetToken) const;
     void _CompleteLocalSessionReset(UINT resetToken);
+    void _ReleaseStateOfPoppedContext(_In_ ITfContext *popped);
+    void _PostPoppedContextReminder();
+    void _DrainPoppedContexts(bool releaseState);
+    struct EditSessionScope
+    {
+        CMetasequoiaIME *service;
+        ~EditSessionScope()
+        {
+            --service->_editSessionDepth;
+            service->_PostPoppedContextReminder();
+        }
+    };
+    [[nodiscard]] EditSessionScope _EnterEditSession()
+    {
+        ++_editSessionDepth;
+        return {this};
+    }
+    void _HoldResetSlot(_In_opt_ ITfContext *context, UINT resetToken);
     // Discards the queued keys and the composition after a failure: Resync
     // cancels locally and clears the Server composition on the current focus
     // token, Transport runs the full reset, Offline keeps the local composition.
@@ -963,6 +982,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     InlinePreview _inlinePreview = InlinePreview::None;
     bool _localResetEditSessionQueued;
     UINT _queuedLocalResetToken;
+    ITfContext *_queuedLocalResetContext = nullptr;
+    std::vector<ITfContext *> _poppedContexts;
+    int _editSessionDepth = 0;
     // Reset token opened by _RequestLocalResync; 0 when the pending reset (if
     // any) is a transport or focus reset.
     UINT _localResyncResetToken;

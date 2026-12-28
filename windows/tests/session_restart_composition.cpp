@@ -1,11 +1,13 @@
 // A new Server session must not leave a composition behind whose letters the Server no longer has.
 #include "../src/Composition/InlinePreview.h"
 #include "../src/IPC/LocalResetText.h"
+#include "../src/Key/DeferredKeyFailurePolicy.h"
 #include "../src/Key/OfflineCommitPolicy.h"
 #include "../src/Thread/ThreadFocusDeparturePolicy.h"
 #include <cstdint>
 #include <iostream>
 #include <string>
+#include <vector>
 
 using TfEditCookie = unsigned long;
 using HRESULT = long;
@@ -17,6 +19,15 @@ constexpr BOOL TRUE = 1;
 
 struct ITfContext
 {
+    int refs = 0;
+    void AddRef()
+    {
+        ++refs;
+    }
+    void Release()
+    {
+        --refs;
+    }
 };
 
 namespace GlobalSettings
@@ -77,6 +88,10 @@ struct FocusState
         return openedResetText == LocalResetText::KeepBehindQueuedSessions;
     }
     bool resetPending = false;
+    UINT LocalResetToken() const
+    {
+        return 1;
+    }
     bool IsLocalResetPending() const
     {
         return resetPending;
@@ -190,6 +205,40 @@ struct CMetasequoiaIME
     {
     }
 
+    ITfContext *_pContext = nullptr, *_pComposition = nullptr;
+    bool _localResetEditSessionQueued = false;
+    UINT _queuedLocalResetToken = 0;
+    static bool _IsSameComObject(ITfContext *left, ITfContext *right)
+    {
+        return left == right;
+    }
+    void _SetComposition(ITfContext *composition)
+    {
+        composing = composition != nullptr;
+    }
+    ITfContext *_queuedLocalResetContext = nullptr;
+    struct
+    {
+        ITfContext *context = nullptr;
+    } _deferredKeyInFlight;
+    bool _hasDeferredKeyInFlight = false;
+    std::uint64_t _deferredKeyReplayToken = 0;
+    int keysFailed = 0, resyncs = 0;
+    void _FailDeferredKey(std::uint64_t, DeferredKeyFailureReason)
+    {
+        ++keysFailed;
+    }
+    bool _RequestLocalResync(LocalResetText)
+    {
+        ++resyncs;
+        return true;
+    }
+    void _HoldResetSlot(ITfContext *context, UINT resetToken);
+    void _ReleaseStateOfPoppedContext(ITfContext *popped);
+    std::vector<ITfContext *> _poppedContexts;
+    int _editSessionDepth = 0;
+    void _DrainPoppedContexts(bool releaseState);
+
     bool _EndCompositionBeforeSessionRestart(LocalResetText text = LocalResetText::Keep);
     HRESULT _RequestCompositionResetEditSession(ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
@@ -276,6 +325,37 @@ int main()
         ime._focus.resetPending = left == 2;
         Expect(!ime._EndCompositionBeforeSessionRestart() && ime.composing,
                "offline spelling, voice previews and pending resets are left alone");
+    }
+    {
+        CMetasequoiaIME ime;
+        ITfContext lower, upper;
+        ime._pContext = ime._pComposition = &lower;
+        ime._HoldResetSlot(&upper, 1);
+        ime._ReleaseStateOfPoppedContext(&upper);
+        Expect(!ime._localResetEditSessionQueued && upper.refs == 0 && ime.composing,
+               "a reset queued on a closed document frees its slot and leaves a composition elsewhere");
+        ime._ReleaseStateOfPoppedContext(&lower);
+        Expect(ime.composing && ime._pContext, "without an unfinished reset a popped document keeps the composition");
+        ime._focus.resetPending = true;
+        lower.AddRef();
+        ime._poppedContexts.push_back(&lower);
+        ime._editSessionDepth = 1;
+        ime._DrainPoppedContexts(true);
+        Expect(ime.composing && lower.refs == 1, "nothing is taken from under a running edit session");
+        ime._editSessionDepth = 0;
+        ime._DrainPoppedContexts(true);
+        Expect(!ime.composing && !ime._pContext, "a composition goes with its own document");
+        ime._focus.resetPending = false;
+        ime._hasDeferredKeyInFlight = true;
+        ime._deferredKeyInFlight.context = &lower;
+        ime._ReleaseStateOfPoppedContext(&lower);
+        Expect(ime.keysFailed == 1 && ime.resyncs == 1, "a key waiting on a closed document is given up");
+        upper.AddRef();
+        ime._poppedContexts.push_back(&upper);
+        ime._editSessionDepth = 1;
+        ime._DrainPoppedContexts(false);
+        Expect(ime._poppedContexts.empty() && upper.refs == 0 && ime.keysFailed == 1,
+               "deactivation only drops the references");
     }
     Expect(DocumentSwitchResetText(InlinePreview::None) == LocalResetText::Keep &&
                DocumentSwitchResetText(InlinePreview::Spelling) == LocalResetText::Discard,

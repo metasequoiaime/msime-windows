@@ -87,6 +87,7 @@ class CCommitCandidateAndContinueEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         // Focus or composition may have moved between the posted message and this grant; the
         // delivery belongs to whichever session scheduled it and must not land in the next one.
         if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext) ||
@@ -1257,6 +1258,10 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         {
             pIME->_FailDeferredKey(request.deferredReplayToken, DeferredKeyFailureReason::AsyncPostFailed);
         }
+        break;
+    }
+    case WM_ReleasePoppedContext: {
+        pIME->_DrainPoppedContexts(true);
         break;
     }
     case WM_CleanupCandidatePresenter: {
