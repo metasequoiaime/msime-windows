@@ -249,6 +249,7 @@ inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t lo
     std::optional<WordItem> original = TakeOutOriginalInputCandidate(items);
     EnglishPlacement english_placement = given_placement;
     english_placement.page_size = OrdinaryPageSizeBehindOriginalInput(given_placement.page_size, original.has_value());
+    auto native_forms = TakeNativeForms(items);
     // 精确英文命中且有简拼/不完整输入时先去掉整句猜测：英文、普通词的位置都不动，只少了猜出来的那几条。
     // 完整拼音输入的整句是正常候选，隐藏由调用方按 is_all_complete_pure_pinyin 决定。
     // 英文到达前 input 为空，这里不动列表；英文回来后再归一化时生效，重复归一化不会多删。
@@ -485,6 +486,7 @@ inline void NormalizeMixedCandidateOrder(std::vector<WordItem> &items, size_t lo
     // 其余符号在首个符号之后追加：首个符号没有普通位置可占、排到末尾时，再归一化取到的首个符号还是它。
     for (auto &candidate : symbol_candidates)
         items.push_back(std::move(candidate));
+    AppendNativeForms(items, std::move(native_forms));
     if (original)
         items.insert(items.begin(), std::move(*original));
 }
