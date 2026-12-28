@@ -6,6 +6,8 @@
 #include "engine/contracts/ipc_negotiation.h"
 #include "statistics/stats_pipe.h"
 #include "tests/includes/test_framework.h"
+#include <aclapi.h>
+#include <sddl.h>
 
 TEST_CASE(ipc_reverse_pipes_buffer_multiple_complete_frames)
 {
@@ -269,6 +271,17 @@ TEST_CASE(ipc_pipe_security_descriptor_fails_closed_without_an_owner_sid)
     REQUIRE(FanyImeIpc::BuildPipeSecurityDescriptorSddl(L"").empty());
 }
 
+TEST_CASE(ipc_session_pipe_name_carries_the_decimal_session_suffix)
+{
+    REQUIRE_EQ(FanyImeBuildSessionPipeName(FANY_IME_NAMED_PIPE, 0), std::wstring(L"\\\\.\\pipe\\FanyImeNamedPipe-0"));
+    REQUIRE_EQ(FanyImeBuildSessionPipeName(FANY_IME_AUX_NAMED_PIPE, 7),
+               std::wstring(L"\\\\.\\pipe\\FanyImeAuxNamedPipe-7"));
+    REQUIRE(FanyImeBuildSessionPipeName(nullptr, 1).empty());
+    const std::wstring expected =
+        FanyImeBuildSessionPipeName(FANY_IME_NAMED_PIPE, static_cast<uint32_t>(FanyImeIpc::CurrentPipeSessionId()));
+    REQUIRE_EQ(FanyImeIpc::BuildSessionPipeName(FANY_IME_NAMED_PIPE), expected);
+}
+
 TEST_CASE(stats_pipe_name_carries_the_decimal_session_suffix)
 {
     // Named pipes are machine-global; a missing or non-decimal suffix would let
@@ -278,4 +291,71 @@ TEST_CASE(stats_pipe_name_carries_the_decimal_session_suffix)
     REQUIRE_EQ(MsimeStats::BuildStatsPipeName(7), std::wstring(L"\\\\.\\pipe\\FanyImeStatsNamedPipe-7"));
     REQUIRE_EQ(MsimeStats::BuildStatsPipeName(42), std::wstring(L"\\\\.\\pipe\\FanyImeStatsNamedPipe-42"));
     REQUIRE_EQ(std::wstring(FANY_IME_STATS_PIPE_NAME_PREFIX) + L"12", MsimeStats::BuildStatsPipeName(12));
+}
+
+TEST_CASE(ipc_pipe_sddl_parses_to_a_valid_security_descriptor)
+{
+    const std::wstring sddl = FanyImeIpc::BuildPipeSecurityDescriptorSddl(L"S-1-5-21-1-2-3-1001");
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    REQUIRE(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr) != FALSE);
+    REQUIRE(sd != nullptr);
+    LocalFree(sd);
+}
+
+TEST_CASE(ipc_pipe_first_instance_and_peer_verification)
+{
+    HANDLE token = nullptr;
+    REQUIRE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) != FALSE);
+    DWORD needed = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+    REQUIRE(needed > 0);
+    std::vector<BYTE> user_buf(needed);
+    REQUIRE(GetTokenInformation(token, TokenUser, user_buf.data(), needed, &needed) != FALSE);
+    CloseHandle(token);
+
+    LPWSTR sid_string = nullptr;
+    REQUIRE(ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER *>(user_buf.data())->User.Sid, &sid_string) != FALSE);
+    const std::wstring sddl = FanyImeIpc::BuildPipeSecurityDescriptorSddl(sid_string);
+    LocalFree(sid_string);
+
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    REQUIRE(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr) != FALSE);
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.lpSecurityDescriptor = sd;
+
+    const std::wstring pipe_name = L"\\\\.\\pipe\\FanyImeTestPeerVerify-" + std::to_wstring(GetCurrentProcessId());
+    constexpr DWORD kPipeOpenMode = PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE;
+    constexpr DWORD kPipeMode = PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
+    HANDLE server_pipe = CreateNamedPipeW(pipe_name.c_str(), kPipeOpenMode, kPipeMode, 1, 256, 256, 0, &sa);
+    REQUIRE(server_pipe != INVALID_HANDLE_VALUE);
+
+    // App container hosts compare the pipe owner with their own account.
+    PSID owner = nullptr;
+    PSECURITY_DESCRIPTOR pipe_sd = nullptr;
+    REQUIRE_EQ(GetSecurityInfo(server_pipe, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr,
+                               nullptr, &pipe_sd),
+               static_cast<DWORD>(ERROR_SUCCESS));
+    REQUIRE(EqualSid(owner, reinterpret_cast<TOKEN_USER *>(user_buf.data())->User.Sid) != FALSE);
+    LocalFree(pipe_sd);
+
+    // FILE_FLAG_FIRST_PIPE_INSTANCE must reject a second listener trying to squat on the same pipe name.
+    HANDLE duplicate_pipe = CreateNamedPipeW(pipe_name.c_str(), kPipeOpenMode, kPipeMode, 1, 256, 256, 0, &sa);
+    REQUIRE(duplicate_pipe == INVALID_HANDLE_VALUE);
+
+    constexpr DWORD kClientFlags = SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
+    HANDLE client_pipe =
+        CreateFileW(pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, kClientFlags, nullptr);
+    REQUIRE(client_pipe != INVALID_HANDLE_VALUE);
+    REQUIRE(ConnectNamedPipe(server_pipe, nullptr) != FALSE || GetLastError() == ERROR_PIPE_CONNECTED);
+
+    REQUIRE(FanyImeIpc::VerifyPipePeerProcess(server_pipe, false));
+    REQUIRE(FanyImeIpc::VerifyPipePeerProcess(client_pipe, true));
+    REQUIRE(!FanyImeIpc::VerifyPipePeerProcess(INVALID_HANDLE_VALUE, false));
+    REQUIRE(!FanyImeIpc::VerifyPipePeerProcess(INVALID_HANDLE_VALUE, true));
+
+    CloseHandle(client_pipe);
+    DisconnectNamedPipe(server_pipe);
+    CloseHandle(server_pipe);
+    LocalFree(sd);
 }

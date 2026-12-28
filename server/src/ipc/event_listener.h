@@ -47,6 +47,7 @@ void AuxPipeEventListenerLoopThread();
 void TsfDiagnosticPipeEventListenerLoopThread();
 void ToTsfPipeEventListenerLoopThread();
 void ToTsfWorkerThreadPipeEventListenerLoopThread();
+void LegacyPipeListenerThread();
 
 // Delivers an activation that arrived before the candidate window existed. Call
 // once the window is available; a no-op when nothing was deferred.
