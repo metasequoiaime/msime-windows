@@ -80,6 +80,11 @@ bool SendStatsBatch(const FanyImeStatsBatchHeader &header, const FanyImeStatsEve
         // disk. The caller adds the loss to dropped_count.
         return false;
     }
+    if (!VerifyPipeServerIdentity(pipe))
+    {
+        CloseHandle(pipe);
+        return false;
+    }
 
     // The queue capacity bounds a batch, so the whole frame fits on the stack
     // (28 + 256 * 24 = 6172 bytes, far below the 16 KiB frame limit).

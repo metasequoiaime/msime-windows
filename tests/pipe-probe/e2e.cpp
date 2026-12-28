@@ -17,6 +17,12 @@ struct Scenario
 };
 
 const Scenario kScenarios[] = {
+    {"quanpin", "a host still on the pipe names without the session suffix types and commits",
+     [] {
+         Client c(true, 0, true);
+         c.Type("nihao");
+         c.ExpectCommit(Space, L"你好", "space");
+     }},
     {"quanpin", "space commits the first candidate of typed pinyin",
      [] {
          Client c(false);

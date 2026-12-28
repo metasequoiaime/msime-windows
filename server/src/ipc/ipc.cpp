@@ -250,7 +250,8 @@ std::wstring GetProcessUserSidString()
     return sid;
 }
 
-HANDLE CreateNamedPipeInstance(const wchar_t *pipe_name, DWORD out_buffer_size, DWORD in_buffer_size)
+HANDLE CreateNamedPipeInstance(const wchar_t *pipe_name, DWORD out_buffer_size, DWORD in_buffer_size,
+                               DWORD max_instances = PIPE_UNLIMITED_INSTANCES, bool claim_name = false)
 {
     // Names this process has already published. Only the very first instance of a name may carry
     // FILE_FLAG_FIRST_PIPE_INSTANCE, which is what turns a name some other process got to first into a loud
@@ -277,18 +278,12 @@ HANDLE CreateNamedPipeInstance(const wchar_t *pipe_name, DWORD out_buffer_size, 
     sa.bInheritHandle = FALSE;
 
     const std::lock_guard<std::mutex> owned_names_guard(owned_names_mutex);
-    const bool owns_name = std::find(owned_names.begin(), owned_names.end(), pipe_name) != owned_names.end();
+    const bool owns_name =
+        !claim_name && std::find(owned_names.begin(), owned_names.end(), pipe_name) != owned_names.end();
 
-    HANDLE pipe = CreateNamedPipe(                                             //
-        pipe_name,                                                             //
-        PIPE_ACCESS_DUPLEX | (owns_name ? 0u : FILE_FLAG_FIRST_PIPE_INSTANCE), //
-        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
-        PIPE_UNLIMITED_INSTANCES, //
-        out_buffer_size,          //
-        in_buffer_size,           //
-        0,                        //
-        &sa                       //
-    );
+    HANDLE pipe = CreateNamedPipe(pipe_name, PIPE_ACCESS_DUPLEX | (owns_name ? 0u : FILE_FLAG_FIRST_PIPE_INSTANCE),
+                                  PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                                  max_instances, out_buffer_size, in_buffer_size, 0, &sa);
 
     if (pipe != INVALID_HANDLE_VALUE && !owns_name)
     {
@@ -421,25 +416,29 @@ int InitIpc()
     return 0;
 }
 
-HANDLE CreateMainNamedPipeInstance()
+HANDLE CreateMainNamedPipeInstance(FanyImeIpc::PipeNames names, bool claim_name)
 {
     // The TSF side writes Main with PIPE_NOWAIT, so a burst that outruns this
     // quota is refused and tears the session down. Hosts such as WeChat fire a
     // dozen layout changes per key; 4 KiB held only 13 frames.
     constexpr DWORD kMainPipeInboundFrames = 128;
-    return CreateNamedPipeInstance(FANY_IME_NAMED_PIPE, BUFFER_SIZE,
-                                   static_cast<DWORD>(sizeof(FanyImeNamedpipeData) * kMainPipeInboundFrames));
+    const std::wstring pipe_name = FanyImeIpc::BuildPipeName(FANY_IME_NAMED_PIPE, names);
+    return CreateNamedPipeInstance(pipe_name.c_str(), BUFFER_SIZE,
+                                   static_cast<DWORD>(sizeof(FanyImeNamedpipeData) * kMainPipeInboundFrames),
+                                   PIPE_UNLIMITED_INSTANCES, claim_name);
 }
 
-HANDLE CreateAuxNamedPipeInstance()
+HANDLE CreateAuxNamedPipeInstance(FanyImeIpc::PipeNames names, bool claim_name)
 {
-    return CreateNamedPipeInstance(FANY_IME_AUX_NAMED_PIPE, 128, 128);
+    const std::wstring pipe_name = FanyImeIpc::BuildPipeName(FANY_IME_AUX_NAMED_PIPE, names);
+    return CreateNamedPipeInstance(pipe_name.c_str(), 128, 128, 1, claim_name);
 }
 
-HANDLE CreateTsfDiagnosticNamedPipeInstance()
+HANDLE CreateTsfDiagnosticNamedPipeInstance(FanyImeIpc::PipeNames names, bool claim_name)
 {
-    return CreateNamedPipeInstance(FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE, 128,
-                                   static_cast<DWORD>(FANY_IME_TSF_DIAGNOSTIC_MAX_FRAME_BYTES));
+    const std::wstring pipe_name = FanyImeIpc::BuildPipeName(FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE, names);
+    return CreateNamedPipeInstance(pipe_name.c_str(), 128, static_cast<DWORD>(FANY_IME_TSF_DIAGNOSTIC_MAX_FRAME_BYTES),
+                                   1, claim_name);
 }
 
 HANDLE CreateStatsNamedPipeInstance()
@@ -447,28 +446,30 @@ HANDLE CreateStatsNamedPipeInstance()
     // The name carries the session id, so fast user switching and RDP sessions
     // get separate listeners instead of racing for one machine-global name.
     const std::wstring pipe_name = MsimeStats::BuildStatsPipeName(MsimeStats::CurrentStatsSessionId());
-    return CreateNamedPipeInstance(pipe_name.c_str(), 128, static_cast<DWORD>(FANY_IME_STATS_MAX_FRAME_BYTES));
+    return CreateNamedPipeInstance(pipe_name.c_str(), 128, static_cast<DWORD>(FANY_IME_STATS_MAX_FRAME_BYTES), 1);
 }
 
 HANDLE CreateVoiceControlNamedPipeInstance()
 {
-    return CreateNamedPipeInstance(FANY_IME_VOICE_CONTROL_NAMED_PIPE, 512, 512);
+    const std::wstring pipe_name = FanyImeIpc::BuildSessionPipeName(FANY_IME_VOICE_CONTROL_NAMED_PIPE);
+    return CreateNamedPipeInstance(pipe_name.c_str(), 512, 512, 1);
 }
 
-HANDLE CreateToTsfNamedPipeInstance()
+HANDLE CreateToTsfNamedPipeInstance(FanyImeIpc::PipeNames names, bool claim_name)
 {
+    const std::wstring pipe_name = FanyImeIpc::BuildPipeName(FANY_IME_TO_TSF_NAMED_PIPE, names);
     return CreateNamedPipeInstance(
-        FANY_IME_TO_TSF_NAMED_PIPE,
-        static_cast<DWORD>(sizeof(FanyImeNamedpipeDataToTsf) * FANY_IME_TO_TSF_PIPE_FRAME_CAPACITY),
-        static_cast<DWORD>(sizeof(FanyImePipeHello)));
+        pipe_name.c_str(), static_cast<DWORD>(sizeof(FanyImeNamedpipeDataToTsf) * FANY_IME_TO_TSF_PIPE_FRAME_CAPACITY),
+        static_cast<DWORD>(sizeof(FanyImePipeHello)), PIPE_UNLIMITED_INSTANCES, claim_name);
 }
 
-HANDLE CreateToTsfWorkerThreadNamedPipeInstance()
+HANDLE CreateToTsfWorkerThreadNamedPipeInstance(FanyImeIpc::PipeNames names, bool claim_name)
 {
+    const std::wstring pipe_name = FanyImeIpc::BuildPipeName(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE, names);
     return CreateNamedPipeInstance(
-        FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE,
+        pipe_name.c_str(),
         static_cast<DWORD>(sizeof(FanyImeNamedpipeDataToTsfWorkerThread) * FANY_IME_TO_TSF_WORKER_PIPE_FRAME_CAPACITY),
-        static_cast<DWORD>(sizeof(FanyImePipeHello)));
+        static_cast<DWORD>(sizeof(FanyImePipeHello)), PIPE_UNLIMITED_INSTANCES, claim_name);
 }
 
 int InitNamedPipe()

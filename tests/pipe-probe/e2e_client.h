@@ -72,7 +72,8 @@ class Client
   public:
     // ui_less is a host that draws its own candidates: it gets every page in the
     // key replies, so tests can see them. A thread of 0 takes a fresh client id.
-    explicit Client(bool ui_less = true, std::uint32_t thread = 0) : ui_less_(ui_less)
+    explicit Client(bool ui_less = true, std::uint32_t thread = 0, bool old_names = false)
+        : ui_less_(ui_less), old_names_(old_names)
     {
         for (int attempt = 1;; ++attempt)
         {
@@ -328,6 +329,16 @@ class Client
     // Each pipe opens only when its hello is due: the Server drops a connection that stays silent for two seconds.
     void Connect(std::uint32_t thread, const char *&step)
     {
+        DWORD session_id = 0;
+        ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
+        const auto name = [this, session_id](const wchar_t *base) {
+            return old_names_ ? std::wstring(base)
+                              : FanyImeBuildSessionPipeName(base, static_cast<uint32_t>(session_id));
+        };
+        const std::wstring to_tsf_pipe = name(FANY_IME_TO_TSF_NAMED_PIPE);
+        const std::wstring worker_pipe = name(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE);
+        const std::wstring main_pipe = name(FANY_IME_NAMED_PIPE);
+
         link_ = std::make_unique<Link>();
         id_ = (static_cast<std::uint64_t>(GetCurrentProcessId()) << 32) | thread;
         next_request_ = 1;
@@ -335,14 +346,14 @@ class Client
         endpoint.client_id = id_;
 
         step = "reply pipe registration";
-        link_->replies.emplace(FANY_IME_TO_TSF_NAMED_PIPE, g_server_pid);
+        link_->replies.emplace(to_tsf_pipe.c_str(), g_server_pid);
         endpoint.pipe_role = FanyImePipeRole::ToTsf;
         link_->replies->Write(endpoint);
         Expect(link_->replies->Read<FanyImeNamedpipeDataToTsf>(kStartupMs).msg_type == FanyImeReplyType::PipeReady,
                "reply pipe was not registered");
 
         step = "worker pipe registration";
-        link_->worker.emplace(FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE, g_server_pid);
+        link_->worker.emplace(worker_pipe.c_str(), g_server_pid);
         endpoint.pipe_role = FanyImePipeRole::ToTsfWorkerThread;
         link_->worker->Write(endpoint);
         // Registration pushes more settings frames than the pipe holds and the Server drops a session whose pipe
@@ -352,7 +363,7 @@ class Client
         AwaitWorker(FanyImeWorkerReplyType::PipeReady, step, kStartupMs);
 
         step = "protocol negotiation";
-        link_->main.emplace(FANY_IME_NAMED_PIPE, g_server_pid);
+        link_->main.emplace(main_pipe.c_str(), g_server_pid);
         const std::uint64_t hello = next_request_++;
         link_->main->Write(FanyImeProtocol::Hello(id_, hello,
                                                   FanyImeProtocol::Capabilities | FanyImeProtocol::CompositionRestore |
@@ -385,6 +396,7 @@ class Client
     }
 
     bool ui_less_;
+    bool old_names_;
     std::uint64_t id_ = 0;
     std::uint64_t next_request_ = 1;
     std::unique_ptr<Link> link_;
