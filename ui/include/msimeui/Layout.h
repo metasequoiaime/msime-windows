@@ -584,6 +584,8 @@ class TextBlock : public Visual
     void SetTextAlignment(DWRITE_TEXT_ALIGNMENT alignment);
     void SetFontFamily(std::wstring fontFamily);
     void SetFallbackFontFamilies(std::vector<std::wstring> families);
+    // 覆盖文本里汉字与假名等 CJK 字符的字体；拉丁字母等仍用主字体。空表示不覆盖。
+    void SetLanguageFontFamily(std::wstring fontFamily);
     void SetTextLayoutPadding(Thickness padding);
     void SetLetterSpacing(float dips);
     void SetCaretIndex(size_t index);
@@ -614,6 +616,7 @@ class TextBlock : public Visual
     DWRITE_TEXT_ALIGNMENT textAlignment_ = DWRITE_TEXT_ALIGNMENT_LEADING;
     std::wstring fontFamilyOverride_;
     std::vector<std::wstring> fallbackFontFamilies_;
+    std::wstring languageFontFamily_;
     bool hasCustomFontFallback_ = false;
     Thickness textLayoutPadding_ = {0.0f, 3.0f, 0.0f, 3.0f};
     float letterSpacing_ = 0.0f;

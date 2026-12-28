@@ -631,12 +631,15 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
 
     msimeui::CandidateList::Appearance appearance;
     appearance.fontFamily = settings.fontFamily;
+    appearance.languageFontFamily = settings.languageFontFamily;
     // 皮肤的 font_family 排在最前，用户配置的字体整体退为回退。
     if (package && !package->fontFamily.empty())
     {
         appearance.fallbackFontFamilies.push_back(appearance.fontFamily);
         appearance.fontFamily =
             settings.resolveFontFamily ? settings.resolveFontFamily(package->fontFamily) : Widen(package->fontFamily);
+        // 皮肤的 font_family 同样接管 CJK 字形，不再套用户的语言字体。
+        appearance.languageFontFamily.clear();
     }
     for (const auto &font : settings.fallbackFontFamilies)
         appearance.fallbackFontFamilies.push_back(font);
@@ -827,6 +830,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
     }
     preedit_->SetFontFamily(appearance.fontFamily);
     preedit_->SetFallbackFontFamilies(appearance.fallbackFontFamilies);
+    preedit_->SetLanguageFontFamily(appearance.languageFontFamily);
     preedit_->SetFontSize(settings.preeditFontSize);
     preedit_->SetColor(palette.preeditText);
     preedit_->SetCaretColor(tokens.preeditCaret.a > 0.001f ? tokens.preeditCaret : tokens.accent);
@@ -896,6 +900,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         {
             decorationWord_->SetFontFamily(appearance.fontFamily);
             decorationWord_->SetFallbackFontFamilies(appearance.fallbackFontFamilies);
+            decorationWord_->SetLanguageFontFamily(appearance.languageFontFamily);
             decorationWord_->SetColor(
                 ParseCandidateCssColor(decorationCandidate_->color, D2D1::ColorF(D2D1::ColorF::White)));
         }

@@ -2946,6 +2946,15 @@ void TextBlock::SetFallbackFontFamilies(std::vector<std::wstring> families)
     InvalidateMeasure();
 }
 
+void TextBlock::SetLanguageFontFamily(std::wstring fontFamily)
+{
+    if (languageFontFamily_ == fontFamily)
+        return;
+    languageFontFamily_ = std::move(fontFamily);
+    InvalidateTextLayoutCache();
+    InvalidateMeasure();
+}
+
 void TextBlock::SetTextLayoutPadding(Thickness padding)
 {
     textLayoutPadding_ = padding;
@@ -3088,6 +3097,7 @@ SizeF TextBlock::MeasureText(const SizeF &availableSize)
             measured_ = {maxWidth, fontSize_ + textLayoutPadding_.top + textLayoutPadding_.bottom};
             return measured_;
         }
+        controls_detail::ApplyLanguageFontFamily(cachedTextLayout_.Get(), layoutText, languageFontFamily_);
 
         if (letterSpacing_ > 0.0f && !layoutText.empty())
         {

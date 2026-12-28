@@ -33,6 +33,7 @@ const std::set<std::string> kShownButNotWritable = {
     "appearance.external_candidate_skins",
     "appearance.fallback_font_css_families",
     "appearance.font_css_family",
+    "appearance.japanese_font_css_family",
     "appearance.system_fonts",
     "association.sentence_collocation_catalog",
     "association.sentence_collocation_model_status",

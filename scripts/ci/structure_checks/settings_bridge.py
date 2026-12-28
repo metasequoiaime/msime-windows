@@ -31,6 +31,7 @@ SNAPSHOT_ONLY = {
             "association.sentence_collocation_catalog",
             "keybindings.input_state_shortcuts",
             "appearance.font_css_family",
+            "appearance.japanese_font_css_family",
             "appearance.fallback_font_css_families",
             "appearance.english_font_css_family",
             "appearance.default_font_css_family",

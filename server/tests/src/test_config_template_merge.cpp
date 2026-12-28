@@ -41,6 +41,33 @@ TEST_CASE(font_fallback_upgrade_preserves_legacy_fonts_and_order)
             std::string::npos);
 }
 
+TEST_CASE(shipped_japanese_font_default_and_upgrade_preserve_choice)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto working_path =
+        std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+        "server/assets/config/config.toml";
+    std::ifstream development(working_path, std::ios::binary);
+    REQUIRE(static_cast<bool>(development));
+    const std::string working((std::istreambuf_iterator<char>(development)), {});
+    REQUIRE_EQ(toml::parse(installed)["appearance"]["japanese_font"].value_or(std::string()),
+               std::string("Noto Sans JP"));
+    REQUIRE_EQ(toml::parse(working)["appearance"]["japanese_font"].value_or(std::string()),
+               std::string("Noto Sans JP"));
+
+    const std::string old_template = "[appearance]\nfont = \"Noto Sans SC\"\n";
+    const auto upgraded = toml::parse(MergeConfigIntoTemplate(installed, old_template, old_template));
+    REQUIRE_EQ(upgraded["appearance"]["japanese_font"].value_or(std::string()), std::string("Noto Sans JP"));
+    const std::string configured = old_template + "japanese_font = \"Yu Gothic UI\"\n";
+    for (const auto &baseline : {std::string(), old_template, installed})
+    {
+        const auto preserved = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
+        REQUIRE_EQ(preserved["appearance"]["japanese_font"].value_or(std::string()), std::string("Yu Gothic UI"));
+    }
+}
+
 TEST_CASE(radical_mode_upgrade_inherits_renamed_unicode_mode_switch)
 {
     const std::string next = "[utility]\nradical_mode = true\n";

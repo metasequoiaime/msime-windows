@@ -27,13 +27,14 @@ bool IsCircledCombiningMarks(const std::wstring &text);
 bool PointInRoundedRect(const RectF &rect, float radius, const PointF &point);
 SizeF MeasureText(IDWriteFactory *factory, const std::wstring &text, float fontSize, bool bold, float maxWidth);
 // Defined once in ControlsInternal.cpp so every control shares the one text-format cache.
-ComPtr<IDWriteTextLayout> CreateCachedTextLayout(IDWriteFactory *factory, const std::wstring &fontFamily,
-                                                 const std::wstring &text, float fontSize,
-                                                 DWRITE_FONT_WEIGHT fontWeight, float width, float height,
-                                                 DWRITE_TEXT_ALIGNMENT textAlignment,
-                                                 DWRITE_PARAGRAPH_ALIGNMENT paragraphAlignment,
-                                                 DWRITE_WORD_WRAPPING wordWrapping,
-                                                 const std::vector<std::wstring> &fallbackFamilies = {});
+ComPtr<IDWriteTextLayout> CreateCachedTextLayout(
+    IDWriteFactory *factory, const std::wstring &fontFamily, const std::wstring &text, float fontSize,
+    DWRITE_FONT_WEIGHT fontWeight, float width, float height, DWRITE_TEXT_ALIGNMENT textAlignment,
+    DWRITE_PARAGRAPH_ALIGNMENT paragraphAlignment, DWRITE_WORD_WRAPPING wordWrapping,
+    const std::vector<std::wstring> &fallbackFamilies = {}, const std::wstring &languageFontFamily = {});
+// Applies one font to the CJK runs of a text layout and leaves Latin and other
+// characters on the layout's primary font, even when the primary font covers CJK.
+void ApplyLanguageFontFamily(IDWriteTextLayout *layout, const std::wstring &text, const std::wstring &fontFamily);
 // Moves a text layout's draw origin onto the device pixel grid: the left edge and the first baseline land on
 // whole pixels. D2D rounds the baseline itself; doing it first keeps that rounding away from the half-pixel
 // boundary, where float noise in the transform (the composition atlas offset) would flip it from frame to

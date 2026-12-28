@@ -316,6 +316,8 @@ std::wstring BuildConfigMessage(const SkinCatalogView &skins)
             {"page_size", GetConfiguredCandidatePageSize()},
             {"font", GetConfiguredCandidateFont()},
             {"font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateFont())},
+            {"japanese_font", GetConfiguredCandidateJapaneseFont()},
+            {"japanese_font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateJapaneseFont())},
             {"fallback_fonts", GetConfiguredCandidateFallbackFonts()},
             {"fallback_font_css_families", GetConfiguredCandidateFallbackFontFamilies()},
             {"english_font", GetConfiguredCandidateEnglishFont()},
@@ -560,6 +562,8 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCandidatePageSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.font")
         return SetConfiguredCandidateFont(json::value_to<std::string>(data.at("value")));
+    if (path == "appearance.japanese_font")
+        return SetConfiguredCandidateJapaneseFont(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.fallback_fonts")
         return SetConfiguredCandidateFallbackFonts(
             json::value_to<std::vector<std::string>>(json::parse(json::value_to<std::string>(data.at("value")))));

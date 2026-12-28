@@ -151,6 +151,7 @@ struct ImeSettings
     InputStateShortcutValues input_state_shortcuts;
     int candidate_page_size = 8;
     std::string candidate_font = "Noto Sans SC";
+    std::string candidate_japanese_font = "Noto Sans JP";
     std::string candidate_english_font = "Segoe UI";
     std::string candidate_default_font = "Microsoft YaHei";
     std::vector<std::string> candidate_fallback_fonts = {"Noto Sans SC", "Microsoft YaHei"};

@@ -134,6 +134,8 @@ class CandidateSkinScene
         // 候选字体与回退字体（皮肤的 font_family 会排到最前）。
         std::wstring fontFamily;
         std::vector<std::wstring> fallbackFontFamilies;
+        // 候选文字、预编辑和装饰词里 CJK 字符的字体；拉丁字母仍用 fontFamily。空表示不覆盖。
+        std::wstring languageFontFamily;
         // 皮肤的 font_family 换算成可用字体名，由调用方决定怎么解析；为空时原样使用。
         std::function<std::wstring(const std::string &)> resolveFontFamily;
         // 候选译文的字体与字号：字体为空跟随候选字体（含皮肤的 font_family），字号 <= 0 为候选字号的 78%。

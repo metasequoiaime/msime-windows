@@ -395,3 +395,35 @@ TEST_CASE(config_rules_sync_secrets_are_stored_encrypted)
         Check(read() == "plain-secret", key + ": after reload");
     }
 }
+
+TEST_CASE(language_fonts_have_defaults_validate_and_build_fallback_order)
+{
+    test::IsolatedConfig config(L"rules-language-fonts");
+    config.Load("");
+    Check(GetConfiguredCandidateFont() == "Noto Sans SC", "Chinese font default");
+    Check(GetConfiguredCandidateJapaneseFont() == "Noto Sans JP", "Japanese font default");
+    Check(GetConfiguredCandidateFontFallbacksForLanguage("chinese") ==
+              std::vector<std::string>{"Noto Sans SC", "Microsoft YaHei"},
+          "Chinese fallback chain default");
+    Check(GetConfiguredCandidateFontFallbacksForLanguage("japanese") ==
+              std::vector<std::string>{"Noto Sans JP", "Noto Sans SC", "Microsoft YaHei"},
+          "Japanese fallback chain default");
+
+    config.Load("[appearance]\nfont = \"SimSun\"\njapanese_font = \"Yu Gothic UI\"\n"
+                "fallback_fonts = [\"Microsoft YaHei\", \"Yu Gothic UI\"]\n");
+    Check(GetConfiguredCandidateFontFallbacksForLanguage("chinese") ==
+              std::vector<std::string>{"SimSun", "Microsoft YaHei", "Yu Gothic UI"},
+          "Chinese fallback chain keeps order and drops duplicates");
+    Check(GetConfiguredCandidateFontFallbacksForLanguage("japanese") ==
+              std::vector<std::string>{"Yu Gothic UI", "Microsoft YaHei"},
+          "Japanese fallback chain puts the language font first");
+    Check(SetConfiguredCandidateJapaneseFont("Meiryo UI"), "Japanese font setter");
+    Check(GetConfiguredCandidateJapaneseFont() == "Meiryo UI", "Japanese font setter updates memory");
+    Check(config.Text().find("japanese_font = \"Meiryo UI\"") != std::string::npos, "Japanese font setter writes");
+    Check(!SetConfiguredCandidateJapaneseFont(""), "Japanese font rejects empty");
+    Check(!SetConfiguredCandidateJapaneseFont(std::string(65, 'x')), "Japanese font rejects long names");
+    Check(GetConfiguredCandidateJapaneseFont() == "Meiryo UI", "Rejected Japanese font setter keeps value");
+
+    config.Load("[appearance]\njapanese_font = \"\"\n");
+    Check(GetConfiguredCandidateJapaneseFont() == "Noto Sans JP", "Empty Japanese font falls back to default");
+}

@@ -29,9 +29,10 @@ using Microsoft::WRL::ComPtr;
 const std::vector<std::wstring> &DefaultFontList()
 {
     static const std::vector<std::wstring> fonts = {
-        L"Noto Sans SC",  L"Microsoft YaHei", L"Microsoft YaHei UI", L"SimHei", L"SimSun",  L"DengXian",
-        L"KaiTi",         L"FangSong",        L"Segoe UI",           L"Arial",  L"Calibri", L"Consolas",
-        L"Cascadia Mono", L"Times New Roman", L"Courier New",        L"Tahoma"};
+        L"Noto Sans SC", L"Microsoft YaHei", L"Microsoft YaHei UI", L"SimHei",       L"SimSun",
+        L"DengXian",     L"KaiTi",           L"FangSong",           L"Noto Sans JP", L"Yu Gothic UI",
+        L"Meiryo UI",    L"MS Gothic",       L"Segoe UI",           L"Arial",        L"Calibri",
+        L"Consolas",     L"Cascadia Mono",   L"Times New Roman",    L"Courier New",  L"Tahoma"};
     return fonts;
 }
 
@@ -846,16 +847,21 @@ VisualPtr BuildAppearancePage(PageContext &context)
                        BindDropdown(context, "appearance.candidate_ai_badge_style",
                                     Options({{"robot", L"机器人"}, {"whale", L"小鲸鱼"}}))));
 
-        // 候选窗主字体: searchable system font list, each row in its own font.
+        // 候选窗字体：中文、日文、英文各一份，另有一份所有语言共用的补充字体；
+        // 都是可搜索的系统字体列表，每行用该字体本身预览。
         Dropdown::Options fontOptions;
         fontOptions.compact = true;
         fontOptions.searchable = true;
         fontOptions.matchToggleWidth = true;
         fontOptions.minWidth = 168.0f;
+        auto chineseFontDropdown = BindDropdown(context, "appearance.font", {}, fontOptions);
+        addRow(MakeRow(L"候选窗中文字体", L"输入中文时使用的字体", chineseFontDropdown));
+        auto japaneseFontDropdown = BindDropdown(context, "appearance.japanese_font", {}, fontOptions);
+        addRow(MakeRow(L"候选窗日文字体", L"输入日文时使用的字体", japaneseFontDropdown));
         auto fontDropdown = BindDropdown(context, "appearance.english_font", {}, fontOptions);
-        addRow(MakeRow(L"候选窗主字体", L"", fontDropdown));
+        addRow(MakeRow(L"候选窗英文字体", L"拉丁字母优先使用，汉字回落到当前语言的字体", fontDropdown));
 
-        addRow(MakeRow(L"候选窗补充字体", L"主字体缺字时按以下顺序回落，最后使用系统字体。", nullptr));
+        addRow(MakeRow(L"候选窗补充字体", L"当前语言字体缺字时按以下顺序回落，最后使用系统字体。", nullptr));
         auto fallback = std::make_shared<FallbackFontEditor>(context.model, context.host);
         rows->Add(fallback->Panel());
 
@@ -869,7 +875,7 @@ VisualPtr BuildAppearancePage(PageContext &context)
         // 候选译文字体与字号：只在候选词翻译（中文或英文候选）开着时生效，关着时置灰。
         auto translationFontDropdown = BindDropdown(context, "appearance.translation_font", {}, fontOptions);
         auto translationFontRow = std::make_shared<Dimmable>(MakeRow(
-            L"候选译文字体", L"候选词翻译与音标使用的字体，跟随主字体时与候选文字一致", translationFontDropdown));
+            L"候选译文字体", L"候选词翻译与音标使用的字体，跟随候选字体时与候选文字一致", translationFontDropdown));
         addRow(translationFontRow);
         std::vector<DropdownOption> translationSizeOptions = {{L"自动", "0"}};
         for (auto &option : NumberOptions(8, 72))
@@ -951,16 +957,21 @@ VisualPtr BuildAppearancePage(PageContext &context)
         });
         page.AddSection(rows);
 
+        std::weak_ptr<Dropdown> weakChineseFont = chineseFontDropdown;
+        std::weak_ptr<Dropdown> weakJapaneseFont = japaneseFontDropdown;
         std::weak_ptr<Dropdown> weakFont = fontDropdown;
         std::weak_ptr<Dropdown> weakTranslationFont = translationFontDropdown;
-        context.OnConfig([model, weakFont, weakTranslationFont, fallback]() {
+        context.OnConfig([model, weakChineseFont, weakJapaneseFont, weakFont, weakTranslationFont, fallback]() {
             std::vector<std::wstring> fontList = StringArray(model->Find("appearance.system_fonts"));
             if (fontList.empty())
                 fontList = DefaultFontList();
-            if (auto font = weakFont.lock())
-            {
-                const std::wstring selected = Widen(model->GetString("appearance.english_font", "Segoe UI"));
-                const std::wstring selectedCss = Widen(model->GetString("appearance.english_font_css_family"));
+            const auto syncFont = [&](const std::weak_ptr<Dropdown> &weak, const char *valuePath, const char *cssPath,
+                                      const char *defaultFont) {
+                auto font = weak.lock();
+                if (!font)
+                    return;
+                const std::wstring selected = Widen(model->GetString(valuePath, defaultFont));
+                const std::wstring selectedCss = Widen(model->GetString(cssPath));
                 std::vector<DropdownOption> options;
                 // populateDropdownMenu: an uninstalled selection still gets a row, first.
                 if (!selected.empty() && std::find(fontList.begin(), fontList.end(), selected) == fontList.end())
@@ -972,11 +983,15 @@ VisualPtr BuildAppearancePage(PageContext &context)
                 if (options.size() != font->GetOptions().size())
                     font->SetOptions(std::move(options));
                 font->SetValue(Narrow(selected));
-            }
+            };
+            syncFont(weakChineseFont, "appearance.font", "appearance.font_css_family", "Noto Sans SC");
+            syncFont(weakJapaneseFont, "appearance.japanese_font", "appearance.japanese_font_css_family",
+                     "Noto Sans JP");
+            syncFont(weakFont, "appearance.english_font", "appearance.english_font_css_family", "Segoe UI");
             if (auto font = weakTranslationFont.lock())
             {
                 const std::wstring selected = Widen(model->GetString("appearance.translation_font", ""));
-                std::vector<DropdownOption> options = {{L"跟随主字体", ""}};
+                std::vector<DropdownOption> options = {{L"跟随候选字体", ""}};
                 if (!selected.empty() && std::find(fontList.begin(), fontList.end(), selected) == fontList.end())
                     options.push_back({selected, Narrow(selected), false, selected});
                 for (const auto &name : fontList)

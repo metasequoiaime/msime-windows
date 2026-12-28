@@ -285,17 +285,19 @@ theme_handwriting = "follow"
 theme_voice = "follow"
 # 字体（中文）
 font = "Noto Sans SC"
-# 英文字体（拉丁字母优先使用；汉字仍回落到 font）
+# 字体（日文）
+japanese_font = "Noto Sans JP"
+# 英文字体（拉丁字母优先使用；汉字仍回落到当前语言的字体）
 english_font = "Segoe UI"
 # 缺省字体，如果系统中没有找到指定字体，则使用缺省字体
 default_font = "Microsoft YaHei"
-# 主字体缺字时依次使用这些补充字体，最后回落到系统字体；[] 表示仅使用系统回落。
+# 当前语言字体缺字时依次使用这些补充字体，最后回落到系统字体；[] 表示仅使用系统回落。
 fallback_fonts = ["Noto Sans SC", "Microsoft YaHei"]
 # 字体大小（px），可选：12–72
 font_size = 18
 # 候选窗口顶部预编辑字号（px），可选：12–72
 candidate_window_preedit_font_size = 15
-# 候选译文（含音标）的字体，"" 表示跟随 english_font；仅在开启候选词翻译时生效
+# 候选译文（含音标）的字体，"" 表示跟随候选字体；仅在开启候选词翻译时生效
 translation_font = ""
 # 候选译文字号（px），0 表示自动（候选字号的 78%），可选：0 或 8–72；仅在开启候选词翻译时生效
 translation_font_size = 0

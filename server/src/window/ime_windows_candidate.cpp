@@ -309,6 +309,7 @@ struct ConfigSyncSnapshot
     std::string theme_ftb = GetConfiguredThemeFtb();
     std::string theme_menu = GetConfiguredThemeMenu();
     std::string font = GetConfiguredCandidateFont();
+    std::string japanese_font = GetConfiguredCandidateJapaneseFont();
     std::string english_font = GetConfiguredCandidateEnglishFont();
     std::string default_font = GetConfiguredCandidateDefaultFont();
     int font_size = GetConfiguredCandidateFontSize();
@@ -404,6 +405,7 @@ void SyncConfiguredState(HWND hwnd, bool apply_input_scheme)
          previous->fixed_height_ratio != GetConfiguredCandidateWindowFixedHeightRatio() ||
          previous->candidate_skin != GetConfiguredCandidateSkin() || previous->theme_mode != GetConfiguredThemeMode() ||
          previous->theme_cand != GetConfiguredThemeCand() || previous->font != GetConfiguredCandidateFont() ||
+         previous->japanese_font != GetConfiguredCandidateJapaneseFont() ||
          previous->font_size != GetConfiguredCandidateFontSize() ||
          previous->preedit_font_size != GetConfiguredCandidateWindowPreeditFontSize() ||
          previous->translation_font != GetConfiguredCandidateTranslationFont() ||
