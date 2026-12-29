@@ -772,7 +772,7 @@ json::object WithImportCounts(json::object result, int inserted, int skipped, in
 }
 
 json::object ImportResult(int inserted, int skipped, int failed, const std::vector<std::string> &error_details,
-                          const std::string &batch_error)
+                          const std::string &batch_error, const std::string &skipped_reason = {})
 {
     if (inserted == 0 && skipped == 0 && failed == 0)
         return WithImportCounts(Result(false, "文件中没有可导入的词条"), 0, 0, 0);
@@ -784,7 +784,8 @@ json::object ImportResult(int inserted, int skipped, int failed, const std::vect
     {
         if (!message.empty())
             message += "，";
-        message += "跳过 " + std::to_string(skipped) + " 条（已存在）";
+        message += "跳过 " + std::to_string(skipped) + " 条（" +
+                   (skipped_reason.empty() ? std::string("已存在") : skipped_reason) + "）";
     }
     if (failed > 0)
     {
@@ -813,11 +814,11 @@ json::object ImportResult(int inserted, int skipped, int failed, const std::vect
 
 // ImportQuickPhrase 不走这里：它导入后不通知输入法清词库缓存。
 json::object SummarizeImport(int inserted, int skipped, int failed, const std::vector<std::string> &error_details,
-                             const std::string &batch_error = {})
+                             const std::string &batch_error = {}, const std::string &skipped_reason = {})
 {
     if (inserted > 0)
         NotifyImeServerClearDictCache();
-    return ImportResult(inserted, skipped, failed, error_details, batch_error);
+    return ImportResult(inserted, skipped, failed, error_details, batch_error, skipped_reason);
 }
 
 // 一次性把 wubi86 的单字行读进内存。wubi86 只有 UNIQUE(key,value) 与
@@ -1529,6 +1530,8 @@ class SeedEntryWriter
     {
         Added,
         Skipped,
+        // 内置词库已有：不列入种子词库，但不影响用户照常输入。
+        SkippedBuiltin,
         Failed,
     };
 
@@ -1542,7 +1545,7 @@ class SeedEntryWriter
         if (Exists(personal, {key, value}))
             return Outcome::Skipped;
         if (exists_in_main && !Exists(marked_.get(), {dictionary, key, value}))
-            return Outcome::Skipped;
+            return Outcome::SkippedBuiltin;
         sqlite3_stmt *insert = insert_.get();
         const bool ok =
             BindText(insert, 1, source_id_) && BindText(insert, 2, dictionary) && BindText(insert, 3, key) &&
@@ -1764,13 +1767,36 @@ json::object ImportForeign(const json::object &request)
         return Result(false, "文件内容为空");
 
     std::vector<ForeignDictionary::Entry> entries;
+    std::vector<ForeignDictionary::LineIssue> line_issues;
     std::string parse_error;
-    if (!ForeignDictionary::Parse(format, bytes, entries, parse_error))
+    if (!ForeignDictionary::Parse(format, bytes, entries, parse_error, &line_issues))
         return Result(false, parse_error);
     bytes.clear();
     bytes.shrink_to_fit();
+
+    int inserted = 0;
+    int skipped = 0;
+    int skipped_builtin = 0;
+    int failed = 0;
+    std::vector<std::string> error_details;
+    const auto append_error = [&](int index, const std::string &detail) {
+        ++failed;
+        if (error_details.size() < 5)
+            error_details.push_back("第 " + std::to_string(index) + " 条：" + detail);
+    };
+    // 格式无法识别的行没有变成词条，不能只报收下的那几条：与校验失败一样计进 failed 并点名行号。
+    for (const auto &issue : line_issues)
+    {
+        ++failed;
+        if (error_details.size() < 5)
+            error_details.push_back("第 " + std::to_string(issue.line) + " 行：" + issue.message);
+    }
     if (entries.empty())
-        return Result(false, "文件中没有可导入的词条，请确认选择的格式与文件一致");
+    {
+        if (failed == 0)
+            return Result(false, "文件中没有可导入的词条，请确认选择的格式与文件一致");
+        return SummarizeImport(inserted, skipped, failed, error_details);
+    }
 
     const std::string source_id = NewDictionarySourceId();
     if (source_id.empty())
@@ -1799,16 +1825,6 @@ json::object ImportForeign(const json::object &request)
     for (const auto &entry : entries)
         frequencies.push_back(entry.frequency);
     const std::vector<int> weights = Validation::MapImportFrequencies(frequencies);
-
-    int inserted = 0;
-    int skipped = 0;
-    int failed = 0;
-    std::vector<std::string> error_details;
-    const auto append_error = [&](int index, const std::string &detail) {
-        ++failed;
-        if (error_details.size() < 5)
-            error_details.push_back("第 " + std::to_string(index) + " 条：" + detail);
-    };
 
     // 含英文字母的词（T恤、卡拉OK）按字母词导入并自动注音，理由同 ImportChinese。
     std::vector<LatinImportLine> latin_lines;
@@ -1851,6 +1867,10 @@ json::object ImportForeign(const json::object &request)
         case SeedEntryWriter::Outcome::Skipped:
             ++skipped;
             break;
+        case SeedEntryWriter::Outcome::SkippedBuiltin:
+            ++skipped;
+            ++skipped_builtin;
+            break;
         case SeedEntryWriter::Outcome::Failed:
             return fail("导入种子词库失败，已回滚：" + std::string(sqlite3_errmsg(db.get())));
         }
@@ -1873,20 +1893,30 @@ json::object ImportForeign(const json::object &request)
         case SeedEntryWriter::Outcome::Skipped:
             ++skipped;
             break;
+        case SeedEntryWriter::Outcome::SkippedBuiltin:
+            ++skipped;
+            ++skipped_builtin;
+            break;
         case SeedEntryWriter::Outcome::Failed:
             return fail("导入种子词库失败，已回滚：" + std::string(sqlite3_errmsg(db.get())));
         }
     }
     // 一条都没收进来就不留下空来源。
+    // 内置词库已有的词不进种子词库（出厂词条不能随来源停用、删除），但要让用户知道它们不是丢了。
+    const std::string skipped_reason =
+        skipped_builtin == 0 ? std::string()
+        : skipped_builtin == skipped
+            ? std::string("内置词库已有，仍可照常输入，不列入种子词库")
+            : "已存在，其中 " + std::to_string(skipped_builtin) + " 条内置词库已有，仍可照常输入，不列入种子词库";
     if (inserted == 0)
     {
         (void)sqlite3_exec(db.get(), "ROLLBACK", nullptr, nullptr, nullptr);
-        return SummarizeImport(inserted, skipped, failed, error_details);
+        return SummarizeImport(inserted, skipped, failed, error_details, {}, skipped_reason);
     }
     if (!CommitSeedTransaction(db.get(), error))
         return Result(false, "导入种子词库失败，已回滚：" + error);
 
-    json::object result = SummarizeImport(inserted, skipped, failed, error_details);
+    json::object result = SummarizeImport(inserted, skipped, failed, error_details, {}, skipped_reason);
     result["sourceId"] = source_id;
     result["sourceName"] = name;
     return result;
