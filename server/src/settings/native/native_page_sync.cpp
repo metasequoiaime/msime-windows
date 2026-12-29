@@ -27,16 +27,32 @@ std::shared_ptr<Label> SyncDescription(std::wstring text)
 }
 
 // 设计稿 ay：caption-1 medium 的标题压在输入框上，间距 6，最宽 360。
-std::shared_ptr<Column> FieldWithCaption(const std::wstring &caption, const std::shared_ptr<InputBox> &input)
+// trailing 放在标题行右端，例如已保存密码旁的「清除」。
+std::shared_ptr<Column> FieldWithCaption(const std::wstring &caption, const std::shared_ptr<InputBox> &input,
+                                         VisualPtr trailing = nullptr)
 {
     TextStyle style = CaptionStyle();
     style.weight = kWeightMedium;
     auto column = std::make_shared<Column>(6.0f);
-    column->Add(MakeLabel(caption, style, TextRole::Primary));
+    if (trailing)
+    {
+        auto header = std::make_shared<Row>(8.0f);
+        header->SetJustify(Row::Justify::SpaceBetween);
+        header->Add(MakeLabel(caption, style, TextRole::Primary));
+        header->Add(std::move(trailing));
+        column->Add(header);
+    }
+    else
+    {
+        column->Add(MakeLabel(caption, style, TextRole::Primary));
+    }
     column->Add(input);
     column->SetMaxWidth(360.0f);
     return column;
 }
+
+// 已保存的密码/密钥不回填到输入框，只显示这条提示；留空提交表示沿用已保存的值。
+constexpr const wchar_t *kSavedSecretPlaceholder = L"已保存（已加密），留空保持不变";
 
 std::shared_ptr<InputBox> MakeField(const wchar_t *placeholder, bool secret = false)
 {
@@ -174,11 +190,15 @@ struct SyncState
     std::shared_ptr<InputBox> webdavUrl;
     std::shared_ptr<InputBox> webdavUser;
     std::shared_ptr<InputBox> webdavPassword;
+    std::shared_ptr<CssButton> webdavClear;
+    std::shared_ptr<Hideable> webdavClearHolder;
     std::shared_ptr<InputBox> s3Endpoint;
     std::shared_ptr<InputBox> s3Region;
     std::shared_ptr<InputBox> s3Bucket;
     std::shared_ptr<InputBox> s3AccessKey;
     std::shared_ptr<InputBox> s3SecretKey;
+    std::shared_ptr<CssButton> s3Clear;
+    std::shared_ptr<Hideable> s3ClearHolder;
     std::shared_ptr<InputBox> s3Prefix;
     std::shared_ptr<Hideable> webdavFields;
     std::shared_ptr<Hideable> s3Fields;
@@ -194,6 +214,10 @@ struct SyncState
     // 并发请求）不能把忙碌状态提前解除。
     std::string pendingRequestId;
     std::string localDeviceId;
+    // 宿主只在快照里告诉页面“已经保存了密码/密钥”，页面自己记住这个状态，
+    // 绝不把已保存的明文放进输入框。
+    bool webdavPasswordSet = false;
+    bool s3SecretKeySet = false;
 };
 
 // 按当前后端显示对应的字段组，另一组整块隐藏。
@@ -205,6 +229,18 @@ void RefreshBackendVisibility(SyncState &state)
         state.webdavFields->SetVisible(webdav);
     if (state.s3Fields)
         state.s3Fields->SetVisible(s3);
+}
+
+void RefreshSecretState(SyncState &state)
+{
+    if (state.webdavPassword)
+        state.webdavPassword->SetPlaceholder(state.webdavPasswordSet ? kSavedSecretPlaceholder : L"密码");
+    if (state.webdavClearHolder)
+        state.webdavClearHolder->SetVisible(state.webdavPasswordSet);
+    if (state.s3SecretKey)
+        state.s3SecretKey->SetPlaceholder(state.s3SecretKeySet ? kSavedSecretPlaceholder : L"Secret Key");
+    if (state.s3ClearHolder)
+        state.s3ClearHolder->SetVisible(state.s3SecretKeySet);
 }
 
 void SetBusy(SyncState &state, bool busy)
@@ -338,9 +374,11 @@ VisualPtr BuildSyncPage(PageContext &context)
         state->webdavUrl = MakeField(L"https://dav.jianguoyun.com/dav");
         state->webdavUser = MakeField(L"账号");
         state->webdavPassword = MakeField(L"密码", true);
+        state->webdavClear = MakeSyncButton(L"清除", CssButton::Look::Secondary, true);
+        state->webdavClearHolder = std::make_shared<Hideable>(state->webdavClear, false);
         webdav->Add(FieldWithCaption(L"网盘地址", state->webdavUrl));
         webdav->Add(FieldWithCaption(L"用户名", state->webdavUser));
-        webdav->Add(FieldWithCaption(L"密码", state->webdavPassword));
+        webdav->Add(FieldWithCaption(L"密码", state->webdavPassword, state->webdavClearHolder));
         webdav->Add(
             SyncDescription(L"网盘上放备份的位置，自动创建 msime 目录。坚果云填 https://dav.jianguoyun.com/dav，"
                             L"Nextcloud 填 https://你的域名/remote.php/dav/files/用户名。"));
@@ -354,12 +392,14 @@ VisualPtr BuildSyncPage(PageContext &context)
         state->s3Bucket = MakeField(L"存储桶名称");
         state->s3AccessKey = MakeField(L"Access Key");
         state->s3SecretKey = MakeField(L"Secret Key", true);
+        state->s3Clear = MakeSyncButton(L"清除", CssButton::Look::Secondary, true);
+        state->s3ClearHolder = std::make_shared<Hideable>(state->s3Clear, false);
         state->s3Prefix = MakeField(L"msime");
         s3->Add(FieldWithCaption(L"服务地址", state->s3Endpoint));
         s3->Add(FieldWithCaption(L"区域", state->s3Region));
         s3->Add(FieldWithCaption(L"存储桶", state->s3Bucket));
         s3->Add(FieldWithCaption(L"Access Key", state->s3AccessKey));
-        s3->Add(FieldWithCaption(L"Secret Key", state->s3SecretKey));
+        s3->Add(FieldWithCaption(L"Secret Key", state->s3SecretKey, state->s3ClearHolder));
         s3->Add(FieldWithCaption(L"对象前缀", state->s3Prefix));
         s3->Add(MakeRow(L"路径风格",
                         L"MinIO、Cloudflare R2、Backblaze B2 需要打开；AWS S3 与阿里云 OSS 通常关闭，"
@@ -389,13 +429,42 @@ VisualPtr BuildSyncPage(PageContext &context)
         };
         bindField(state->webdavUrl, "sync.webdav_url");
         bindField(state->webdavUser, "sync.webdav_username");
-        bindField(state->webdavPassword, "sync.webdav_password");
         bindField(state->s3Endpoint, "sync.s3_endpoint");
         bindField(state->s3Region, "sync.s3_region");
         bindField(state->s3Bucket, "sync.s3_bucket");
         bindField(state->s3AccessKey, "sync.s3_access_key");
-        bindField(state->s3SecretKey, "sync.s3_secret_key");
         bindField(state->s3Prefix, "sync.s3_prefix");
+
+        // 密码与密钥：框里只放用户刚输入的新值；提交后立即清空并只留下“已保存”提示。
+        // 空串提交不会写配置，留空即沿用旧值；要清掉已保存的值得点旁边的「清除」。
+        const auto bindSecret = [model, weak](const std::shared_ptr<InputBox> &input,
+                                              const std::shared_ptr<CssButton> &clear, const char *path,
+                                              bool SyncState::*saved) {
+            input->SetOnCommit([model, weak, input, path, saved](const std::wstring &text) {
+                auto locked = weak.lock();
+                if (!locked)
+                    return;
+                const std::wstring value = TrimText(text);
+                if (value.empty())
+                    return;
+                model->Update(path, Narrow(value));
+                // Update 会同步回调 OnConfig，那时快照里的“已保存”还是旧值；之后再把本页状态改对。
+                input->ReplaceText(L"");
+                locked.get()->*saved = true;
+                RefreshSecretState(*locked);
+            });
+            clear->SetOnClick([model, weak, input, path, saved]() {
+                auto locked = weak.lock();
+                if (!locked)
+                    return;
+                model->Update(path, "");
+                input->ReplaceText(L"");
+                locked.get()->*saved = false;
+                RefreshSecretState(*locked);
+            });
+        };
+        bindSecret(state->webdavPassword, state->webdavClear, "sync.webdav_password", &SyncState::webdavPasswordSet);
+        bindSecret(state->s3SecretKey, state->s3Clear, "sync.s3_secret_key", &SyncState::s3SecretKeySet);
     }
 
     // 开关与快照选项
@@ -507,6 +576,9 @@ VisualPtr BuildSyncPage(PageContext &context)
                 locked->backendValue = "off";
             locked->backend.SetValue(locked->backendValue);
             RefreshBackendVisibility(*locked);
+            locked->webdavPasswordSet = model->GetBool("sync.webdav_password_set");
+            locked->s3SecretKeySet = model->GetBool("sync.s3_secret_key_set");
+            RefreshSecretState(*locked);
             const auto sync_field = [model](const std::shared_ptr<InputBox> &input, const char *path) {
                 if (input->IsFocused())
                     return;
@@ -514,12 +586,10 @@ VisualPtr BuildSyncPage(PageContext &context)
             };
             sync_field(locked->webdavUrl, "sync.webdav_url");
             sync_field(locked->webdavUser, "sync.webdav_username");
-            sync_field(locked->webdavPassword, "sync.webdav_password");
             sync_field(locked->s3Endpoint, "sync.s3_endpoint");
             sync_field(locked->s3Region, "sync.s3_region");
             sync_field(locked->s3Bucket, "sync.s3_bucket");
             sync_field(locked->s3AccessKey, "sync.s3_access_key");
-            sync_field(locked->s3SecretKey, "sync.s3_secret_key");
             sync_field(locked->s3Prefix, "sync.s3_prefix");
         });
     }

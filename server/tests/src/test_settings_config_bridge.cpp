@@ -46,6 +46,8 @@ const std::set<std::string> kShownButNotWritable = {
     "input.custom_shuangpin_directory",
     "input.custom_shuangpin_schemas",
     "keybindings.input_state_shortcuts",
+    "sync.s3_secret_key_set",
+    "sync.webdav_password_set",
     "voice_input.asr_tokens",
     "voice_input.local_asr_catalog",
     "voice_input.local_asr_runtime_url",
@@ -188,4 +190,44 @@ TEST_CASE(EverySettingsSnapshotValueWritesBackToItsOwnSetting)
         }
     }
     test::Check(problems.empty(), problems);
+}
+
+TEST_CASE(SettingsSnapshotNeverExposesSyncSecrets)
+{
+    const test::IsolatedConfig config(L"settings-bridge-sync-secrets");
+    std::ifstream shipped(std::filesystem::u8path(MSIME_DEFAULT_CONFIG_PATH), std::ios::binary);
+    test::Check(static_cast<bool>(shipped), "cannot open config.default.toml");
+    const std::string file{std::istreambuf_iterator<char>(shipped), std::istreambuf_iterator<char>()};
+    config.Load(file);
+    test::Check(
+        settings_config_bridge::ApplyConfigUpdate({{"path", "sync.webdav_password"}, {"value", "webdav-secret"}}),
+        "cannot set webdav password");
+    test::Check(settings_config_bridge::ApplyConfigUpdate({{"path", "sync.s3_secret_key"}, {"value", "s3-secret"}}),
+                "cannot set s3 secret key");
+
+    const json::object shown = SnapshotData(config);
+    const json::object &sync = shown.at("sync").as_object();
+    test::Check(sync.at("webdav_password").as_string().empty(),
+                "webdav password must not be sent to the settings page");
+    test::Check(sync.at("s3_secret_key").as_string().empty(), "s3 secret key must not be sent to the settings page");
+    test::Check(sync.at("webdav_password_set").as_bool(), "webdav password presence is missing");
+    test::Check(sync.at("s3_secret_key_set").as_bool(), "s3 secret key presence is missing");
+    test::Check(GetConfiguredSync().webdav_password == "webdav-secret", "webdav password was not stored");
+    test::Check(GetConfiguredSync().s3_secret_key == "s3-secret", "s3 secret key was not stored");
+
+    // 写别的同步字段不能顺带把密码弄丢。
+    test::Check(settings_config_bridge::ApplyConfigUpdate(
+                    {{"path", "sync.webdav_url"}, {"value", "https://dav.example.com/dav"}}),
+                "cannot set webdav url");
+    test::Check(GetConfiguredSync().webdav_password == "webdav-secret", "writing another field dropped the password");
+
+    // 清空后“已保存”标志要跟着变，不影响另一项密钥。
+    test::Check(settings_config_bridge::ApplyConfigUpdate({{"path", "sync.webdav_password"}, {"value", ""}}),
+                "cannot clear webdav password");
+    const json::object cleared_snapshot = SnapshotData(config);
+    const json::object &cleared = cleared_snapshot.at("sync").as_object();
+    test::Check(!cleared.at("webdav_password_set").as_bool(), "cleared password still reported as saved");
+    test::Check(cleared.at("s3_secret_key_set").as_bool(), "s3 secret key presence changed unexpectedly");
+    test::Check(cleared.at("s3_secret_key").as_string().empty(),
+                "s3 secret key must stay out of the snapshot after clearing the webdav password");
 }

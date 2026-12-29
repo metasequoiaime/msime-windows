@@ -56,6 +56,8 @@ SNAPSHOT_ONLY = {
     "ai_assistant.endpoints": _SAVED_PER_SERVICE,
     "ai_assistant.models": _SAVED_PER_SERVICE,
     "ai_assistant.providers": "服务商列表经 aiProviderSync 消息回写",
+    "sync.webdav_password_set": "只读的已保存标志；页面不回写它，密码另走 sync.webdav_password",
+    "sync.s3_secret_key_set": "只读的已保存标志；页面不回写它，密钥另走 sync.s3_secret_key",
 }
 DISPATCH_ONLY = {}
 _TABLE_NOTE = (
