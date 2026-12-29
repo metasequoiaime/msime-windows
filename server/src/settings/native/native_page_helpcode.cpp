@@ -126,12 +126,8 @@ class RichText : public msimeui::Visual
 
 std::vector<DropdownOption> BuiltinSchemes()
 {
-    return Options({{"lantian", L"蓝天小雨点"},
-                    {"ziranma", L"自然码"},
-                    {"shouyou2_0", L"首右2.0"},
-                    {"shouyouplus", L"首右plus"},
-                    {"xiaohe", L"小鹤"},
-                    {"jiajia", L"拼音加加"}});
+    return Options(
+        {{"lantian", L"蓝天小雨点"}, {"ziranma", L"自然码"}, {"shouyou2_0", L"首右2.0"}, {"xiaohe", L"小鹤"}});
 }
 
 // Built-in schemes followed by the custom ones the host scanned from helpcodes/custom.

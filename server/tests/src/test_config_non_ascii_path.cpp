@@ -3562,3 +3562,25 @@ TEST_CASE(config_watcher_still_runs_the_due_content_check_while_the_data_directo
     REQUIRE(while_due >= 1);
     REQUIRE(while_due <= 4);
 }
+
+TEST_CASE(a_removed_helpcode_schema_loads_as_the_default_and_stays_in_the_file)
+{
+    const std::filesystem::path root = MakeProfileRoot();
+    const std::filesystem::path data_dir = root / L"metasequoiaime";
+    const ScopedConfigLocation location(root);
+    SeedTemplate(data_dir);
+    WriteText(data_dir / L"config.toml", "[helpcode]\nshuangpin_helpcode_schema = \"shouyouplus\"\n"
+                                         "quanpin_helpcode_schema = \"jiajia\"\nquanpin_helpcode = true\n");
+
+    InitImeConfig();
+
+    REQUIRE_EQ(GetConfiguredShuangpinHelpcodeSchema(), std::string("lantian"));
+    REQUIRE_EQ(GetConfiguredQuanpinHelpcodeSchema(), std::string("lantian"));
+    REQUIRE(GetConfiguredQuanpinHelpcodeEnabled());
+    const toml::table stored = toml::parse(ReadText(data_dir / L"config.toml"));
+    REQUIRE_EQ(stored["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string()), std::string("shouyouplus"));
+    REQUIRE_EQ(stored["helpcode"]["quanpin_helpcode_schema"].value_or(std::string()), std::string("jiajia"));
+
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+}

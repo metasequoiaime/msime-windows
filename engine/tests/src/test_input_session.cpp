@@ -2633,7 +2633,6 @@ int run_test()
         write_file(helpcode_directory / "helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
         write_file(helpcode_directory / "zrm_helpcode_big_unique.txt", "你=cb\n拟=ad\n好=ef\n");
         write_file(helpcode_directory / "shouyou2_0_helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
-        write_file(helpcode_directory / "shouyouplus_helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
         write_file(helpcode_directory / "xiaohe_helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
 
         Database database(data_directory / "msime.db");
@@ -3208,8 +3207,7 @@ int run_test()
                 "Switching without a composition did not update the active scheme.");
         session.switch_scheme(SchemeType::Quanpin);
 
-        const std::vector<std::string> supported_helpcode_schemas{"lantian",     "ziranma", "shouyou2_0",
-                                                                  "shouyouplus", "xiaohe",  "jiajia"};
+        const std::vector<std::string> supported_helpcode_schemas{"lantian", "ziranma", "shouyou2_0", "xiaohe"};
         for (const std::string &schema : supported_helpcode_schemas)
         {
             require(metasequoia::InputSession::is_supported_helpcode_schema(schema) &&
@@ -3219,6 +3217,11 @@ int run_test()
         require(!metasequoia::InputSession::is_supported_helpcode_schema("unknown") &&
                     !metasequoia::InputSession::select_helpcode_schema("unknown"),
                 "An unknown helpcode schema was accepted.");
+        for (const std::string schema : {"shouyouplus", "jiajia"})
+        {
+            require(!metasequoia::InputSession::is_supported_helpcode_schema(schema),
+                    "A removed helpcode schema was still accepted.");
+        }
         // User tables in helpcodes/custom: UTF-8 file names, a BOM, CRLF and a full-width colon in the header.
         const std::filesystem::path custom_directory = data_directory / "helpcodes" / "custom";
         write_file(custom_directory / std::filesystem::u8path("我的码.txt"),

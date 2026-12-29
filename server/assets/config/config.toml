@@ -506,7 +506,7 @@ fuzzy_pinyin_hint = true
 [helpcode]
 # 双拼辅助码
 shuangpin_helpcode = true
-# 双拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "shouyouplus", "xiaohe", "jiajia"，
+# 双拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "xiaohe"，
 # 或 "custom/<文件名>"（数据目录 helpcodes\custom\<文件名>.txt 中的自定义方案）
 shuangpin_helpcode_schema = "ziranma"
 # 是否在候选窗口中显示双拼辅助码
@@ -548,7 +548,7 @@ shuangpin_direct_helpcode_uppercase = false
 shuangpin_direct_helpcode_end_trigger = false
 # 全拼辅助码
 quanpin_helpcode = true
-# 全拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "shouyouplus", "xiaohe", "jiajia"，
+# 全拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "xiaohe"，
 # 或 "custom/<文件名>"（数据目录 helpcodes\custom\<文件名>.txt 中的自定义方案）
 quanpin_helpcode_schema = "ziranma"
 # 是否在候选窗口中显示全拼辅助码
