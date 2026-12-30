@@ -41,6 +41,9 @@ class SettingsModel
     // next snapshot from the host is authoritative either way.
     void Update(std::string_view path, Json value);
     void UpdateAsText(std::string_view path, Json value);
+    // 密码、密钥这类快照里只有「<path>_set」的字段：真值只发给宿主，本地快照留空串，并把
+    // 「<path>_set」改成是否存了值，下一份快照到来之前别的设置改动不会把这个状态带回旧值。
+    void UpdateSecret(std::string_view path, const std::string &value);
     // Posts any client message, e.g. Post("openSkinDirectory") or
     // Post("dictionaryRequest", {{"requestId", id}, ...}). `data` null omits the field.
     void Post(const std::string &type, Json data = nullptr);
@@ -55,6 +58,7 @@ class SettingsModel
     void Receive(const std::string &serializedMessage);
 
   private:
+    void WriteLocal(std::string_view path, Json value);
     void Apply(std::string_view path, Json local, Json sent);
     void NotifyConfig();
 
