@@ -437,34 +437,23 @@ VisualPtr BuildSyncPage(PageContext &context)
 
         // 密码与密钥：框里只放用户刚输入的新值；提交后立即清空并只留下“已保存”提示。
         // 空串提交不会写配置，留空即沿用旧值；要清掉已保存的值得点旁边的「清除」。
-        const auto bindSecret = [model, weak](const std::shared_ptr<InputBox> &input,
-                                              const std::shared_ptr<CssButton> &clear, const char *path,
-                                              bool SyncState::*saved) {
-            input->SetOnCommit([model, weak, input, path, saved](const std::wstring &text) {
-                auto locked = weak.lock();
-                if (!locked)
-                    return;
+        const auto bindSecret = [model](const std::shared_ptr<InputBox> &input, const std::shared_ptr<CssButton> &clear,
+                                        const char *path) {
+            input->SetOnCommit([model, input, path](const std::wstring &text) {
                 const std::wstring value = TrimText(text);
                 if (value.empty())
                     return;
-                model->Update(path, Narrow(value));
-                // Update 会同步回调 OnConfig，那时快照里的“已保存”还是旧值；之后再把本页状态改对。
                 input->ReplaceText(L"");
-                locked.get()->*saved = true;
-                RefreshSecretState(*locked);
+                // 「已保存」提示与「清除」按钮随 OnConfig 更新。
+                model->UpdateSecret(path, Narrow(value));
             });
-            clear->SetOnClick([model, weak, input, path, saved]() {
-                auto locked = weak.lock();
-                if (!locked)
-                    return;
-                model->Update(path, "");
+            clear->SetOnClick([model, input, path]() {
                 input->ReplaceText(L"");
-                locked.get()->*saved = false;
-                RefreshSecretState(*locked);
+                model->UpdateSecret(path, "");
             });
         };
-        bindSecret(state->webdavPassword, state->webdavClear, "sync.webdav_password", &SyncState::webdavPasswordSet);
-        bindSecret(state->s3SecretKey, state->s3Clear, "sync.s3_secret_key", &SyncState::s3SecretKeySet);
+        bindSecret(state->webdavPassword, state->webdavClear, "sync.webdav_password");
+        bindSecret(state->s3SecretKey, state->s3Clear, "sync.s3_secret_key");
     }
 
     // 开关与快照选项

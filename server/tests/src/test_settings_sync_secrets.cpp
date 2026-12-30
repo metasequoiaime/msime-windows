@@ -161,6 +161,8 @@ TEST_CASE(SyncPageNeverShowsStoredSecretsAndClearsInputAfterSaving)
     REQUIRE(saved["data"]["value"] == "newsecret");
     // 提交后输入框立刻清空，密码不会留在页面里。
     REQUIRE(password->GetText().empty());
+    REQUIRE(model.GetBool("sync.webdav_password_set"));
+    REQUIRE(model.GetString("sync.webdav_password").empty());
 
     native_settings::CssButton *clear = FindClearButton(window, *passwordLabel);
     REQUIRE(clear != nullptr);
@@ -172,4 +174,21 @@ TEST_CASE(SyncPageNeverShowsStoredSecretsAndClearsInputAfterSaving)
     REQUIRE(cleared["data"]["path"] == "sync.webdav_password");
     REQUIRE(cleared["data"]["value"] == "");
     REQUIRE(password->GetText().empty());
+
+    // 之后改别的设置只会重发本地快照，「清除」不能因此又回到已保存的样子。
+    model.Update("sync.webdav_username", "other");
+    window.Layout();
+    REQUIRE(!model.GetBool("sync.webdav_password_set"));
+    REQUIRE(FindClearButton(window, *passwordLabel) == nullptr);
+
+    // 反过来，刚存下的密码在改别的设置之后仍然显示为已保存。
+    const native_settings::RectF again = password->GetBounds();
+    window.Click(again.x + 20.0f, again.y + again.height * 0.5f);
+    for (const wchar_t ch : std::wstring(L"second"))
+        window.Type(ch);
+    window.Key(VK_RETURN);
+    model.Update("sync.webdav_username", "third");
+    window.Layout();
+    REQUIRE(model.GetBool("sync.webdav_password_set"));
+    REQUIRE(FindClearButton(window, *passwordLabel) != nullptr);
 }
