@@ -65,6 +65,22 @@ inline constexpr DWORD kStartupMs = 90000;
 inline constexpr DWORD kReplyMs = 30000;
 inline constexpr int kConnectAttempts = 5;
 
+// What the Server says is on the candidate page right now, as UTF-8 JSON.
+inline std::string ReadCandidateState()
+{
+    DWORD session_id = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
+    const std::wstring name = FanyImeBuildSessionPipeName(FANY_IME_AUX_NAMED_PIPE, session_id);
+    std::wstring request = FANY_IME_AUX_CANDIDATE_STATE;
+    std::string reply(FANY_IME_AUX_REPLY_MAX_BYTES, '\0');
+    DWORD read = 0;
+    Expect(CallNamedPipeW(name.c_str(), request.data(), static_cast<DWORD>(request.size() * sizeof(wchar_t)),
+                          reply.data(), static_cast<DWORD>(reply.size()), &read, kReplyMs),
+           "no candidate state, error " + std::to_string(GetLastError()));
+    reply.resize(read);
+    return reply;
+}
+
 // One TSF client as the DLL attaches: both reverse pipes, a versioned hello on
 // Main, then an activation.
 class Client

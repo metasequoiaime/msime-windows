@@ -431,7 +431,8 @@ HANDLE CreateMainNamedPipeInstance(FanyImeIpc::PipeNames names, bool claim_name)
 HANDLE CreateAuxNamedPipeInstance(FanyImeIpc::PipeNames names, bool claim_name)
 {
     const std::wstring pipe_name = FanyImeIpc::BuildPipeName(FANY_IME_AUX_NAMED_PIPE, names);
-    return CreateNamedPipeInstance(pipe_name.c_str(), 128, 128, 1, claim_name);
+    return CreateNamedPipeInstance(pipe_name.c_str(), static_cast<DWORD>(FANY_IME_AUX_REPLY_MAX_BYTES), 128, 1,
+                                   claim_name);
 }
 
 HANDLE CreateTsfDiagnosticNamedPipeInstance(FanyImeIpc::PipeNames names, bool claim_name)

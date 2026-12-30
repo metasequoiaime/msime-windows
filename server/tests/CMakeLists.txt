@@ -157,6 +157,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_date_time_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_layout_limits.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_choice.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_state_reply.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_present.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_frame.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_sticky_card_size.cpp"
