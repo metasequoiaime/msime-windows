@@ -636,9 +636,11 @@ hotkey_ctrl_f9 = true
 hotkey_ctrl_win = false
 hotkey_rctrl_ralt = false
 hotkey_hold_space_lock = true
-# 自定义长按录音快捷键（按住开始、松开停止），例如 "F2"、"CapsLock"、"RCtrl"、"Ctrl+Alt+S"；留空不启用
+# 自定义长按录音快捷键（按住开始、松开停止），例如 "F2"、"RCtrl"、"Ctrl+Alt+S"；留空不启用。
+# 字母、数字、标点、空格等要配合 Ctrl / Alt / Win；可以单独用的只有 F1-F24、Pause、ScrollLock、PrintScreen、
+# Insert、多媒体键和右侧的 Ctrl / Alt / Shift / Win
 custom_hotkey_hold = ""
-# 自定义点按切换快捷键（按一下开始、再按一下停止），例如 "F8"、"Ctrl+Shift+V"；留空不启用
+# 自定义点按切换快捷键（按一下开始、再按一下停止），例如 "F8"、"Ctrl+Shift+V"，规则同上；留空不启用
 custom_hotkey_toggle = ""
 # ASR 服务: doubao | openai | siliconflow | groq | local
 # openai / siliconflow / groq 均走 OpenAI 兼容的 /v1/audio/transcriptions。

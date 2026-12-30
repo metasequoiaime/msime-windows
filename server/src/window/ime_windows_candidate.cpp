@@ -636,7 +636,9 @@ void SyncConfiguredState(HWND hwnd, bool apply_input_scheme)
         previous->voice_input.hotkey_ralt != voice_input.hotkey_ralt ||
         previous->voice_input.hotkey_ctrl_f9 != voice_input.hotkey_ctrl_f9 ||
         previous->voice_input.hotkey_ctrl_win != voice_input.hotkey_ctrl_win ||
-        previous->voice_input.hotkey_rctrl_ralt != voice_input.hotkey_rctrl_ralt)
+        previous->voice_input.hotkey_rctrl_ralt != voice_input.hotkey_rctrl_ralt ||
+        previous->voice_input.custom_hotkey_hold != voice_input.custom_hotkey_hold ||
+        previous->voice_input.custom_hotkey_toggle != voice_input.custom_hotkey_toggle)
     {
         VoiceInput::RefreshKeyboardHook();
     }

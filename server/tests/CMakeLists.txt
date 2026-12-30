@@ -635,6 +635,13 @@ add_executable(test_voice_result_card src/test_voice_result_card.cpp)
 target_include_directories(test_voice_result_card PRIVATE ../src)
 target_compile_features(test_voice_result_card PRIVATE cxx_std_17)
 add_test(NAME voice_result_card COMMAND test_voice_result_card)
+# 自定义语音快捷键的写法与按键状态机，纯逻辑，不装钩子。
+add_executable(test_voice_hotkey_state portable/main.cpp src/test_voice_hotkey_state.cpp)
+target_include_directories(test_voice_hotkey_state PRIVATE "${CMAKE_SOURCE_DIR}" ../src "${MSIME_REPO_ROOT}"
+    "${MSIME_ENGINE_DIR}")
+target_compile_definitions(test_voice_hotkey_state PRIVATE NOMINMAX=1)
+target_link_libraries(test_voice_hotkey_state PRIVATE tomlplusplus::tomlplusplus)
+add_test(NAME voice_hotkey_state COMMAND test_voice_hotkey_state)
 # Phase-C voice commit routing policy: pure decisions in voice_commit_policy.h
 # and voice_target.h only; no Windows adapter, engine or dictionary dependency.
 add_executable(test_voice_commit_policy src/test_voice_commit_policy.cpp)

@@ -1,5 +1,6 @@
 #include "settings/native/native_page_voice_fields.h"
 #include "settings/native/native_page_model_combo.h"
+#include "voice-input/voice_custom_hotkey.h"
 #include "voice-input/voice_providers.h"
 
 #include <algorithm>
@@ -880,19 +881,37 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             }
             column->Add(options);
             auto customGrid = std::make_shared<FormGrid>();
-            auto commitHotkey = [this](const char *path) {
-                return [this, path](const std::wstring &text) { Write(path, Narrow(Trim(text))); };
+            // 写法不认识、不能用、或者和另一个自定义键相同时不保存，输入框退回原来的值。
+            auto makeHotkeyInput = [this](const wchar_t *placeholder, const char *path, const char *otherPath) {
+                InputBox::Options boxOptions;
+                boxOptions.placeholder = placeholder;
+                auto input = std::make_shared<InputBox>(boxOptions);
+                input->SetOnCommit([this, path, otherPath, box = input.get()](const std::wstring &text) {
+                    const std::string value = Narrow(Trim(text));
+                    const wchar_t *problem = nullptr;
+                    if (!value.empty())
+                    {
+                        const auto parsed = VoiceInput::ParseCustomHotkey(value);
+                        if (!parsed.valid())
+                            problem = L"这个快捷键不能用：普通按键要配合 Ctrl、Alt 或 Win，例如 Ctrl+Alt+S";
+                        else if (parsed == VoiceInput::ParseCustomHotkey(context.model.GetString(otherPath)))
+                            problem = L"长按录音键和点按开关键不能相同";
+                    }
+                    if (problem)
+                    {
+                        box->ReplaceText(Widen(context.model.GetString(path)));
+                        context.host.ShowToast(problem, false);
+                        return;
+                    }
+                    Write(path, value);
+                });
+                return input;
             };
-            InputBox::Options holdOpts;
-            holdOpts.placeholder = L"例如 F2、RCtrl、Ctrl+Alt+S（留空禁用）";
-            customHotkeyHold = std::make_shared<InputBox>(holdOpts);
-            customHotkeyHold->SetOnCommit(commitHotkey("voice_input.custom_hotkey_hold"));
+            customHotkeyHold = makeHotkeyInput(L"例如 F2、RCtrl、Ctrl+Alt+S（留空禁用）",
+                                               "voice_input.custom_hotkey_hold", "voice_input.custom_hotkey_toggle");
             customGrid->Add(std::make_shared<Field>(L"自定义长按录音键", customHotkeyHold, true));
-
-            InputBox::Options toggleOpts;
-            toggleOpts.placeholder = L"例如 F8、Ctrl+Shift+V（留空禁用）";
-            customHotkeyToggle = std::make_shared<InputBox>(toggleOpts);
-            customHotkeyToggle->SetOnCommit(commitHotkey("voice_input.custom_hotkey_toggle"));
+            customHotkeyToggle = makeHotkeyInput(L"例如 F8、Ctrl+Shift+V（留空禁用）",
+                                                 "voice_input.custom_hotkey_toggle", "voice_input.custom_hotkey_hold");
             customGrid->Add(std::make_shared<Field>(L"自定义点按开关键", customHotkeyToggle, true));
             column->Add(customGrid);
             page.AddSection(column);
