@@ -300,6 +300,36 @@ TEST_CASE(InputPageSecondThirdSemicolonReleasesHelpcodeLeaderAndSaysSo)
     REQUIRE(!PageShowsText(window, kHeight, L"勾选「; 与 '」会把分号从引导键里撤下"));
 }
 
+// 选着不再附带码表的方案时，页面说明这一点和自己导入的办法；放了同名自定义码表后说明消失。
+TEST_CASE(HelpcodePageExplainsRetiredScheme)
+{
+    constexpr float kHeight = 14000.0f;
+    SettingsWindowHarness window(96.0f, {800.0f, kHeight});
+    NullHost host(window.Window());
+    std::vector<std::string> sent;
+    SettingsModel model([&sent](const std::string &message) { sent.push_back(message); });
+    PageContext context(model, host);
+    const auto snapshot = [&model](const std::string &scheme, const native_settings::Json &custom) {
+        model.Receive(native_settings::Json{{"type", "configSnapshot"},
+                                            {"data",
+                                             {{"helpcode",
+                                               {{"shuangpin_helpcode_schema", scheme},
+                                                {"quanpin_helpcode_schema", "ziranma"},
+                                                {"custom_schemas", custom}}}}}}
+                          .dump());
+    };
+    snapshot("lantian", native_settings::Json::array());
+    window.SetRoot(native_settings::BuildHelpcodePage(context));
+    snapshot("lantian", native_settings::Json::array());
+    REQUIRE(PageShowsText(window, kHeight, L"「蓝天小雨点」的码表不再随安装包附带"));
+    REQUIRE(PageShowsText(window, kHeight, L"lantian.txt"));
+
+    snapshot("lantian", native_settings::Json::array({{{"id", "custom/lantian"}, {"name", "lantian"}}}));
+    REQUIRE(!PageShowsText(window, kHeight, L"不再随安装包附带"));
+    snapshot("ziranma", native_settings::Json::array());
+    REQUIRE(!PageShowsText(window, kHeight, L"不再随安装包附带"));
+}
+
 // The recorded icon choice can be one the page no longer offers (the retired "logo-v2"). The page
 // then selects the default icon rather than none, and leaves「应用」enabled to replace it.
 TEST_CASE(AdvancedPageSelectsDefaultIconForRetiredChoice)

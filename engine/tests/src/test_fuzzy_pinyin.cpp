@@ -95,7 +95,7 @@ void build_reseg_fixture(const std::filesystem::path &directory, const std::vect
     }
     sqlite3_close(db);
     std::filesystem::create_directories(directory / "helpcodes");
-    std::ofstream(directory / "helpcodes" / "helpcode.txt") << "中=ab\n";
+    std::ofstream(directory / "helpcodes" / "zrm_helpcode_big_unique.txt") << "中=ab\n";
 }
 
 RuntimePaths reseg_paths(const std::filesystem::path &directory)
@@ -498,7 +498,7 @@ int main()
         insert_weighted("ling'yi", "另一", 50000);
         sqlite3_close(db);
         std::filesystem::create_directories(directory / "helpcodes");
-        std::ofstream(directory / "helpcodes" / "helpcode.txt") << "中=ab\n宗=cd\n国=ef\n";
+        std::ofstream(directory / "helpcodes" / "zrm_helpcode_big_unique.txt") << "中=ab\n宗=cd\n国=ef\n";
         RuntimePaths paths{directory, directory, directory, directory};
         QuanpinDictionary dictionary({}, paths);
         for (std::size_t i = 0; i < pairs.size(); ++i)

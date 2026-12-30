@@ -1315,18 +1315,10 @@ msime-zhuyin.db, the Zhuyin dictionary, is included only in packages built with 
 
 Sources of helpcodes/*.txt, via MSIME-HelpCode:
 
-  helpcode.txt                    lantian      蓝天小雨点 helpcode scheme
   zrm_helpcode_big_unique.txt     ziranma      自然码, derived from
                                                https://github.com/copperay/ZRM_Aux-code
   shouyou2_0_helpcode.txt         shouyou2_0   首右 2.0 helpcode scheme
-  shouyouplus_helpcode.txt        shouyouplus  首右 plus helpcode scheme
   xiaohe_helpcode.txt             xiaohe       小鹤 shape-code scheme
-  jiajia_helpcode.txt             jiajia       加加辅助码, common characters aligned with
-                                               the helpcode table embedded in the
-                                               commercial 拼音加加 5.x installer (fzm.bin);
-                                               the rest generated from the rime-radical-pinyin
-                                               decomposition data by the same rule; not an
-                                               official 拼音加加 table
 
 Sources of radical/decomposition.txt, the U-mode radical-reverse-lookup table:
 
@@ -1342,7 +1334,7 @@ Sources of radical/decomposition.txt, the U-mode radical-reverse-lookup table:
                                standard-reading tables), which merge the
                                Unicode Unihan kMandarin and related fields
 
-Unresolved: CustomPinyinDictionary, rime-jp_sela and ZRM_Aux-code publish no license; the English word list in english.db includes word forms extracted from a commercial dictionary, whose rights belong to its publisher; and the helpcode tables reproduce input schemes whose rights belong to their respective authors. jiajia_helpcode.txt additionally aligns its codes with a data table extracted from the commercial 拼音加加 5.x installer. Redistributors who need an explicit grant for those parts should raise it with the Metasequoia IME maintainers rather than assume one. This notice will be updated as those terms are clarified.
+Unresolved: CustomPinyinDictionary, rime-jp_sela and ZRM_Aux-code publish no license; the English word list in english.db includes word forms extracted from a commercial dictionary, whose rights belong to its publisher; and the helpcode tables reproduce input schemes whose rights belong to their respective authors. Redistributors who need an explicit grant for those parts should raise it with the Metasequoia IME maintainers rather than assume one. This notice will be updated as those terms are clarified.
 
 Japanese sentence completion model
 ----------------------------------

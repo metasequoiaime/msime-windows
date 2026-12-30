@@ -123,8 +123,9 @@ TEST_CASE(QuanpinSchemeTrailingApostropheIsPreservedInPreeditSegmentation)
 TEST_CASE(HelpcodeSchemaSelectionLoadsAllSupportedSchemas)
 {
     const std::vector<std::pair<std::string, std::string>> schemas{
-        {"lantian", "(KK)"},     {"ziranma", "(KA)"}, {"shouyou2_0", "(KV)"},
-        {"shouyouplus", "(KE)"}, {"xiaohe", "(KK)"},  {"jiajia", "(KA)"},
+        {"ziranma", "(KA)"},
+        {"shouyou2_0", "(KV)"},
+        {"xiaohe", "(KK)"},
     };
 
     for (const auto &[schema, expected] : schemas)
@@ -136,17 +137,18 @@ TEST_CASE(HelpcodeSchemaSelectionLoadsAllSupportedSchemas)
 
     REQUIRE(!HelpcodeUtils::is_supported_helpcode_schema("unknown"));
     REQUIRE(!HelpcodeUtils::select_helpcode_schema("unknown"));
-    REQUIRE(HelpcodeUtils::select_helpcode_schema("lantian"));
+    REQUIRE(HelpcodeUtils::select_helpcode_schema("ziranma"));
 }
 
-TEST_CASE(JiajiaHelpcodeCoversRareCharacters)
+TEST_CASE(RetiredHelpcodeSchemasStaySelectableWithNoTable)
 {
-    REQUIRE(HelpcodeUtils::select_helpcode_schema("jiajia"));
-    // GBK 扩展字与扩展 A 的字也要有码：双码筛选按码表过滤，缺码的候选会直接消失。
-    REQUIRE_EQ(HelpcodeUtils::compute_helpcodes("錸", true), std::string("(JL)"));
-    REQUIRE_EQ(HelpcodeUtils::compute_helpcodes("䶮", true), std::string("(LT)"));
-    REQUIRE_EQ(HelpcodeUtils::compute_helpcodes("龘", true), std::string("(LL)"));
-    REQUIRE(HelpcodeUtils::select_helpcode_schema("lantian"));
+    for (const std::string schema : {"lantian", "shouyouplus", "jiajia"})
+    {
+        REQUIRE(HelpcodeUtils::is_supported_helpcode_schema(schema));
+        REQUIRE(HelpcodeUtils::select_helpcode_schema(schema));
+        REQUIRE_EQ(HelpcodeUtils::compute_helpcodes("啊", true), std::string());
+    }
+    REQUIRE(HelpcodeUtils::select_helpcode_schema("ziranma"));
 }
 
 TEST_CASE(QuanpinSchemeResegmentsEachManualApostrophePart)
