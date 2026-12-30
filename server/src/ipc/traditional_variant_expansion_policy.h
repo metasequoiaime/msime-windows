@@ -218,11 +218,16 @@ inline void HangOnLastGroupHead(std::vector<WordItem> &items, std::vector<WordIt
  * 独有的行时挂到第一个本地组首上），这一条的收拢结果见
  * CollapseTraditionalVariants。同一底词以不同拼音或来源出现多次时各自保留。原样保留的项不参与比较，也不会被删。
  * 输入里已挂着的项先按 CollapseTraditionalVariants 的放回规则放回列表，再展开。
+ *
+ * list_native_forms 为真时，再给本身也是正式繁体字（index.IsAlsoTraditionalForm）、自己的写法里却没有它的单字
+ * 词库底词补一项本形（native_form 为真，output_text 是底词，variant_rank 大于 0），按输入顺序接在全部结果之后；
+ * 列表里别的底词已经显示这种写法时不补，每个底词只补一项。本形补在末尾，所以列表还要追加下一批时传假。
  */
 inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> items,
                                                        const ChineseConverter::TraditionalSpellingIndex &index,
                                                        TraditionalRegion region,
-                                                       const RememberedSpellingLookup &remembered)
+                                                       const RememberedSpellingLookup &remembered,
+                                                       bool list_native_forms = true)
 {
     items = traditional_variant_detail::ReattachHungItems(std::move(items));
     // 每个候选要列出的写法；原样保留的候选为空。
@@ -245,6 +250,7 @@ inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> ite
     std::vector<WordItem> expanded;
     expanded.reserve(items.size());
     std::vector<std::pair<std::string, WordItem>> leading;
+    std::vector<WordItem> native_forms;
     for (size_t position = 0; position < items.size(); ++position)
     {
         auto &item = items[position];
@@ -254,6 +260,9 @@ inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> ite
             continue;
         }
         const std::string first_owner = owners.at(listed[position].front());
+        const bool lacks_native_form = list_native_forms &&
+                                       VariantExpansionFor(item) == VariantExpansion::AllSpellings &&
+                                       owners.count(item.word) == 0 && index.IsAlsoTraditionalForm(item.word);
         int variant_rank = 0;
         for (auto &spelling : listed[position])
         {
@@ -263,6 +272,14 @@ inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> ite
             variant.output_text = std::move(spelling);
             variant.variant_rank = variant_rank++;
             expanded.push_back(std::move(variant));
+        }
+        if (lacks_native_form)
+        {
+            WordItem native = item;
+            native.output_text = item.word;
+            native.variant_rank = (std::max)(variant_rank, 1);
+            native.native_form = true;
+            native_forms.push_back(std::move(native));
         }
         if (variant_rank > 0)
             continue;
@@ -286,6 +303,12 @@ inline std::vector<WordItem> ExpandTraditionalVariants(std::vector<WordItem> ite
             });
         if (head != expanded.end())
             head->attached_items.insert(head->attached_items.begin(), std::move(reverse->second));
+    }
+    std::unordered_set<std::string> words_with_native_form;
+    for (auto &native : native_forms)
+    {
+        if (words_with_native_form.insert(native.word).second)
+            expanded.push_back(std::move(native));
     }
     return expanded;
 }
@@ -330,14 +353,14 @@ std::vector<WordItem> ReorderAsOneItemPerWord(std::vector<WordItem> items, Reord
 }
 
 /**
- * index 处的候选所在写法组的第一写法的下标；不在组里的候选返回 index 本身，越界的 index 原样返回。
- * 展开把同一底词的写法紧挨着放，第一写法在最前。
+ * index 处的候选所在写法组的第一写法的下标；不在组里的候选与末尾的本形项返回 index 本身，越界的 index
+ * 原样返回。展开把同一底词的写法紧挨着放，第一写法在最前。
  */
 inline size_t SpellingGroupStart(const std::vector<WordItem> &items, size_t index)
 {
     if (index >= items.size())
         return index;
-    while (index > 0 && items[index].variant_rank > 0)
+    while (index > 0 && items[index].variant_rank > 0 && !items[index].native_form)
         --index;
     return index;
 }
@@ -351,17 +374,24 @@ struct CandidatePagePosition
 
 /**
  * 列表里第一个底词为 word 的写法组的组首（variant_rank 为 0 的项）的下标；spelling 非空时，这一组里 output_text 等于
- * spelling 的那一项的下标优先。没有这个底词时返回空。
+ * spelling 的那一项的下标优先，末尾的本形项也算。没有这个底词时返回空。
  */
 inline std::optional<size_t> GroupIndexOfWord(const std::vector<WordItem> &items, const std::string &word,
                                               const std::string &spelling)
 {
+    const auto native = std::find_if(items.begin(), items.end(), [&](const WordItem &item) {
+        return item.native_form && item.word == word && item.output_text == spelling;
+    });
+    if (native != items.end())
+        return static_cast<size_t>(std::distance(items.begin(), native));
     const auto head = std::find_if(items.begin(), items.end(),
                                    [&](const WordItem &item) { return item.variant_rank == 0 && item.word == word; });
     if (head == items.end())
         return std::nullopt;
     const size_t start = static_cast<size_t>(std::distance(items.begin(), head));
-    for (size_t index = start; index < items.size() && (index == start || items[index].variant_rank > 0); ++index)
+    for (size_t index = start;
+         index < items.size() && (index == start || (items[index].variant_rank > 0 && !items[index].native_form));
+         ++index)
     {
         if (!spelling.empty() && items[index].output_text == spelling)
             return index;

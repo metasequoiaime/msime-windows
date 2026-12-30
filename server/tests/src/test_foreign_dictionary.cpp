@@ -94,6 +94,34 @@ TEST_CASE(ForeignDictionaryReadsTextFormats)
     REQUIRE_EQ(Pairs(ParseOk("libimetxt", "你好 ni'hao 0\n\"你\\\"好\" ni'hao\nbad a b c\n")),
                (std::vector<std::string>{"你好|ni'hao", "你\"好|ni'hao"}));
 }
+TEST_CASE(ForeignDictionaryReportsUnreadableTextLines)
+{
+    // 不是 2/3 列的行以前被静默丢掉；现在行号和原因一并带回，导入结果才能说清少在哪。
+    {
+        std::vector<Entry> entries;
+        std::vector<ForeignDictionary::LineIssue> issues;
+        std::string error;
+        REQUIRE(ForeignDictionary::Parse("libimetxt", "你好 ni'hao 0\nbad a b c\n\n世界 shi'jie\n", entries, error,
+                                         &issues));
+        REQUIRE(error.empty());
+        REQUIRE_EQ(Pairs(entries), (std::vector<std::string>{"你好|ni'hao", "世界|shi'jie"}));
+        REQUIRE_EQ(issues.size(), size_t{1});
+        REQUIRE_EQ(issues[0].line, size_t{2});
+        REQUIRE_EQ(issues[0].message, std::string("格式无法识别，每行应为：词语 读音 [词频]"));
+    }
+    {
+        std::vector<Entry> entries;
+        std::vector<ForeignDictionary::LineIssue> issues;
+        std::string error;
+        REQUIRE(ForeignDictionary::Parse("rime", "---\nname: test\n...\n# 注释\n你好\tni hao\n只有一列\n", entries,
+                                         error, &issues));
+        REQUIRE(error.empty());
+        REQUIRE_EQ(Pairs(entries), (std::vector<std::string>{"你好|ni'hao"}));
+        REQUIRE_EQ(issues.size(), size_t{1});
+        REQUIRE_EQ(issues[0].line, size_t{6});
+        REQUIRE_EQ(issues[0].message, std::string("格式无法识别，每行应为：词语<Tab>读音[<Tab>权重]"));
+    }
+}
 TEST_CASE(ForeignDictionaryReadsLibimeBinary)
 {
     // imewlconverter 生成的 fcitx5 词库（第 2 版，zstd 压缩的 DATrie），源文本：
@@ -435,6 +463,140 @@ TEST_CASE(SeedDictionaryImportSkipsWordsTheUserDeleted)
     REQUIRE(std::string(imported.at("message").as_string()).rfind("成功导入 1 条，跳过 1 条", 0) == 0);
     REQUIRE_EQ(PinyinWeight("nihao", "你好"), int64_t{-1});
     REQUIRE(PinyinWeight("shijie", "世界") > 0);
+}
+
+TEST_CASE(SeedDictionaryImportReportsBuiltinSkipsAndMalformedLines)
+{
+    ScopedForeignDataDir data;
+    CreatePinyinTables(data, {"ni'hao", "shi'jie"});
+    // 内置词库已有「你好」，导入时它不进种子词库；它的权重与可用性也不能被改动。
+    {
+        sqlite3 *raw = nullptr;
+        REQUIRE_EQ(sqlite3_open(test::Utf8(data.path() / L"msime.db").c_str(), &raw), SQLITE_OK);
+        const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+        const std::string sql = "INSERT INTO \"" + quanpin::build_table_name(quanpin::split_segments("ni'hao")) +
+                                "\" VALUES('ni''hao','nh','你好',4242)";
+        REQUIRE_EQ(sqlite3_exec(db.get(), sql.c_str(), nullptr, nullptr, nullptr), SQLITE_OK);
+    }
+    const auto import_file = [&](const wchar_t *name, const char *content) {
+        const std::filesystem::path file = data.path() / name;
+        {
+            std::ofstream stream(file, std::ios::binary);
+            stream << content;
+        }
+        return SettingsDictionary::HandleRequest({{"dictionary", "quanpin"},
+                                                  {"action", "importForeign"},
+                                                  {"format", "libimetxt"},
+                                                  {"path", test::Utf8(file)},
+                                                  {"name", "电商高频词"}});
+    };
+    const auto first = import_file(L"电商高频词.txt", "你好 ni'hao\n世界 shi'jie\n不是词条的一行\n");
+    REQUIRE(first.at("ok").as_bool());
+    REQUIRE_EQ(first.at("inserted").as_int64(), int64_t{1});
+    REQUIRE_EQ(first.at("skipped").as_int64(), int64_t{1});
+    REQUIRE_EQ(first.at("failed").as_int64(), int64_t{1});
+    const std::string message(first.at("message").as_string());
+    REQUIRE(message.rfind("成功导入 1 条，跳过 1 条（内置词库已有，仍可照常输入，不列入种子词库），失败 1 条。"
+                          "第 3 行：格式无法识别，每行应为：词语 读音 [词频]",
+                          0) == 0);
+    REQUIRE_EQ(PinyinWeight("nihao", "你好"), int64_t{4242});
+    REQUIRE_EQ(PinyinWeight("shijie", "世界"), int64_t{10});
+    auto sources = SettingsDictionary::HandleRequest({{"dictionary", "seeds"}, {"action", "listSources"}});
+    REQUIRE_EQ(sources.at("sources").as_array().size(), size_t{1});
+    REQUIRE_EQ(sources.at("sources").as_array()[0].as_object().at("entryCount").as_int64(), int64_t{1});
+
+    // 整份文件都是内置已有的词：不留下空来源，但要告诉用户它们没丢，只是不列入种子词库。
+    const auto all_builtin = import_file(L"只有内置词.txt", "你好 ni'hao\n");
+    REQUIRE(all_builtin.at("ok").as_bool());
+    REQUIRE_EQ(all_builtin.at("inserted").as_int64(), int64_t{0});
+    REQUIRE_EQ(std::string(all_builtin.at("message").as_string()),
+               std::string("跳过 1 条（内置词库已有，仍可照常输入，不列入种子词库）"));
+    sources = SettingsDictionary::HandleRequest({{"dictionary", "seeds"}, {"action", "listSources"}});
+    REQUIRE_EQ(sources.at("sources").as_array().size(), size_t{1});
+
+    // 全是坏行时也要报行号和原因，不能只说「没有可导入的词条」。
+    const auto broken = import_file(L"全是坏行.txt", "只有一列\n");
+    REQUIRE(!broken.at("ok").as_bool());
+    REQUIRE_EQ(broken.at("failed").as_int64(), int64_t{1});
+    REQUIRE(std::string(broken.at("message").as_string())
+                .rfind("失败 1 条。第 1 行：格式无法识别，每行应为：词语 读音 [词频]", 0) == 0);
+}
+
+// #1793 的场景：80 行电商高频词里 74 条已在内置词库，只把 6 条新词收进种子词库；导入结果要说明
+// 被跳过的是内置已有的词，而不是悄悄只留下 6 条。
+TEST_CASE(SeedDictionaryImportExplainsSkippedBuiltinWordsAtScale)
+{
+    ScopedForeignDataDir data;
+    CreatePinyinTables(data, {"ni'hao", "hao'ni", "shi'jie", "jie'shi", "zhong'guo", "guo'zhong", "ren'min", "min'ren",
+                              "da'hao", "da'ren'yong'jin", "ding'xiang'tui'guang", "dou'dian", "sui'xin'tui",
+                              "xian'huo'su'fa", "zhi'bo'zhuan'shu"});
+    const char *syllables[] = {"ni", "hao", "shi", "jie", "zhong", "guo", "ren", "min", "da"};
+    std::vector<std::string> builtin_keys;
+    for (const char *first : syllables)
+    {
+        for (const char *second : syllables)
+        {
+            if (builtin_keys.size() == 74)
+                break;
+            builtin_keys.push_back(std::string(first) + "'" + second);
+        }
+    }
+    REQUIRE_EQ(builtin_keys.size(), size_t{74});
+    {
+        sqlite3 *raw = nullptr;
+        REQUIRE_EQ(sqlite3_open(test::Utf8(data.path() / L"msime.db").c_str(), &raw), SQLITE_OK);
+        const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+        sqlite3_stmt *insert = nullptr;
+        for (size_t i = 0; i < builtin_keys.size(); ++i)
+        {
+            const std::string table = quanpin::build_table_name(quanpin::split_segments(builtin_keys[i]));
+            const std::string sql = "INSERT INTO \"" + table + "\"(key,jp,value,weight) VALUES(?1,'nh','你好',?2)";
+            REQUIRE_EQ(sqlite3_prepare_v2(db.get(), sql.c_str(), -1, &insert, nullptr), SQLITE_OK);
+            REQUIRE_EQ(sqlite3_bind_text(insert, 1, builtin_keys[i].c_str(), -1, SQLITE_TRANSIENT), SQLITE_OK);
+            REQUIRE_EQ(sqlite3_bind_int(insert, 2, static_cast<int>(4242 + i)), SQLITE_OK);
+            REQUIRE_EQ(sqlite3_step(insert), SQLITE_DONE);
+            sqlite3_finalize(insert);
+        }
+    }
+    const std::pair<const char *, const char *> new_words[] = {
+        {"达人佣金", "da'ren'yong'jin"}, {"定向推广", "ding'xiang'tui'guang"}, {"抖店", "dou'dian"},
+        {"随心推", "sui'xin'tui"},       {"现货速发", "xian'huo'su'fa"},       {"直播专属", "zhi'bo'zhuan'shu"},
+    };
+    const std::filesystem::path file = data.path() / L"电商高频词.txt";
+    {
+        std::ofstream stream(file, std::ios::binary);
+        for (const auto &key : builtin_keys)
+            stream << "你好 " << key << '\n';
+        for (const auto &[word, pinyin] : new_words)
+            stream << word << ' ' << pinyin << '\n';
+    }
+    const auto imported = SettingsDictionary::HandleRequest({{"dictionary", "quanpin"},
+                                                             {"action", "importForeign"},
+                                                             {"format", "libimetxt"},
+                                                             {"path", test::Utf8(file)},
+                                                             {"name", "电商高频词"}});
+    REQUIRE(imported.at("ok").as_bool());
+    REQUIRE_EQ(imported.at("inserted").as_int64(), int64_t{6});
+    REQUIRE_EQ(imported.at("skipped").as_int64(), int64_t{74});
+    REQUIRE_EQ(imported.at("failed").as_int64(), int64_t{0});
+    REQUIRE_EQ(std::string(imported.at("message").as_string()),
+               std::string("成功导入 6 条，跳过 74 条（内置词库已有，仍可照常输入，不列入种子词库）"));
+    // 内置行权重不变、仍能查到；种子词库只列出那 6 条新词。
+    REQUIRE_EQ(PinyinWeight("ni'hao", "你好"), int64_t{4243});
+    auto sources = SettingsDictionary::HandleRequest({{"dictionary", "seeds"}, {"action", "listSources"}});
+    REQUIRE_EQ(sources.at("sources").as_array()[0].as_object().at("entryCount").as_int64(), int64_t{6});
+    const auto entries =
+        SettingsDictionary::HandleRequest({{"dictionary", "seeds"},
+                                           {"action", "query"},
+                                           {"sourceId", std::string(imported.at("sourceId").as_string())},
+                                           {"offset", 0},
+                                           {"limit", 100}});
+    REQUIRE_EQ(entries.at("rows").as_array().size(), size_t{6});
+    std::vector<std::string> words;
+    for (const auto &row : entries.at("rows").as_array())
+        words.emplace_back(row.as_object().at("word").as_string());
+    std::sort(words.begin(), words.end());
+    REQUIRE_EQ(words, (std::vector<std::string>{"定向推广", "抖店", "现货速发", "直播专属", "达人佣金", "随心推"}));
 }
 
 // 两个来源都有的词各记一份：停用、删除其中一个，另一个还启用着就保留。出厂词条不进来源，也从不被撤下。

@@ -1,11 +1,13 @@
 #pragma once
 
 // 本地语音识别（离线 ASR）的内置目录与磁盘布局。设置进程按它下载、校验、解压，Server 按它找文件
-// 加载模型，两边共用这一份，不另设清单文件。条目与 ../msime 的 resources/local-asr-models.json、
-// 运行库与 resources/voice-runtime.lock.json 对齐（sherpa-onnx 1.13.8）。
+// 加载模型，两边共用这一份，不另设清单文件。sherpa-onnx 的条目与 ../msime 的
+// resources/local-asr-models.json、运行库与 resources/voice-runtime.lock.json 对齐（sherpa-onnx 1.13.8）。
+// TinyASR 上游不发布 Windows 二进制，运行库和模型包由 scripts/package-tinyasr.py 生成、本组织托管。
 //
 // 全部按需下载，安装包里一样都不带：
-//   <DataDir>/models/voice-asr/runtime/  sherpa-onnx C API 与 onnxruntime 三个 DLL（各模型共用）
+//   <DataDir>/models/voice-asr/runtime/  sherpa-onnx C API 与 onnxruntime 三个 DLL（sherpa 的各模型共用）
+//   <DataDir>/models/voice-asr/runtime-tinyasr/  tinyasr.dll（只有 TinyASR 用）
 //   <DataDir>/models/voice-asr/vad/      silero_vad.onnx（整句模型切段用，各模型共用）
 //   <DataDir>/models/voice-asr/<id>/     模型文件，去掉压缩包顶层目录
 // 每个组件的目录里最后写入 kInstalledMarker，有它才算装好；落位都在校验之后，所以「标记在 = 曾通过校验」。
@@ -38,6 +40,7 @@ enum class ModelKind
     OfflineTransducer, // 整段 zipformer transducer，经 VAD 切段
     OfflineSenseVoice, // SenseVoice，经 VAD 切段
     OfflineFunAsrNano, // Fun-ASR-Nano（LLM 解码），经 VAD 切段
+    TinyAsr,           // TinyASR，自带运行库、断句与 VAD，不经 sherpa-onnx
 };
 
 // 模型目录里的一项：sherpa 配置的键与相对路径。tokenizer 是目录，其余是文件。
@@ -70,38 +73,75 @@ struct RuntimeLibrary
     const char *sha256;
 };
 
-// 每个整句模型都要 VAD；流式模型不用。
+// 一套识别运行库：一个压缩包，解出几个 DLL，装在 Root() 下自己的目录里。
+struct RuntimePackage
+{
+    const char *directory;
+    RemoteFile archive;  // tar.bz2
+    const char *root;    // 压缩包顶层目录（成员必须都在它下面）
+    const char *lib_dir; // DLL 在 root 下的哪个目录，落盘时剥掉；空串表示就在 root 下
+    // 解压后逐个钉死：Server 加载前再按这里校验一遍，数据目录里的 DLL 被换掉就拒绝加载。
+    // 顺序即加载顺序：先载依赖，导出识别接口的那个放最后。
+    std::vector<RuntimeLibrary> libraries;
+    const char *notice; // 写进 NOTICE.md 的标题与许可
+};
+
+// 整句模型要单独下载的 VAD；流式模型不用，TinyASR 的 VAD 版本不同、在它自己的模型包里。
 inline bool NeedsVad(const ModelEntry &model)
 {
-    return model.kind != ModelKind::OnlineTransducer;
+    return model.kind != ModelKind::OnlineTransducer && model.kind != ModelKind::TinyAsr;
 }
 
-inline const RemoteFile &RuntimeArchive()
+inline const RuntimePackage &SherpaRuntime()
 {
-    static const RemoteFile archive{
-        "sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib.tar.bz2",
-        L"github.com",
-        L"/k2-fsa/sherpa-onnx/releases/download/v1.13.8/"
-        L"sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib.tar.bz2",
-        6907798,
-        "b90992b888710715d613a4fedcd75d5b4db294ef64f3194e4f77ea0a8b387441",
+    // sherpa-onnx-c-api.dll 的导入表直接解析到先载入的 onnxruntime。
+    static const RuntimePackage runtime{
+        "runtime",
+        {"sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib.tar.bz2", L"github.com",
+         L"/k2-fsa/sherpa-onnx/releases/download/v1.13.8/"
+         L"sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib.tar.bz2",
+         6907798, "b90992b888710715d613a4fedcd75d5b4db294ef64f3194e4f77ea0a8b387441"},
+        "sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib",
+        "lib/",
+        {
+            {"onnxruntime_providers_shared.dll", 10752,
+             "0190137dee4933261c065c5d030c3568a68c7aa43cad942b4726a07011738bc2"},
+            {"onnxruntime.dll", 17136128, "422d776ab0e3218260f7f628fcb84606aaa5c21116f720c8619a6da5e0b2e0f9"},
+            {"sherpa-onnx-c-api.dll", 2882048, "5616605dc07ffbcf1cd6a001c2c76e826b9e1710e0fe17dfc3412de3a28df6a5"},
+        },
+        "# sherpa-onnx 1.13.8 运行库（本地语音识别）\n\n"
+        "- sherpa-onnx：Apache-2.0（https://github.com/k2-fsa/sherpa-onnx）\n"
+        "- ONNX Runtime：MIT（https://github.com/microsoft/onnxruntime）\n",
     };
-    return archive;
+    return runtime;
 }
 
-// 运行库压缩包的顶层目录（成员必须都在它下面）。包里的 lib/ 在落盘时剥掉。
-inline constexpr char kRuntimeArchiveRoot[] = "sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib";
-
-// 解压后逐个钉死：Server 加载前再按这里校验一遍，数据目录里的 DLL 被换掉就拒绝加载。
-// 顺序即加载顺序：先载依赖，sherpa-onnx-c-api.dll 的导入表就直接解析到这里载入的 onnxruntime。
-inline const std::vector<RuntimeLibrary> &RuntimeLibraries()
+inline const RuntimePackage &TinyAsrRuntime()
 {
-    static const std::vector<RuntimeLibrary> libraries{
-        {"onnxruntime_providers_shared.dll", 10752, "0190137dee4933261c065c5d030c3568a68c7aa43cad942b4726a07011738bc2"},
-        {"onnxruntime.dll", 17136128, "422d776ab0e3218260f7f628fcb84606aaa5c21116f720c8619a6da5e0b2e0f9"},
-        {"sherpa-onnx-c-api.dll", 2882048, "5616605dc07ffbcf1cd6a001c2c76e826b9e1710e0fe17dfc3412de3a28df6a5"},
+    static const RuntimePackage runtime{
+        "runtime-tinyasr",
+        {"tinyasr-v10-win-x64-39021c5.tar.bz2", L"github.com",
+         L"/metasequoiaime/chinese-ime-lm/releases/download/tinyasr-v10-39021c5/tinyasr-v10-win-x64-39021c5.tar.bz2",
+         618823, "27ffb16e9fd2b47e095f290e0322a278f8c73ad32e23ba5c288ad46eb569c5e4"},
+        "tinyasr-v10-win-x64-39021c5",
+        "",
+        {{"tinyasr.dll", 1319424, "d6dd6a78be50322577bae79f59f44fbe46eecc8fb16c06a5fe683d7db67dc4a9"}},
+        "# TinyASR 运行库（本地语音识别）\n\n"
+        "- TinyASR：GPL-3.0-or-later，由未改动的源码编译\n"
+        "- 源码：https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b\n",
     };
-    return libraries;
+    return runtime;
+}
+
+inline const std::vector<const RuntimePackage *> &Runtimes()
+{
+    static const std::vector<const RuntimePackage *> runtimes{&SherpaRuntime(), &TinyAsrRuntime()};
+    return runtimes;
+}
+
+inline const RuntimePackage &RuntimeFor(const ModelEntry &model)
+{
+    return model.kind == ModelKind::TinyAsr ? TinyAsrRuntime() : SherpaRuntime();
 }
 
 inline const RemoteFile &VadModel()
@@ -122,7 +162,7 @@ inline const std::vector<ModelEntry> &Catalog()
         {
             "x-asr-zh-en-streaming",
             "中英流式（X-ASR）",
-            "边说边出字，自带标点，中英夹杂识别好；内存占用最小",
+            "边说边出字，自带标点，中英夹杂识别好；内存占用较小",
             ModelKind::OnlineTransducer,
             "zipformer2",
             {"sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2",
@@ -202,6 +242,25 @@ inline const std::vector<ModelEntry> &Catalog()
             "Fun-ASR-Nano-2512 by Alibaba Tongyi Lab (FunAudioLLM), Apache License 2.0; its decoder is Qwen3-0.6B "
             "(Apache-2.0). Converted to ONNX by the k2-fsa/sherpa-onnx project.",
         },
+        {
+            "tinyasr-zh",
+            "轻量中文（TinyASR）",
+            "边说边出字，自带标点；下载和内存占用都最小，适合配置较低的电脑，准确率不如其他模型，"
+            "中英夹杂时英文容易认错",
+            ModelKind::TinyAsr,
+            "",
+            {"tinyasr-zh-int4-39021c5.tar.bz2", L"github.com",
+             L"/metasequoiaime/chinese-ime-lm/releases/download/tinyasr-v10-39021c5/tinyasr-zh-int4-39021c5.tar.bz2",
+             41032996, "f22659d8a0a25eed729ca34ec436ade50cc9a9e02fa8c2f98928d273229108b1"},
+            "tinyasr-zh-int4-39021c5",
+            {{"model", "zh.tzf"}, {"vad", "silero_vad.onnx"}},
+            "约 41 MB",
+            "约 0.1 GB",
+            "GPL-3.0-or-later",
+            "TinyASR Chinese model (https://github.com/dkaraush/tinyasr, commit "
+            "39021c5372df3d311c9968583c60331e03ab097b), GPL-3.0-or-later. Trained primarily on YODAS v3 (ESPnet, "
+            "CC BY 3.0). silero_vad.onnx is Silero VAD (https://github.com/snakers4/silero-vad), MIT.",
+        },
     };
     return catalog;
 }
@@ -221,9 +280,9 @@ inline std::filesystem::path Root()
     return metasequoia::data_directory() / "models" / "voice-asr";
 }
 
-inline std::filesystem::path RuntimeDirectory()
+inline std::filesystem::path RuntimeDirectory(const RuntimePackage &runtime)
 {
-    return Root() / "runtime";
+    return Root() / runtime.directory;
 }
 
 inline std::filesystem::path VadDirectory()
@@ -247,9 +306,9 @@ inline bool IsInstalled(const std::filesystem::path &directory)
     return std::filesystem::is_regular_file(directory / kInstalledMarker, error) && !error;
 }
 
-inline bool RuntimeInstalled()
+inline bool RuntimeInstalled(const RuntimePackage &runtime)
 {
-    return IsInstalled(RuntimeDirectory());
+    return IsInstalled(RuntimeDirectory(runtime));
 }
 
 inline bool VadInstalled()
@@ -265,7 +324,7 @@ inline bool ModelFilesInstalled(const ModelEntry &model)
 // 识别所需的全部组件都在：模型、运行库，整句模型还要 VAD。
 inline bool ModelReady(const ModelEntry &model)
 {
-    return ModelFilesInstalled(model) && RuntimeInstalled() && (!NeedsVad(model) || VadInstalled());
+    return ModelFilesInstalled(model) && RuntimeInstalled(RuntimeFor(model)) && (!NeedsVad(model) || VadInstalled());
 }
 
 inline std::string SourceUrl(const RemoteFile &file)

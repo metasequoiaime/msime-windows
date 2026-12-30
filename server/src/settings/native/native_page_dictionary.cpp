@@ -221,7 +221,7 @@ class SeedDictionaryManager : public std::enable_shared_from_this<SeedDictionary
             MakeTitle(L"种子词库", L"导入其他输入法的词库，每次导入形成独立词库，可整库启停，也可逐条修改、删除"));
         auto description =
             MakeFadedCaption(L"支持 Rime、LibIME（fcitx5）词库，每次导入形成一个独立的词库，与个人词库分开保存。"
-                             L"已有的词条会跳过，名称留空时使用文件名");
+                             L"已有的词条会跳过：内置词库已有的仍可照常输入，但不列入种子词库；名称留空时使用文件名");
         description->SetMargin({0.0f, 4.0f, 0.0f, 12.0f});
         intro->Add(description);
 

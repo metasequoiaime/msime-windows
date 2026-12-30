@@ -1541,6 +1541,7 @@ struct DirectHelpcodeEndTrigger
 {
     DirectHelpcodeEndTrigger()
     {
+        SetConfiguredShuangpinHelpcodeSchema("xiaohe");
         SetConfiguredShuangpinDirectHelpcodeEnabled(true);
         SetConfiguredShuangpinDirectHelpcodeEndTrigger(true);
     }
@@ -1548,6 +1549,7 @@ struct DirectHelpcodeEndTrigger
     {
         SetConfiguredShuangpinDirectHelpcodeEndTrigger(false);
         SetConfiguredShuangpinDirectHelpcodeEnabled(false);
+        SetConfiguredShuangpinHelpcodeSchema("ziranma");
     }
 };
 
@@ -1566,4 +1568,18 @@ TEST_CASE(typing_the_direct_helpcode_end_trigger_rewrites_the_spelling_until_it_
     REQUIRE_EQ(restored.type, static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
     REQUIRE_EQ(Raw(), std::string("nirxhcnz"));
     REQUIRE(restored.text.rfind(L"nirxhcnz\t", 0) == 0);
+}
+
+TEST_CASE(typing_a_single_letter_in_traditional_lists_native_forms_only_after_expanding)
+{
+    const Typing typing;
+    REQUIRE(SetConfiguredCharacterSet("traditional"));
+    Type(150, "t");
+    FanyNamedPipe::PrepareCandidateList(150, kEpoch);
+    const auto &items = typing::Session().candidate_list().ui.items;
+    const auto native = [](const WordItem &item) { return item.native_form; };
+    REQUIRE(Listed("听"));
+    REQUIRE(std::none_of(items.begin(), items.end(), native));
+    REQUIRE(FanyNamedPipe::ExpandCandidatesKeepingPagePosition());
+    REQUIRE(native(items.back()));
 }

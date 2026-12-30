@@ -137,6 +137,29 @@ TEST_CASE(enumeration_comma_slash_defaults_on_only_for_new_installs)
     REQUIRE(toml::parse(again)["input"]["enumeration_comma_slash"].value_or(false));
 }
 
+TEST_CASE(doubao_second_pass_defaults_on_only_for_new_installs)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto second_pass = [&installed](const std::string &user, const std::string &baseline) {
+        const auto merged = toml::parse(MergeConfigIntoTemplate(installed, user, baseline));
+        const auto value = merged["voice_input"]["doubao_enable_nonstream"].value<bool>();
+        REQUIRE(value.has_value());
+        return *value;
+    };
+    REQUIRE(second_pass("", ""));
+    // 老用户：没有这个键，或者还是旧默认的 false，都保持关。
+    const std::string before_the_key = "[voice_input]\nvoice_input = true\n";
+    REQUIRE(!second_pass(before_the_key, before_the_key));
+    const std::string off = before_the_key + "doubao_enable_nonstream = false\n";
+    REQUIRE(!second_pass(off, off));
+    REQUIRE(!second_pass(off, installed));
+    const std::string on = before_the_key + "doubao_enable_nonstream = true\n";
+    REQUIRE(second_pass(on, off));
+    REQUIRE(second_pass(installed, installed));
+}
+
 TEST_CASE(shortcut_config_upgrade_preserves_word_selection_and_adds_defaults)
 {
     const std::string old_config =
