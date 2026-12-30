@@ -1508,21 +1508,18 @@ TEST_CASE(typing_japanese_script_keys_keep_the_composition_until_enter)
 
 TEST_CASE(typing_backspace_after_a_japanese_script_key_returns_to_the_romaji)
 {
-    // 按假名编辑开着时 TSF 会给退格带上 JapaneseUnitEditKey，两条路都要能退回去。
-    for (const UINT flags : {0u, static_cast<UINT>(FanyImePipeFlags::JapaneseUnitEditKey)})
-    {
-        const JapaneseTyping japanese;
-        Type(139, "nihongo");
-        PressForReply(139, VK_F7, 0);
-        PressForReply(139, VK_F8, 0);
-        const Reply restored = PressForReply(139, VK_BACK, L'\b', flags);
-        REQUIRE_EQ(restored.type, static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
-        const auto &composition = typing::Session().composition();
-        REQUIRE_EQ(Raw(), std::string("nihongo"));
-        REQUIRE(!composition.creating_word.active);
-        REQUIRE(composition.japanese_script_reading.empty());
-        REQUIRE(PressForReply(139, VK_F7, 0).text == L"\tニホンゴ\tニホンゴ");
-    }
+    const JapaneseTyping japanese;
+    Type(139, "nihongo");
+    PressForReply(139, VK_F7, 0);
+    PressForReply(139, VK_F8, 0);
+    // 转换后输入串是空的，TSF 不会给退格带 JapaneseUnitEditKey（RouteRomajiUnitEdit）。
+    const Reply restored = PressForReply(139, VK_BACK, L'\b');
+    REQUIRE_EQ(restored.type, static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
+    const auto &composition = typing::Session().composition();
+    REQUIRE_EQ(Raw(), std::string("nihongo"));
+    REQUIRE(!composition.creating_word.active);
+    REQUIRE(composition.japanese_script_reading.empty());
+    REQUIRE(PressForReply(139, VK_F7, 0).text == L"\tニホンゴ\tニホンゴ");
 }
 
 TEST_CASE(typing_after_a_japanese_script_key_keeps_the_converted_text)
