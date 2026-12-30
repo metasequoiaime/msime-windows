@@ -83,9 +83,15 @@ void SettingsModel::UpdateAsText(std::string_view path, Json value)
     Apply(path, std::move(value), std::move(sent));
 }
 
-void SettingsModel::Apply(std::string_view path, Json local, Json sent)
+void SettingsModel::UpdateSecret(std::string_view path, const std::string &value)
 {
-    // Write into the local copy first, creating the section objects on the way.
+    WriteLocal(std::string(path) + "_set", !value.empty());
+    Apply(path, "", value);
+}
+
+// Creates the section objects on the way.
+void SettingsModel::WriteLocal(std::string_view path, Json value)
+{
     Json *node = &config_;
     std::string_view rest = path;
     while (true)
@@ -96,12 +102,17 @@ void SettingsModel::Apply(std::string_view path, Json local, Json sent)
             *node = Json::object();
         if (dot == std::string_view::npos)
         {
-            (*node)[key] = std::move(local);
-            break;
+            (*node)[key] = std::move(value);
+            return;
         }
         node = &(*node)[key];
         rest = rest.substr(dot + 1);
     }
+}
+
+void SettingsModel::Apply(std::string_view path, Json local, Json sent)
+{
+    WriteLocal(path, std::move(local));
     Post("configUpdate", Json{{"path", std::string(path)}, {"value", std::move(sent)}});
     NotifyConfig();
 }

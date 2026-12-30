@@ -1073,6 +1073,7 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         {
             voice.commit_mode = "tsf";
         }
+        voice.copy_to_clipboard = tbl["voice_input"]["copy_to_clipboard"].value_or(false);
         settings.voice = std::move(voice);
         settings.ai.enabled = tbl["ai_assistant"]["enabled"].value_or(false);
         // The provider registry lives in the data directory (ai_providers.json) and has to be read

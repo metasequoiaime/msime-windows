@@ -98,3 +98,38 @@ TEST_CASE(key_order_zhuyin_and_mode_triggers_answer_before_the_general_rows)
     const auto *edit = std::get_if<typing::Edit>(&walked.second);
     REQUIRE(edit && edit->enter == typing::SpecialMode::Radical);
 }
+
+TEST_CASE(key_order_lowercase_u_enters_radical_only_in_quanpin)
+{
+    auto snapshot = Japanese("");
+    snapshot.scheme = SchemeType::Quanpin;
+    auto request = Press('U', L'u', 0u);
+    request.settings.radical_mode = true;
+    const auto walked = Walk(request, snapshot);
+    const auto *edit = std::get_if<typing::Edit>(&walked.second);
+    REQUIRE(edit && edit->enter == typing::SpecialMode::Radical);
+    const auto *letter = std::get_if<typing::TypeLetter>(&edit->change);
+    REQUIRE(letter && letter->value == 'U');
+
+    snapshot.scheme = SchemeType::Shuangpin;
+    const auto shuangpin = Walk(request, snapshot);
+    const auto *shuangpin_edit = std::get_if<typing::Edit>(&shuangpin.second);
+    REQUIRE(shuangpin_edit && !shuangpin_edit->enter.has_value());
+    const auto *shuangpin_letter = std::get_if<typing::TypeLetter>(&shuangpin_edit->change);
+    REQUIRE(shuangpin_letter && shuangpin_letter->value == 'u');
+
+    snapshot.scheme = SchemeType::Quanpin;
+    auto uppercase = Press('U', L'U', 0u);
+    uppercase.settings.radical_mode = true;
+    const auto uppercase_walked = Walk(uppercase, snapshot);
+    const auto *uppercase_edit = std::get_if<typing::Edit>(&uppercase_walked.second);
+    REQUIRE(uppercase_edit && !uppercase_edit->enter.has_value());
+
+    auto disabled = Press('U', L'u', 0u);
+    disabled.settings.radical_mode = false;
+    const auto disabled_walked = Walk(disabled, snapshot);
+    const auto *disabled_edit = std::get_if<typing::Edit>(&disabled_walked.second);
+    REQUIRE(disabled_edit && !disabled_edit->enter.has_value());
+    const auto *disabled_letter = std::get_if<typing::TypeLetter>(&disabled_edit->change);
+    REQUIRE(disabled_letter && disabled_letter->value == 'u');
+}

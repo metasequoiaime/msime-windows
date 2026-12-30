@@ -77,7 +77,7 @@ constexpr bool IsTemporaryRMode(LocalInputMode mode)
 
 struct LocalModeOptions
 {
-    // Shift+U 部件拆字反查。
+    // U 模式部件拆字反查；全拼小写 u 或 Shift+U，双拼 Shift+U。
     bool radical = true;
     bool date_time = true;
     // 全拼/双拼里把编码精确匹配的快捷短语混进候选；五笔不混。

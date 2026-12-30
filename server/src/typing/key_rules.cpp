@@ -411,9 +411,29 @@ std::optional<KeyMeaning> InterpretEnterKey(const KeyRequest &request, const Key
 std::optional<KeyMeaning> InterpretSpecialModeKey(const KeyRequest &request, const KeySnapshot &snapshot)
 {
     const KeyEvent &key = request.key;
-    if ((key.modifiers & 0b00000111u) != 0b00000001u || snapshot.english_input_mode || !snapshot.raw.empty())
+    const unsigned modifiers = key.modifiers & 0b00000111u;
+    const bool shift_shortcut = modifiers == 0b00000001u;
+    const bool lowercase_u_shortcut = modifiers == 0 && key.keycode == 'U' && key.wch == L'u';
+    if ((!shift_shortcut && !lowercase_u_shortcut) || snapshot.english_input_mode || !snapshot.raw.empty())
     {
         return std::nullopt;
+    }
+    // 全拼的拼音音节不以 u 开头，小写 u 可直接进入 U 模式；双拼里 u 是合法按键，仍只认 Shift+U。
+    // 组合串统一以大写 U 标记唤醒，后续的 U 模式判定与候选处理不用另开一套形状。
+    if (lowercase_u_shortcut)
+    {
+        if (!request.settings.radical_mode || !snapshot.has_engine || snapshot.scheme != SchemeType::Quanpin)
+        {
+            return std::nullopt;
+        }
+        std::optional<Edit> edit = EditFor(request, snapshot);
+        if (!edit)
+        {
+            return std::nullopt;
+        }
+        edit->enter = SpecialMode::Radical;
+        edit->change = TypeLetter{'U'};
+        return *edit;
     }
     for (const ModeTrigger &trigger : kModeTriggers)
     {

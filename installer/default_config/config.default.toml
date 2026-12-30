@@ -720,6 +720,8 @@ polish_text = true
 stream_inline_preedit = true
 # 上屏方式: tsf | sendinput | ctrl_v
 commit_mode = "tsf"
+# 语音识别完成后同时将结果复制到剪贴板（不影响原有上屏方式）
+copy_to_clipboard = false
 
 #
 # Soft Keyboard
@@ -755,7 +757,7 @@ date_time_menu = false # 日期时间混入候选时，在第三位放一个「�
 # YYYY YY MM M DD D HH H hh h mm m ss s，中文数字 YYYy Mm Dd Hh hH mM sS，星期 Dw，上午下午 Ap；单引号里原样输出
 date_time_date_format = "" # rq / riqi / date，例如 "YYYY/M/D"
 date_time_time_format = "" # sj / shijian / time，例如 "HH:mm:ss"
-radical_mode = true # Shift+U 进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
+radical_mode = true # 全拼小写 u 或 Shift+U（双拼仅 Shift+U）进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
 date_time_mode = true # Shift+T 进入日期与时间快捷输入模式（全拼/双拼/五笔）
 emoji_mode = false # Shift+E 进入 Emoji 快捷输入模式（支持全拼/简拼/双拼/英文）；默认关闭，避免截走大写 E 开头的英文
 kaomoji_mode = false # Shift+M 进入颜文字快捷输入模式（支持全拼/简拼/双拼/英文）
