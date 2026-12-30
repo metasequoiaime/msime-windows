@@ -26,6 +26,9 @@ struct VoiceInputConfig
     bool hotkey_ctrl_win = false;
     bool hotkey_rctrl_ralt = false;
     bool hotkey_hold_space_lock = true;
+    // 自定义的长按录音键与点按开关键，写法与限制见 voice-input/voice_custom_hotkey.h；空 = 不启用。
+    std::string custom_hotkey_hold;
+    std::string custom_hotkey_toggle;
     // doubao | openai | siliconflow | groq | local
     std::string asr_provider = "local";
     // asr_provider == "local" 时使用的本地模型 id（voice-input/local_asr_catalog.h）；空 = 未选择。

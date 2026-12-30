@@ -105,6 +105,10 @@ static bool ApplyVoiceInputString(VoiceInputConfig &voice, const std::string &ke
         target = &VoiceInputConfig::language;
     else if (key == "commit_mode")
         target = &VoiceInputConfig::commit_mode;
+    else if (key == "custom_hotkey_hold")
+        target = &VoiceInputConfig::custom_hotkey_hold;
+    else if (key == "custom_hotkey_toggle")
+        target = &VoiceInputConfig::custom_hotkey_toggle;
     if (!target || !WriteConfiguredValue("voice_input", key, EscapeTomlBasicString(value)))
         return false;
     voice.*target = value;

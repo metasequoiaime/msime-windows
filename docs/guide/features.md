@@ -271,6 +271,7 @@
 - `Ctrl + Win`、`RCtrl + RAlt`：同样为长按录音。
 - 录音时按 `Space` 可锁定，松开长按键也不会停止。
 - `Ctrl + F9`：开始 / 停止录音，也可结束已锁定的录音。
+- 自定义：设置 → 语音里可以另设一个长按录音键和一个点按开关键，写成 `F2`、`RCtrl`、`Ctrl+Alt+S` 这样，留空不启用。水杉激活时这个键不会再传给当前软件，所以字母、数字、标点、空格等要配合 `Ctrl` / `Alt` / `Win`；可以单独用的是 `F1`–`F24`、`Pause`、`ScrollLock`、`PrintScreen`、`Insert`、多媒体键和右侧的 `RCtrl` / `RAlt` / `RShift` / `RWin`。不支持 `CapsLock` 和鼠标侧键。
 - `Esc`：取消本次录音。
 
 ASR 提供商可选豆包（流式）、OpenAI、SiliconFlow、Groq。豆包支持数字格式化、标点预测、语义顺滑和热词表；双向流式还可用二遍识别，边说边显示文字，句末重新识别并修正结果，新安装时默认开启，升级的用户保持原来的设置。可选文本润色（SiliconFlow / OpenAI / DeepSeek / Groq），预设包括精炼整理、忠实校对、中翻英、口语整理，以及三套自定义提示词。

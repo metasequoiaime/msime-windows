@@ -343,6 +343,8 @@ std::wstring BuildConfigMessage(const SkinCatalogView &skins)
             {"hotkey_ctrl_win", voice.hotkey_ctrl_win},
             {"hotkey_rctrl_ralt", voice.hotkey_rctrl_ralt},
             {"hotkey_hold_space_lock", voice.hotkey_hold_space_lock},
+            {"custom_hotkey_hold", voice.custom_hotkey_hold},
+            {"custom_hotkey_toggle", voice.custom_hotkey_toggle},
             {"asr_provider", voice.asr_provider},
             {"doubao_auth_mode", voice.doubao_auth_mode},
             {"asr_app_key", voice.asr_app_key},
