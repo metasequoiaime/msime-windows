@@ -436,10 +436,10 @@ namespace
 {
 constexpr size_t kSampleCount = 9;
 
-// 拼音方案共用一组候选；辅助码取自 helpcode.txt（单字「首码+大写次码」，词取各字首码）。
+// 拼音方案共用一组候选；辅助码取自自然码码表（单字「首码+大写次码」，词取各字首码）。
 const wchar_t *const kPinyinWords[kSampleCount] = {L"拼音", L"拼", L"品", L"频", L"聘", L"嫔", L"颦", L"姘", L"贫"};
-const wchar_t *const kPinyinCodes[kSampleCount] = {L"(fL)", L"(fC)", L"(kK)", L"(vA)", L"(eG)",
-                                                   L"(nB)", L"(vU)", L"(nC)", L"(bB)"};
+const wchar_t *const kPinyinCodes[kSampleCount] = {L"(fL)", L"(fB)", L"(kK)", L"(yB)", L"(eK)",
+                                                   L"(nB)", L"(bP)", L"(nB)", L"(bF)"};
 // wubi86 里 ggtt 的前九个候选，按出厂权重排列。
 const wchar_t *const kWubiWords[kSampleCount] = {L"五笔",     L"来来往往", L"开玩笑",   L"一笑",    L"一笔",
                                                  L"环球航行", L"事事处处", L"平平稳稳", L"事事物物"};

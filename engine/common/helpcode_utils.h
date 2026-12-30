@@ -20,6 +20,13 @@ bool select_helpcode_schema(const std::string &schema);
 // User tables dropped into <resources>/helpcodes/custom/*.txt are schemas named
 // "custom/<file stem>". Leading "# name: ..." / "# name_en: ..." comment lines give display names.
 inline constexpr char kCustomHelpcodeSchemaPrefix[] = "custom/";
+struct RetiredHelpcodeSchema
+{
+    const char *schema;
+    const char *name;
+};
+inline constexpr RetiredHelpcodeSchema kRetiredHelpcodeSchemas[] = {
+    {"lantian", "蓝天小雨点"}, {"shouyouplus", "首右 Plus"}, {"jiajia", "拼音加加"}};
 struct CustomHelpcodeSchema
 {
     std::string schema;

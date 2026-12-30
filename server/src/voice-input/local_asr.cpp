@@ -3,9 +3,12 @@
 #include "local_asr_catalog.h"
 
 #include "engine/voice/third_party/sherpa-onnx/c-api.h"
+#include "engine/voice/third_party/tinyasr/tinyasr.h"
 
 #include <Windows.h>
 #include <bcrypt.h>
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -77,16 +80,44 @@ constexpr auto kIdleRelease = std::chrono::minutes(3);
     X(SherpaOnnxDestroySpeechSegment)                                                                                  \
     X(SherpaOnnxVoiceActivityDetectorFlush)
 
+#define MSIME_ASR_POINTER(name) decltype(&::name) name = nullptr;
+
 struct SherpaApi
 {
-#define MSIME_SHERPA_POINTER(name) decltype(&::name) name = nullptr;
-    MSIME_SHERPA_FUNCTIONS(MSIME_SHERPA_POINTER)
-#undef MSIME_SHERPA_POINTER
+    MSIME_SHERPA_FUNCTIONS(MSIME_ASR_POINTER)
+};
+
+#define MSIME_TINYASR_FUNCTIONS(X)                                                                                     \
+    X(tinyasr_load_file)                                                                                               \
+    X(tinyasr_free)                                                                                                    \
+    X(tinyasr_set_threads)                                                                                             \
+    X(tinyasr_session_new)                                                                                             \
+    X(tinyasr_session_push)                                                                                            \
+    X(tinyasr_session_finish)                                                                                          \
+    X(tinyasr_session_free)                                                                                            \
+    X(tinyasr_file_new)                                                                                                \
+    X(tinyasr_file_push)                                                                                               \
+    X(tinyasr_file_finish)                                                                                             \
+    X(tinyasr_file_next)                                                                                               \
+    X(tinyasr_file_free)
+
+struct TinyAsrApi
+{
+    MSIME_TINYASR_FUNCTIONS(MSIME_ASR_POINTER)
+};
+
+// 所选模型用到的那一套运行库，另一个为空。
+struct RuntimeApi
+{
+    const SherpaApi *sherpa = nullptr;
+    const TinyAsrApi *tiny = nullptr;
 };
 
 std::mutex g_runtime_mutex;
 SherpaApi g_api;
 bool g_runtime_loaded = false;
+TinyAsrApi g_tiny_api;
+bool g_tiny_runtime_loaded = false;
 
 std::string Sha256Hex(HANDLE file)
 {
@@ -196,14 +227,13 @@ std::wstring StripExtendedPrefix(const std::wstring &final_path)
     return final_path;
 }
 
-// 失败返回中文原因；成功时 g_api 可用。调用方持有 g_runtime_mutex。
-std::string LoadRuntimeLocked()
+// 校验并载入一套运行库的全部 DLL，module 是最后载入的那个（导出识别接口）。失败返回中文原因。
+// 调用方持有 g_runtime_mutex。
+std::string LoadLibrariesLocked(const RuntimePackage &runtime, HMODULE &module)
 {
-    if (g_runtime_loaded)
-        return {};
-    if (!RuntimeInstalled())
+    if (!RuntimeInstalled(runtime))
         return "本地识别运行库尚未下载，请在设置的“语音输入”里下载模型";
-    const fs::path directory = RuntimeDirectory().lexically_normal().make_preferred();
+    const fs::path directory = RuntimeDirectory(runtime).lexically_normal().make_preferred();
 
     // 从卷根以下逐级锁住全部祖先目录，拒绝整条路径上的任何符号链接/目录联接：
     // 只锁文件句柄或末段目录挡不住在校验和 LoadLibraryExW 之间切换上级目录联接。
@@ -237,7 +267,7 @@ std::string LoadRuntimeLocked()
     // 这期间文件和整条目录链都换不掉，载入的就是校验过的那一份。
     std::vector<HandleGuard> locks;
     std::vector<std::wstring> load_paths;
-    for (const RuntimeLibrary &library : RuntimeLibraries())
+    for (const RuntimeLibrary &library : runtime.libraries)
     {
         const fs::path path = (directory / library.name).lexically_normal().make_preferred();
         HandleGuard file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
@@ -258,36 +288,75 @@ std::string LoadRuntimeLocked()
         locks.push_back(std::move(file));
         load_paths.push_back(StripExtendedPrefix(file_final_path));
     }
-    HMODULE sherpa = nullptr;
-    for (std::size_t i = 0; i < RuntimeLibraries().size(); ++i)
+    for (std::size_t i = 0; i < runtime.libraries.size(); ++i)
     {
-        const RuntimeLibrary &library = RuntimeLibraries()[i];
+        const RuntimeLibrary &library = runtime.libraries[i];
         // 不传 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR：runtime 位于用户可写目录，避免从那里解析
-        // 未校验的传递依赖（如 CRT/系统 DLL）。已校验的三个库按依赖顺序载入，后续导入直接命中内存模块。
-        HMODULE module = LoadLibraryExW(load_paths[i].c_str(), nullptr,
-                                        LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+        // 未校验的传递依赖（如 CRT/系统 DLL）。已校验的库按依赖顺序载入，后续导入直接命中内存模块。
+        module = LoadLibraryExW(load_paths[i].c_str(), nullptr,
+                                LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
         if (!module)
             return std::string("无法载入本地识别运行库 ") + library.name + "（错误 " + std::to_string(GetLastError()) +
                    "）";
-        sherpa = module; // 最后一个是 sherpa-onnx-c-api.dll
     }
-    SherpaApi api;
-#define MSIME_SHERPA_BIND(name)                                                                                        \
-    api.name = reinterpret_cast<decltype(api.name)>(GetProcAddress(sherpa, #name));                                    \
+    return {};
+}
+
+#define MSIME_ASR_BIND(name)                                                                                           \
+    api.name = reinterpret_cast<decltype(api.name)>(GetProcAddress(module, #name));                                    \
     if (!api.name)                                                                                                     \
         return std::string("本地识别运行库缺少接口 ") + #name;
-    MSIME_SHERPA_FUNCTIONS(MSIME_SHERPA_BIND)
-#undef MSIME_SHERPA_BIND
+
+// 失败返回中文原因；成功时 g_api 可用。调用方持有 g_runtime_mutex。
+std::string LoadSherpaLocked()
+{
+    if (g_runtime_loaded)
+        return {};
+    HMODULE module = nullptr;
+    if (std::string error = LoadLibrariesLocked(SherpaRuntime(), module); !error.empty())
+        return error;
+    SherpaApi api;
+    MSIME_SHERPA_FUNCTIONS(MSIME_ASR_BIND)
     g_api = api;
     g_runtime_loaded = true;
     return {};
 }
 
-const SherpaApi *LoadRuntime(std::string &error)
+// 失败返回中文原因；成功时 g_tiny_api 可用。调用方持有 g_runtime_mutex。
+std::string LoadTinyAsrLocked()
+{
+    if (g_tiny_runtime_loaded)
+        return {};
+    HMODULE module = nullptr;
+    if (std::string error = LoadLibrariesLocked(TinyAsrRuntime(), module); !error.empty())
+        return error;
+    TinyAsrApi api;
+    MSIME_TINYASR_FUNCTIONS(MSIME_ASR_BIND)
+    g_tiny_api = api;
+    g_tiny_runtime_loaded = true;
+    return {};
+}
+#undef MSIME_ASR_BIND
+#undef MSIME_ASR_POINTER
+
+// 载入 model 用的运行库。失败时 error 是中文原因。
+RuntimeApi LoadRuntime(const ModelEntry &model, std::string &error)
 {
     std::lock_guard<std::mutex> lock(g_runtime_mutex);
-    error = LoadRuntimeLocked();
-    return error.empty() ? &g_api : nullptr;
+    RuntimeApi api;
+    if (model.kind == ModelKind::TinyAsr)
+    {
+        error = LoadTinyAsrLocked();
+        if (error.empty())
+            api.tiny = &g_tiny_api;
+    }
+    else
+    {
+        error = LoadSherpaLocked();
+        if (error.empty())
+            api.sherpa = &g_api;
+    }
+    return api;
 }
 
 // ---- recognizer cache ----
@@ -310,6 +379,8 @@ std::string SenseVoiceLanguage(const std::string &language)
 struct LoadedRecognizer
 {
     const SherpaApi *api = nullptr;
+    const TinyAsrApi *tiny_api = nullptr;
+    tinyasr_models *tiny = nullptr;
     const ModelEntry *model = nullptr;
     const SherpaOnnxOnlineRecognizer *online = nullptr;
     const SherpaOnnxOfflineRecognizer *offline = nullptr;
@@ -322,6 +393,8 @@ struct LoadedRecognizer
             api->SherpaOnnxDestroyOnlineRecognizer(online);
         if (offline)
             api->SherpaOnnxDestroyOfflineRecognizer(offline);
+        if (tiny)
+            tiny_api->tinyasr_free(tiny);
     }
 
     void Touch()
@@ -340,13 +413,28 @@ std::string FilePath(const ModelEntry &model, const char *key)
     return {};
 }
 
-std::shared_ptr<LoadedRecognizer> CreateRecognizer(const SherpaApi &api, const ModelEntry &model,
+std::shared_ptr<LoadedRecognizer> CreateRecognizer(const RuntimeApi &runtime, const ModelEntry &model,
                                                    const std::string &language, std::string &error)
 {
     auto loaded = std::make_shared<LoadedRecognizer>();
-    loaded->api = &api;
+    loaded->api = runtime.sherpa;
+    loaded->tiny_api = runtime.tiny;
     loaded->model = &model;
     const int threads = ThreadCount();
+    if (model.kind == ModelKind::TinyAsr)
+    {
+        const std::string path = FilePath(model, "model");
+        const std::string vad = FilePath(model, "vad");
+        loaded->tiny = runtime.tiny->tinyasr_load_file(path.c_str(), vad.c_str(), nullptr, 0);
+        if (!loaded->tiny)
+        {
+            error = "本地语音模型载入失败，模型文件可能已损坏，请删除后重新下载";
+            return nullptr;
+        }
+        runtime.tiny->tinyasr_set_threads(loaded->tiny, static_cast<uint32_t>(threads));
+        return loaded;
+    }
+    const SherpaApi &api = *runtime.sherpa;
     if (model.kind == ModelKind::OnlineTransducer)
     {
         const std::string encoder = FilePath(model, "encoder");
@@ -469,7 +557,7 @@ void StartReaper()
     });
 }
 
-std::shared_ptr<LoadedRecognizer> Acquire(const SherpaApi &api, const ModelEntry &model, const std::string &language,
+std::shared_ptr<LoadedRecognizer> Acquire(const RuntimeApi &api, const ModelEntry &model, const std::string &language,
                                           std::string &error)
 {
     const std::string language_key = model.kind == ModelKind::OfflineSenseVoice ? SenseVoiceLanguage(language) : "";
@@ -562,6 +650,19 @@ std::string JoinSegments(const std::vector<std::string> &segments)
         joined += segment;
     }
     return joined;
+}
+
+// 每次重算草稿都按一整句收尾，末尾的句号、逗号会随着往下说跳来跳去；句子还没说完，先不显示。
+void StripDraftMark(std::string &draft)
+{
+    for (const std::string_view mark : {"。", "，", ".", ","})
+    {
+        if (draft.size() >= mark.size() && draft.compare(draft.size() - mark.size(), mark.size(), mark) == 0)
+        {
+            draft.resize(draft.size() - mark.size());
+            return;
+        }
+    }
 }
 
 std::string ResultText(const SherpaApi &api, const SherpaOnnxOnlineRecognizer *recognizer,
@@ -743,15 +844,7 @@ class OfflineSegmenter
         draft_end_ = end;
         draft_ =
             DecodeOfflineSegment(recognizer_, audio_.data() + speech_from_, static_cast<int32_t>(end - speech_from_));
-        // 整句模型每次解码都按一整句收尾，草稿末尾的句号、逗号会随着往下说跳来跳去；句子还没说完，先不显示。
-        for (const std::string_view mark : {"。", "，", ".", ","})
-        {
-            if (draft_.size() >= mark.size() && draft_.compare(draft_.size() - mark.size(), mark.size(), mark) == 0)
-            {
-                draft_.resize(draft_.size() - mark.size());
-                break;
-            }
-        }
+        StripDraftMark(draft_);
         return draft_;
     }
 
@@ -852,6 +945,127 @@ std::string RecognizeOffline(const LoadedRecognizer &recognizer, const std::vect
     return segmenter.Finish();
 }
 
+// TinyASR 的简体中文。同一个模型还有 zh-Hant，繁体输出由 Server 统一转换，这里固定出简体。
+constexpr char kTinyAsrLanguage[] = "zh-Hans";
+
+// 词数组拼成文字：带 join 的词（汉字）紧跟前一个，其余前面空一格；多余的空格由 TidyTranscript 收掉。
+void AppendTinyAsrWords(const nlohmann::json &words, std::string &out)
+{
+    if (!words.is_array())
+        return;
+    for (const auto &word : words)
+    {
+        const auto text = word.find("text");
+        if (text == word.end() || !text->is_string())
+            continue;
+        if (!word.contains("join"))
+            out += ' ';
+        out += text->get_ref<const std::string &>();
+    }
+}
+
+// 话没说完就停时，TinyASR 会把句末标点换成「...」。输入法里那是用户没说过的内容，去掉。
+void StripTinyAsrEllipsis(std::string &text)
+{
+    constexpr std::string_view kEllipsis = "...";
+    if (text.size() >= kEllipsis.size() &&
+        text.compare(text.size() - kEllipsis.size(), kEllipsis.size(), kEllipsis) == 0)
+        text.resize(text.size() - kEllipsis.size());
+}
+
+// TinyASR 的边录边识别：断句、VAD 和重解码都在库里，这里只累计它发来的事件。
+class TinyAsrDecoder
+{
+  public:
+    explicit TinyAsrDecoder(const LoadedRecognizer &recognizer)
+        : api_(*recognizer.tiny_api),
+          session_(api_.tinyasr_session_new(recognizer.tiny, kTinyAsrLanguage, nullptr, 0, 0, nullptr, 0))
+    {
+    }
+    ~TinyAsrDecoder()
+    {
+        api_.tinyasr_session_free(session_);
+    }
+    TinyAsrDecoder(const TinyAsrDecoder &) = delete;
+    TinyAsrDecoder &operator=(const TinyAsrDecoder &) = delete;
+
+    bool Valid() const
+    {
+        return session_ != nullptr;
+    }
+
+    void Accept(const float *samples, std::size_t count)
+    {
+        Apply(api_.tinyasr_session_push(session_, samples, count));
+    }
+
+    // 已定稿的文字加上还会变的草稿。
+    std::string Text() const
+    {
+        std::string draft = draft_;
+        StripTinyAsrEllipsis(draft);
+        StripDraftMark(draft);
+        return committed_ + draft;
+    }
+
+    std::string Finish()
+    {
+        Apply(api_.tinyasr_session_finish(session_));
+        StripTinyAsrEllipsis(committed_);
+        return committed_;
+    }
+
+  private:
+    void Apply(const char *events)
+    {
+        const nlohmann::json parsed = nlohmann::json::parse(events ? events : "", nullptr, false);
+        if (!parsed.is_array())
+            return;
+        for (const auto &event : parsed)
+        {
+            const auto type = event.find("type");
+            if (type == event.end())
+                continue;
+            if (*type == "commit")
+            {
+                AppendTinyAsrWords(event.value("words", nlohmann::json()), committed_);
+                draft_.clear();
+            }
+            else if (*type == "partial")
+            {
+                draft_.clear();
+                AppendTinyAsrWords(event.value("open", nlohmann::json()), draft_);
+                AppendTinyAsrWords(event.value("tail", nlohmann::json()), draft_);
+            }
+        }
+    }
+
+    const TinyAsrApi &api_;
+    tinyasr_session *session_;
+    std::string committed_;
+    std::string draft_;
+};
+
+// 整段识别走库的文件接口：只做一遍带完整上下文的解码，比逐块送进会话快得多。
+std::string RecognizeTinyAsr(const LoadedRecognizer &recognizer, const std::vector<float> &samples, std::string &error)
+{
+    const TinyAsrApi &api = *recognizer.tiny_api;
+    const std::unique_ptr<tinyasr_file, decltype(api.tinyasr_file_free)> file(
+        api.tinyasr_file_new(recognizer.tiny, kTinyAsrLanguage, 0, nullptr, 0), api.tinyasr_file_free);
+    if (!file)
+    {
+        error = "本地语音识别失败";
+        return {};
+    }
+    api.tinyasr_file_push(file.get(), samples.data(), samples.size());
+    api.tinyasr_file_finish(file.get());
+    std::string text;
+    while (const char *words = api.tinyasr_file_next(file.get()))
+        AppendTinyAsrWords(nlohmann::json::parse(words, nullptr, false), text);
+    StripTinyAsrEllipsis(text);
+    return text;
+}
+
 } // namespace
 
 std::string ReadinessError(const std::string &model_id)
@@ -861,7 +1075,7 @@ std::string ReadinessError(const std::string &model_id)
         return "请先在设置的“语音输入”里选择一个本地语音模型";
     if (!ModelFilesInstalled(*model))
         return std::string("本地语音模型“") + model->title + "”尚未下载，请在设置的“语音输入”里下载";
-    if (!RuntimeInstalled())
+    if (!RuntimeInstalled(RuntimeFor(*model)))
         return "本地识别运行库尚未下载，请在设置的“语音输入”里重新点一次下载";
     if (NeedsVad(*model) && !VadInstalled())
         return "本地语音的断句模型（silero_vad）尚未下载，请在设置的“语音输入”里重新点一次下载";
@@ -874,17 +1088,18 @@ RecognitionResult Recognize(const std::vector<float> &samples, const std::string
         return {{}, error};
     const ModelEntry &model = *FindModel(model_id);
     std::string error;
-    const SherpaApi *api = LoadRuntime(error);
-    if (!api)
+    const RuntimeApi api = LoadRuntime(model, error);
+    if (!error.empty())
         return {{}, error};
     StartReaper();
     std::shared_ptr<LoadedRecognizer> recognizer;
     try
     {
-        recognizer = Acquire(*api, model, language, error);
+        recognizer = Acquire(api, model, language, error);
         if (!recognizer)
             return {{}, error};
         std::string text = model.kind == ModelKind::OnlineTransducer ? RecognizeOnline(*recognizer, samples)
+                           : model.kind == ModelKind::TinyAsr        ? RecognizeTinyAsr(*recognizer, samples, error)
                                                                      : RecognizeOffline(*recognizer, samples, error);
         recognizer->Touch();
         if (!error.empty())
@@ -901,7 +1116,7 @@ bool SupportsStreaming(const std::string &model_id)
 {
     const ModelEntry *model = FindModel(model_id);
     return model && (model->kind == ModelKind::OnlineTransducer || model->kind == ModelKind::OfflineSenseVoice ||
-                     model->kind == ModelKind::OfflineTransducer);
+                     model->kind == ModelKind::OfflineTransducer || model->kind == ModelKind::TinyAsr);
 }
 
 StreamingSession::StreamingSession(std::string model_id, std::string language, PartialCallback on_partial)
@@ -1006,15 +1221,15 @@ void StreamingSession::Run()
         error_ = std::move(error);
     };
     std::string error;
-    const SherpaApi *api = LoadRuntime(error);
-    if (!api)
+    const ModelEntry &model = *FindModel(model_id_);
+    const RuntimeApi api = LoadRuntime(model, error);
+    if (!error.empty())
         return fail(error);
     StartReaper();
-    const ModelEntry &model = *FindModel(model_id_);
     std::shared_ptr<LoadedRecognizer> recognizer;
     try
     {
-        recognizer = Acquire(*api, model, language_, error);
+        recognizer = Acquire(api, model, language_, error);
     }
     catch (const std::exception &)
     {
@@ -1026,9 +1241,8 @@ void StreamingSession::Run()
     std::string shown;
     std::vector<float> chunk;
     bool finishing = false;
-    if (model.kind == ModelKind::OnlineTransducer)
-    {
-        OnlineDecoder decoder(*recognizer);
+    // 自己会断句、每批音频都能给出当前文字的解码器。
+    const auto run_decoder = [&](auto &&decoder) {
         if (!decoder.Valid())
             return fail("本地语音识别失败");
         while (Take(chunk, finishing))
@@ -1046,6 +1260,14 @@ void StreamingSession::Run()
                 break;
             }
         }
+    };
+    if (model.kind == ModelKind::OnlineTransducer)
+    {
+        run_decoder(OnlineDecoder(*recognizer));
+    }
+    else if (model.kind == ModelKind::TinyAsr)
+    {
+        run_decoder(TinyAsrDecoder(*recognizer));
     }
     else
     {

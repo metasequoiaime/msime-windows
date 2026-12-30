@@ -5,13 +5,14 @@
 #include "tests/includes/test_framework.h"
 #include <nlohmann/json.hpp>
 
-TEST_CASE(doubao_second_pass_is_opt_in_and_only_applies_to_bidirectional_streaming)
+TEST_CASE(doubao_second_pass_only_applies_to_bidirectional_streaming)
 {
     VoiceInputConfig config;
     config.asr_provider = "doubao";
     config.asr_endpoint = VoiceInput::kDoubaoEndpointAsync;
     config.doubao_boosting_table_id = "example";
     config.doubao_enable_ddc = true;
+    config.doubao_enable_nonstream = false;
     const auto baseline = VoiceInput::BuildDoubaoRequestOptions(config);
     REQUIRE(!baseline.contains("enable_nonstream"));
 

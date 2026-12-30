@@ -83,6 +83,8 @@ bool KeepsPreviousDefaultOnUpgrade(const std::string &assignment_id)
         MakeTomlAssignmentId("appearance", "candidate_skin"),
         MakeTomlAssignmentId("helpcode", "shuangpin_helpcode"),
         MakeTomlAssignmentId("helpcode", "quanpin_helpcode"),
+        MakeTomlAssignmentId("helpcode", "shuangpin_helpcode_schema"),
+        MakeTomlAssignmentId("helpcode", "quanpin_helpcode_schema"),
         MakeTomlAssignmentId("utility", "emoji_mode"),
         MakeTomlAssignmentId("utility", "kaomoji_mode"),
         MakeTomlAssignmentId("utility", "quick_phrase_candidates"),
@@ -90,6 +92,7 @@ bool KeepsPreviousDefaultOnUpgrade(const std::string &assignment_id)
         MakeTomlAssignmentId("utility", "date_time_menu"),
         MakeTomlAssignmentId("voice_input", "voice_input"),
         MakeTomlAssignmentId("voice_input", "doubao_enable_ddc"),
+        MakeTomlAssignmentId("voice_input", "doubao_enable_nonstream"),
         // 新装默认本地离线识别；老用户多半已在豆包上填好 Token，不能升级一次就被换到一个还没下载的本地模型。
         MakeTomlAssignmentId("voice_input", "asr_provider"),
         MakeTomlAssignmentId("ai_assistant", "enabled"),
@@ -132,6 +135,12 @@ std::string MergeTomlIntoTemplate(const std::string &template_text, std::map<std
     if (!user_values.empty() && user_values.find(enumeration_comma_slash_id) == user_values.end())
     {
         user_values[enumeration_comma_slash_id] = "false";
+    }
+    // 豆包二遍识别默认开只给新装用户：还没有这个键的老配置升级后保持不用二遍识别。
+    const auto doubao_second_pass_id = MakeTomlAssignmentId("voice_input", "doubao_enable_nonstream");
+    if (!user_values.empty() && user_values.find(doubao_second_pass_id) == user_values.end())
+    {
+        user_values[doubao_second_pass_id] = "false";
     }
     // 候选词翻译拆成中文、英文两个开关；dr_dict.english_brief（释义写进候选窗）换成了 english_popup
     // （DR Dict 弹窗停靠在候选窗旁）。老配置没有新键：跟着原来管它的那个开关走，打开过翻译的用户升级后

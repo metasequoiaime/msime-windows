@@ -112,16 +112,6 @@
       ]
     },
     {
-      "id": "helpcode_lantian",
-      "path": "helpcodes/helpcode.txt",
-      "role": "resource",
-      "source": "helpcode/helpcodes/helpcode.txt",
-      "profiles": [
-        "desktop"
-      ],
-      "schema": "lantian"
-    },
-    {
       "id": "helpcode_ziranma",
       "path": "helpcodes/zrm_helpcode_big_unique.txt",
       "role": "resource",
@@ -142,16 +132,6 @@
       "schema": "shouyou2_0"
     },
     {
-      "id": "helpcode_shouyouplus",
-      "path": "helpcodes/shouyouplus_helpcode.txt",
-      "role": "resource",
-      "source": "helpcode/helpcodes/shouyouplus_helpcode.txt",
-      "profiles": [
-        "desktop"
-      ],
-      "schema": "shouyouplus"
-    },
-    {
       "id": "helpcode_xiaohe",
       "path": "helpcodes/xiaohe_helpcode.txt",
       "role": "resource",
@@ -160,16 +140,6 @@
         "desktop"
       ],
       "schema": "xiaohe"
-    },
-    {
-      "id": "helpcode_jiajia",
-      "path": "helpcodes/jiajia_helpcode.txt",
-      "role": "resource",
-      "source": "helpcode/helpcodes/jiajia_helpcode.txt",
-      "profiles": [
-        "desktop"
-      ],
-      "schema": "jiajia"
     },
     {
       "id": "notice_13",

@@ -13,7 +13,7 @@ struct SessionOptions
     RuntimePaths paths;
     SchemeType scheme = SchemeType::Quanpin;
     ShuangpinProfile shuangpin_profile = GetXiaoheShuangpinProfile();
-    std::string helpcode_schema = "lantian";
+    std::string helpcode_schema = "ziranma";
     // Quanpin autocorrection type mask (quanpin::kAutocorrect* bits); 0 keeps the
     // user's spelling untouched, which is the default for a fresh install.
     unsigned autocorrect_types = 0;

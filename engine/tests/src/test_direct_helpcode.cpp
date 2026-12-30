@@ -21,7 +21,7 @@
 #include <string_view>
 #include <vector>
 
-// 双拼直接辅助码（万象式）。夹具用小鹤双拼：shi = ui。辅助码表（lantian 槽位）：
+// 双拼直接辅助码（万象式）。夹具用小鹤双拼：shi = ui。辅助码表（ziranma 槽位）：
 //   石=ab  狮=qa  事=yb  实=tb  时=rc  世=ss
 // 词库：事实 500、时事 300、石狮 100（都读 shi'shi），单字 shi 若干。
 namespace
@@ -352,7 +352,7 @@ void run_decode_cache_tests()
 
 void prepare_fixture(const std::filesystem::path &directory)
 {
-    write_file(directory / "helpcodes" / "helpcode.txt", "石=ab\n狮=qa\n事=yb\n实=tb\n时=rc\n世=ss\n");
+    write_file(directory / "helpcodes" / "zrm_helpcode_big_unique.txt", "石=ab\n狮=qa\n事=yb\n实=tb\n时=rc\n世=ss\n");
     Database database(directory / "msime.db");
     database.execute("BEGIN;"
                      "CREATE TABLE tbl_1_s(key TEXT, jp TEXT, value TEXT, weight INTEGER);"
@@ -375,7 +375,7 @@ std::unique_ptr<metasequoia::InputSession> direct_session(bool enabled = true)
     auto session = std::make_unique<metasequoia::InputSession>(SchemeType::Shuangpin);
     session->set_shuangpin_helpcode_enabled(false);
     session->set_direct_helpcode_enabled(enabled);
-    require(session->set_helpcode_schema("lantian"), "The fixture helpcode table was not selected.");
+    require(session->set_helpcode_schema("ziranma"), "The fixture helpcode table was not selected.");
     return session;
 }
 

@@ -22,12 +22,24 @@
 namespace
 {
 constexpr size_t kSparsePinyinFallbackThreshold = 8;
+// 单打 a/e/o 时音节本身的字的领先门槛与兜底，见 order_initial_rows。
 constexpr std::int64_t kZeroInitialLeadWeightRatio = 100;
+constexpr std::int64_t kZeroInitialFallbackWeightRatio = 1000;
+constexpr std::size_t kZeroInitialFallbackLeadLimit = 5;
 constexpr int kInitialWindowSlack = 64;
 constexpr size_t kSyllableGraphPathLimit = 32;
 constexpr size_t kMaxSyllablesForMultipleSegmentations = 4;
 constexpr int kAlternativeSegmentationCandidateLimit = 128;
 constexpr size_t kBestAlternativeSegmentationMaxIndex = 1;
+// 敲的是一个完整音节、备选读音要把它拆成几个音节时（huan 的湖岸、lian 的立案），多半就是在打单字：
+// 备选词只保证进首页，放第 5 位，不压在常用单字前面。
+constexpr size_t kSplitSyllableAlternativeMaxIndex = 4;
+// 例外：不加分隔符直接打 xian 要「西安」的人很多，仍放第 2 位。它与主读音的权重比和立案、饥饿差不多，
+// 按权重分不出来，只能点名。
+bool keeps_front_slot_when_split(const std::string &key, const std::string &word)
+{
+    return key == "xi'an" && word == "西安";
+}
 // 保护位只对「排在首页之外」的备选读音生效。默认 page_size 是 6，所以自然排序已经
 // 进了前 6 的候选一律按权重原样呈现——用户调频写的就是权重，再钉一次等于把刚调出来
 // 的名次覆盖掉。page_size 可配（3..9），这里取默认值：调大页长最多是少提升一两个
@@ -93,7 +105,22 @@ quanpin::Segments normalize_umlaut_aliases(quanpin::Segments segments)
 std::string series_cache_key(const std::string &raw_input, const std::string &segmentation)
 {
     const char *prefix = raw_input.find('\'') == std::string::npos ? "A:" : "M:";
-    return prefix + (segmentation.empty() ? raw_input : segmentation);
+    if (segmentation.empty())
+    {
+        return prefix + raw_input;
+    }
+    std::string key = prefix + segmentation;
+    // 切分改写过字母（lue -> lve）时，候选还取决于敲的字母：lue 另有 lu'e 的读法，lve 没有。
+    // 两者共用一个槽，先打过哪个就会影响另一个的结果。
+    std::string letters = segmentation;
+    letters.erase(std::remove(letters.begin(), letters.end(), '\''), letters.end());
+    std::string typed = raw_input;
+    typed.erase(std::remove(typed.begin(), typed.end(), '\''), typed.end());
+    if (letters != typed)
+    {
+        key += '\x1f' + raw_input;
+    }
+    return key;
 }
 
 // Folds letters for autocorrect comparisons: lowercases and strips manual
@@ -373,6 +400,21 @@ void keep_literal_whole_word_first(std::vector<WordItem> &candidates, const std:
     }
 }
 
+// 切分与敲的字母只差 ü 的写法（lue -> lve）：主切分本身就是字面读法，不能因为字母对不上，就让
+// 碰巧逐字母相同的 lu'e（卤鹅）领衔。
+bool is_umlaut_spelling_of(const quanpin::Segments &segments, const std::string &raw_input)
+{
+    std::string typed = fold_autocorrect_letters(raw_input);
+    std::string canonical = fold_autocorrect_letters(quanpin::join_segments(segments));
+    if (typed == canonical)
+    {
+        return false;
+    }
+    std::replace(typed.begin(), typed.end(), 'v', 'u');
+    std::replace(canonical.begin(), canonical.end(), 'v', 'u');
+    return typed == canonical;
+}
+
 unsigned literal_mixed_match(const WordItem &item, const std::string &raw_input)
 {
     return is_dictionary_row_source(item.source)
@@ -471,9 +513,13 @@ std::vector<quanpin::KeyedQueryItem> with_exact_key_rows(sqlite3 *db,
 }
 
 // 单字母候选的次序：按权重排；字母本身是完整音节（a/e/o）时，读音恰好是这个字母、权重不低于最高权重
-// 1/kZeroInitialLeadWeightRatio 的字排到前面。只越过出厂权重的行：用户调过频（日志里有 upsert）的行
+// 1/kZeroInitialLeadWeightRatio 的字排到前面。有的词库里别的读音权重悬殊（「而」是「额」的一百多倍），
+// 这个读音的字一个都过不了门槛，这时改取这个读音里权重最高的 kZeroInitialFallbackLeadLimit 个字，权重
+// 仍不能低于最高权重的 1/kZeroInitialFallbackWeightRatio。走不走兜底只看用户没调过频的行：选一次「呃」
+// 会把它的权重提到「而」之上，算上它就不再兜底，额、饿又落回「而」后面。
+// 只越过出厂权重的行：用户调过频（日志里有 upsert）的行
 // 按权重与它们竞争，否则调频把别的字提到「啊」之上，这里又把「啊」挪回去，用户的选择永远不生效。
-// user_entries 只在确有行会被越过时才查日志，返回 key + '\0' + value 的集合。
+// user_entries 只在 a/e/o 上查日志，返回 key + '\0' + value 的集合。
 std::vector<quanpin::KeyedQueryItem> order_initial_rows(
     const std::string &code, std::vector<quanpin::KeyedQueryItem> rows,
     const std::function<const std::unordered_set<std::string> &()> &user_entries)
@@ -494,13 +540,39 @@ std::vector<quanpin::KeyedQueryItem> order_initial_rows(
     {
         return rows;
     }
-    std::int64_t top_weight = 0;
+    if (rows.empty())
+    {
+        return rows;
+    }
+    const auto &entries = user_entries();
+    const auto is_user_entry = [&](const quanpin::KeyedQueryItem &row) {
+        return entries.count(row.key + '\0' + row.value) != 0;
+    };
+    const std::int64_t top_weight = rows.front().weight;
+    const auto passes_lead_ratio = [&](const quanpin::KeyedQueryItem &row) {
+        return row.weight * kZeroInitialLeadWeightRatio >= top_weight;
+    };
+    const auto best_shipped = std::find_if(rows.begin(), rows.end(), [&](const quanpin::KeyedQueryItem &row) {
+        return row.key == code && !is_user_entry(row);
+    });
+    const bool fallback = best_shipped != rows.end() && !passes_lead_ratio(*best_shipped);
+    std::unordered_set<std::string> lead_values;
     for (const auto &row : rows)
     {
-        top_weight = std::max(top_weight, row.weight);
+        if (row.key != code)
+        {
+            continue;
+        }
+        if (fallback ? lead_values.size() >= kZeroInitialFallbackLeadLimit ||
+                           row.weight * kZeroInitialFallbackWeightRatio < top_weight
+                     : !passes_lead_ratio(row))
+        {
+            break;
+        }
+        lead_values.insert(row.value);
     }
     const auto leads = [&](const quanpin::KeyedQueryItem &row) {
-        return row.key == code && row.weight * kZeroInitialLeadWeightRatio >= top_weight;
+        return row.key == code && lead_values.count(row.value) != 0;
     };
     // rows 已按权重降序：最后一个领先行之前的非领先行才会被越过。
     const auto last_lead = std::find_if(rows.rbegin(), rows.rend(), leads);
@@ -508,15 +580,8 @@ std::vector<quanpin::KeyedQueryItem> order_initial_rows(
     {
         return rows;
     }
-    const auto lead_end = last_lead.base();
-    if (std::all_of(rows.begin(), lead_end, leads))
-    {
-        return rows;
-    }
-    const auto &entries = user_entries();
-    std::stable_partition(rows.begin(), lead_end, [&](const quanpin::KeyedQueryItem &row) {
-        return leads(row) || entries.count(row.key + '\0' + row.value) != 0;
-    });
+    std::stable_partition(rows.begin(), last_lead.base(),
+                          [&](const quanpin::KeyedQueryItem &row) { return leads(row) || is_user_entry(row); });
     return rows;
 }
 
@@ -952,7 +1017,7 @@ std::vector<WordItem> QuanpinDictionary::query_exact(const std::string &raw_inpu
             result = arbitrate_legal_corrections(raw_input, leading_segments, resolution.legal_corrected_cuts,
                                                  std::move(result));
         }
-        if (promotes_literal_whole_word)
+        if (promotes_literal_whole_word && !is_umlaut_spelling_of(segments, raw_input))
             keep_literal_whole_word_first(result, raw_input);
     }
     // k-best 空手而归或预算饱和的非法长句（shuishanshurFayonghuneicjiaoltiyangqun
@@ -1464,7 +1529,7 @@ std::vector<WordItem> QuanpinDictionary::merge_alternative_segmentations(
     // 候选一律不动：它的位置是权重排出来的，而用户调频写的就是权重，再钉一次等于把调频
     // 的结果覆盖掉。吉安 就是这么被弹到第 2 位的——调频按 promote 把它放到 index 4，
     // 它因此成了 ji'an 组里权重最高的词、过了上面的门槛，于是又被拽到 index 1，用户看到
-    // 的是「选一次就跳到第二」。西安（自然位置 16，在首页外）不受影响，照旧进 index 1。
+    // 的是「选一次就跳到第二」。西安（自然位置 16，在首页外）不受影响，照旧拉进首页。
     const size_t best_alternative_index =
         best_alternative == merged_full.end()
             ? 0
@@ -1472,10 +1537,14 @@ std::vector<WordItem> QuanpinDictionary::merge_alternative_segmentations(
     if (promote_alternative && best_alternative != merged_full.end() &&
         best_alternative_index >= kAlternativeSegmentationFirstPageSize)
     {
+        const bool splits_one_syllable =
+            primary_segments.size() == 1 && alternative_items.front().key.find('\'') != std::string::npos &&
+            !keeps_front_slot_when_split(alternative_items.front().key, best_alternative_word);
+        const size_t slot =
+            splits_one_syllable ? kSplitSyllableAlternativeMaxIndex : kBestAlternativeSegmentationMaxIndex;
         WordItem promoted = std::move(*best_alternative);
         merged_full.erase(best_alternative);
-        merged_full.insert(merged_full.begin() + static_cast<std::ptrdiff_t>(kBestAlternativeSegmentationMaxIndex),
-                           std::move(promoted));
+        merged_full.insert(merged_full.begin() + static_cast<std::ptrdiff_t>(slot), std::move(promoted));
     }
 
     std::vector<WordItem> merged = std::move(merged_full);
