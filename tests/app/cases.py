@@ -145,7 +145,7 @@ add('WB-08', '关闭四码自动上屏', ['jegd', first('明天'), '<space>'], '
 add('ZY-01', '注音大千键位', ['su3cl3', '<enter>'], '你好', {'input.schema': 'zhuyin'})
 add('JP-01', '罗马字转汉字', ['nihongo', first('日本語'), '<space>'], '日本語', JAPANESE, core=True)
 add('JP-02', '回车上屏假名', ['sakura', has('桜'), '<enter>', NOTHING], 'さくら', JAPANESE)
-add('JP-03', 'F7 转片假名', ['sakura', has('桜'), '<f7>'], 'サクラ', JAPANESE)
+add('JP-03', 'F7 转片假名', ['sakura', has('桜'), '<f7><enter>', NOTHING], 'サクラ', JAPANESE)
 add('JP-04', '日语标点', [',.'], '、。', JAPANESE)
 add('JP-05', 'JIS 假名直输', ['aq', MANY, '<enter>'], 'ちた', {**JAPANESE, 'input.japanese_schema': 'jis_kana'})
 add('JP-06', '中文下 R 临时日语，之后回到中文', ['Rnihongo', first('日本語'), '<space>', *NIHAO], '日本語你好')
@@ -158,12 +158,12 @@ SHUANGPIN_HELP = {**SHUANGPIN, 'helpcode.shuangpin_helpcode': True}
 add('HC-01', '全拼双码（自然码）', ['niRE', first('你'), '<space>'], '你', QUANPIN_HELP)
 add('HC-02', '翻页触发辅助码', ['ni', page(0), '=', page(1), 're', first('你'), '<space>'], '你',
     {**QUANPIN_HELP, 'helpcode.paging_helpcode_minus_equal': True})
-add('HC-03', '双拼末尾直接辅助码（蓝天）', ['nirX', first('你'), '<space>'], '你', SHUANGPIN_HELP)
-add('HC-04', '双拼分号引导辅助码', ['ni;rx', first('你'), '<space>'], '你',
+add('HC-03', '双拼末尾直接辅助码（自然码）', ['nirE', first('你'), '<space>'], '你', SHUANGPIN_HELP)
+add('HC-04', '双拼分号引导辅助码', ['ni;re', first('你'), '<space>'], '你',
     {**SHUANGPIN_HELP, 'helpcode.shuangpin_helpcode_direct': False})
 add('HC-05', '双拼句中辅助码', ['ni`rhc', first('你好'), '<space>'], '你好',
     {**SHUANGPIN_HELP, 'helpcode.shuangpin_helpcode_direct': False, 'helpcode.shuangpin_mid_sentence_helpcode': True})
-add('HC-06', '双拼直接辅助码（万象式）', ['nirx/hc', first('你好'), '<space>'], '你好',
+add('HC-06', '双拼直接辅助码（万象式）', ['nire/hc', first('你好'), '<space>'], '你好',
     {**SHUANGPIN_HELP, 'helpcode.shuangpin_direct_helpcode': True})
 
 # ---- 中英文与英文候选
@@ -235,6 +235,9 @@ add('QM-11', '表情混入候选', ['xiaolian', has('😀'), '<esc>'], '', {'gen
 add('QM-12', '混输总开关关闭', ['alpha', Check('没有 α', lambda now, seen: words(now) and 'α' not in words(now)), '<esc>'], '',
     {'utility.mixed_candidates': False})
 add('QM-13', '双拼下的 U 模式', ['Ukzkzkz', first('品'), '<space>'], '品', SHUANGPIN)
+add('QM-20', '全拼小写 u 进 U 模式', ['uririri', first('晶'), '<space>'], '晶')
+add('QM-21', 'U 模式下打英文，回车原样上屏', ['update', '<enter>'], 'update')
+add('QM-22', '关闭 U 模式后打 u 开头的字母词', ['upan', has('U盘'), '<esc>'], '', {'utility.radical_mode': False})
 
 # 这些不是「发键、比文字」，在 scripts/test-apps.py 里单独实现。
 WINDOW_CASE = ('WN-01', '候选窗贴着应用窗口，取消后消失')
