@@ -3935,6 +3935,7 @@ int run_test()
     write_file(radical_directory / "radical" / "decomposition.txt", "# 部件拼音连写<Tab>汉字<Tab>字频<Tab>读音\n"
                                                                     "ririri\t晶\t106\tjīng\n"
                                                                     "ririri\t曑\t1\tshēn\n"
+                                                                    "huohuohuo\t焱\t50\tyàn\n"
                                                                     "heng\t一\t18584\tyī\n"
                                                                     "hengheng\t丁\t900\n"
                                                                     "koukoukou\t品\t500\tpǐn\n"
@@ -3963,6 +3964,32 @@ int run_test()
     require(radical_commit.handled && radical_commit.commit == "晶" && !radical_session.has_composition() &&
                 radical_session.local_input_mode() == metasequoia::LocalInputMode::None,
             "Committing a radical candidate did not leave the local mode.");
+    // 全拼的拼音音节不以 u 开头，小写 u 也能唤醒 U 模式，预编辑仍以大写 U 标记。
+    metasequoia::InputSession lowercase_radical(SchemeType::Quanpin);
+    require(lowercase_radical.handle_character('u').handled &&
+                lowercase_radical.local_input_mode() == metasequoia::LocalInputMode::Radical &&
+                lowercase_radical.preedit() == "U",
+            "Lowercase u did not enter an empty radical composition in Quanpin.");
+    type(lowercase_radical, "huohuohuo");
+    require(lowercase_radical.preedit() == "Uhuohuohuo" && !lowercase_radical.candidates().empty() &&
+                lowercase_radical.candidates().front().word == "焱",
+            "Lowercase u radical mode did not resolve 焱 from 火火火.");
+    require(lowercase_radical.handle_command(metasequoia::Command::Cancel).handled &&
+                lowercase_radical.local_input_mode() == metasequoia::LocalInputMode::None,
+            "Cancel did not leave lowercase-u radical mode.");
+
+    metasequoia::InputSession composing_lowercase_u(SchemeType::Quanpin);
+    type(composing_lowercase_u, "ni");
+    require(composing_lowercase_u.handle_character('u').handled &&
+                composing_lowercase_u.local_input_mode() == metasequoia::LocalInputMode::None &&
+                composing_lowercase_u.preedit() == "niu",
+            "Lowercase u inside an existing pinyin composition started U mode.");
+
+    metasequoia::InputSession shuangpin_lowercase_u(SchemeType::Shuangpin);
+    require(shuangpin_lowercase_u.handle_character('u').handled &&
+                shuangpin_lowercase_u.local_input_mode() == metasequoia::LocalInputMode::None &&
+                shuangpin_lowercase_u.preedit() == "u",
+            "Lowercase u started U mode in Shuangpin.");
 
     // 前缀收窄：连写码 heng 的最高频命中是 一（18584，高于任何 heng* 的更长码）。
     require(radical_session.handle_character('U', true).handled, "Radical mode could not be re-entered for prefixing.");
@@ -4015,6 +4042,12 @@ int run_test()
     require(!disabled_radical.handle_character('U', true).handled && !disabled_radical.has_composition() &&
                 disabled_radical.local_input_mode() == metasequoia::LocalInputMode::None,
             "A disabled radical shortcut swallowed Shift+U.");
+    metasequoia::InputSession disabled_lowercase_radical(SchemeType::Quanpin);
+    disabled_lowercase_radical.set_local_mode_options(disabled_local_modes);
+    require(disabled_lowercase_radical.handle_character('u').handled &&
+                disabled_lowercase_radical.local_input_mode() == metasequoia::LocalInputMode::None &&
+                disabled_lowercase_radical.preedit() == "u",
+            "A disabled radical shortcut swallowed lowercase u.");
 
     metasequoia::InputSession wubi_radical(SchemeType::Wubi);
     require(!wubi_radical.handle_character('U', true).handled && !wubi_radical.has_composition() &&

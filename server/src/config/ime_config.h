@@ -694,7 +694,7 @@ double GetConfiguredAssocSentenceCollocationPenalty();
 double GetConfiguredAssocSentenceCollocationNonPenalty();
 double GetConfiguredAssocSentenceCollocationWeakPenalty();
 double GetConfiguredAssocSentenceCollocationRearPenalty();
-// Shift+U 部件拆字反查（U 模式）。
+// U 模式部件拆字反查；全拼小写 u 或 Shift+U，双拼 Shift+U。
 bool GetConfiguredRadicalModeEnabled();
 bool SetConfiguredRadicalModeEnabled(bool enabled);
 // 全拼/双拼里把编码精确匹配的快捷短语混进候选。
