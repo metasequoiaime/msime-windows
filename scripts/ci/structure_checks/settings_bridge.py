@@ -43,7 +43,6 @@ SNAPSHOT_ONLY = {
             "appearance.candidate_skin_directory",
             "voice_input.local_asr_status",
             "voice_input.local_asr_catalog",
-            "voice_input.local_asr_runtime_url",
             "voice_input.local_asr_vad_url",
             "voice_input.polish_presets",
         )

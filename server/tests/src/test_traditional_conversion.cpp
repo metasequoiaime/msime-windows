@@ -199,7 +199,7 @@ TEST_CASE(traditional_conversion_ownership_of_a_spelling_does_not_depend_on_the_
             }
         }
         REQUIRE_EQ(SpellingsShownFor(ExpandWithRealSpellings({WordItem("fu", "复", 9)}, region), "复"),
-                   (Spellings{"復", "複"}));
+                   (Spellings{"復", "複", "复"}));
     }
 }
 
@@ -454,9 +454,9 @@ TEST_CASE(traditional_conversion_keeps_spelling_ownership_with_spelling_records)
         };
 
         const auto fu = expand({Keyed("fu", "复", 9), Keyed("fu", "覆", 8)});
-        REQUIRE_EQ(Words(fu), (Spellings{"复", "复", "覆"}));
-        REQUIRE_EQ(OutputTexts(fu), (Spellings{"複", "復", "覆"}));
-        REQUIRE_EQ(Ranks(fu), (std::vector<int>{0, 1, 0}));
+        REQUIRE_EQ(Words(fu), (Spellings{"复", "复", "覆", "复"}));
+        REQUIRE_EQ(OutputTexts(fu), (Spellings{"複", "復", "覆", "复"}));
+        REQUIRE_EQ(Ranks(fu), (std::vector<int>{0, 1, 0, 2}));
 
         for (const auto &items : {std::vector<WordItem>{Keyed("zhong", "锺", 9), Keyed("zhong", "钟", 8)},
                                   std::vector<WordItem>{Keyed("zhong", "钟", 9), Keyed("zhong", "锺", 8)}})
@@ -510,4 +510,23 @@ TEST_CASE(traditional_conversion_background_task_join_waits_for_the_work_to_fini
     task.Start();
     task.Join();
     REQUIRE_EQ(shared->runs.load(), 1);
+}
+
+TEST_CASE(traditional_conversion_lists_the_word_itself_when_it_is_also_a_traditional_character)
+{
+    const auto &index = ChineseConverter::OpenCcTraditionalSpellingIndex();
+    const std::string characters =
+        "儿听坏并扑晒肴虱霉与优体凄吨圣复宁岭庄异忏怀怜惊扰昵机构栖气沄泞洁洒洼炖瓮痒离篱网羡肮茧蒏蔂虮蚕触赶麽";
+    for (const auto &character : FanyImeIpc::SplitUtf8CodePoints(characters))
+    {
+        REQUIRE(index.IsAlsoTraditionalForm(character));
+        const auto expanded = FanyImeIpc::ExpandTraditionalVariants({WordItem("a", character, 1)}, index,
+                                                                    FanyImeIpc::TraditionalRegion::Taiwan,
+                                                                    FanyImeIpc::NoRememberedSpellings());
+        REQUIRE_EQ(std::count_if(expanded.begin(), expanded.end(),
+                                 [&](const WordItem &item) { return item.output_text == character; }),
+                   1);
+    }
+    for (const char *only_simplified : {"们", "这", "说", "发", "台湾", ""})
+        REQUIRE(!index.IsAlsoTraditionalForm(only_simplified));
 }

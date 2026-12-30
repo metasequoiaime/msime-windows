@@ -38,11 +38,22 @@ struct Format
     const wchar_t *filterPattern;
 };
 
+// 文本格式里无法识别、被略过的非空行；不含空行、注释与 YAML 头。
+struct LineIssue
+{
+    // 文件中的行号，从 1 开始。
+    size_t line = 0;
+    // 给用户看的原因，UTF-8 中文。
+    std::string message;
+};
+
 // 下拉框的选项顺序就是这里的顺序。
 const std::vector<Format> &Formats();
 const Format *FindFormat(const std::string &id);
 
 // 解析整份文件。整份文件无法识别（格式不对、文件损坏）时返回 false 并在 error 里说明；
-// 能识别但没有词条时返回 true 和空列表。
-bool Parse(const std::string &format, const std::string &bytes, std::vector<Entry> &entries, std::string &error);
+// 能识别但没有词条时返回 true 和空列表。line_issues 可选：收下无法识别的行，调用方据此告诉
+// 用户整份文件为什么只导入了其中几条。
+bool Parse(const std::string &format, const std::string &bytes, std::vector<Entry> &entries, std::string &error,
+           std::vector<LineIssue> *line_issues = nullptr);
 } // namespace ForeignDictionary

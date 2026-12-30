@@ -92,6 +92,7 @@ add_executable(test_local_asr src/test_local_asr.cpp ../src/voice-input/local_as
 target_include_directories(test_local_asr PRIVATE ../src "${MSIME_REPO_ROOT}")
 target_compile_features(test_local_asr PRIVATE cxx_std_17)
 target_compile_definitions(test_local_asr PRIVATE NOMINMAX UNICODE _UNICODE)
+target_link_libraries(test_local_asr PRIVATE nlohmann_json::nlohmann_json)
 add_test(NAME local_asr COMMAND test_local_asr)
 
 # 本地语音模型安装器：网络会话换成总是失败的桩，覆盖导入识别、错误态与删除；解压走进程内 bz2。
