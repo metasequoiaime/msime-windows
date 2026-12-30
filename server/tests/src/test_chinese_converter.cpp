@@ -14,6 +14,24 @@ TEST_CASE(chinese_converter_converts_in_both_directions)
     REQUIRE_EQ(ChineseConverter::ToSimplified("因為"), std::string("因为"));
 }
 
+TEST_CASE(chinese_converter_keeps_measure_word_before_zhong_and_jiu)
+{
+    REQUIRE_EQ(ChineseConverter::ToTraditional("一个中国"), std::string("一個中國"));
+    REQUIRE_EQ(ChineseConverter::ToTraditional("单个中心"), std::string("單個中心"));
+    REQUIRE_EQ(ChineseConverter::ToTraditional("竖个中指"), std::string("豎個中指"));
+    REQUIRE_EQ(ChineseConverter::ToTraditional("一个旧手机"), std::string("一個舊手機"));
+    REQUIRE_EQ(ChineseConverter::ToTraditional("一个旧市场"), std::string("一個舊市場"));
+    const auto forms = ChineseConverter::ToTraditionalForms("一个中国");
+    REQUIRE_EQ(forms.taiwan, std::string("一個中國"));
+    REQUIRE_EQ(forms.hong_kong, std::string("一個中國"));
+}
+
+TEST_CASE(chinese_converter_keeps_ge_zhong_idioms)
+{
+    REQUIRE_EQ(ChineseConverter::ToTraditional("个中滋味"), std::string("箇中滋味"));
+    REQUIRE_EQ(ChineseConverter::ToTraditional("个中翘楚"), std::string("箇中翹楚"));
+}
+
 TEST_CASE(ai_candidate_text_rule_with_opencc)
 {
     const auto rule = [](const std::string &word) {
