@@ -1054,6 +1054,61 @@ void run_zero_initial_learned_order_tests(const std::filesystem::path &data_dire
             "A learned row must compete with the zero-initial lead by weight instead of being moved behind it.");
 }
 
+// 单打 e：「而」的权重是「额」的一百多倍，额、呃、饿仍要排在它前面，生僻的「厄」不跟着上来；
+// 单打 a 时「锕」同样不越过常用字。选「呃」调到首位之后，其余 e 音字不能掉回「而」后面。
+// 权重取自 msime-dictionary 构建的词库；锁定词库上的次序由 Server 的 test_quanpin_scheme 覆盖。
+void run_zero_initial_dominant_reading_tests(const std::filesystem::path &data_directory)
+{
+    const auto directory = data_directory / "zero-initial-dominant-reading";
+    std::filesystem::create_directories(directory);
+    {
+        Database database(directory / "msime.db");
+        database.execute("CREATE TABLE tbl_1_e(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                         "INSERT INTO tbl_1_e VALUES('er','e','而',1693239);"
+                         "INSERT INTO tbl_1_e VALUES('en','e','嗯',731821);"
+                         "INSERT INTO tbl_1_e VALUES('e','e','额',15596);"
+                         "INSERT INTO tbl_1_e VALUES('e','e','呃',2786);"
+                         "INSERT INTO tbl_1_e VALUES('e','e','饿',2456);"
+                         "INSERT INTO tbl_1_e VALUES('e','e','厄',584);"
+                         "CREATE TABLE tbl_1_a(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                         "INSERT INTO tbl_1_a VALUES('a','a','啊',759839);"
+                         "INSERT INTO tbl_1_a VALUES('an','a','按',125622);"
+                         "INSERT INTO tbl_1_a VALUES('a','a','阿',11249);"
+                         "INSERT INTO tbl_1_a VALUES('a','a','锕',1384);");
+    }
+    metasequoia::RuntimePaths paths;
+    paths.resources = directory;
+    paths.user_data = directory;
+    paths.cache = directory;
+    paths.dictionaries = directory;
+    const std::string main_path = metasequoia::path_to_utf8(directory / "msime.db");
+    const std::string journal = metasequoia::path_to_utf8(paths.user(metasequoia::assets::user_journal));
+
+    std::vector<WordItem> shipped;
+    {
+        QuanpinDictionary dictionary(main_path, paths);
+        shipped = dictionary.query("e");
+        require(database_word_list(dictionary.query("a")) == std::vector<std::string>{"啊", "阿", "按", "锕"},
+                "A rare character must not lead the page just because its reading is the typed letter.");
+    }
+    require(database_word_list(shipped) == std::vector<std::string>{"额", "呃", "饿", "而", "嗯", "厄"},
+            "Common characters read e must lead even when another reading's weight dwarfs them.");
+
+    bool ranking_changed = false;
+    require(user_dictionary::adjust_candidate_ranking(main_path, journal, "e", shipped, "e", "呃", "promote", 1, 1,
+                                                      false, &ranking_changed,
+                                                      user_dictionary::DictionaryKind::Pinyin) &&
+                ranking_changed,
+            "Choosing a zero-initial character must write a weight.");
+    QuanpinDictionary learned(main_path, paths);
+    const auto learned_words = database_word_list(learned.query("e"));
+    const auto index_of = [&learned_words](const char *word) {
+        return std::find(learned_words.begin(), learned_words.end(), word) - learned_words.begin();
+    };
+    require(index_of("呃") < index_of("额") && index_of("额") < index_of("饿") && index_of("饿") < index_of("而"),
+            "Learning one zero-initial character must not drop the others behind the dominant reading.");
+}
+
 // 光标驱动的前缀解码（PRD R2–R7，Stage 1）：候选与量化边界按「光标之前的完整音节
 // 单元前缀」重算。自建隔离词库，不与主 fixture 互相污染；Server（Stage 2）将以
 // set_caret + recompute_candidates 的同一方式消费这些入口。
@@ -3600,6 +3655,7 @@ int run_test()
     run_single_letter_candidate_order_tests(data_directory);
     run_zero_initial_window_order_tests(data_directory);
     run_zero_initial_learned_order_tests(data_directory);
+    run_zero_initial_dominant_reading_tests(data_directory);
     run_autocorrect_context_ranking_tests(data_directory);
     run_autocorrect_context_layering_tests(data_directory);
     run_autocorrect_context_user_choice_tests(data_directory);

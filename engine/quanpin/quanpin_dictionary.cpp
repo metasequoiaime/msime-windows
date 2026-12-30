@@ -22,7 +22,10 @@
 namespace
 {
 constexpr size_t kSparsePinyinFallbackThreshold = 8;
+// 单打 a/e/o 时音节本身的字的领先门槛与兜底，见 order_initial_rows。
 constexpr std::int64_t kZeroInitialLeadWeightRatio = 100;
+constexpr std::int64_t kZeroInitialFallbackWeightRatio = 1000;
+constexpr std::size_t kZeroInitialFallbackLeadLimit = 5;
 constexpr int kInitialWindowSlack = 64;
 constexpr size_t kSyllableGraphPathLimit = 32;
 constexpr size_t kMaxSyllablesForMultipleSegmentations = 4;
@@ -471,9 +474,13 @@ std::vector<quanpin::KeyedQueryItem> with_exact_key_rows(sqlite3 *db,
 }
 
 // 单字母候选的次序：按权重排；字母本身是完整音节（a/e/o）时，读音恰好是这个字母、权重不低于最高权重
-// 1/kZeroInitialLeadWeightRatio 的字排到前面。只越过出厂权重的行：用户调过频（日志里有 upsert）的行
+// 1/kZeroInitialLeadWeightRatio 的字排到前面。有的词库里别的读音权重悬殊（「而」是「额」的一百多倍），
+// 这个读音的字一个都过不了门槛，这时改取这个读音里权重最高的 kZeroInitialFallbackLeadLimit 个字，权重
+// 仍不能低于最高权重的 1/kZeroInitialFallbackWeightRatio。走不走兜底只看用户没调过频的行：选一次「呃」
+// 会把它的权重提到「而」之上，算上它就不再兜底，额、饿又落回「而」后面。
+// 只越过出厂权重的行：用户调过频（日志里有 upsert）的行
 // 按权重与它们竞争，否则调频把别的字提到「啊」之上，这里又把「啊」挪回去，用户的选择永远不生效。
-// user_entries 只在确有行会被越过时才查日志，返回 key + '\0' + value 的集合。
+// user_entries 只在 a/e/o 上查日志，返回 key + '\0' + value 的集合。
 std::vector<quanpin::KeyedQueryItem> order_initial_rows(
     const std::string &code, std::vector<quanpin::KeyedQueryItem> rows,
     const std::function<const std::unordered_set<std::string> &()> &user_entries)
@@ -494,13 +501,39 @@ std::vector<quanpin::KeyedQueryItem> order_initial_rows(
     {
         return rows;
     }
-    std::int64_t top_weight = 0;
+    if (rows.empty())
+    {
+        return rows;
+    }
+    const auto &entries = user_entries();
+    const auto is_user_entry = [&](const quanpin::KeyedQueryItem &row) {
+        return entries.count(row.key + '\0' + row.value) != 0;
+    };
+    const std::int64_t top_weight = rows.front().weight;
+    const auto passes_lead_ratio = [&](const quanpin::KeyedQueryItem &row) {
+        return row.weight * kZeroInitialLeadWeightRatio >= top_weight;
+    };
+    const auto best_shipped = std::find_if(rows.begin(), rows.end(), [&](const quanpin::KeyedQueryItem &row) {
+        return row.key == code && !is_user_entry(row);
+    });
+    const bool fallback = best_shipped != rows.end() && !passes_lead_ratio(*best_shipped);
+    std::unordered_set<std::string> lead_values;
     for (const auto &row : rows)
     {
-        top_weight = std::max(top_weight, row.weight);
+        if (row.key != code)
+        {
+            continue;
+        }
+        if (fallback ? lead_values.size() >= kZeroInitialFallbackLeadLimit ||
+                           row.weight * kZeroInitialFallbackWeightRatio < top_weight
+                     : !passes_lead_ratio(row))
+        {
+            break;
+        }
+        lead_values.insert(row.value);
     }
     const auto leads = [&](const quanpin::KeyedQueryItem &row) {
-        return row.key == code && row.weight * kZeroInitialLeadWeightRatio >= top_weight;
+        return row.key == code && lead_values.count(row.value) != 0;
     };
     // rows 已按权重降序：最后一个领先行之前的非领先行才会被越过。
     const auto last_lead = std::find_if(rows.rbegin(), rows.rend(), leads);
@@ -508,15 +541,8 @@ std::vector<quanpin::KeyedQueryItem> order_initial_rows(
     {
         return rows;
     }
-    const auto lead_end = last_lead.base();
-    if (std::all_of(rows.begin(), lead_end, leads))
-    {
-        return rows;
-    }
-    const auto &entries = user_entries();
-    std::stable_partition(rows.begin(), lead_end, [&](const quanpin::KeyedQueryItem &row) {
-        return leads(row) || entries.count(row.key + '\0' + row.value) != 0;
-    });
+    std::stable_partition(rows.begin(), last_lead.base(),
+                          [&](const quanpin::KeyedQueryItem &row) { return leads(row) || is_user_entry(row); });
     return rows;
 }
 
