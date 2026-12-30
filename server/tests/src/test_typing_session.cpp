@@ -1517,6 +1517,7 @@ struct DirectHelpcodeEndTrigger
 {
     DirectHelpcodeEndTrigger()
     {
+        SetConfiguredShuangpinHelpcodeSchema("xiaohe");
         SetConfiguredShuangpinDirectHelpcodeEnabled(true);
         SetConfiguredShuangpinDirectHelpcodeEndTrigger(true);
     }
@@ -1524,6 +1525,7 @@ struct DirectHelpcodeEndTrigger
     {
         SetConfiguredShuangpinDirectHelpcodeEndTrigger(false);
         SetConfiguredShuangpinDirectHelpcodeEnabled(false);
+        SetConfiguredShuangpinHelpcodeSchema("ziranma");
     }
 };
 

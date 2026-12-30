@@ -3251,6 +3251,7 @@ int run_test()
         }
 
         // A retired schema has no shipped table: it filters nothing until a custom table of the same name appears.
+        // 拟好 was learned to the front above, so only a table that knows 你=ab can put 你好 first.
         for (const std::string schema : {"lantian", "shouyouplus", "jiajia"})
         {
             require(HelpcodeUtils::is_helpcode_schema_available(data_directory, schema) &&
@@ -3261,15 +3262,15 @@ int run_test()
             metasequoia::InputSession retired(SchemeType::Quanpin);
             retired.set_quanpin_helpcode_enabled(true);
             require(retired.set_helpcode_schema("lantian"), "A retired helpcode schema was not selected.");
-            type(retired, "nihaoC");
-            require(retired.candidates().empty() || retired.candidates().front().word != "拟好",
+            type(retired, "nihaoA");
+            require(!retired.candidates().empty() && retired.candidates().front().word == "拟好",
                     "A retired helpcode schema was silently answered by another table.");
             retired.handle_command(metasequoia::Command::Cancel);
             write_file(custom_directory / "lantian.txt", "你=ab\n拟=cd\n好=ef\n");
             require(retired.set_helpcode_schema("ziranma") && retired.set_helpcode_schema("lantian"),
                     "A retired helpcode schema was not reselected.");
-            type(retired, "nihaoC");
-            require(!retired.candidates().empty() && retired.candidates().front().word == "拟好",
+            type(retired, "nihaoA");
+            require(!retired.candidates().empty() && retired.candidates().front().word == "你好",
                     "A custom table named like a retired schema did not take its place.");
             std::filesystem::remove(custom_directory / "lantian.txt");
         }
