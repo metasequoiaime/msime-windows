@@ -116,6 +116,8 @@ struct CreatingWordSnapshot
     bool raw_edited_after_selection = false;
     // Restored after the current suffix, separately from the consumed prefix.
     std::string consumed_terminal_helpcode_with_cases;
+    // 这一段选中之前的 Composition::japanese_script_reading，撤回时和 previous_creating_word 一起还原。
+    std::string previous_japanese_script_reading;
 };
 
 // One-shot hand-off from restore_last_selection to the frame builder: the
@@ -133,6 +135,9 @@ struct Composition
     bool japanese_kana = false;
     bool temporary_japanese = false;
     bool japanese_minus_guard = false;
+    // 日语脚本转换（F6-F9）正在显示的文字对应的原始罗马音拼写。非空表示当前组合
+    // 是转换结果，再次按 F6-F9 时以这段读音重新转换。
+    std::string japanese_script_reading;
     std::string segmented_pinyin;
     // 双拼会话的原串切分与转换后的全拼切分，给外观里「双拼显示全拼」两个开关用。只在
     // shuangpin_forms_source 仍等于 segmented_pinyin 时有效：特殊模式、英文模式等改写了
@@ -186,6 +191,7 @@ struct Composition
         japanese_kana = false;
         temporary_japanese = false;
         japanese_minus_guard = false;
+        japanese_script_reading.clear();
         segmented_pinyin.clear();
         shuangpin_raw_segmentation.clear();
         shuangpin_quanpin_segmentation.clear();
@@ -205,6 +211,7 @@ struct Composition
         // The composition is still alive (a longer phrase is possible), so the
         // selection history stays; only the finished word resets.
         creating_word.clear();
+        japanese_script_reading.clear();
     }
 
     // Record the state the user is leaving when a selection continues the word.
@@ -223,7 +230,8 @@ struct Composition
             return;
         }
         selection_history.push_back({consumed_raw_input_with_cases, creating_word, selected_absolute_index,
-                                     selected_page_prefix, false, consumed_terminal_helpcode_with_cases});
+                                     selected_page_prefix, false, consumed_terminal_helpcode_with_cases,
+                                     japanese_script_reading});
     }
 
     // Typing a character after a selection locks the newest snapshot: Backspace
@@ -290,6 +298,7 @@ struct Composition
             caret_position += snapshot.consumed_terminal_helpcode_with_cases.size();
         }
         creating_word = std::move(snapshot.previous_creating_word);
+        japanese_script_reading = std::move(snapshot.previous_japanese_script_reading);
         restored_selection_highlight = {snapshot.selected_absolute_index, std::move(snapshot.selected_page_prefix)};
         return true;
     }
@@ -308,6 +317,7 @@ struct Composition
         CreatingWordSnapshot snapshot = std::move(selection_history.back());
         selection_history.pop_back();
         creating_word = std::move(snapshot.previous_creating_word);
+        japanese_script_reading = std::move(snapshot.previous_japanese_script_reading);
         return true;
     }
 

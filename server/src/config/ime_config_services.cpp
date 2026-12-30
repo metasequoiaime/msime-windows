@@ -105,6 +105,10 @@ static bool ApplyVoiceInputString(VoiceInputConfig &voice, const std::string &ke
         target = &VoiceInputConfig::language;
     else if (key == "commit_mode")
         target = &VoiceInputConfig::commit_mode;
+    else if (key == "custom_hotkey_hold")
+        target = &VoiceInputConfig::custom_hotkey_hold;
+    else if (key == "custom_hotkey_toggle")
+        target = &VoiceInputConfig::custom_hotkey_toggle;
     if (!target || !WriteConfiguredValue("voice_input", key, EscapeTomlBasicString(value)))
         return false;
     voice.*target = value;
@@ -207,6 +211,8 @@ bool SetConfiguredVoiceInputBool(const std::string &key, bool value)
         target = &VoiceInputConfig::polish_text;
     else if (key == "stream_inline_preedit")
         target = &VoiceInputConfig::stream_inline_preedit;
+    else if (key == "copy_to_clipboard")
+        target = &VoiceInputConfig::copy_to_clipboard;
     if (!target)
         return false;
     return EditImeSettings([&](ImeSettings &settings) {

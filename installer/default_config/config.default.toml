@@ -636,6 +636,12 @@ hotkey_ctrl_f9 = true
 hotkey_ctrl_win = false
 hotkey_rctrl_ralt = false
 hotkey_hold_space_lock = true
+# 自定义长按录音快捷键（按住开始、松开停止），例如 "F2"、"RCtrl"、"Ctrl+Alt+S"；留空不启用。
+# 字母、数字、标点、空格等要配合 Ctrl / Alt / Win；可以单独用的只有 F1-F24、Pause、ScrollLock、PrintScreen、
+# Insert、多媒体键和右侧的 Ctrl / Alt / Shift / Win
+custom_hotkey_hold = ""
+# 自定义点按切换快捷键（按一下开始、再按一下停止），例如 "F8"、"Ctrl+Shift+V"，规则同上；留空不启用
+custom_hotkey_toggle = ""
 # ASR 服务: doubao | openai | siliconflow | groq | local
 # openai / siliconflow / groq 均走 OpenAI 兼容的 /v1/audio/transcriptions。
 # local 在本机离线识别，不联网也不需要 Token；模型不随安装包分发，需在设置页下载。
@@ -720,6 +726,8 @@ polish_text = true
 stream_inline_preedit = true
 # 上屏方式: tsf | sendinput | ctrl_v
 commit_mode = "tsf"
+# 语音识别完成后同时将结果复制到剪贴板（不影响原有上屏方式）
+copy_to_clipboard = false
 
 #
 # Soft Keyboard
@@ -755,7 +763,7 @@ date_time_menu = false # 日期时间混入候选时，在第三位放一个「�
 # YYYY YY MM M DD D HH H hh h mm m ss s，中文数字 YYYy Mm Dd Hh hH mM sS，星期 Dw，上午下午 Ap；单引号里原样输出
 date_time_date_format = "" # rq / riqi / date，例如 "YYYY/M/D"
 date_time_time_format = "" # sj / shijian / time，例如 "HH:mm:ss"
-radical_mode = true # Shift+U 进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
+radical_mode = true # 全拼小写 u 或 Shift+U（双拼仅 Shift+U）进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
 date_time_mode = true # Shift+T 进入日期与时间快捷输入模式（全拼/双拼/五笔）
 emoji_mode = false # Shift+E 进入 Emoji 快捷输入模式（支持全拼/简拼/双拼/英文）；默认关闭，避免截走大写 E 开头的英文
 kaomoji_mode = false # Shift+M 进入颜文字快捷输入模式（支持全拼/简拼/双拼/英文）

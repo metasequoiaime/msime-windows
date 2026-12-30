@@ -38,7 +38,7 @@ constexpr std::uint32_t kCurrentClientCapabilities =
     FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
     FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText | FanyImeProtocol::VerbatimCandidate |
     FanyImeProtocol::JapaneseBracketCandidates | FanyImeProtocol::LanguageSwitchTarget |
-    FanyImeProtocol::HostSettingsSnapshot;
+    FanyImeProtocol::HostSettingsSnapshot | FanyImeProtocol::JapaneseScriptComposition;
 constexpr std::uint32_t kLegacyClientCapabilities = 0;
 
 struct Recorded
@@ -97,6 +97,10 @@ class RecordingReplyOutlet final : public typing::ReplyOutlet
     bool ClientNegotiatedJapaneseScriptKeys(uint64_t) override
     {
         return Negotiated(FanyImeProtocol::JapaneseScriptKeys);
+    }
+    bool ClientNegotiatedJapaneseScriptComposition(uint64_t) override
+    {
+        return Negotiated(FanyImeProtocol::JapaneseScriptComposition);
     }
     bool ClientNegotiatedJapaneseModeShortcut(uint64_t) override
     {
@@ -1480,6 +1484,60 @@ TEST_CASE(typing_a_letter_pushes_the_listed_japanese_bracket_out_and_starts_a_ne
                  L"1\t" + bracket);
     REQUIRE(!typing::Session().composition().JapaneseBracketActive());
     REQUIRE_EQ(Raw(), std::string("k"));
+}
+
+TEST_CASE(typing_japanese_script_keys_keep_the_composition_until_enter)
+{
+    const JapaneseTyping japanese;
+    Type(138, "nihongo");
+    REQUIRE_EQ(Raw(), std::string("nihongo"));
+
+    const Reply katakana = PressForReply(138, VK_F7, 0);
+    REQUIRE_EQ(katakana.type, static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
+    REQUIRE(katakana.text == L"\tニホンゴ\tニホンゴ");
+    REQUIRE_EQ(Raw(), std::string());
+    REQUIRE(typing::Session().composition().creating_word.active);
+    REQUIRE(typing::Session().composition().creating_word.prefix_text == "ニホンゴ");
+
+    const Reply halfwidth = PressForReply(138, VK_F8, 0);
+    REQUIRE(halfwidth.text == L"\tﾆﾎﾝｺﾞ\tﾆﾎﾝｺﾞ");
+    const Reply hiragana = PressForReply(138, VK_F6, 0);
+    REQUIRE(hiragana.text == L"\tにほんご\tにほんご");
+    REQUIRE_EQ(Raw(), std::string());
+}
+
+TEST_CASE(typing_backspace_after_a_japanese_script_key_returns_to_the_romaji)
+{
+    const JapaneseTyping japanese;
+    Type(139, "nihongo");
+    PressForReply(139, VK_F7, 0);
+    PressForReply(139, VK_F8, 0);
+    // 转换后输入串是空的，TSF 不会给退格带 JapaneseUnitEditKey（RouteRomajiUnitEdit）。
+    const Reply restored = PressForReply(139, VK_BACK, L'\b');
+    REQUIRE_EQ(restored.type, static_cast<UINT>(Global::DataFromServerMsgType::CompositionRestored));
+    const auto &composition = typing::Session().composition();
+    REQUIRE_EQ(Raw(), std::string("nihongo"));
+    REQUIRE(!composition.creating_word.active);
+    REQUIRE(composition.japanese_script_reading.empty());
+    REQUIRE(PressForReply(139, VK_F7, 0).text == L"\tニホンゴ\tニホンゴ");
+}
+
+TEST_CASE(typing_after_a_japanese_script_key_keeps_the_converted_text)
+{
+    const JapaneseTyping japanese;
+    Type(140, "nihongo");
+    PressForReply(140, VK_F7, 0);
+    Type(140, "ka");
+    REQUIRE_EQ(Raw(), std::string("ka"));
+    // 再按 F6 时原读音和后打的一起转换。
+    REQUIRE(PressForReply(140, VK_F6, 0).text == L"\tにほんごか\tにほんごか");
+
+    PressForReply(140, VK_F7, 0);
+    Type(140, "ka");
+    FanyNamedPipe::PrepareCandidateList(140, kEpoch);
+    REQUIRE(!typing::Session().candidate_list().ui.items.empty());
+    const std::wstring picked = string_to_wstring(typing::Session().candidate_list().ui.items.front().word);
+    REQUIRE(PressForReply(140, VK_SPACE, L' ').text == L"ニホンゴカ" + picked);
 }
 
 TEST_CASE(typing_japanese_unit_editing_restores_the_composition_or_is_ignored)

@@ -28,6 +28,7 @@ class ReplyOutlet
     virtual bool ClientNegotiatedJapaneseUnitEditing(uint64_t client_id) = 0;
     virtual bool ClientNegotiatedJapaneseKanaLayout(uint64_t client_id) = 0;
     virtual bool ClientNegotiatedJapaneseScriptKeys(uint64_t client_id) = 0;
+    virtual bool ClientNegotiatedJapaneseScriptComposition(uint64_t client_id) = 0;
     virtual bool ClientNegotiatedJapaneseModeShortcut(uint64_t client_id) = 0;
     virtual bool ClientNegotiatedReverseTemporaryInput(uint64_t client_id) = 0;
     virtual bool ClientNegotiatedCaretStateIndicator(uint64_t client_id) = 0;

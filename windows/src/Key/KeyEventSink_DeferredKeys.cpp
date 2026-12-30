@@ -918,7 +918,8 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
 
     if (shadow.imeOpen && FanyImeTemporaryJapanese::RouteScriptKey(
                               SupportsJapaneseScriptKeys(), shadow.japaneseMode, shadow.temporaryJapanesePolicy,
-                              shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode, capturedModifiers))
+                              shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode, capturedModifiers,
+                              SupportsJapaneseScriptComposition() && !GlobalIme::word_for_creating_word.empty()))
         return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
     // Same direct-output rule as _IsKeyEaten, on the projected state. A pending
     // revert is not considered: a queued key never replays as one.

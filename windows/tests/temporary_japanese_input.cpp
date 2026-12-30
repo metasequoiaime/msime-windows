@@ -193,6 +193,8 @@ void PolicyChanges()
         CHECK(RouteScriptKey(true, false, Allowed, L"Rki", 3, key, 0));
         CHECK(!RouteScriptKey(false, true, 0, L"ki", 2, key, 0));
         CHECK(!RouteScriptKey(true, true, 0, L"", 0, key, 0));
+        CHECK(RouteScriptKey(true, true, 0, L"", 0, key, 0, /*has_selected_prefix=*/true));
+        CHECK(!RouteScriptKey(true, false, Allowed, L"", 0, key, 0, /*has_selected_prefix=*/true));
         CHECK(!RouteScriptKey(true, false, Allowed, L"R", 1, key, 0));
         CHECK(!RouteScriptKey(true, false, Allowed, L"ki", 2, key, 0));
         for (UINT modifier : {1u, 2u, 4u})

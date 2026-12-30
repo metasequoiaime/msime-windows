@@ -978,6 +978,8 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         voice.hotkey_ctrl_win = tbl["voice_input"]["hotkey_ctrl_win"].value_or(false);
         voice.hotkey_rctrl_ralt = tbl["voice_input"]["hotkey_rctrl_ralt"].value_or(false);
         voice.hotkey_hold_space_lock = tbl["voice_input"]["hotkey_hold_space_lock"].value_or(true);
+        voice.custom_hotkey_hold = tbl["voice_input"]["custom_hotkey_hold"].value_or(std::string());
+        voice.custom_hotkey_toggle = tbl["voice_input"]["custom_hotkey_toggle"].value_or(std::string());
         voice.asr_provider = tbl["voice_input"]["asr_provider"].value_or(std::string("local"));
         voice.asr_app_key = tbl["voice_input"]["asr_app_key"].value_or(std::string());
         voice.doubao_auth_mode = VoiceInput::NormalizeDoubaoAuthMode(
@@ -1073,6 +1075,7 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         {
             voice.commit_mode = "tsf";
         }
+        voice.copy_to_clipboard = tbl["voice_input"]["copy_to_clipboard"].value_or(false);
         settings.voice = std::move(voice);
         settings.ai.enabled = tbl["ai_assistant"]["enabled"].value_or(false);
         // The provider registry lives in the data directory (ai_providers.json) and has to be read

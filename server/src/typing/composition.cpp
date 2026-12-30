@@ -75,7 +75,7 @@ void Composition::ClearModes()
     japanese_bracket_key_ = 0;
 }
 
-// U 模式：Shift+U 唤醒后整段组合都归它，只看唤醒标记与首字符。串里混进的撇号、
+// U 模式：唤醒后整段组合都归它，只看唤醒标记与首字符。串里混进的撇号、
 // 大写字母等照常进 raw（TSF 的按键缓冲同样收下它们，两侧才不会错位），只是查不出候选；
 // 判据若要求其余全是 a-z，这种串就会掉回普通拼音路径。
 bool Composition::RadicalActive(const std::string &raw) const
@@ -242,6 +242,7 @@ void Composition::EndAfterCommit()
 {
     caret_position = 0;
     raw_input_with_cases.clear();
+    japanese_script_reading.clear();
     // The composition is over; stale snapshots must not survive into the
     // next one where they could restore an unrelated spelling.
     selection_history.clear();

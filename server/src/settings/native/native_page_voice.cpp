@@ -1,5 +1,6 @@
 #include "settings/native/native_page_voice_fields.h"
 #include "settings/native/native_page_model_combo.h"
+#include "voice-input/voice_custom_hotkey.h"
 #include "voice-input/voice_providers.h"
 
 #include <algorithm>
@@ -233,6 +234,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
     std::shared_ptr<Hideable> localVadLinkBox;
     bool localPollPending = false;
 
+    std::shared_ptr<InputBox> customHotkeyHold;
+    std::shared_ptr<InputBox> customHotkeyToggle;
     std::shared_ptr<InputBox> appKey;
     std::shared_ptr<InputBox> asrModel;
     std::shared_ptr<InputBox> asrToken;
@@ -713,6 +716,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             return;
         const SettingsModel &model = context.model;
         enabled->SetChecked(model.GetBool("voice_input.enabled"));
+        customHotkeyHold->SetText(Widen(model.GetString("voice_input.custom_hotkey_hold")));
+        customHotkeyToggle->SetText(Widen(model.GetString("voice_input.custom_hotkey_toggle")));
         appKey->SetText(Widen(model.GetString("voice_input.asr_app_key")));
         asrEndpoint->SetText(Widen(model.GetString("voice_input.asr_endpoint")));
         asrModel->SetText(Widen(model.GetString("voice_input.asr_model")));
@@ -875,6 +880,40 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 options->Add(BindCheck(context, hotkeys[i].first, hotkeys[i].second));
             }
             column->Add(options);
+            auto customGrid = std::make_shared<FormGrid>();
+            // 写法不认识、不能用、或者和另一个自定义键相同时不保存，输入框退回原来的值。
+            auto makeHotkeyInput = [this](const wchar_t *placeholder, const char *path, const char *otherPath) {
+                InputBox::Options boxOptions;
+                boxOptions.placeholder = placeholder;
+                auto input = std::make_shared<InputBox>(boxOptions);
+                input->SetOnCommit([this, path, otherPath, box = input.get()](const std::wstring &text) {
+                    const std::string value = Narrow(Trim(text));
+                    const wchar_t *problem = nullptr;
+                    if (!value.empty())
+                    {
+                        const auto parsed = VoiceInput::ParseCustomHotkey(value);
+                        if (!parsed.valid())
+                            problem = L"这个快捷键不能用：普通按键要配合 Ctrl、Alt 或 Win，例如 Ctrl+Alt+S";
+                        else if (parsed == VoiceInput::ParseCustomHotkey(context.model.GetString(otherPath)))
+                            problem = L"长按录音键和点按开关键不能相同";
+                    }
+                    if (problem)
+                    {
+                        box->ReplaceText(Widen(context.model.GetString(path)));
+                        context.host.ShowToast(problem, false);
+                        return;
+                    }
+                    Write(path, value);
+                });
+                return input;
+            };
+            customHotkeyHold = makeHotkeyInput(L"例如 F2、RCtrl、Ctrl+Alt+S（留空禁用）",
+                                               "voice_input.custom_hotkey_hold", "voice_input.custom_hotkey_toggle");
+            customGrid->Add(std::make_shared<Field>(L"自定义长按录音键", customHotkeyHold, true));
+            customHotkeyToggle = makeHotkeyInput(L"例如 F8、Ctrl+Shift+V（留空禁用）",
+                                                 "voice_input.custom_hotkey_toggle", "voice_input.custom_hotkey_hold");
+            customGrid->Add(std::make_shared<Field>(L"自定义点按开关键", customHotkeyToggle, true));
+            column->Add(customGrid);
             page.AddSection(column);
         }
 
@@ -1171,6 +1210,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                 BindDropdown(context, "voice_input.commit_mode",
                              Options({{"tsf", L"TSF 上屏"}, {"sendinput", L"SendInput"}, {"ctrl_v", L"Ctrl+V 上屏"}}),
                              narrow)));
+            rows->Add(
+                BasicRow(RowText(L"识别完成后同时复制到剪贴板"), BindToggle(context, "voice_input.copy_to_clipboard")));
             rows->Add(
                 BasicRow(RowText(L"流式 inline 预编辑"), BindToggle(context, "voice_input.stream_inline_preedit")));
             column->Add(SectionDescription(

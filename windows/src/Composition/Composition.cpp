@@ -15,6 +15,7 @@
 #include "char_classify.h"
 #include "stats_collector.h"
 #include "../../../engine/contracts/character_width.h"
+#include "../../../engine/japanese/romaji_converter.h"
 
 namespace
 {
@@ -1247,6 +1248,81 @@ void CMetasequoiaIME::_RunSmartPunctuationSendInputRewrite()
     // Nothing is known about how much of the burst reached the application.
     _ClearSmartPunctuationAction();
     _InvalidateSmartPunctuationShadow();
+}
+
+HRESULT CMetasequoiaIME::_ExecuteJapaneseSelectionScript(TfEditCookie ec, _In_ ITfContext *pContext, UINT keycode)
+{
+    if (pContext == nullptr)
+        return E_INVALIDARG;
+    if (_IsComposing() || !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) ||
+        !GlobalIme::word_for_creating_word.empty())
+        return S_FALSE;
+    TF_SELECTION selection = {};
+    ULONG fetched = 0;
+    HRESULT hr = pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched);
+    if (FAILED(hr) || fetched != 1 || selection.range == nullptr)
+        return FAILED(hr) ? hr : S_FALSE;
+    BOOL empty = TRUE;
+    if (FAILED(selection.range->IsEmpty(ec, &empty)) || empty)
+    {
+        selection.range->Release();
+        return S_FALSE;
+    }
+
+    ITfRange *reader = nullptr;
+    if (FAILED(selection.range->Clone(&reader)) || reader == nullptr)
+    {
+        selection.range->Release();
+        return E_FAIL;
+    }
+    std::wstring text;
+    constexpr size_t kMaxSelectionChars = 4096;
+    bool unusable = false;
+    for (;;)
+    {
+        WCHAR buffer[256];
+        ULONG got = 0;
+        if (FAILED(SafeRangeGetText(reader, ec, 0, buffer, ARRAYSIZE(buffer), &got)) || got == 0)
+            break;
+        text.append(buffer, got);
+        if (text.size() > kMaxSelectionChars)
+        {
+            unusable = true;
+            break;
+        }
+        if (got < ARRAYSIZE(buffer))
+            break;
+        LONG shifted = 0;
+        if (FAILED(SafeRangeShiftStart(reader, ec, static_cast<LONG>(got), &shifted)) ||
+            shifted != static_cast<LONG>(got))
+        {
+            unusable = true;
+            break;
+        }
+    }
+    reader->Release();
+    if (unusable || text.empty())
+    {
+        selection.range->Release();
+        return S_OK;
+    }
+
+    const std::wstring converted = japanese::ConvertScriptText(text, keycode);
+    if (converted != text)
+    {
+        hr = SafeRangeSetText(selection.range, ec, 0, converted.data(), static_cast<LONG>(converted.size()));
+        if (FAILED(hr))
+        {
+            selection.range->Release();
+            return hr;
+        }
+        // Keep the converted text selected so another F6-F9 converts it again.
+        selection.style.ase = TF_AE_NONE;
+        selection.style.fInterimChar = FALSE;
+        (void)pContext->SetSelection(ec, 1, &selection);
+    }
+    selection.range->Release();
+    return S_OK;
 }
 
 bool CMetasequoiaIME::_CanInterceptSmartPunctuationConvert()
