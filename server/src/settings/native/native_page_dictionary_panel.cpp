@@ -1890,8 +1890,11 @@ void DictionaryPanel::RefreshQuery(const std::string &action)
     // 只有按 updated_at 排序的列表（拼音用户词库）会把写过的行顶到第一页。
     const ListOrder order =
         kind_ == Kind::Dictionary && lastQuery_.empty() ? ListOrder::ByUpdatedAt : ListOrder::ByWeight;
-    offset_ = OffsetAfterWrite(action, offset_, order);
-    scroll_->ScrollToTop();
+    // 删除、编辑后同页重查保留滚动位置；只有页码真的变了（如新增/修改把行顶回第一页）才回顶。
+    const size_t nextOffset = OffsetAfterWrite(action, offset_, order);
+    if (nextOffset != offset_)
+        scroll_->ScrollToTop();
+    offset_ = nextOffset;
     PostQuery(offset_);
 }
 

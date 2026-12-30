@@ -147,9 +147,10 @@ std::string DecodeText(const std::string &bytes)
 // ---------------------------------------------------------------------------------
 // 文本工具
 // ---------------------------------------------------------------------------------
-void ForEachLine(const std::string &text, const std::function<void(std::string_view)> &visit)
+void ForEachLine(const std::string &text, const std::function<void(size_t, std::string_view)> &visit)
 {
     size_t start = 0;
+    size_t line_no = 1;
     while (start <= text.size())
     {
         size_t end = text.find('\n', start);
@@ -158,9 +159,15 @@ void ForEachLine(const std::string &text, const std::function<void(std::string_v
         std::string_view line(text.data() + start, end - start);
         if (!line.empty() && line.back() == '\r')
             line.remove_suffix(1);
-        visit(line);
+        visit(line_no++, line);
         start = end + 1;
     }
+}
+
+void ReportLineIssue(std::vector<LineIssue> *issues, size_t line, std::string message)
+{
+    if (issues != nullptr)
+        issues->push_back({line, std::move(message)});
 }
 
 std::vector<std::string_view> Split(std::string_view text, char separator)
@@ -351,10 +358,10 @@ class Reader
 
 // Rime：词语<Tab>读音[<Tab>权重]，读音以空格分隔；跳过 # 注释与 dict.yaml 的 YAML 头。
 // 只有「词语<Tab>权重」两列的词库没有读音，留给自动注音。
-void ParseRime(const std::string &text, std::vector<Entry> &entries)
+void ParseRime(const std::string &text, std::vector<Entry> &entries, std::vector<LineIssue> *issues)
 {
     bool inHeader = false;
-    ForEachLine(text, [&](std::string_view line) {
+    ForEachLine(text, [&](size_t line_no, std::string_view line) {
         const std::string_view trimmed = Trim(line);
         if (trimmed == "---")
         {
@@ -370,8 +377,16 @@ void ParseRime(const std::string &text, std::vector<Entry> &entries)
             return;
         const auto fields = Split(line, '\t');
         if (fields.size() < 2)
+        {
+            ReportLineIssue(issues, line_no, "格式无法识别，每行应为：词语<Tab>读音[<Tab>权重]");
             return;
+        }
         const std::string_view code = Trim(fields[1]);
+        if (Trim(fields[0]).empty())
+        {
+            ReportLineIssue(issues, line_no, "词语为空");
+            return;
+        }
         if (AllDigits(code))
             AddEntry(entries, fields[0], std::string(), ParseFrequency(code));
         else
@@ -455,12 +470,22 @@ std::vector<std::string> TokenizeLibime(std::string_view line)
 }
 
 // LibIME 文本：词语 ni'hao [词频]，与 libime loadText 一样只认两列或三列。
-void ParseLibimeText(const std::string &text, std::vector<Entry> &entries)
+void ParseLibimeText(const std::string &text, std::vector<Entry> &entries, std::vector<LineIssue> *issues)
 {
-    ForEachLine(text, [&](std::string_view line) {
+    ForEachLine(text, [&](size_t line_no, std::string_view line) {
+        if (Trim(line).empty())
+            return;
         const auto tokens = TokenizeLibime(line);
         if (tokens.size() != 2 && tokens.size() != 3)
+        {
+            ReportLineIssue(issues, line_no, "格式无法识别，每行应为：词语 读音 [词频]");
             return;
+        }
+        if (Trim(tokens[0]).empty())
+        {
+            ReportLineIssue(issues, line_no, "词语为空");
+            return;
+        }
         AddEntry(entries, tokens[0], NormalizeReading(tokens[1]),
                  tokens.size() == 3 ? ParseFrequency(tokens[2]) : std::nullopt);
     });
@@ -776,16 +801,19 @@ const Format *FindFormat(const std::string &id)
     return nullptr;
 }
 
-bool Parse(const std::string &format, const std::string &bytes, std::vector<Entry> &entries, std::string &error)
+bool Parse(const std::string &format, const std::string &bytes, std::vector<Entry> &entries, std::string &error,
+           std::vector<LineIssue> *line_issues)
 {
     entries.clear();
     error.clear();
+    if (line_issues != nullptr)
+        line_issues->clear();
     try
     {
         if (format == "rime")
-            ParseRime(DecodeText(bytes), entries);
+            ParseRime(DecodeText(bytes), entries, line_issues);
         else if (format == "libimetxt")
-            ParseLibimeText(DecodeText(bytes), entries);
+            ParseLibimeText(DecodeText(bytes), entries, line_issues);
         else if (format == "libimebin")
             ParseLibimeBinary(bytes, entries);
         else
@@ -797,12 +825,16 @@ bool Parse(const std::string &format, const std::string &bytes, std::vector<Entr
     catch (const ParseFailure &failure)
     {
         entries.clear();
+        if (line_issues != nullptr)
+            line_issues->clear();
         error = failure.what();
         return false;
     }
     catch (const std::exception &)
     {
         entries.clear();
+        if (line_issues != nullptr)
+            line_issues->clear();
         error = "词库文件解析失败";
         return false;
     }

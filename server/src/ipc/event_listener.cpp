@@ -703,7 +703,8 @@ std::vector<WordItem> WithTraditionalVariantsFor(std::vector<WordItem> items, co
     return FanyImeIpc::ExpandTraditionalVariants(
         std::move(items), ChineseConverter::OpenCcTraditionalSpellingIndex(), ChineseConverter::UserTraditionalRegion(),
         FanyImeIpc::WithLookupBudget(SessionOutlets().learning.RememberedSpellingFromUserJournal(),
-                                     kRememberedSpellingLookupBudgetMs, SteadyClockMilliseconds));
+                                     kRememberedSpellingLookupBudgetMs, SteadyClockMilliseconds),
+        /*list_native_forms=*/!FanyNamedPipe::CanExpandCandidatesKeepingPagePosition());
 }
 
 std::vector<WordItem> WithTraditionalVariants(std::vector<WordItem> items)

@@ -21,7 +21,7 @@
 namespace
 {
 std::mutex schema_mutex;
-std::string default_schema = "lantian";
+std::string default_schema = "ziranma";
 
 bool is_han_code_point(std::uint32_t code_point)
 {
@@ -70,6 +70,13 @@ std::filesystem::path custom_schema_file(const std::filesystem::path &resources,
 bool is_builtin_schema(const std::string &schema)
 {
     return std::any_of(metasequoia::assets::helpcodes.begin(), metasequoia::assets::helpcodes.end(),
+                       [&](const auto &entry) { return entry.schema == schema; });
+}
+
+bool is_retired_schema(const std::string &schema)
+{
+    return std::any_of(std::begin(HelpcodeUtils::kRetiredHelpcodeSchemas),
+                       std::end(HelpcodeUtils::kRetiredHelpcodeSchemas),
                        [&](const auto &entry) { return entry.schema == schema; });
 }
 
@@ -140,7 +147,7 @@ std::vector<CustomHelpcodeSchema> list_custom_helpcode_schemas(const std::filesy
 
 bool is_helpcode_schema_available(const std::filesystem::path &resources, const std::string &schema)
 {
-    if (is_builtin_schema(schema))
+    if (is_builtin_schema(schema) || is_retired_schema(schema))
         return true;
     const std::string stem = custom_schema_stem(schema);
     std::error_code error;
@@ -156,6 +163,8 @@ SharedKeymap load_helpcode_keymap(const std::filesystem::path &resources, const 
         file = resources / found->path;
     else if (const std::string stem = custom_schema_stem(schema); !stem.empty())
         file = custom_schema_file(resources, stem);
+    else if (is_retired_schema(schema))
+        file = custom_schema_file(resources, schema);
     else
         throw std::invalid_argument("Unknown helpcode schema");
     auto result = std::make_shared<Keymap>();
@@ -420,7 +429,7 @@ bool matches_double_helpcodes(const std::string &word, const std::string &help_c
 bool is_supported_helpcode_schema(const std::string &schema)
 {
     // Syntax only: whether a custom file exists is is_helpcode_schema_available's question.
-    return is_builtin_schema(schema) || !custom_schema_stem(schema).empty();
+    return is_builtin_schema(schema) || is_retired_schema(schema) || !custom_schema_stem(schema).empty();
 }
 
 bool select_helpcode_schema(const std::string &schema)

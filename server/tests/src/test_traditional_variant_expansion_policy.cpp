@@ -1082,3 +1082,69 @@ TEST_CASE(respell_does_not_carry_a_spelling_when_the_highlighted_word_is_not_pla
     RequireHighlight(simplified.highlight, 0, 0);
     REQUIRE(!simplified.carried.has_value());
 }
+
+namespace
+{
+// 霉、听、干本身也是正式繁体字，们只是简体字；干的本身写法被另一个词「乾」列出。
+std::vector<WordItem> ExpandNative(std::vector<WordItem> items, const char *remembered = nullptr)
+{
+    static const test::FakeTraditionalSpellingIndex index(
+        {{"霉", {"黴"}}, {"听", {"聽"}}, {"们", {"們"}}, {"干", {"幹"}}, {"乾", {"乾", "干"}}}, {}, {},
+        {"霉", "听", "干"});
+    return FanyImeIpc::ExpandTraditionalVariants(std::move(items), index, FanyImeIpc::TraditionalRegion::Taiwan,
+                                                 [remembered](const std::string &, const std::string &word) {
+                                                     return remembered && word == "霉"
+                                                                ? std::optional<std::string>(remembered)
+                                                                : std::nullopt;
+                                                 });
+}
+
+Spellings Shown(const std::vector<WordItem> &items)
+{
+    Spellings shown;
+    for (const auto &item : items)
+        shown.push_back(item.output_text);
+    return shown;
+}
+
+const std::vector<WordItem> kMold = {WordItem("mei", "霉", 9, CandidateSource::Database, "mei"),
+                                     WordItem("mei", "们", 5), WordItem("mei", "听", 3)};
+} // namespace
+
+TEST_CASE(native_forms_follow_every_other_candidate_unless_already_shown_or_remembered)
+{
+    REQUIRE_EQ(Shown(ExpandNative(kMold)), (Spellings{"黴", "們", "聽", "霉", "听"}));
+    REQUIRE_EQ(Shown(ExpandNative({WordItem("gan", "干", 2), WordItem("gan", "乾", 1)})),
+               (Spellings{"幹", "乾", "干"}));
+    REQUIRE_EQ(Shown(ExpandNative({WordItem("mei", "霉", 2), WordItem("mu", "霉", 1)})), (Spellings{"黴", "黴", "霉"}));
+    REQUIRE_EQ(Shown(ExpandNative(kMold, "霉")), (Spellings{"霉", "黴", "們", "聽", "听"}));
+}
+
+TEST_CASE(native_forms_belong_to_no_group_and_survive_a_character_set_round_trip)
+{
+    const auto expanded = ExpandNative(kMold);
+    REQUIRE(expanded[3].variant_rank > 0);
+    REQUIRE_EQ(FanyImeIpc::SpellingGroupStart(expanded, 4), size_t{4});
+    REQUIRE_EQ(FanyImeIpc::FirstVariantsOnly(expanded).size(), size_t{3});
+    const auto simplified =
+        FanyImeIpc::RespellCandidateList(expanded, 3, 9, [](std::vector<WordItem> items) { return items; });
+    REQUIRE_EQ(simplified.items.size(), size_t{3});
+    const auto back = FanyImeIpc::RespellCandidateList(
+        simplified.items, 0, 9, [](std::vector<WordItem> items) { return ExpandNative(std::move(items)); },
+        simplified.carried);
+    REQUIRE_EQ(back.highlight.index_in_page, 3);
+}
+
+TEST_CASE(native_forms_stay_behind_mixed_candidates_and_latin_words)
+{
+    auto items = ExpandNative(kMold);
+    items.insert(items.begin() + 3, WordItem("mei", "T恤", 1));
+    items[3].latin_word = true;
+    FanyImeIpc::PlaceQueriedLatinWords(items, 9);
+    items.emplace_back("mei", "may", 0, CandidateSource::EnglishDictionary);
+    items.emplace_back("mei", "😀", 0, CandidateSource::Emoji);
+    FanyImeIpc::NormalizeMixedCandidateOrder(items);
+    REQUIRE_EQ(items.size(), size_t{8});
+    REQUIRE_EQ(items[6].output_text, std::string("霉"));
+    REQUIRE_EQ(items[7].output_text, std::string("听"));
+}
