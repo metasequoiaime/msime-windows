@@ -1,8 +1,10 @@
 #include "settings/native/native_page_dictionary_panel.h"
+#include "msimeui/Layout.h"
 #include "tests/includes/settings_window_harness.h"
 #include "tests/includes/test_framework.h"
 #include "tests/includes/test_utf8_path.h"
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -517,6 +519,60 @@ TEST_CASE(DictionaryRowsCanBeSelectedAndDeletedInOneRequest)
     REQUIRE((*refreshed.begin())->Selection().empty());
     REQUIRE(remove->IsDisabled());
     REQUIRE_EQ(remove->Text(), std::wstring(L"删除选中"));
+}
+
+// 删除同页的一条后保持原来的滚动位置，不跳回顶部；页码不变的写后重查要原位刷新。
+TEST_CASE(DeletingADictionaryRowKeepsTheScrollPositionOnTheSamePage)
+{
+    PanelHarness harness(DictionaryPanel::Kind::Dictionary);
+    harness.Build();
+    harness.Show();
+    harness.Respond(harness.Queries().front(), QueryPage(0, 100, true, 205));
+
+    SettingsWindowHarness &window = harness.Window();
+    window.Layout();
+    const auto bodies = Visible<native_settings::DictTableBody>(window, 1600.0f);
+    REQUIRE_EQ(bodies.size(), size_t{1});
+    native_settings::DictTableBody &body = **bodies.begin();
+    const auto scrolls = Visible<msimeui::ScrollViewer>(window, 1600.0f);
+    REQUIRE_EQ(scrolls.size(), size_t{1});
+    msimeui::ScrollViewer &scroll = **scrolls.begin();
+    REQUIRE(scroll.GetMaxScrollOffset() > 0.0f);
+
+    const float scrolled = 300.0f;
+    scroll.SetScrollOffset(scrolled);
+    window.Layout();
+    REQUIRE(std::fabs(scroll.GetScrollOffset() - scrolled) < 0.01f);
+
+    // 在滚动后的可视区里找一行的「删除」并点击确认；那一行已经滚到可视区中段。
+    const msimeui::RectF viewport = scroll.GetBounds();
+    bool clicked = false;
+    for (size_t row = 0; row < 100 && !clicked; ++row)
+    {
+        const msimeui::RectF action = body.ActionRect(row, true);
+        const float x = action.x + action.width * 0.5f;
+        const float y = action.y + action.height * 0.5f;
+        if (action.width > 0.0f && y > viewport.y + 1.0f && y < viewport.y + viewport.height - 1.0f)
+        {
+            window.Click(x, y);
+            clicked = true;
+        }
+    }
+    REQUIRE(clicked);
+
+    auto queries = harness.Queries();
+    REQUIRE_EQ(queries.size(), size_t{2});
+    const Json request = queries.back();
+    REQUIRE_EQ(request.at("action").get<std::string>(), std::string("delete"));
+    harness.Respond(request, Json{{"ok", true}, {"message", "词条删除成功"}});
+
+    // 删除成功后从同一页重查；重查响应回来，滚动位置仍停在原地。
+    queries = harness.Queries();
+    REQUIRE_EQ(queries.size(), size_t{3});
+    REQUIRE_EQ(queries.at(2).at("action").get<std::string>(), std::string("query"));
+    REQUIRE_EQ(queries.at(2).at("offset").get<size_t>(), size_t{0});
+    harness.Respond(queries.at(2), QueryPage(0, 99, true, 204));
+    REQUIRE(std::fabs(scroll.GetScrollOffset() - scrolled) < 0.01f);
 }
 
 // 请求发出到响应回来这段时间里，按钮和表头全选框都得按住：再点一次会对同一批发第二个

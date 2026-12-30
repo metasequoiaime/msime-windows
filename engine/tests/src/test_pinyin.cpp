@@ -1565,7 +1565,7 @@ void test_quanpin_autocorrect_display()
     fs::create_directories(session_dir / "helpcodes");
     fs::copy_file(db_path, session_dir / "msime.db", fs::copy_options::overwrite_existing);
     {
-        std::ofstream helpcodes(session_dir / "helpcodes" / "helpcode.txt");
+        std::ofstream helpcodes(session_dir / "helpcodes" / "zrm_helpcode_big_unique.txt");
         helpcodes << "你=ab\n";
     }
     metasequoia::RuntimePaths paths;

@@ -32,6 +32,12 @@ class TraditionalSpellingIndex
      * 单字写法 spelling 的首选底词：繁转简时它转成的那个字，不转换时是它自己。不是单字时返回空串。
      */
     virtual std::string PreferredWordOf(const std::string &spelling) const = 0;
+
+    /**
+     * 单字 character 本身是不是也是正式的繁体字：Big5（代码页 950）收录它，或繁转简字表以它为条目。
+     * 不是单字时为假。
+     */
+    virtual bool IsAlsoTraditionalForm(const std::string &character) const = 0;
 };
 
 /** 以 lead 为首字节的 UTF-8 码位占几个字节。 */

@@ -24,7 +24,7 @@ inline bool SameQuery(const metasequoia::OnlineQuery &a, const metasequoia::Onli
 // (T恤, 浙L) come from the dictionary too, but NormalizeMixedCandidateOrder places them; they stay out.
 inline bool IsPoolSource(const WordItem &item)
 {
-    if (item.latin_word)
+    if (item.latin_word || item.native_form)
         return false;
     return is_dictionary_row_source(item.source) || item.sentence_association ||
            item.source == CandidateSource::NeuralDesktop || item.source == CandidateSource::NeuralKeyboard ||

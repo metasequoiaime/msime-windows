@@ -552,6 +552,7 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
         }
         localModelInfo->SetText(info);
         localModelUrl = entry.value("url", std::string());
+        localRuntimeUrl = entry.value("runtimeUrl", std::string());
         localVadLinkBox->SetVisible(entry.value("needsVad", false));
 
         bool anyBusy = false;
@@ -608,7 +609,6 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                     localModelDropdown->SetOptions(std::move(options));
             }
         }
-        localRuntimeUrl = model.GetString("voice_input.local_asr_runtime_url");
         localVadUrl = model.GetString("voice_input.local_asr_vad_url");
         localModel = model.GetString("voice_input.local_asr_model");
         if (localCatalog.count(localModel))
@@ -632,8 +632,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
     {
         auto column = std::make_shared<Column>(12.0f);
         column->Add(MakeFadedCaption(
-            L"在本机离线识别：录音不离开这台电脑，不需要 API Key，也不产生费用。模型与 sherpa-onnx 运行库"
-            L"（约 7 MB）都不随安装包分发，点「下载」时缺什么补什么；整句模型还会下载约 0.6 MB 的断句模型 "
+            L"在本机离线识别：录音不离开这台电脑，不需要 API Key，也不产生费用。模型与运行库（不超过 7 MB）"
+            L"都不随安装包分发，点「下载」时缺什么补什么；整句模型还会下载约 0.6 MB 的断句模型 "
             L"silero_vad。应用内下载较慢时，可以用下面的链接在浏览器里下好，再点「导入」逐个选中；也可以在"
             L"「高级」页设置网络代理。模型首次使用要载入几秒，闲置几分钟后自动释放内存。"));
 

@@ -188,8 +188,8 @@ struct ImeSettings
     bool shuangpin_direct_helpcode_uppercase = false;
     bool shuangpin_direct_helpcode_end_trigger = false;
     bool quanpin_helpcode_enabled = true;
-    std::string shuangpin_helpcode_schema = "lantian";
-    std::string quanpin_helpcode_schema = "lantian";
+    std::string shuangpin_helpcode_schema = "ziranma";
+    std::string quanpin_helpcode_schema = "ziranma";
     // Bitmask of FuzzyPinyinRule bits. All off by default so upgrades never change behavior.
     std::uint32_t fuzzy_pinyin_rules = 0;
     // Master switch, off by default. It gates GetConfiguredFuzzyPinyinOptions only; the rule

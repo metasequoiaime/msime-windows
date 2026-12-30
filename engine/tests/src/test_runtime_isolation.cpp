@@ -83,7 +83,7 @@ void make_resources(const std::filesystem::path &path, const std::string &word)
     execute(path / assets::english_dictionary,
             "INSERT INTO english_words(word,display,weight) VALUES('hello','hello',10);");
     std::ofstream(path / assets::translations) << "hello\t" << word << "翻译\n";
-    std::ofstream(path / assets::helpcode_lantian) << word << "=aa\n拟=cc\n";
+    std::ofstream(path / assets::helpcode_ziranma) << word << "=aa\n拟=cc\n";
     std::ofstream(path / assets::helpcode_xiaohe) << word << "=cc\n拟=aa\n";
 }
 void type(Session &session, const std::string &input)
@@ -401,7 +401,7 @@ void test_runtime_isolation()
                 "Own online response was rejected");
         a.command(Command::Cancel);
         b.command(Command::Cancel);
-        require(a.set_helpcode_schema("lantian") && b.set_helpcode_schema("xiaohe"), "Cannot select helpcodes");
+        require(a.set_helpcode_schema("ziranma") && b.set_helpcode_schema("xiaohe"), "Cannot select helpcodes");
         type(a, "niC");
         type(b, "niC");
         require(a.snapshot().candidates.front().word == "拟", "Session A helpcode changed with B");

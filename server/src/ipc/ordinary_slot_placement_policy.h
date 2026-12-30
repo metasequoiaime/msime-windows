@@ -640,13 +640,32 @@ void PlaceAtFirstPageEnd(std::vector<WordItem> &items, WordItem candidate, size_
     detail::Rearrange(items, single, arrangement);
 }
 
+/** 取出列表里的本形项（native_form），按原来的先后返回。它们固定排在列表末尾，重排其余候选时先取出。 */
+inline std::vector<WordItem> TakeNativeForms(std::vector<WordItem> &items)
+{
+    const auto first =
+        std::stable_partition(items.begin(), items.end(), [](const WordItem &item) { return !item.native_form; });
+    std::vector<WordItem> native_forms(std::make_move_iterator(first), std::make_move_iterator(items.end()));
+    items.erase(first, items.end());
+    return native_forms;
+}
+
+/** 把 TakeNativeForms 取出的项接回末尾。 */
+inline void AppendNativeForms(std::vector<WordItem> &items, std::vector<WordItem> native_forms)
+{
+    items.insert(items.end(), std::make_move_iterator(native_forms.begin()),
+                 std::make_move_iterator(native_forms.end()));
+}
+
 /**
  * 组页时引擎查出的列表：把字母词（latin_word）放进普通候选的位置（规则见 PlaceInOrdinarySlots），其余候选
  * 连同缓存的云、AI 都停在原下标；没有字母词时列表不动。
  */
 inline void PlaceQueriedLatinWords(std::vector<WordItem> &items, size_t page_size)
 {
+    auto native_forms = TakeNativeForms(items);
     auto latin = TakeOutKeepingFixedInPlace(items, [](const WordItem &item) { return item.latin_word; });
     PlaceInOrdinarySlots(items, std::move(latin), page_size);
+    AppendNativeForms(items, std::move(native_forms));
 }
 } // namespace FanyImeIpc

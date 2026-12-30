@@ -10,9 +10,6 @@
 | `decomposition.txt` | `<部件拼音连写>\t<汉字>\t<字频>\t<读音>`，整表按字频降序 | 拆字部分由 [mirtlecn/rime-radical-pinyin](https://github.com/mirtlecn/rime-radical-pinyin) 的 `radical_pinyin.dict.yaml` 转换。上游为 **GPL-3.0**，其拆字数据又聚合自 [chaizi](https://github.com/kfcd/chaizi)（CC-BY-3.0）、[CHISE](https://www.chise.org/)（GPL-2.0-or-later）、[yi-bai/ids](https://github.com/yi-bai/ids)（MIT）。本项目按 GPL-3.0 分发，转换后的表沿用同一许可。 |
 | 同上，第 4 列读音 | 最多**两个**读音（拼音，轻声无调号，如 `jīng`、`de`、`zhǎng,cháng`） | 来自 [mozillazg/pinyin-data](https://github.com/mozillazg/pinyin-data)（**MIT**）：首选取 `pinyin.txt` 第一项（上游合并出的常用读音）；第二读音取 `kHanyuPinlu.txt`（现代汉语频率词典）、`kXHC1983.txt`（现代汉语词典）、`kTGHZ2013.txt`（通用规范汉字字典）里**至少被两本共同收录**的另一读法（只被一本收录的字按实际收录数把门槛降到一本），规范字典未收录的生僻字才退回 `pinyin.txt` 第二项。 |
 
-`engine/helpcode/` 里的 `jiajia` 表也用到了同一份 rime-radical-pinyin 拆字数据来重建，
-那边的登记见 `engine/helpcode/NOTICE.md`。
-
 ## 本项目自建部分
 
 `scripts/build_decomposition.py` 由本项目编写，依据 GPL-3.0 提供。它只做格式转换：

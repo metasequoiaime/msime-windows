@@ -1,0 +1,42 @@
+{
+  "name": "Simplified Chinese to Traditional Chinese (OpenCC Standard, MSIME)",
+  "normalization": [
+    { "dict": { "type": "ocd2", "file": "CJK_Compatibility_Ideographs.ocd2" } }
+  ],
+  "conversion_chain": [
+    {
+      "dict": {
+        "type": "group",
+        "match_policy": "short_circuit",
+        "dicts": [
+          {
+            "type": "group",
+            "match_policy": "union",
+            "dicts": [
+              {
+                "type": "inline",
+                "entries": {
+                  "个中": "個中",
+                  "个中三味": "箇中三味",
+                  "个中内情": "箇中內情",
+                  "个中原委": "箇中原委",
+                  "个中妙趣": "箇中妙趣",
+                  "个中甘苦": "箇中甘苦",
+                  "个中缘由": "箇中緣由",
+                  "个中翘楚": "箇中翹楚",
+                  "个中艰辛": "箇中艱辛",
+                  "个旧": "個舊",
+                  "个旧县": "個舊縣",
+                  "个旧市": "個舊市"
+                }
+              },
+              { "type": "ocd2", "file": "STPhrases.ocd2" },
+              { "type": "ocd2", "file": "STPhrases_GeneratedFromRegionalPhrases.ocd2" }
+            ]
+          },
+          { "type": "ocd2", "file": "STCharacters.ocd2" }
+        ]
+      }
+    }
+  ]
+}

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,9 +24,10 @@ class FakeTraditionalSpellingIndex final : public ChineseConverter::TraditionalS
   public:
     FakeTraditionalSpellingIndex(std::map<std::string, std::vector<std::string>> spellings,
                                  std::vector<std::string> traditional_characters = {},
-                                 std::map<std::string, std::string> preferred_words = {})
+                                 std::map<std::string, std::string> preferred_words = {},
+                                 std::set<std::string> also_traditional = {})
         : spellings_(std::move(spellings)), traditional_characters_(std::move(traditional_characters)),
-          preferred_words_(std::move(preferred_words))
+          preferred_words_(std::move(preferred_words)), also_traditional_(std::move(also_traditional))
     {
     }
 
@@ -61,6 +63,11 @@ class FakeTraditionalSpellingIndex final : public ChineseConverter::TraditionalS
         return ChineseConverter::IsSingleUtf8CodePoint(spelling) ? spelling : std::string();
     }
 
+    bool IsAlsoTraditionalForm(const std::string &character) const override
+    {
+        return also_traditional_.count(character) != 0;
+    }
+
   private:
     std::vector<std::string> SpellingsOf(const std::string &text) const
     {
@@ -71,5 +78,6 @@ class FakeTraditionalSpellingIndex final : public ChineseConverter::TraditionalS
     std::map<std::string, std::vector<std::string>> spellings_;
     std::vector<std::string> traditional_characters_;
     std::map<std::string, std::string> preferred_words_;
+    std::set<std::string> also_traditional_;
 };
 } // namespace test

@@ -30,7 +30,7 @@ inline constexpr std::string_view kDoubaoEndpointAsync = "wss://openspeech.byted
 
 bool IsDoubaoAsrProvider(std::string_view provider);
 nlohmann::json BuildDoubaoRequestOptions(const VoiceInputConfig &config);
-// 本机离线识别（sherpa-onnx），不联网、不需要 Token；模型 id 在 voice_input.local_asr_model。
+// 本机离线识别（sherpa-onnx 或 TinyASR），不联网、不需要 Token；模型 id 在 voice_input.local_asr_model。
 bool IsLocalAsrProvider(std::string_view provider);
 std::string NormalizeProviderId(std::string_view provider);
 // DeepSeek thinking levels: disabled | low | high | max (the latter three are sent as reasoning_effort).

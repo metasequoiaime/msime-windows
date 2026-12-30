@@ -251,11 +251,11 @@ void prepare_dictionary(const std::filesystem::path &directory, bool with_latin_
             "COMMIT;");
 }
 
-// 蓝天辅码表（会话默认的辅码方案）里几个字的码。
+// 会话默认的辅码方案（自然码）的夹具表里几个字的码。
 void prepare_helpcodes(const std::filesystem::path &directory)
 {
     std::filesystem::create_directories(directory / "helpcodes");
-    std::ofstream(directory / "helpcodes" / "helpcode.txt", std::ios::binary)
+    std::ofstream(directory / "helpcodes" / "zrm_helpcode_big_unique.txt", std::ios::binary)
         << "特=ua\n同=ub\n知=nb\n智=nk\n职=nz\n这=lw\n";
 }
 
