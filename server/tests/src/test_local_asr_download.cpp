@@ -2,7 +2,7 @@
 // 总是失败的桩，测试不联网；下载路径因此只验证「失败后进 error 态、不留残件」。
 //
 // 可选的真包安装：设置 MSIME_LOCAL_ASR_TEST_ARCHIVES 为一个目录，里面放
-//   runtime.tar.bz2（sherpa-onnx 运行库压缩包）、silero_vad.onnx，以及任意几个模型压缩包（原文件名），
+//   任意几个模型压缩包、它们的运行库压缩包，以及 silero_vad.onnx（整句模型要），都用原文件名，
 // 会逐个导入并检查安装结果（tar 解压、SHA256 校验、落位）。CI 不设这个变量。
 #include "settings/local_asr_download.h"
 #include "utils/network_proxy.h"
@@ -72,7 +72,8 @@ void TestWithoutNetwork(const fs::path &root)
     const auto failed = WaitIdle(id);
     CHECK(failed.state == "error");
     CHECK(!failed.error.empty());
-    CHECK(!fs::exists(local_asr::Root() / ".download" / (std::string(local_asr::RuntimeArchive().name) + ".part")));
+    CHECK(!fs::exists(local_asr::Root() / ".download" /
+                      (std::string(local_asr::SherpaRuntime().archive.name) + ".part")));
 
     // 导入一个不认识的文件：拒绝，给出原因。
     const fs::path bogus = root / L"不是模型.onnx";
@@ -108,6 +109,7 @@ int TestRealArchives()
         if (!fs::exists(archive))
             continue;
         ++models;
+        const local_asr::RuntimePackage &runtime = local_asr::RuntimeFor(model);
         auto status = import(model.id, archive);
         CHECK(status.model_installed);
         CHECK(local_asr::ModelFilesInstalled(model));
@@ -115,17 +117,18 @@ int TestRealArchives()
             CHECK(fs::exists(local_asr::ModelDirectory(model) / file.path));
         // test_wavs 等不需要的成员不解出来。
         CHECK(!fs::exists(local_asr::ModelDirectory(model) / "test_wavs"));
-        if (!local_asr::RuntimeInstalled())
+        if (!local_asr::RuntimeInstalled(runtime))
         {
             CHECK(status.state == "absent");
             CHECK(status.detail.find("运行库") != std::string::npos);
-            import(model.id, archives / "runtime.tar.bz2");
+            import(model.id, archives / runtime.archive.name);
         }
         if (local_asr::NeedsVad(model) && !local_asr::VadInstalled())
             import(model.id, archives / "silero_vad.onnx");
         CHECK(StatusOf(model.id).state == "ready");
-        for (const local_asr::RuntimeLibrary &library : local_asr::RuntimeLibraries())
-            CHECK(fs::file_size(local_asr::RuntimeDirectory() / library.name) == static_cast<uintmax_t>(library.size));
+        for (const local_asr::RuntimeLibrary &library : runtime.libraries)
+            CHECK(fs::file_size(local_asr::RuntimeDirectory(runtime) / library.name) ==
+                  static_cast<uintmax_t>(library.size));
         std::cout << "installed " << model.id << " into " << local_asr::ModelDirectory(model).u8string() << "\n";
     }
     CHECK(models > 0);

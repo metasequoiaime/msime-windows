@@ -389,9 +389,9 @@ names = ["g_max_vertical_container_height_dip"]
 file = "server/src/voice-input/local_asr.cpp"
 what = "本地识别运行库与识别器缓存（有锁）"
 owner = "local_asr.cpp"
-writers = "LoadRuntime、LoadRuntimeLocked、Acquire、ReleaseIdle"
+writers = "LoadSherpaLocked、LoadTinyAsrLocked、Acquire、ReleaseIdle"
 keep = "进程级运行库只能装一次"
-names = ["g_api", "g_runtime_loaded", "g_cache"]
+names = ["g_api", "g_runtime_loaded", "g_tiny_api", "g_tiny_runtime_loaded", "g_cache"]
 
 [[group]]
 file = "server/src/voice-input/system_audio_muter.cpp"

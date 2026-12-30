@@ -98,8 +98,8 @@ class ScopedHelpcodesEnabled
         ime_config_detail::EditImeSettings([](ime_config_detail::ImeSettings &settings) {
             settings.shuangpin_helpcode_enabled = true;
             settings.quanpin_helpcode_enabled = true;
-            settings.shuangpin_helpcode_schema = "lantian";
-            settings.quanpin_helpcode_schema = "lantian";
+            settings.shuangpin_helpcode_schema = "ziranma";
+            settings.quanpin_helpcode_schema = "ziranma";
             return true;
         });
     }
@@ -900,11 +900,11 @@ TEST_CASE(EngineShuangpinSessionContinuesCompositionWithSingleHelpcode)
 TEST_CASE(EngineShuangpinUppercaseSingleHelpcodePrefersSecondCodeMatches)
 {
     ScopedHelpcodesEnabled helpcodes;
-    REQUIRE(HelpcodeUtils::select_helpcode_schema("lantian"));
+    REQUIRE(HelpcodeUtils::select_helpcode_schema("ziranma"));
     EngineInputSession session(SchemeType::Shuangpin);
-    InputLetters(session, "nid");
+    InputLetters(session, "nir");
     session.reset_state();
-    InputLetters(session, "niD");
+    InputLetters(session, "niR");
 
     const auto &candidates = session.get_candidates();
     const auto index_of = [&](const std::string &word) {
@@ -913,9 +913,9 @@ TEST_CASE(EngineShuangpinUppercaseSingleHelpcodePrefersSecondCodeMatches)
         return static_cast<size_t>(std::distance(candidates.begin(), found));
     };
 
-    const size_t ni = index_of("泥");
+    const size_t ni = index_of("你");
     const size_t ni_second_code = index_of("溺");
-    const size_t ni_other_second_code = index_of("腻");
+    const size_t ni_other_second_code = index_of("匿");
     REQUIRE(ni < candidates.size());
     REQUIRE(ni_second_code < candidates.size());
     REQUIRE(ni_other_second_code < candidates.size());
@@ -1643,7 +1643,7 @@ TEST_CASE(EngineSessionsKeepHelpcodeFilteringAndAnnotationsTogether)
     } restore;
     REQUIRE(SetConfiguredQuanpinHelpcodeEnabled(true));
     REQUIRE(SetConfiguredShuangpinHelpcodeEnabled(true));
-    REQUIRE(SetConfiguredQuanpinHelpcodeSchema("lantian"));
+    REQUIRE(SetConfiguredQuanpinHelpcodeSchema("xiaohe"));
     REQUIRE(SetConfiguredShuangpinHelpcodeSchema("ziranma"));
 
     EngineInputSession quanpin(SchemeType::Quanpin);

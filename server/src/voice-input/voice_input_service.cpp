@@ -385,6 +385,17 @@ void ForceReleaseRAlt()
     SendInput(1, &input, sizeof(input));
 }
 
+// 0xE8 是没有分配含义的虚拟键，只用来隔开修饰键的按下与抬起，见 HotkeyDecision::mask_modifiers。
+void MaskHeldModifiers()
+{
+    INPUT input[2]{};
+    input[0].type = INPUT_KEYBOARD;
+    input[0].ki.wVk = 0xE8;
+    input[1] = input[0];
+    input[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, input, sizeof(INPUT));
+}
+
 LRESULT CALLBACK VoiceMessageWindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
 {
     switch (message)
@@ -434,6 +445,8 @@ LRESULT CALLBACK HandleKeyboardHook(int code, WPARAM wparam, LPARAM lparam)
     const VoiceInput::HotkeyDecision decision =
         g_hotkey.OnKey(key->vkCode, down, up, config, g_session.recording.load(), g_session.ime_active.load());
     PerformHotkeyAction(decision.action);
+    if (decision.mask_modifiers)
+        MaskHeldModifiers();
     if (decision.swallow)
         return 1;
     return CallNextHookEx(g_host.keyboard_hook, code, wparam, lparam);

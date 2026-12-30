@@ -46,6 +46,7 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
         // 身份已在列表里，不再挂，等于丢掉。
         // 例外是写法记录在两批展开之间变了（选词的写入在写线程上排队，一次展开的查询预算也可能用尽）：
         // 记住的写法作为新的一组追加到列表末尾，下一次组页整份重建时恢复。
+        // 本形项只在列表齐了的那一批出现，排在扩展结果末尾；这种写法已经显示、或同字有界面独有候选时丢掉。
         const auto identity = [](const WordItem &item) {
             return item.word + '\x1f' + item.pinyin + '\x1f' + std::to_string(static_cast<int>(item.source)) + '\x1f' +
                    item.output_text;
@@ -76,6 +77,13 @@ inline bool SetExpandedCandidatesKeepingPagePosition(Global::CandidateUiState &u
                 --it->second;
                 for (auto &hung : candidate.attached_items)
                     hang_candidates.push_back(std::move(hung));
+                continue;
+            }
+            if (candidate.native_form)
+            {
+                if (ui_only_words.count(candidate.word) == 0 &&
+                    spelling_owners.emplace(candidate.output_text, candidate.word).second)
+                    ui.items.push_back(std::move(candidate));
                 continue;
             }
             if (ui_only_words.count(candidate.word) != 0)

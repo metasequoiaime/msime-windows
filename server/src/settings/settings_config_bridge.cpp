@@ -381,11 +381,11 @@ std::wstring BuildConfigMessage(const SkinCatalogView &skins)
                                                       {"memoryHint", entry.memory_hint},
                                                       {"license", entry.license},
                                                       {"url", local_asr::SourceUrl(entry.archive)},
+                                                      {"runtimeUrl", local_asr::SourceUrl(local_asr::RuntimeFor(entry).archive)},
                                                       {"needsVad", local_asr::NeedsVad(entry)}});
                  }
                  return catalog;
              }()},
-            {"local_asr_runtime_url", local_asr::SourceUrl(local_asr::RuntimeArchive())},
             {"local_asr_vad_url", local_asr::SourceUrl(local_asr::VadModel())},
             {"polish_provider", voice.polish_provider},
             {"polish_token", voice.polish_token},

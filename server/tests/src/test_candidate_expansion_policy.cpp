@@ -570,3 +570,23 @@ TEST_CASE(candidate_expansion_outside_selection_drops_a_ui_only_row_whose_word_i
         std::count_if(collapsed.begin(), collapsed.end(), [](const WordItem &item) { return item.word == "戊"; }),
         std::ptrdiff_t{1});
 }
+
+TEST_CASE(candidate_expansion_appends_native_forms_after_the_full_batch_without_moving_shown_items)
+{
+    const test::FakeTraditionalSpellingIndex index({{"霉", {"黴"}}}, {}, {}, {"霉"});
+    const auto expand = [&](int count, bool complete) {
+        auto items = LocalCandidates(count);
+        items.insert(items.begin(), WordItem("m", "霉", 100));
+        return FanyImeIpc::ExpandTraditionalVariants(std::move(items), index, FanyImeIpc::TraditionalRegion::Taiwan,
+                                                     FanyImeIpc::NoRememberedSpellings(), complete);
+    };
+    Global::CandidateUiState ui;
+    ui.page_size = 2;
+    ui.set_items(expand(3, false));
+    ui.begin_selection();
+    REQUIRE_EQ(ui.items.size(), size_t{4});
+    REQUIRE(FanyImeIpc::SetExpandedCandidatesKeepingPagePosition(ui, expand(4, true)));
+    REQUIRE_EQ(ui.items.size(), size_t{6});
+    REQUIRE_EQ(ui.items[4].word, std::string("local-3"));
+    REQUIRE_EQ(ui.items[5].output_text, std::string("霉"));
+}

@@ -65,6 +65,7 @@ Json Catalog()
                              {"memoryHint", "约 0.5 GB"},
                              {"license", "Apache-2.0"},
                              {"url", "https://github.com/example/stream.tar.bz2"},
+                             {"runtimeUrl", "https://github.com/example/runtime.tar.bz2"},
                              {"needsVad", false}},
                         Json{{"id", "sense-voice-small"},
                              {"title", "快速整句（SenseVoice）"},
@@ -73,6 +74,7 @@ Json Catalog()
                              {"memoryHint", "约 0.9 GB"},
                              {"license", "FunASR Model License 1.1"},
                              {"url", "https://github.com/example/sense.tar.bz2"},
+                             {"runtimeUrl", "https://github.com/example/other-runtime.tar.bz2"},
                              {"needsVad", true}}});
 }
 
@@ -101,7 +103,6 @@ class VoicePageScene
                                      {"local_asr_model", model},
                                      {"local_asr_catalog", Catalog()},
                                      {"local_asr_status", statuses},
-                                     {"local_asr_runtime_url", "https://github.com/example/runtime.tar.bz2"},
                                      {"local_asr_vad_url", "https://github.com/example/silero_vad.onnx"}}}}}}
                                 .dump());
         harness.Layout();

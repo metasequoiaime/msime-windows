@@ -506,9 +506,9 @@ fuzzy_pinyin_hint = true
 [helpcode]
 # 双拼辅助码
 shuangpin_helpcode = false
-# 双拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "shouyouplus", "xiaohe", "jiajia"，
+# 双拼辅助码方案，可选："ziranma", "shouyou2_0", "xiaohe"，
 # 或 "custom/<文件名>"（数据目录 helpcodes\custom\<文件名>.txt 中的自定义方案）
-shuangpin_helpcode_schema = "lantian"
+shuangpin_helpcode_schema = "ziranma"
 # 是否在候选窗口中显示双拼辅助码
 show_sp_helpcode_in_candidate_window = true
 # 双拼末尾辅助码直接触发：音节后直接接辅码，完整音节后多一个键是单码（如 ulpbx），末尾两键带大写是
@@ -548,7 +548,7 @@ shuangpin_direct_helpcode_uppercase = false
 shuangpin_direct_helpcode_end_trigger = false
 # 全拼辅助码
 quanpin_helpcode = false
-# 全拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "shouyouplus", "xiaohe", "jiajia"，
+# 全拼辅助码方案，可选："ziranma", "shouyou2_0", "xiaohe"，
 # 或 "custom/<文件名>"（数据目录 helpcodes\custom\<文件名>.txt 中的自定义方案）
 quanpin_helpcode_schema = "ziranma"
 # 是否在候选窗口中显示全拼辅助码
@@ -646,8 +646,8 @@ custom_hotkey_toggle = ""
 # 新装默认 local；升级用户保留原来的服务商。
 asr_provider = "local"
 # asr_provider = "local" 时使用的本地模型：
-#   x-asr-zh-en-streaming | x-asr-zh-en-offline | sense-voice-small | fun-asr-nano
-# 默认中英流式：边说边出字，内存占用最小。留空表示尚未选择。
+#   x-asr-zh-en-streaming | x-asr-zh-en-offline | sense-voice-small | fun-asr-nano | tinyasr-zh
+# 默认中英流式：边说边出字，内存占用较小。留空表示尚未选择。
 local_asr_model = "x-asr-zh-en-streaming"
 # 豆包鉴权方式: api_key | legacy
 #   api_key：新版控制台，只需一个 API Key，填入 asr_token 即可，asr_app_key 不使用。
@@ -676,7 +676,7 @@ doubao_enable_itn = true
 doubao_enable_punc = true
 doubao_enable_ddc = false
 # 二遍识别：仅双向流式（bigmodel_async）生效，句末重新识别并修正实时结果。
-doubao_enable_nonstream = false
+doubao_enable_nonstream = true
 # 在豆包语音控制台“自学习平台 -> 热词管理”创建词表后，将热词 ID 填在这里；留空则不使用。
 doubao_boosting_table_id = ""
 # OpenAI 兼容识别模型。豆包流式不使用此项；留空则按提供商填默认值。

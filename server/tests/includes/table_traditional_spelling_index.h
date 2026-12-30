@@ -49,6 +49,11 @@ class TableTraditionalSpellingIndex final : public ChineseConverter::Traditional
         return ChineseConverter::IsSingleUtf8CodePoint(spelling) ? spelling : std::string();
     }
 
+    bool IsAlsoTraditionalForm(const std::string &) const override
+    {
+        return false;
+    }
+
   private:
     std::map<std::string, ChineseConverter::TraditionalForms> forms_;
     std::map<std::string, std::vector<std::string>> tables_;
