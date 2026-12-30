@@ -1233,7 +1233,14 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
         g_host.result_card.show(voice_session, card_text);
     };
 
-    switch (VoiceInput::DecideVoiceCommit(ctx))
+    const VoiceInput::VoiceCommitAction action = VoiceInput::DecideVoiceCommit(ctx);
+    // Ctrl+V 上屏自己会把文字放进剪贴板，且要在重新核对目标之后才动剪贴板；没贴成时再补这一次。
+    if (config.copy_to_clipboard && action != VoiceInput::VoiceCommitAction::CommitCtrlV)
+    {
+        CopyUnicodeTextToClipboard(text);
+    }
+
+    switch (action)
     {
     case VoiceInput::VoiceCommitAction::ShowCard:
         show_card(text);
@@ -1277,6 +1284,10 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
         if (CommitCtrlVViaClipboard(text, final_target, voice_session))
         {
             return;
+        }
+        if (config.copy_to_clipboard)
+        {
+            CopyUnicodeTextToClipboard(text);
         }
         show_card(text);
         return;

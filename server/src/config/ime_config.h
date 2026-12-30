@@ -73,6 +73,8 @@ struct VoiceInputConfig
     bool stream_inline_preedit = false;
     // tsf | sendinput | ctrl_v
     std::string commit_mode = "tsf";
+    // When true, copy recognized voice text to clipboard alongside normal commit.
+    bool copy_to_clipboard = false;
 };
 
 struct AiAssistantConfig

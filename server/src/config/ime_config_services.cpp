@@ -207,6 +207,8 @@ bool SetConfiguredVoiceInputBool(const std::string &key, bool value)
         target = &VoiceInputConfig::polish_text;
     else if (key == "stream_inline_preedit")
         target = &VoiceInputConfig::stream_inline_preedit;
+    else if (key == "copy_to_clipboard")
+        target = &VoiceInputConfig::copy_to_clipboard;
     if (!target)
         return false;
     return EditImeSettings([&](ImeSettings &settings) {
