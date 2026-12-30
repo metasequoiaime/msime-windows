@@ -31,9 +31,15 @@ constexpr size_t kSyllableGraphPathLimit = 32;
 constexpr size_t kMaxSyllablesForMultipleSegmentations = 4;
 constexpr int kAlternativeSegmentationCandidateLimit = 128;
 constexpr size_t kBestAlternativeSegmentationMaxIndex = 1;
-// 敲的是一个完整音节、备选读音要把它拆成几个音节时（huan 的湖岸、xian 的西安），多半就是在打单字：
+// 敲的是一个完整音节、备选读音要把它拆成几个音节时（huan 的湖岸、lian 的立案），多半就是在打单字：
 // 备选词只保证进首页，放第 5 位，不压在常用单字前面。
 constexpr size_t kSplitSyllableAlternativeMaxIndex = 4;
+// 例外：不加分隔符直接打 xian 要「西安」的人很多，仍放第 2 位。它与主读音的权重比和立案、饥饿差不多，
+// 按权重分不出来，只能点名。
+bool keeps_front_slot_when_split(const std::string &key, const std::string &word)
+{
+    return key == "xi'an" && word == "西安";
+}
 // 保护位只对「排在首页之外」的备选读音生效。默认 page_size 是 6，所以自然排序已经
 // 进了前 6 的候选一律按权重原样呈现——用户调频写的就是权重，再钉一次等于把刚调出来
 // 的名次覆盖掉。page_size 可配（3..9），这里取默认值：调大页长最多是少提升一两个
@@ -1532,7 +1538,8 @@ std::vector<WordItem> QuanpinDictionary::merge_alternative_segmentations(
         best_alternative_index >= kAlternativeSegmentationFirstPageSize)
     {
         const bool splits_one_syllable =
-            primary_segments.size() == 1 && alternative_items.front().key.find('\'') != std::string::npos;
+            primary_segments.size() == 1 && alternative_items.front().key.find('\'') != std::string::npos &&
+            !keeps_front_slot_when_split(alternative_items.front().key, best_alternative_word);
         const size_t slot =
             splits_one_syllable ? kSplitSyllableAlternativeMaxIndex : kBestAlternativeSegmentationMaxIndex;
         WordItem promoted = std::move(*best_alternative);

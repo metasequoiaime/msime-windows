@@ -455,6 +455,14 @@ int main()
         insert_weighted("xian", "限", 1200000);
         insert_weighted("xian", "显", 1100000);
         insert_weighted("xian", "险", 1000000);
+        insert_weighted("huan", "换", 1662684);
+        insert_weighted("huan", "还", 1500000);
+        insert_weighted("huan", "欢", 1400000);
+        insert_weighted("huan", "环", 1300000);
+        insert_weighted("huan", "患", 1200000);
+        insert_weighted("huan", "缓", 1100000);
+        insert_weighted("huan", "幻", 1000000);
+        insert_weighted("hu'an", "湖岸", 55003);
         insert_weighted("xie", "些", 3752167);
         insert_weighted("xie", "蟹", 10000);
         insert_weighted("xi'e", "西鄂", 6);
@@ -511,7 +519,10 @@ int main()
         // 回归断言：备选切分的保护位与模糊音分支的排序不得把罕见重码顶到主读音前面。
         const FuzzyPinyinOptions fuzzy_on{1u};
         const auto xian_list = dictionary.query("xian", "xian", 0u, fuzzy_on);
-        require(xian_list.at(0).word == "先" && xian_list.at(1).word == "现" && position(xian_list, "西安") == 4,
+        require(xian_list.at(0).word == "先" && xian_list.at(1).word == "西安",
+                "西安 must keep its protected second slot");
+        const auto huan_list = dictionary.query("huan", "huan", 0u, fuzzy_on);
+        require(huan_list.at(0).word == "换" && huan_list.at(1).word == "还" && position(huan_list, "湖岸") == 4,
                 "a split syllable must stay on the first page without outranking common characters");
         const auto xie_list = dictionary.query("xie", "xie", 0u, fuzzy_on);
         require(xie_list.at(0).word == "些" && xie_list.at(1).word == "蟹" && position(xie_list, "西鄂") > 1,
