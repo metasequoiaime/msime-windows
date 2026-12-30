@@ -306,6 +306,25 @@ bool IsAuthorizedControlPipeClient(HANDLE pipe, bool require_settings_process)
                                              require_settings_process ? L"MetasequoiaImeSettings.exe" : nullptr);
 }
 
+// 回复写完要等对方读走并断开再断管道：DisconnectNamedPipe 会丢掉还没读的内容。Aux 只有一个实例，等待有上限。
+void SendAuxReply(HANDLE pipe, const std::string &reply)
+{
+    constexpr auto kReadTimeout = std::chrono::milliseconds(500);
+    DWORD written = 0;
+    if (reply.size() > FANY_IME_AUX_REPLY_MAX_BYTES ||
+        !WriteFile(pipe, reply.data(), static_cast<DWORD>(reply.size()), &written, nullptr) || written != reply.size())
+        return;
+    const auto deadline = std::chrono::steady_clock::now() + kReadTimeout;
+    char ignored = 0;
+    DWORD read = 0;
+    while (pipe_running && std::chrono::steady_clock::now() < deadline)
+    {
+        if (ReadFile(pipe, &ignored, sizeof(ignored), &read, nullptr) || GetLastError() != ERROR_NO_DATA)
+            return;
+        Sleep(1);
+    }
+}
+
 bool ReadPipeHello(HANDLE pipe, UINT expected_pipe_role, FanyImePipeHello &hello)
 {
     if (!SetPipeWaitMode(pipe, false))
@@ -1102,6 +1121,13 @@ void AuxPipeListenerLoop(HANDLE listeningPipe, FanyImeIpc::PipeNames names)
                     if (IsAuthorizedControlPipeClient(listeningPipe, true))
                     {
                         RestartServerProcess();
+                    }
+                }
+                else if (message == FANY_IME_AUX_CANDIDATE_STATE)
+                {
+                    if (IsAuthorizedControlPipeClient(listeningPipe, false))
+                    {
+                        SendAuxReply(listeningPipe, FanyNamedPipe::DescribeCandidateState());
                     }
                 }
                 else if (message == L"StopServerForBackup")

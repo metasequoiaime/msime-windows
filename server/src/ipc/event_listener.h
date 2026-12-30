@@ -82,6 +82,8 @@ void EnqueueCandidatePageFitted(uint64_t page_generation, int page_start, int co
 void SetCandidateWindowPhase(FanyImeIpc::WindowPhase phase);
 bool IsCandidateWindowOnScreen();
 std::uint64_t LastPaintedCandidatePageGeneration();
+// 当前候选与输入串，UTF-8 JSON，给实测工具读。任意线程调用，只读已发布的快照。
+std::string DescribeCandidateState();
 // Paging carries a step count rather than a candidate index. Steps coalesce
 // into a page task already queued for the same client, so spinning the wheel
 // cannot outrun the worker with a long run of engine-backed page moves.

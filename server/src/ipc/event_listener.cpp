@@ -17,6 +17,7 @@
 #include "ipc/candidate_text_policy.h"
 #include "ipc/traditional_variant_expansion_policy.h"
 #include "ipc/async_request_origin.h"
+#include "ipc/candidate_state_reply.h"
 #include "ipc/candidate_ui_owner.h"
 #include "ipc/status_caps_lock_policy.h"
 #include "window/window_hook.h"
@@ -854,6 +855,23 @@ bool IsCandidateWindowOnScreen()
 std::uint64_t LastPaintedCandidatePageGeneration()
 {
     return Pages().pages.LastPaintedGeneration();
+}
+
+std::string DescribeCandidateState()
+{
+    const auto page = Global::LoadCandidatePageSnapshot();
+    // 丢页之后已发布的组合视图还停在上一次输入，不能当成还在输入。
+    const auto composition = page->generation == 0 ? std::make_shared<const typing::CompositionView>()
+                                                   : Global::published_composition.Load();
+    FanyImeIpc::CandidateStateSource source{*composition, *page, Pages().pages.Phase(),
+                                            Pages().pages.LastPaintedGeneration(),
+                                            SnapshotCandidateUiOwner().client_id};
+    {
+        std::lock_guard lock(g_status_snapshot_mutex);
+        source.status = g_latest_status_snapshot;
+        source.english_candidates = g_latest_english_input_mode;
+    }
+    return FanyImeIpc::BuildCandidateStateReply(source);
 }
 
 FanyImeTemporaryJapanese::Policy TemporaryJapanesePolicy()

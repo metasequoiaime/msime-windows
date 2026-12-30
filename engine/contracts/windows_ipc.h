@@ -23,6 +23,9 @@ inline const wchar_t *const FANY_IME_TO_TSF_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeT
 inline const wchar_t *const FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE =
     L"\\\\.\\pipe\\FanyImeToTsfWorkerThreadNamedPipe";
 inline const wchar_t *const FANY_IME_AUX_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeAuxNamedPipe";
+// Aux request answered with one UTF-8 JSON message; see README.md, "Reading the current candidates".
+inline const wchar_t *const FANY_IME_AUX_CANDIDATE_STATE = L"CandidateState";
+inline constexpr size_t FANY_IME_AUX_REPLY_MAX_BYTES = 64 * 1024;
 inline const wchar_t *const FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeTsfDiagnosticNamedPipe";
 // Dedicated Tauri-to-Server voice lifecycle channel. It never carries TSF
 // frames and cannot be confused with the legacy Aux endpoint.
