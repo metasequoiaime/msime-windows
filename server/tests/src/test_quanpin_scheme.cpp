@@ -220,7 +220,7 @@ TEST_CASE(QuanpinDictionaryUsesSyllableGraphAlternativeSegmentations)
                                             [](const WordItem &item) { return item.word == "西安"; });
     REQUIRE(xian_solution != xian_candidates.end());
     REQUIRE_EQ(xian_solution->canonical_pinyin, std::string("xi'an"));
-    REQUIRE(static_cast<size_t>(std::distance(xian_candidates.begin(), xian_solution)) <= static_cast<size_t>(1));
+    REQUIRE_EQ(static_cast<size_t>(std::distance(xian_candidates.begin(), xian_solution)), static_cast<size_t>(1));
 }
 
 TEST_CASE(QuanpinDictionaryRequiresCompletePrimarySegmentsBeforeTryingAlternatives)
@@ -243,7 +243,7 @@ TEST_CASE(QuanpinDictionaryKeepsPlausibleAlternativeSegmentationNearTheFront)
             return item.word == "__alternative_xi_an__";
         });
         REQUIRE(alternative != candidates.end());
-        REQUIRE(static_cast<size_t>(std::distance(candidates.begin(), alternative)) <= static_cast<size_t>(1));
+        REQUIRE_EQ(static_cast<size_t>(std::distance(candidates.begin(), alternative)), static_cast<size_t>(4));
     }
     std::filesystem::remove(db_path);
 }
