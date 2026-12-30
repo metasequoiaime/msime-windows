@@ -31,6 +31,9 @@ constexpr size_t kSyllableGraphPathLimit = 32;
 constexpr size_t kMaxSyllablesForMultipleSegmentations = 4;
 constexpr int kAlternativeSegmentationCandidateLimit = 128;
 constexpr size_t kBestAlternativeSegmentationMaxIndex = 1;
+// 敲的是一个完整音节、备选读音要把它拆成几个音节时（huan 的湖岸、xian 的西安），多半就是在打单字：
+// 备选词只保证进首页，放第 5 位，不压在常用单字前面。
+constexpr size_t kSplitSyllableAlternativeMaxIndex = 4;
 // 保护位只对「排在首页之外」的备选读音生效。默认 page_size 是 6，所以自然排序已经
 // 进了前 6 的候选一律按权重原样呈现——用户调频写的就是权重，再钉一次等于把刚调出来
 // 的名次覆盖掉。page_size 可配（3..9），这里取默认值：调大页长最多是少提升一两个
@@ -96,7 +99,22 @@ quanpin::Segments normalize_umlaut_aliases(quanpin::Segments segments)
 std::string series_cache_key(const std::string &raw_input, const std::string &segmentation)
 {
     const char *prefix = raw_input.find('\'') == std::string::npos ? "A:" : "M:";
-    return prefix + (segmentation.empty() ? raw_input : segmentation);
+    if (segmentation.empty())
+    {
+        return prefix + raw_input;
+    }
+    std::string key = prefix + segmentation;
+    // 切分改写过字母（lue -> lve）时，候选还取决于敲的字母：lue 另有 lu'e 的读法，lve 没有。
+    // 两者共用一个槽，先打过哪个就会影响另一个的结果。
+    std::string letters = segmentation;
+    letters.erase(std::remove(letters.begin(), letters.end(), '\''), letters.end());
+    std::string typed = raw_input;
+    typed.erase(std::remove(typed.begin(), typed.end(), '\''), typed.end());
+    if (letters != typed)
+    {
+        key += '\x1f' + raw_input;
+    }
+    return key;
 }
 
 // Folds letters for autocorrect comparisons: lowercases and strips manual
@@ -374,6 +392,21 @@ void keep_literal_whole_word_first(std::vector<WordItem> &candidates, const std:
     {
         std::rotate(candidates.begin(), literal, literal + 1);
     }
+}
+
+// 切分与敲的字母只差 ü 的写法（lue -> lve）：主切分本身就是字面读法，不能因为字母对不上，就让
+// 碰巧逐字母相同的 lu'e（卤鹅）领衔。
+bool is_umlaut_spelling_of(const quanpin::Segments &segments, const std::string &raw_input)
+{
+    std::string typed = fold_autocorrect_letters(raw_input);
+    std::string canonical = fold_autocorrect_letters(quanpin::join_segments(segments));
+    if (typed == canonical)
+    {
+        return false;
+    }
+    std::replace(typed.begin(), typed.end(), 'v', 'u');
+    std::replace(canonical.begin(), canonical.end(), 'v', 'u');
+    return typed == canonical;
 }
 
 unsigned literal_mixed_match(const WordItem &item, const std::string &raw_input)
@@ -978,7 +1011,7 @@ std::vector<WordItem> QuanpinDictionary::query_exact(const std::string &raw_inpu
             result = arbitrate_legal_corrections(raw_input, leading_segments, resolution.legal_corrected_cuts,
                                                  std::move(result));
         }
-        if (promotes_literal_whole_word)
+        if (promotes_literal_whole_word && !is_umlaut_spelling_of(segments, raw_input))
             keep_literal_whole_word_first(result, raw_input);
     }
     // k-best 空手而归或预算饱和的非法长句（shuishanshurFayonghuneicjiaoltiyangqun
@@ -1490,7 +1523,7 @@ std::vector<WordItem> QuanpinDictionary::merge_alternative_segmentations(
     // 候选一律不动：它的位置是权重排出来的，而用户调频写的就是权重，再钉一次等于把调频
     // 的结果覆盖掉。吉安 就是这么被弹到第 2 位的——调频按 promote 把它放到 index 4，
     // 它因此成了 ji'an 组里权重最高的词、过了上面的门槛，于是又被拽到 index 1，用户看到
-    // 的是「选一次就跳到第二」。西安（自然位置 16，在首页外）不受影响，照旧进 index 1。
+    // 的是「选一次就跳到第二」。西安（自然位置 16，在首页外）不受影响，照旧拉进首页。
     const size_t best_alternative_index =
         best_alternative == merged_full.end()
             ? 0
@@ -1498,10 +1531,13 @@ std::vector<WordItem> QuanpinDictionary::merge_alternative_segmentations(
     if (promote_alternative && best_alternative != merged_full.end() &&
         best_alternative_index >= kAlternativeSegmentationFirstPageSize)
     {
+        const bool splits_one_syllable =
+            primary_segments.size() == 1 && alternative_items.front().key.find('\'') != std::string::npos;
+        const size_t slot =
+            splits_one_syllable ? kSplitSyllableAlternativeMaxIndex : kBestAlternativeSegmentationMaxIndex;
         WordItem promoted = std::move(*best_alternative);
         merged_full.erase(best_alternative);
-        merged_full.insert(merged_full.begin() + static_cast<std::ptrdiff_t>(kBestAlternativeSegmentationMaxIndex),
-                           std::move(promoted));
+        merged_full.insert(merged_full.begin() + static_cast<std::ptrdiff_t>(slot), std::move(promoted));
     }
 
     std::vector<WordItem> merged = std::move(merged_full);

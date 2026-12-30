@@ -511,8 +511,8 @@ int main()
         // 回归断言：备选切分的保护位与模糊音分支的排序不得把罕见重码顶到主读音前面。
         const FuzzyPinyinOptions fuzzy_on{1u};
         const auto xian_list = dictionary.query("xian", "xian", 0u, fuzzy_on);
-        require(xian_list.at(0).word == "先" && xian_list.at(1).word == "西安",
-                "real ambiguity lost its protected slot");
+        require(xian_list.at(0).word == "先" && xian_list.at(1).word == "现" && position(xian_list, "西安") == 4,
+                "a split syllable must stay on the first page without outranking common characters");
         const auto xie_list = dictionary.query("xie", "xie", 0u, fuzzy_on);
         require(xie_list.at(0).word == "些" && xie_list.at(1).word == "蟹" && position(xie_list, "西鄂") > 1,
                 "rare re-segmentation outranked the exact reading");

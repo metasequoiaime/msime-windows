@@ -1054,6 +1054,27 @@ void run_zero_initial_learned_order_tests(const std::filesystem::path &data_dire
             "A learned row must compete with the zero-initial lead by weight instead of being moved behind it.");
 }
 
+// lue 是 lve 的另一种写法，不能让碰巧逐字母相同的 lu'e（卤鹅）领衔；lve 没有 lu'e 的读法，
+// 先打过 lue 也不能把它带进来。
+void run_umlaut_spelling_literal_word_tests(const std::filesystem::path &data_directory)
+{
+    const auto directory = data_directory / "umlaut-spelling-literal-word";
+    std::filesystem::create_directories(directory);
+    {
+        Database database(directory / "msime.db");
+        database.execute("CREATE TABLE tbl_1_l(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                         "INSERT INTO tbl_1_l VALUES('lve','l','略',3339);"
+                         "INSERT INTO tbl_1_l VALUES('lve','l','掠',2060);"
+                         "CREATE TABLE tbl_2_l(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                         "INSERT INTO tbl_2_l VALUES('lu''e','le','卤鹅',720);");
+    }
+    QuanpinDictionary dictionary(metasequoia::path_to_utf8(directory / "msime.db"));
+    require(database_word_list(dictionary.query("lue")) == std::vector<std::string>{"略", "掠", "卤鹅"},
+            "The lue spelling of lve must keep 略 ahead of a word that splits the syllable.");
+    require(database_word_list(dictionary.query("lve")) == std::vector<std::string>{"略", "掠"},
+            "Candidates for lve must not depend on lue having been typed first.");
+}
+
 // 单打 e：「而」的权重是「额」的一百多倍，额、呃、饿仍要排在它前面，生僻的「厄」不跟着上来；
 // 单打 a 时「锕」同样不越过常用字。选「呃」调到首位之后，其余 e 音字不能掉回「而」后面。
 // 权重取自 msime-dictionary 构建的词库；锁定词库上的次序由 Server 的 test_quanpin_scheme 覆盖。
@@ -3656,6 +3677,7 @@ int run_test()
     run_zero_initial_window_order_tests(data_directory);
     run_zero_initial_learned_order_tests(data_directory);
     run_zero_initial_dominant_reading_tests(data_directory);
+    run_umlaut_spelling_literal_word_tests(data_directory);
     run_autocorrect_context_ranking_tests(data_directory);
     run_autocorrect_context_layering_tests(data_directory);
     run_autocorrect_context_user_choice_tests(data_directory);
