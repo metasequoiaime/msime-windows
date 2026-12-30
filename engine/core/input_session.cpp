@@ -127,7 +127,10 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
         return {handled, std::nullopt, std::nullopt};
     }
 
-    if (shift_only && character == 'U' && local_mode_options_.radical && !has_composition() &&
+    // 全拼的拼音音节不以 u 开头，小写 u 可直接进入 U 模式；双拼里 u 是合法按键，仍只认 Shift+U。
+    const bool radical_shortcut =
+        (shift_only && character == 'U') || (!shift_only && character == 'u' && scheme() == SchemeType::Quanpin);
+    if (radical_shortcut && local_mode_options_.radical && !has_composition() &&
         (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin))
     {
         local_input_mode_ = LocalInputMode::Radical;

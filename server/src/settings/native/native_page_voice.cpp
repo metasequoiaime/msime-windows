@@ -1211,6 +1211,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
                              Options({{"tsf", L"TSF 上屏"}, {"sendinput", L"SendInput"}, {"ctrl_v", L"Ctrl+V 上屏"}}),
                              narrow)));
             rows->Add(
+                BasicRow(RowText(L"识别完成后同时复制到剪贴板"), BindToggle(context, "voice_input.copy_to_clipboard")));
+            rows->Add(
                 BasicRow(RowText(L"流式 inline 预编辑"), BindToggle(context, "voice_input.stream_inline_preedit")));
             column->Add(SectionDescription(
                 L"豆包或本地模型（Fun-ASR-Nano 除外）识别时，已识别文字直接显示在输入框中，松开录音键后上屏。仅 TSF "
