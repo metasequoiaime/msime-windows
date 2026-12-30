@@ -1,5 +1,7 @@
 #include "settings/native/native_settings_pages.h"
 
+#include "engine/common/helpcode_utils.h"
+
 #include "msimeui/DeviceResources.h"
 #include "msimeui/Fonts.h"
 #include "msimeui/Window.h"
@@ -126,12 +128,32 @@ class RichText : public msimeui::Visual
 
 std::vector<DropdownOption> BuiltinSchemes()
 {
-    return Options(
-        {{"lantian", L"蓝天小雨点"}, {"ziranma", L"自然码"}, {"shouyou2_0", L"首右2.0"}, {"xiaohe", L"小鹤"}});
+    return Options({{"ziranma", L"自然码"}, {"shouyou2_0", L"首右2.0"}, {"xiaohe", L"小鹤"}});
 }
 
-// Built-in schemes followed by the custom ones the host scanned from helpcodes/custom.
-std::vector<DropdownOption> SchemeOptions(const SettingsModel &model)
+bool HasCustomScheme(const SettingsModel &model, const std::string &id)
+{
+    const Json *schemas = model.Find("helpcode.custom_schemas");
+    return schemas && schemas->is_array() && std::any_of(schemas->begin(), schemas->end(), [&](const Json &schema) {
+               return schema.is_object() && schema.contains("id") && schema["id"] == id;
+           });
+}
+
+// The retired scheme `value` names while no custom file of the same name stands in for it.
+const HelpcodeUtils::RetiredHelpcodeSchema *MissingScheme(const SettingsModel &model, const std::string &value)
+{
+    const auto found = std::find_if(std::begin(HelpcodeUtils::kRetiredHelpcodeSchemas),
+                                    std::end(HelpcodeUtils::kRetiredHelpcodeSchemas),
+                                    [&](const auto &entry) { return value == entry.schema; });
+    if (found == std::end(HelpcodeUtils::kRetiredHelpcodeSchemas) ||
+        HasCustomScheme(model, HelpcodeUtils::kCustomHelpcodeSchemaPrefix + value))
+        return nullptr;
+    return found;
+}
+
+// Built-in schemes followed by the custom ones the host scanned from helpcodes/custom, and the
+// stored one when it is no longer shipped.
+std::vector<DropdownOption> SchemeOptions(const SettingsModel &model, const std::string &path)
 {
     std::vector<DropdownOption> options = BuiltinSchemes();
     if (const Json *schemas = model.Find("helpcode.custom_schemas"); schemas && schemas->is_array())
@@ -143,6 +165,15 @@ std::vector<DropdownOption> SchemeOptions(const SettingsModel &model)
                 continue;
             options.push_back({Widen(schema["name"].get<std::string>()), schema["id"].get<std::string>(), false, {}});
         }
+    }
+    const std::string current = model.GetString(path);
+    for (const auto &retired : HelpcodeUtils::kRetiredHelpcodeSchemas)
+    {
+        if (current != retired.schema)
+            continue;
+        const bool missing = MissingScheme(model, current) != nullptr;
+        options.push_back(
+            {Widen(retired.name) + (missing ? L"（未附带码表）" : L"（用自定义码表）"), current, false, {}});
     }
     return options;
 }
@@ -161,7 +192,7 @@ std::shared_ptr<Dropdown> SchemeDropdown(PageContext &context, std::string path)
         auto control = weak.lock();
         if (!control)
             return;
-        std::vector<DropdownOption> options = SchemeOptions(*model);
+        std::vector<DropdownOption> options = SchemeOptions(*model, path);
         const auto &current = control->GetOptions();
         const bool same =
             current.size() == options.size() && std::equal(current.begin(), current.end(), options.begin(),
@@ -773,6 +804,30 @@ std::shared_ptr<Label> Hint(TextRole role = TextRole::Muted)
     return label;
 }
 
+// Shown under a scheme row whose stored scheme has no table to filter with.
+std::shared_ptr<Hideable> MissingSchemeNote(PageContext &context, std::string path)
+{
+    auto label = Hint();
+    auto box = std::make_shared<Hideable>(label, false);
+    std::weak_ptr<Label> weakLabel = label;
+    std::weak_ptr<Hideable> weakBox = box;
+    SettingsModel *model = &context.model;
+    context.OnConfig([weakLabel, weakBox, model, path]() {
+        auto text = weakLabel.lock();
+        auto holder = weakBox.lock();
+        if (!text || !holder)
+            return;
+        const auto *missing = MissingScheme(*model, model->GetString(path));
+        if (missing)
+            text->SetText(L"「" + Widen(missing->name) +
+                          L"」的码表不再随安装包附带，现在不按辅助码筛选。可以自己导入：把码表放进下面的自定义辅助码"
+                          L"文件夹，命名为 " +
+                          Widen(missing->schema) + L".txt，再重启输入法；也可以换别的方案。");
+        holder->SetVisible(missing != nullptr);
+    });
+    return box;
+}
+
 // 双拼辅助码: scheme and hints, then the end and the mid-sentence helpcode as two single choices
 // that may be on together only as CanCoexist says, then the keys both sides share.
 VisualPtr ShuangpinHelpcodeSection(PageContext &context)
@@ -781,6 +836,7 @@ VisualPtr ShuangpinHelpcodeSection(PageContext &context)
     auto column = Card();
     column->Add(MakeTitleBlock(L"双拼辅助码"));
     column->Add(MakeRow(L"双拼辅助码方案", L"", SchemeDropdown(context, "helpcode.shuangpin_helpcode_schema")));
+    column->Add(MissingSchemeNote(context, "helpcode.shuangpin_helpcode_schema"));
     column->Add(MakeRow(L"在候选窗口中显示双拼辅助码", L"",
                         BindToggle(context, "helpcode.show_sp_helpcode_in_candidate_window")));
     // An empty <View borderTop>: a rule with the card's gap on both sides.
@@ -1035,6 +1091,7 @@ VisualPtr BuildHelpcodePage(PageContext &context)
         auto column = Card();
         column->Add(MakeRow(L"全拼辅助码", L"", BindToggle(context, "helpcode.quanpin_helpcode")));
         column->Add(MakeRow(L"全拼辅助码方案", L"", SchemeDropdown(context, "helpcode.quanpin_helpcode_schema")));
+        column->Add(MissingSchemeNote(context, "helpcode.quanpin_helpcode_schema"));
         column->Add(MakeRow(L"在候选窗口中显示全拼辅助码", L"",
                             BindToggle(context, "helpcode.show_qp_helpcode_in_candidate_window")));
         page.AddSection(column);

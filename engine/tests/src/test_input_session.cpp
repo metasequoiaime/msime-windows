@@ -1623,7 +1623,7 @@ void run_autocorrect_off_consistency_tests(const std::filesystem::path &data_dir
 {
     const std::filesystem::path directory = data_directory / "autocorrect-off-consistency";
     std::filesystem::create_directories(directory);
-    write_file(directory / "helpcodes" / "helpcode.txt", "好=ef\n用=gh\n啊=ij\n阿=kl\n");
+    write_file(directory / "helpcodes" / "zrm_helpcode_big_unique.txt", "好=ef\n用=gh\n啊=ij\n阿=kl\n");
     {
         Database database(directory / "msime.db");
         database.execute("CREATE TABLE tbl_3_h(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
@@ -1655,7 +1655,7 @@ void run_autocorrect_off_consistency_tests(const std::filesystem::path &data_dir
     {
         metasequoia::InputSession helpcode(SchemeType::Quanpin, 0u, true, true, true, paths);
         helpcode.set_quanpin_helpcode_enabled(true);
-        require(helpcode.set_helpcode_schema("lantian"), "The helpcode fixture was not selected.");
+        require(helpcode.set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
         type(helpcode, "haoyongaK");
         require(find_candidate_index(helpcode, "好用啊") < helpcode.candidates().size(),
                 "With autocorrection off a helpcode must still offer the literal reading hao'yong'a.");
@@ -2630,8 +2630,7 @@ int run_test()
 #ifndef METASEQUOIA_FREQUENCY_TESTS_ONLY
     {
         const std::filesystem::path helpcode_directory = data_directory / "helpcodes";
-        write_file(helpcode_directory / "helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
-        write_file(helpcode_directory / "zrm_helpcode_big_unique.txt", "你=cb\n拟=ad\n好=ef\n");
+        write_file(helpcode_directory / "zrm_helpcode_big_unique.txt", "你=ab\n拟=cd\n好=ef\n");
         write_file(helpcode_directory / "shouyou2_0_helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
         write_file(helpcode_directory / "xiaohe_helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
 
@@ -3207,7 +3206,8 @@ int run_test()
                 "Switching without a composition did not update the active scheme.");
         session.switch_scheme(SchemeType::Quanpin);
 
-        const std::vector<std::string> supported_helpcode_schemas{"lantian", "ziranma", "shouyou2_0", "xiaohe"};
+        const std::vector<std::string> supported_helpcode_schemas{"lantian",    "shouyouplus", "jiajia",
+                                                                  "shouyou2_0", "xiaohe",      "ziranma"};
         for (const std::string &schema : supported_helpcode_schemas)
         {
             require(metasequoia::InputSession::is_supported_helpcode_schema(schema) &&
@@ -3217,11 +3217,6 @@ int run_test()
         require(!metasequoia::InputSession::is_supported_helpcode_schema("unknown") &&
                     !metasequoia::InputSession::select_helpcode_schema("unknown"),
                 "An unknown helpcode schema was accepted.");
-        for (const std::string schema : {"shouyouplus", "jiajia"})
-        {
-            require(!metasequoia::InputSession::is_supported_helpcode_schema(schema),
-                    "A removed helpcode schema was still accepted.");
-        }
         // User tables in helpcodes/custom: UTF-8 file names, a BOM, CRLF and a full-width colon in the header.
         const std::filesystem::path custom_directory = data_directory / "helpcodes" / "custom";
         write_file(custom_directory / std::filesystem::u8path("我的码.txt"),
@@ -3235,7 +3230,7 @@ int run_test()
                     custom_schemas[1].name_en == "Mine",
                 "Custom helpcode schemas were not discovered with their header names.");
         require(HelpcodeUtils::is_helpcode_schema_available(data_directory, "custom/我的码") &&
-                    HelpcodeUtils::is_helpcode_schema_available(data_directory, "lantian") &&
+                    HelpcodeUtils::is_helpcode_schema_available(data_directory, "ziranma") &&
                     !HelpcodeUtils::is_helpcode_schema_available(data_directory, "custom/missing"),
                 "Custom helpcode availability did not follow the files on disk.");
         for (const std::string schema : {"custom/", "custom/../helpcode", "custom/a\\b", "custom/.hidden"})
@@ -3255,9 +3250,33 @@ int run_test()
                     "A custom helpcode table did not drive candidate reordering.");
         }
 
+        // A retired schema has no shipped table: it filters nothing until a custom table of the same name appears.
+        for (const std::string schema : {"lantian", "shouyouplus", "jiajia"})
+        {
+            require(HelpcodeUtils::is_helpcode_schema_available(data_directory, schema) &&
+                        HelpcodeUtils::load_helpcode_keymap(data_directory, schema)->empty(),
+                    "A retired helpcode schema did not resolve to an empty table.");
+        }
+        {
+            metasequoia::InputSession retired(SchemeType::Quanpin);
+            retired.set_quanpin_helpcode_enabled(true);
+            require(retired.set_helpcode_schema("lantian"), "A retired helpcode schema was not selected.");
+            type(retired, "nihaoC");
+            require(retired.candidates().empty() || retired.candidates().front().word != "拟好",
+                    "A retired helpcode schema was silently answered by another table.");
+            retired.handle_command(metasequoia::Command::Cancel);
+            write_file(custom_directory / "lantian.txt", "你=ab\n拟=cd\n好=ef\n");
+            require(retired.set_helpcode_schema("ziranma") && retired.set_helpcode_schema("lantian"),
+                    "A retired helpcode schema was not reselected.");
+            type(retired, "nihaoC");
+            require(!retired.candidates().empty() && retired.candidates().front().word == "拟好",
+                    "A custom table named like a retired schema did not take its place.");
+            std::filesystem::remove(custom_directory / "lantian.txt");
+        }
+
         metasequoia::InputSession quanpin_helpcode(SchemeType::Quanpin);
         quanpin_helpcode.set_quanpin_helpcode_enabled(true);
-        require(quanpin_helpcode.set_helpcode_schema("lantian"), "The Lantian helpcode fixture was not selected.");
+        require(quanpin_helpcode.set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
         type(quanpin_helpcode, "nihaoC");
         require(!quanpin_helpcode.candidates().empty() && quanpin_helpcode.candidates().front().word == "拟好",
                 "Quanpin helpcode did not reorder candidates after a complete spelling.");
@@ -3297,7 +3316,7 @@ int run_test()
                     shuangpin_without_helpcode.preedit() == "ni",
                 "A setter-disabled Shuangpin helpcode key was swallowed.");
 
-        // 句中辅助码：反引号后的第一码筛它前面那个音节上的字（lantian 夹具：你=ab、拟=cd、好=ef）。
+        // 句中辅助码：反引号后的第一码筛它前面那个音节上的字（自然码夹具：你=ab、拟=cd、好=ef）。
         {
             const auto has_word = [](const metasequoia::InputSession &target, const std::string &word) {
                 const auto &items = target.candidates();
@@ -3306,7 +3325,7 @@ int run_test()
             const auto enabled_session = []() {
                 auto session = std::make_unique<metasequoia::InputSession>(SchemeType::Shuangpin);
                 session->set_mid_sentence_helpcode_enabled(true);
-                require(session->set_helpcode_schema("lantian"), "The Lantian helpcode fixture was not selected.");
+                require(session->set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
                 return session;
             };
 
@@ -3404,7 +3423,7 @@ int run_test()
                 session->set_shuangpin_helpcode_enabled(false);
                 session->set_mid_sentence_helpcode_enabled(true);
                 session->set_mid_sentence_uppercase_trigger_enabled(uppercase);
-                require(session->set_helpcode_schema("lantian"), "The Lantian helpcode fixture was not selected.");
+                require(session->set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
                 return session;
             };
 
@@ -3464,7 +3483,7 @@ int run_test()
         }
 
         // 双拼末尾辅助码关掉直接触发：辅码改由引导键（输入串里的 |，宿主把反引号或分号换成它）或大写字母
-        // 引出，一码按首末字重排、两码按首末字筛选（lantian 夹具：你=ab、拟=cd、好=ef）。
+        // 引出，一码按首末字重排、两码按首末字筛选（自然码夹具：你=ab、拟=cd、好=ef）。
         {
             const auto has_word = [](const metasequoia::InputSession &target, const std::string &word) {
                 const auto &items = target.candidates();
@@ -3475,7 +3494,7 @@ int run_test()
                                                                            metasequoia::RuntimePaths::legacy());
                 session->set_shuangpin_helpcode_enabled(true);
                 session->set_shuangpin_helpcode_triggers(false, uppercase);
-                require(session->set_helpcode_schema("lantian"), "The Lantian helpcode fixture was not selected.");
+                require(session->set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
                 return session;
             };
 
@@ -3732,16 +3751,16 @@ int run_test()
             "Shuangpin frequency learning did not persist through the canonical pinyin key.");
 
     // 句中辅助码筛过的列表里，要的词排第一；直接上屏也要按不带约束的排序调频，下次不敲辅助码
-    // 它就排在前面（lantian 夹具：你=ab、拟=cd）。
+    // 它就排在前面（自然码夹具：你=ab、拟=cd）。
     user_dictionary::close_default_user_database();
     const std::filesystem::path mid_sentence_directory = data_directory / "frequency-shuangpin-mid-sentence";
     prepare_shuangpin_frequency_fixture(mid_sentence_directory);
-    write_file(mid_sentence_directory / "helpcodes" / "helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
+    write_file(mid_sentence_directory / "helpcodes" / "zrm_helpcode_big_unique.txt", "你=ab\n拟=cd\n好=ef\n");
     set_data_directory(mid_sentence_directory);
     {
         metasequoia::InputSession mid_sentence_learning(SchemeType::Shuangpin);
         mid_sentence_learning.set_mid_sentence_helpcode_enabled(true);
-        require(mid_sentence_learning.set_helpcode_schema("lantian") &&
+        require(mid_sentence_learning.set_helpcode_schema("ziranma") &&
                     mid_sentence_learning.set_frequency_adjustment({metasequoia::FrequencyAdjustmentMode::Pin, 1, 1}),
                 "The mid-sentence frequency fixture could not be configured.");
         type(mid_sentence_learning, "ni`chc");

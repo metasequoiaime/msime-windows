@@ -4,7 +4,6 @@
 
 所有辅助码文件统一放在 `helpcodes\` 目录下。当前 server 使用的方案和文件为：
 
-- `lantian`：`helpcode.txt`（蓝天小雨点）
 - `ziranma`：`zrm_helpcode_big_unique.txt`（自然码）
 - `shouyou2_0`：`shouyou2_0_helpcode.txt`（首右2.0）
 - `xiaohe`：`xiaohe_helpcode.txt`（小鹤）

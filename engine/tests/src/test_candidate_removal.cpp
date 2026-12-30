@@ -74,7 +74,7 @@ int run_test()
     test::ScopedDataDirectoryCleanup cleanup(root);
     const auto resources = root / "resources";
     std::filesystem::create_directories(resources / "helpcodes");
-    std::ofstream(resources / assets::helpcode_lantian) << "你=aa\n拟=cc\n";
+    std::ofstream(resources / assets::helpcode_ziranma) << "你=aa\n拟=cc\n";
     execute(resources / assets::main_dictionary,
             "CREATE TABLE tbl_1_n(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
             "INSERT INTO tbl_1_n VALUES('ni','n','你',10000);"

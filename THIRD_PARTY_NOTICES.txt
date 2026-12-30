@@ -1303,7 +1303,6 @@ msime-zhuyin.db, the Zhuyin dictionary, is included only in packages built with 
 
 Sources of helpcodes/*.txt, via MSIME-HelpCode:
 
-  helpcode.txt                    lantian      蓝天小雨点 helpcode scheme
   zrm_helpcode_big_unique.txt     ziranma      自然码, derived from
                                                https://github.com/copperay/ZRM_Aux-code
   shouyou2_0_helpcode.txt         shouyou2_0   首右 2.0 helpcode scheme

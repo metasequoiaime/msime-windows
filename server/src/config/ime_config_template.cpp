@@ -83,6 +83,8 @@ bool KeepsPreviousDefaultOnUpgrade(const std::string &assignment_id)
         MakeTomlAssignmentId("appearance", "candidate_skin"),
         MakeTomlAssignmentId("helpcode", "shuangpin_helpcode"),
         MakeTomlAssignmentId("helpcode", "quanpin_helpcode"),
+        MakeTomlAssignmentId("helpcode", "shuangpin_helpcode_schema"),
+        MakeTomlAssignmentId("helpcode", "quanpin_helpcode_schema"),
         MakeTomlAssignmentId("utility", "emoji_mode"),
         MakeTomlAssignmentId("utility", "kaomoji_mode"),
         MakeTomlAssignmentId("utility", "quick_phrase_candidates"),

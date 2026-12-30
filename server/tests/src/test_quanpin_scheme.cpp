@@ -123,7 +123,6 @@ TEST_CASE(QuanpinSchemeTrailingApostropheIsPreservedInPreeditSegmentation)
 TEST_CASE(HelpcodeSchemaSelectionLoadsAllSupportedSchemas)
 {
     const std::vector<std::pair<std::string, std::string>> schemas{
-        {"lantian", "(KK)"},
         {"ziranma", "(KA)"},
         {"shouyou2_0", "(KV)"},
         {"xiaohe", "(KK)"},
@@ -138,16 +137,18 @@ TEST_CASE(HelpcodeSchemaSelectionLoadsAllSupportedSchemas)
 
     REQUIRE(!HelpcodeUtils::is_supported_helpcode_schema("unknown"));
     REQUIRE(!HelpcodeUtils::select_helpcode_schema("unknown"));
-    REQUIRE(HelpcodeUtils::select_helpcode_schema("lantian"));
+    REQUIRE(HelpcodeUtils::select_helpcode_schema("ziranma"));
 }
 
-TEST_CASE(RemovedHelpcodeSchemasAreRejectedLikeUnknownOnes)
+TEST_CASE(RetiredHelpcodeSchemasStaySelectableWithNoTable)
 {
-    for (const std::string schema : {"shouyouplus", "jiajia"})
+    for (const std::string schema : {"lantian", "shouyouplus", "jiajia"})
     {
-        REQUIRE(!HelpcodeUtils::is_supported_helpcode_schema(schema));
-        REQUIRE(!HelpcodeUtils::select_helpcode_schema(schema));
+        REQUIRE(HelpcodeUtils::is_supported_helpcode_schema(schema));
+        REQUIRE(HelpcodeUtils::select_helpcode_schema(schema));
+        REQUIRE_EQ(HelpcodeUtils::compute_helpcodes("啊", true), std::string());
     }
+    REQUIRE(HelpcodeUtils::select_helpcode_schema("ziranma"));
 }
 
 TEST_CASE(QuanpinSchemeResegmentsEachManualApostrophePart)

@@ -695,13 +695,13 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
             settings.shuangpin_mid_sentence_helpcode_enabled, settings.shuangpin_direct_helpcode_enabled);
         settings.quanpin_helpcode_enabled = tbl["helpcode"]["quanpin_helpcode"].value_or(true);
         const std::string shuangpin_helpcode_schema =
-            tbl["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string("lantian"));
+            tbl["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string("ziranma"));
         settings.shuangpin_helpcode_schema =
-            IsHelpcodeSchemaAvailable(shuangpin_helpcode_schema) ? shuangpin_helpcode_schema : "lantian";
+            IsHelpcodeSchemaAvailable(shuangpin_helpcode_schema) ? shuangpin_helpcode_schema : "ziranma";
         const std::string quanpin_helpcode_schema =
-            tbl["helpcode"]["quanpin_helpcode_schema"].value_or(std::string("lantian"));
+            tbl["helpcode"]["quanpin_helpcode_schema"].value_or(std::string("ziranma"));
         settings.quanpin_helpcode_schema =
-            IsHelpcodeSchemaAvailable(quanpin_helpcode_schema) ? quanpin_helpcode_schema : "lantian";
+            IsHelpcodeSchemaAvailable(quanpin_helpcode_schema) ? quanpin_helpcode_schema : "ziranma";
         settings.fuzzy_pinyin_enabled = tbl["input"]["fuzzy_pinyin"].value_or(false);
         settings.fuzzy_seeded = tbl["input"]["fuzzy_seeded"].value_or(false);
         settings.fuzzy_pinyin_rules = 0;

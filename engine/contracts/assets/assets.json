@@ -112,16 +112,6 @@
       ]
     },
     {
-      "id": "helpcode_lantian",
-      "path": "helpcodes/helpcode.txt",
-      "role": "resource",
-      "source": "helpcode/helpcodes/helpcode.txt",
-      "profiles": [
-        "desktop"
-      ],
-      "schema": "lantian"
-    },
-    {
       "id": "helpcode_ziranma",
       "path": "helpcodes/zrm_helpcode_big_unique.txt",
       "role": "resource",

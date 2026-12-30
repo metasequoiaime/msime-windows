@@ -3563,24 +3563,44 @@ TEST_CASE(config_watcher_still_runs_the_due_content_check_while_the_data_directo
     REQUIRE(while_due <= 4);
 }
 
-TEST_CASE(a_removed_helpcode_schema_loads_as_the_default_and_stays_in_the_file)
+TEST_CASE(a_retired_helpcode_schema_is_kept_as_stored_and_never_replaced)
 {
     const std::filesystem::path root = MakeProfileRoot();
     const std::filesystem::path data_dir = root / L"metasequoiaime";
     const ScopedConfigLocation location(root);
     SeedTemplate(data_dir);
-    WriteText(data_dir / L"config.toml", "[helpcode]\nshuangpin_helpcode_schema = \"shouyouplus\"\n"
-                                         "quanpin_helpcode_schema = \"jiajia\"\nquanpin_helpcode = true\n");
+    for (const std::string schema : {"lantian", "shouyouplus", "jiajia"})
+    {
+        WriteText(data_dir / L"config.toml", "[helpcode]\nshuangpin_helpcode_schema = \"" + schema +
+                                                 "\"\nquanpin_helpcode_schema = \"" + schema + "\"\n");
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredShuangpinHelpcodeSchema(), schema);
+        REQUIRE_EQ(GetConfiguredQuanpinHelpcodeSchema(), schema);
+        const toml::table stored = toml::parse(ReadText(data_dir / L"config.toml"));
+        REQUIRE_EQ(stored["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string()), schema);
+        REQUIRE_EQ(stored["helpcode"]["quanpin_helpcode_schema"].value_or(std::string()), schema);
+    }
 
-    InitImeConfig();
-
-    REQUIRE_EQ(GetConfiguredShuangpinHelpcodeSchema(), std::string("lantian"));
-    REQUIRE_EQ(GetConfiguredQuanpinHelpcodeSchema(), std::string("lantian"));
-    REQUIRE(GetConfiguredQuanpinHelpcodeEnabled());
-    const toml::table stored = toml::parse(ReadText(data_dir / L"config.toml"));
-    REQUIRE_EQ(stored["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string()), std::string("shouyouplus"));
-    REQUIRE_EQ(stored["helpcode"]["quanpin_helpcode_schema"].value_or(std::string()), std::string("jiajia"));
+    for (const std::string config : {"[helpcode]\n", "[helpcode]\nshuangpin_helpcode_schema = \"nonsense\"\n"
+                                                     "quanpin_helpcode_schema = \"custom/missing\"\n"})
+    {
+        WriteText(data_dir / L"config.toml", config);
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredShuangpinHelpcodeSchema(), std::string("ziranma"));
+        REQUIRE_EQ(GetConfiguredQuanpinHelpcodeSchema(), std::string("ziranma"));
+    }
 
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
+}
+
+TEST_CASE(a_stored_lantian_helpcode_schema_survives_the_template_default_changing)
+{
+    const std::string baseline = "[helpcode]\nshuangpin_helpcode_schema = \"lantian\"\n"
+                                 "quanpin_helpcode_schema = \"lantian\"\n";
+    const std::string shipped = "[helpcode]\nshuangpin_helpcode_schema = \"ziranma\"\n"
+                                "quanpin_helpcode_schema = \"ziranma\"\n";
+    const toml::table merged = toml::parse(MergeConfigIntoTemplate(shipped, baseline, baseline));
+    REQUIRE_EQ(merged["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string()), std::string("lantian"));
+    REQUIRE_EQ(merged["helpcode"]["quanpin_helpcode_schema"].value_or(std::string()), std::string("lantian"));
 }
