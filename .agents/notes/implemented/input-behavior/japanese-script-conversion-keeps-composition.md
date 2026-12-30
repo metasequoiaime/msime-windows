@@ -5,6 +5,7 @@ Status: implemented
 ## 决策
 
 - 日文模式下，组字时按 F6-F9 不再直接上屏。转换结果作为已选前缀（`creating_word.prefix_text`）留在组合里，原始罗马音清空，Server 另外记录一段 `japanese_script_reading`；再次按 F6-F9 时用这段读音重新转换。TSF 收到 `CompositionRestored` 后把转换结果作为组合文字显示，回车由 TSF 结束组合并保留文字，Server 随 `HideCandidateWnd` 清状态。
+- 转换后按退格回到转换前的罗马音：转换时压入一条消费整段读音的撤回记录，走已有的「撤回上一次选词」路径。转换后接着打字再选候选，候选接在转换结果后面。
 - 对已经上屏的文档选区，F6-F9 是 TSF 本地编辑：在 edit session 里读取选区、转换后原地写回并重新设置选区，不经过 Server。转换函数放在 `engine/japanese/romaji_converter.cpp`，TSF 与 Server 共用同一套假名 / 全半角规则。
 
 ## 理由

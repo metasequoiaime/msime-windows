@@ -206,13 +206,23 @@ KeyOutcome Perform(const typing::ConvertJapaneseScript &meaning, const typing::K
 
     // 转换结果作为“已选前缀”留在组合里：TSF 与候选窗都按 selected word 显示它，
     // 原始拼音清空，按回车时由 TSF 把显示的转换结果上屏（Server 随 HideCandidateWnd 清状态）。
+    // 撤回记录只留一条、消费的是整段读音：退格回到转换前的罗马音，而不是丢掉整个组合。
+    composition.creating_word.clear();
+    composition.japanese_script_reading.clear();
+    composition.selection_history.clear();
+    composition.push_selection_snapshot(reading);
     composition.japanese_script_reading = reading;
+    // word / output_text 也要写上：后面接着选候选时前缀按它们重新拼，只写 prefix_text 会丢掉转换结果。
+    // 转换结果不是词典词，不参与简繁的整词写法。
+    const std::string converted_text = wstring_to_string(converted);
     composition.creating_word.active = true;
-    composition.creating_word.prefix_text = wstring_to_string(converted);
+    composition.creating_word.word = converted_text;
+    composition.creating_word.output_text = converted_text;
+    composition.creating_word.prefix_text = converted_text;
+    composition.creating_word.all_first_spellings = false;
     composition.raw_input_with_cases.clear();
     composition.segmented_pinyin.clear();
     composition.caret_position = 0;
-    composition.selection_history.clear();
     composition.restored_selection_highlight = {};
     session.Engine()->set_pinyin_sequence("");
     session.Engine()->set_pinyin_sequence_with_cases("");

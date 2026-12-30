@@ -116,6 +116,8 @@ struct CreatingWordSnapshot
     bool raw_edited_after_selection = false;
     // Restored after the current suffix, separately from the consumed prefix.
     std::string consumed_terminal_helpcode_with_cases;
+    // 这一段选中之前的 Composition::japanese_script_reading，撤回时和 previous_creating_word 一起还原。
+    std::string previous_japanese_script_reading;
 };
 
 // One-shot hand-off from restore_last_selection to the frame builder: the
@@ -228,7 +230,8 @@ struct Composition
             return;
         }
         selection_history.push_back({consumed_raw_input_with_cases, creating_word, selected_absolute_index,
-                                     selected_page_prefix, false, consumed_terminal_helpcode_with_cases});
+                                     selected_page_prefix, false, consumed_terminal_helpcode_with_cases,
+                                     japanese_script_reading});
     }
 
     // Typing a character after a selection locks the newest snapshot: Backspace
@@ -295,6 +298,7 @@ struct Composition
             caret_position += snapshot.consumed_terminal_helpcode_with_cases.size();
         }
         creating_word = std::move(snapshot.previous_creating_word);
+        japanese_script_reading = std::move(snapshot.previous_japanese_script_reading);
         restored_selection_highlight = {snapshot.selected_absolute_index, std::move(snapshot.selected_page_prefix)};
         return true;
     }
@@ -313,6 +317,7 @@ struct Composition
         CreatingWordSnapshot snapshot = std::move(selection_history.back());
         selection_history.pop_back();
         creating_word = std::move(snapshot.previous_creating_word);
+        japanese_script_reading = std::move(snapshot.previous_japanese_script_reading);
         return true;
     }
 
