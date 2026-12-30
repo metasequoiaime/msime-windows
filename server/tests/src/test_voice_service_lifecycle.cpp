@@ -214,13 +214,18 @@ bool FastVerifiedSendInput(const std::wstring &, const VoiceInput::Target &)
     ++g_send_input;
     return true;
 }
-bool CopyUnicodeTextToClipboard(const std::wstring &)
+int g_clipboard_copies = 0;
+std::wstring g_clipboard;
+bool g_ctrl_v_succeeds = true;
+bool CopyUnicodeTextToClipboard(const std::wstring &text)
 {
+    ++g_clipboard_copies;
+    g_clipboard = text;
     return true;
 }
 bool CommitCtrlVViaClipboard(const std::wstring &, const VoiceInput::Target &, std::uint64_t)
 {
-    return true;
+    return g_ctrl_v_succeeds;
 }
 std::wstring string_to_wstring(const std::string &text)
 {
@@ -302,6 +307,9 @@ void Reset()
     g_before_host_receipt = {};
     g_pipe_attempts = g_pipe_fail_at = g_host_reject_at = g_cancels = g_send_input = g_recognitions = 0;
     g_inserted.clear();
+    g_clipboard_copies = 0;
+    g_clipboard.clear();
+    g_ctrl_v_succeeds = true;
 }
 void BindOwner()
 {
@@ -557,6 +565,43 @@ void TestReceiptTrackingIsClientAndChunkSpecific()
     CHECK(tracker.Wait(second, std::chrono::milliseconds(0)));
 }
 
+void TestCopyToClipboardAccompaniesTheCommit()
+{
+    VoiceInputConfig config;
+    Reset();
+    BindOwner();
+    CommitRecognizedText("voice", config, false, g_target, 1);
+    CHECK(g_inserted == L"voice" && g_clipboard_copies == 0);
+
+    config.copy_to_clipboard = true;
+    Reset();
+    BindOwner();
+    CommitRecognizedText("voice", config, false, g_target, 1);
+    CHECK(g_inserted == L"voice" && g_clipboard_copies == 1 && g_clipboard == L"voice");
+
+    // 没有可输入的目标时文字留在结果卡片，剪贴板里同样要有。
+    Reset();
+    CommitRecognizedText("voice", config, false, {}, 1);
+    CHECK(g_host.result_card.shows == 1 && g_clipboard_copies == 1 && g_clipboard == L"voice");
+
+    // 已取消的录音不碰剪贴板。
+    Reset();
+    g_during_capture = [] { EnqueueCancelFromUi(); };
+    CommitRecognizedText("late", config, false, {}, 1);
+    CHECK(g_clipboard_copies == 0);
+
+    config.commit_mode = "ctrl_v";
+    for (const bool pasted : {true, false})
+    {
+        Reset();
+        BindOwner();
+        g_ctrl_v_succeeds = pasted;
+        CommitRecognizedText("voice", config, false, g_target, 1);
+        CHECK(g_clipboard_copies == (pasted ? 0 : 1));
+        CHECK(g_host.result_card.shows == (pasted ? 0 : 1));
+    }
+}
+
 int main()
 {
     try
@@ -577,6 +622,7 @@ int main()
         TestRejectedChunkStopsLaterChunks();
         TestCancelBetweenChunksStopsDelivery();
         TestAbandonSettlesOnlyThatClient();
+        TestCopyToClipboardAccompaniesTheCommit();
         std::cout << "PASS voice service cancellation, owner and delivery regressions\n";
         return 0;
     }
