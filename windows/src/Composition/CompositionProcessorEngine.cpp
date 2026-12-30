@@ -37,22 +37,34 @@ BOOL CMetasequoiaIME::_AddTextProcessorEngine()
     CLSID clsid = GUID_NULL;
     GUID guidProfile = GUID_NULL;
 
-    // Get default profile.
-    CTfInputProcessorProfile profile;
-
-    if (FAILED(profile.CreateInstance()))
+    if (_IsComLess())
     {
-        return FALSE;
+        // In COM-less activation (TF_TMAE_COMLESS, used by some games such as Path of Exile 2),
+        // CoCreateInstance for CLSID_TF_InputProcessorProfiles fails with E_NOINTERFACE, so the
+        // default profile cannot be queried. Use this TIP's own registered profile instead.
+        langid = TEXTSERVICE_LANGID;
+        clsid = Global::MetasequoiaIMECLSID;
+        guidProfile = Global::MetasequoiaIMEGuidProfile;
     }
-
-    if (FAILED(profile.GetCurrentLanguage(&langid)))
+    else
     {
-        return FALSE;
-    }
+        // Get default profile.
+        CTfInputProcessorProfile profile;
 
-    if (FAILED(profile.GetDefaultLanguageProfile(langid, GUID_TFCAT_TIP_KEYBOARD, &clsid, &guidProfile)))
-    {
-        return FALSE;
+        if (FAILED(profile.CreateInstance()))
+        {
+            return FALSE;
+        }
+
+        if (FAILED(profile.GetCurrentLanguage(&langid)))
+        {
+            return FALSE;
+        }
+
+        if (FAILED(profile.GetDefaultLanguageProfile(langid, GUID_TFCAT_TIP_KEYBOARD, &clsid, &guidProfile)))
+        {
+            return FALSE;
+        }
     }
 
     // Is this already added?

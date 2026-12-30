@@ -72,7 +72,7 @@ BOOL CMetasequoiaIME::_SetCompositionDisplayAttributesForRange(TfEditCookie ec, 
                                                                _In_ ITfRange *pRangeComposition,
                                                                TfGuidAtom gaDisplayAttribute)
 {
-    if (pRangeComposition == nullptr)
+    if (pRangeComposition == nullptr || gaDisplayAttribute == 0)
     {
         return FALSE;
     }
@@ -107,6 +107,19 @@ BOOL CMetasequoiaIME::_SetCompositionDisplayAttributesForRange(TfEditCookie ec, 
 
 BOOL CMetasequoiaIME::_InitDisplayAttributeGuidAtom()
 {
+    _gaDisplayAttributeInput = 0;
+    _gaDisplayAttributeConverted = 0;
+    _gaDisplayAttributeJapanesePending = 0;
+
+    // In COM-less activation (TF_TMAE_COMLESS, used by some games such as Path of Exile 2),
+    // CoCreateInstance for TSF objects fails with E_NOINTERFACE, so there is no
+    // ITfCategoryMgr and no display-attribute atoms can be registered. Display attributes
+    // only style the composition text; skip them instead of failing the whole activation.
+    if (_IsComLess())
+    {
+        return TRUE;
+    }
+
     ITfCategoryMgr *pCategoryMgr = nullptr;
     HRESULT hr = CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER, IID_ITfCategoryMgr,
                                   (void **)&pCategoryMgr);
