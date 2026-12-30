@@ -63,6 +63,7 @@ bool SupportsCompositionRestore();
 bool SupportsJapaneseCandidateKeys();
 bool SupportsJapaneseStandaloneMarks();
 bool SupportsJapaneseScriptKeys();
+bool SupportsJapaneseScriptComposition();
 bool SupportsJapaneseModeShortcut();
 bool SupportsReverseTemporaryInput();
 // 候选态下的普通左右键交给 Server 决定移高亮还是移光标：Server 打开了横排左右键选词、协商过 CompositionRestore

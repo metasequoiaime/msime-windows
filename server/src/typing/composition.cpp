@@ -242,6 +242,7 @@ void Composition::EndAfterCommit()
 {
     caret_position = 0;
     raw_input_with_cases.clear();
+    japanese_script_reading.clear();
     // The composition is over; stale snapshots must not survive into the
     // next one where they could restore an unrelated spelling.
     selection_history.clear();

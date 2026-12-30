@@ -40,6 +40,10 @@ class ServerReplyOutlet final : public typing::ReplyOutlet
     {
         return ::ClientNegotiatedJapaneseScriptKeys(client_id);
     }
+    bool ClientNegotiatedJapaneseScriptComposition(uint64_t client_id) override
+    {
+        return ::ClientNegotiatedJapaneseScriptComposition(client_id);
+    }
     bool ClientNegotiatedJapaneseModeShortcut(uint64_t client_id) override
     {
         return ::ClientNegotiatedJapaneseModeShortcut(client_id);

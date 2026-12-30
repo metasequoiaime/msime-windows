@@ -226,6 +226,7 @@ bool ClientNegotiatedJapaneseBracketCandidates(uint64_t client_id);
 bool ClientNegotiatedJapaneseUnitEditing(uint64_t client_id);
 bool ClientNegotiatedJapaneseKanaLayout(uint64_t client_id);
 bool ClientNegotiatedJapaneseScriptKeys(uint64_t client_id);
+bool ClientNegotiatedJapaneseScriptComposition(uint64_t client_id);
 bool ClientNegotiatedJapaneseModeShortcut(uint64_t client_id);
 bool ClientNegotiatedReverseTemporaryInput(uint64_t client_id);
 // True only for a versioned client that advertised CaretStateIndicator, i.e.

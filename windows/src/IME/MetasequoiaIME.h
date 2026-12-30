@@ -379,6 +379,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _WriteDirectSmartPunctuationState(WCHAR triggerKey, WCHAR chinese, WCHAR ascii, WCHAR beforeChar);
     HRESULT _RequestSmartPunctuationEditSession(_In_ ITfContext *pContext, WCHAR wch, KEYSTROKE_FUNCTION function,
                                                 uint64_t expectedFocusGeneration);
+    HRESULT _RequestJapaneseSelectionScriptEditSession(_In_ ITfContext *pContext, UINT keycode,
+                                                       uint64_t expectedFocusGeneration);
+    HRESULT _ExecuteJapaneseSelectionScript(TfEditCookie ec, _In_ ITfContext *pContext, UINT keycode);
     HRESULT _ExecuteSmartPunctuationAction(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch,
                                            KEYSTROKE_FUNCTION function);
     // Replaces the character immediately left of the caret inside the document.

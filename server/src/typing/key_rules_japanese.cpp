@@ -14,39 +14,7 @@ namespace typing
 
 std::wstring JapaneseScriptText(std::string_view raw, UINT key)
 {
-    std::wstring text;
-    if (key == VK_F9)
-    {
-        for (const unsigned char ch : raw)
-            if (ch != '\'')
-                text.push_back(ch >= '!' && ch <= '~' ? static_cast<wchar_t>(0xff01 + ch - '!') : ch);
-        return text;
-    }
-    while (!raw.empty())
-    {
-        const auto segment = japanese::FirstRomajiSegment(raw);
-        if (segment.empty())
-            break;
-        const auto converted = japanese::ConvertRomaji(segment);
-        const auto &kana = converted.hiragana;
-        text += string_to_wstring(key == VK_F6 ? kana : japanese::HiraganaToKatakana(kana));
-        // Preserve the actual keystrokes of an unfinished syllable.
-        const auto consumed = converted.segments.empty() ? 0 : converted.segments.back().input_end;
-        const auto pending = segment.substr(consumed);
-        text.append(pending.begin(), pending.end());
-        raw.remove_prefix(static_cast<size_t>(segment.data() - raw.data()) + segment.size());
-    }
-    if (key == VK_F8 && !text.empty())
-    {
-        const int length = static_cast<int>(text.size());
-        const int size = LCMapStringW(MAKELCID(MAKELANGID(LANG_JAPANESE, SUBLANG_DEFAULT), SORT_DEFAULT),
-                                      LCMAP_HALFWIDTH, text.data(), length, nullptr, 0);
-        std::wstring half(size, L'\0');
-        if (size && LCMapStringW(MAKELCID(MAKELANGID(LANG_JAPANESE, SUBLANG_DEFAULT), SORT_DEFAULT), LCMAP_HALFWIDTH,
-                                 text.data(), length, half.data(), size))
-            return half;
-    }
-    return text;
+    return japanese::ScriptTextFromRomaji(raw, key);
 }
 
 std::optional<KeyMeaning> InterpretJapaneseSpecialKey(const KeyRequest &request, const KeySnapshot &snapshot)
@@ -76,15 +44,40 @@ std::optional<KeyMeaning> InterpretJapaneseSpecialKey(const KeyRequest &request,
     }
     if (FanyImeTemporaryJapanese::IsScriptKey(key.keycode) && request.client.japanese_script_keys)
     {
-        if (!snapshot.english_input_mode && snapshot.has_engine &&
-            FanyImeTemporaryJapanese::RouteScriptKey(true, request.settings.japanese_input_mode,
-                                                     snapshot.temporary_japanese_policy, display.data(), display.size(),
-                                                     key.keycode, key.modifiers))
+        if (!snapshot.english_input_mode && snapshot.has_engine)
         {
-            const auto suffix = JapaneseScriptText(snapshot.raw, key.keycode);
-            if (!suffix.empty())
+            const bool selected_prefix = snapshot.creating_word_active && !snapshot.creating_word_prefix.empty();
+            // Full Japanese mode keeps the converted text as a composition with
+            // its reading stored, so F6-F9 can convert again and Enter decides
+            // when to commit. Temporary R-mode keeps its existing commit.
+            if (request.settings.japanese_input_mode && request.client.japanese_script_composition)
             {
-                return CommitText{string_to_wstring(snapshot.creating_word_prefix) + suffix};
+                if (!snapshot.japanese_script_reading.empty())
+                {
+                    if (FanyImeTemporaryJapanese::RouteScriptKey(true, true, snapshot.temporary_japanese_policy,
+                                                                 display.data(), display.size(), key.keycode,
+                                                                 key.modifiers, /*has_selected_prefix=*/true))
+                    {
+                        return ConvertJapaneseScript{key.keycode};
+                    }
+                }
+                else if (!snapshot.creating_word_active &&
+                         FanyImeTemporaryJapanese::RouteScriptKey(true, true, snapshot.temporary_japanese_policy,
+                                                                  display.data(), display.size(), key.keycode,
+                                                                  key.modifiers))
+                {
+                    return ConvertJapaneseScript{key.keycode};
+                }
+            }
+            if (FanyImeTemporaryJapanese::RouteScriptKey(true, request.settings.japanese_input_mode,
+                                                         snapshot.temporary_japanese_policy, display.data(),
+                                                         display.size(), key.keycode, key.modifiers, selected_prefix))
+            {
+                const auto suffix = JapaneseScriptText(snapshot.raw, key.keycode);
+                if (!suffix.empty())
+                {
+                    return CommitText{string_to_wstring(snapshot.creating_word_prefix) + suffix};
+                }
             }
         }
         return Decline{FanyImeReplyType::OutofRange};

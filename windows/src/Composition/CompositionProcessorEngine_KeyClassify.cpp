@@ -402,7 +402,8 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed( //
 
     if (FanyImeTemporaryJapanese::RouteScriptKey(
             SupportsJapaneseScriptKeys(), Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
-            GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength(), uCode, modifiers) ||
+            GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength(), uCode, modifiers,
+            SupportsJapaneseScriptComposition() && !GlobalIme::word_for_creating_word.empty()) ||
         FanyImeTemporaryJapanese::RouteCandidateKey(
             SupportsJapaneseCandidateKeys(), Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
             GetTemporaryJapanesePolicy(), _keystrokeBuffer.Get(), _keystrokeBuffer.GetLength(), uCode, pwch ? *pwch : 0,

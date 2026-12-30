@@ -16,6 +16,7 @@ struct ClientCapabilities
     bool japanese_unit_editing = false;
     bool japanese_candidate_keys = false;
     bool japanese_script_keys = false;
+    bool japanese_script_composition = false;
     bool japanese_bracket_candidates = false;
     bool japanese_mode_shortcut = false;
     bool language_switch_request = false;

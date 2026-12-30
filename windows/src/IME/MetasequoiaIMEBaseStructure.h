@@ -127,6 +127,10 @@ enum KEYSTROKE_FUNCTION
 
     // Tab that moves the caret past an auto-completed closing half. Local, never sent over IPC.
     FUNCTION_JUMP_OUT_OF_PAIR,
+
+    // F6-F9 with committed text selected in the document: convert the selection
+    // in place (keeping it selected) without starting a composition. Local, never sent over IPC.
+    FUNCTION_JAPANESE_SELECTION_SCRIPT,
 };
 
 //---------------------------------------------------------------------

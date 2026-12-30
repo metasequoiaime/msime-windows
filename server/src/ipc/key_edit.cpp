@@ -182,6 +182,59 @@ KeyOutcome Perform(const typing::StartBracketList &meaning, const typing::KeyReq
         }};
 }
 
+KeyOutcome Perform(const typing::ConvertJapaneseScript &meaning, const typing::KeyRequest &, const KeyOrigin &origin,
+                   typing::TypingSession &session)
+{
+    const uint64_t client_id = origin.client_id;
+    const uint64_t activation_epoch = origin.activation_epoch;
+    auto &composition = session.composition();
+    std::string reading = composition.japanese_script_reading;
+    if (reading.empty())
+    {
+        reading = session.Engine()->get_pinyin_sequence_with_cases();
+    }
+    else
+    {
+        // 转换结果后面又接着打了一段罗马音：按原读音加后缀一起重新转换。
+        reading += session.Engine()->get_pinyin_sequence_with_cases();
+    }
+    const std::wstring converted = japanese::ScriptTextFromRomaji(reading, meaning.keycode);
+    if (converted.empty())
+    {
+        return Reply{Global::DataFromServerMsgType::OutofRange, L"OutofRange"};
+    }
+
+    // 转换结果作为“已选前缀”留在组合里：TSF 与候选窗都按 selected word 显示它，
+    // 原始拼音清空，按回车时由 TSF 把显示的转换结果上屏（Server 随 HideCandidateWnd 清状态）。
+    // 撤回记录只留一条、消费的是整段读音：退格回到转换前的罗马音，而不是丢掉整个组合。
+    composition.creating_word.clear();
+    composition.japanese_script_reading.clear();
+    composition.selection_history.clear();
+    composition.push_selection_snapshot(reading);
+    composition.japanese_script_reading = reading;
+    // word / output_text 也要写上：后面接着选候选时前缀按它们重新拼，只写 prefix_text 会丢掉转换结果。
+    // 转换结果不是词典词，不参与简繁的整词写法。
+    const std::string converted_text = wstring_to_string(converted);
+    composition.creating_word.active = true;
+    composition.creating_word.word = converted_text;
+    composition.creating_word.output_text = converted_text;
+    composition.creating_word.prefix_text = converted_text;
+    composition.creating_word.all_first_spellings = false;
+    composition.raw_input_with_cases.clear();
+    composition.segmented_pinyin.clear();
+    composition.caret_position = 0;
+    composition.restored_selection_highlight = {};
+    session.Engine()->set_pinyin_sequence("");
+    session.Engine()->set_pinyin_sequence_with_cases("");
+    session.Engine()->set_caret(std::nullopt);
+    session.Engine()->recompute_candidates();
+    return Reply{Global::DataFromServerMsgType::CompositionRestored,
+                 FanyImeCreatingWord::Format({L"", converted, converted, std::nullopt}),
+                 [client_id, activation_epoch, &session] {
+                     PublishRestoredCompositionCandidates(client_id, activation_epoch, session);
+                 }};
+}
+
 void NormalizeRModeCaret(SettleScope &scope)
 {
     --scope.session.composition().caret_position;

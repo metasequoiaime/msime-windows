@@ -34,6 +34,12 @@ std::string HiraganaToKatakana(std::string_view hiragana);
 std::string HiraganaToRomaji(std::string_view kana);
 bool IsSingleKanaConversion(const RomajiConversion &conversion);
 
+// F6-F9 script conversion. The key is the Windows virtual-key value (VK_F6..VK_F9),
+// shared by the Server and the TSF so both convert the same reading or selected
+// document text the same way.
+std::wstring ScriptTextFromRomaji(std::string_view raw, unsigned key);
+std::wstring ConvertScriptText(std::wstring_view text, unsigned key);
+
 // Romaji prefixes such as "k" or "ky" map to every table kana whose spelling
 // starts with that prefix. This is the Japanese counterpart of Google Pinyin's
 // half spelling id (shengmu).

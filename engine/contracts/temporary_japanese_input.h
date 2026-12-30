@@ -224,9 +224,12 @@ constexpr bool IsScriptKey(std::uint32_t key)
 
 template <typename Char>
 constexpr bool RouteScriptKey(bool negotiated, bool japanese, Policy policy, const Char *raw, std::size_t length,
-                              std::uint32_t key, std::uint32_t modifiers)
+                              std::uint32_t key, std::uint32_t modifiers, bool has_selected_prefix = false)
 {
-    return IsScriptKey(key) && negotiated && (modifiers & 7u) == 0 && length > (japanese ? 0u : 1u) &&
+    // A script-converted composition keeps its text as a selected prefix and may
+    // have an empty raw buffer; F6-F9 must still reach the Server to reconvert it.
+    return IsScriptKey(key) && negotiated && (modifiers & 7u) == 0 &&
+           (length > (japanese ? 0u : 1u) || (japanese && has_selected_prefix)) &&
            IsMode(japanese, policy, raw, length);
 }
 

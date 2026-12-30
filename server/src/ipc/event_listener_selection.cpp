@@ -584,6 +584,14 @@ typing::KeyReply ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t 
             /* 打开造词开关 */
             typing::Session().composition().creating_word.active = true;
             typing::Session().composition().creating_word.all_segments_first = first_word_hit;
+            if (!typing::Session().composition().japanese_script_reading.empty() &&
+                !selection_transition.consumed_raw_input_with_cases.empty())
+            {
+                // 转换结果后面又选了一段候选：原读音也要把这段消费掉的输入算进去，
+                // 之后按 F6-F9 才能整段重新转换。
+                typing::Session().composition().japanese_script_reading +=
+                    selection_transition.consumed_raw_input_with_cases;
+            }
             reply.type = Global::DataFromServerMsgType::NeedToCreateWord;
             typing::Session().composition().segmented_pinyin = selection_transition.current_segmentation_with_cases;
             if (japanese_candidate || typing::Session().composition().InMode(typing::SpecialMode::TemporaryJapanese))
