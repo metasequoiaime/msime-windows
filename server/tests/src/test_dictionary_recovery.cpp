@@ -9,6 +9,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 
@@ -161,4 +162,84 @@ TEST_CASE(dictionary_recovery_reports_what_it_cannot_repair)
     REQUIRE(fs::exists(source));
     REQUIRE(!fs::exists(dir.path() / L"msime.db"));
     REQUIRE(!dictionary_recovery::DescribeForUser(result, dir.path()).empty());
+}
+
+TEST_CASE(dictionary_recovery_rebuilds_from_shared_seed_without_deleting_it)
+{
+    const DataDir dir(L"shared-seed-rebuild");
+    const fs::path install_root = dir.path() / L"install-root";
+    const fs::path tools_dir = install_root / L"server";
+    const fs::path shared_source =
+        install_root / dictionary_recovery::kSharedSeedDirectory / dictionary_recovery::kSharedDictionarySourceDirectory;
+    fs::create_directories(tools_dir);
+    fs::create_directories(shared_source);
+
+    // 把真实构建工具及同目录运行时 DLL 拷进假的 <install_root>\server，验证 RecoverMainDictionary 会找同级
+    // seed\dictionary_source。
+    const fs::path real_tools_dir = ToolsDir();
+    fs::copy_file(real_tools_dir / L"MetasequoiaImeDictionaryBuild.exe",
+                  tools_dir / L"MetasequoiaImeDictionaryBuild.exe");
+    for (const auto &entry : fs::directory_iterator(real_tools_dir))
+    {
+        if (entry.is_regular_file() && entry.path().extension() == L".dll")
+        {
+            fs::copy_file(entry.path(), tools_dir / entry.path().filename(), fs::copy_options::overwrite_existing);
+        }
+    }
+    Write(shared_source / L"msime.dump", "MSIME-DB-DUMP 1\n"
+                                         "S\tCREATE TABLE tbl_1_h(key TEXT, jp TEXT, value TEXT, weight INTEGER)\n"
+                                         "T\ttbl_1_h\tttti\t1\nhou\th\t后\t100\n");
+    Write(shared_source / L"english.dump", "MSIME-DB-DUMP 1\nS\tCREATE TABLE words(word TEXT)\n");
+    Write(shared_source / L"others.dump", "MSIME-DB-DUMP 1\nS\tCREATE TABLE emoji(value TEXT)\n");
+    Write(shared_source / L"dict_japanese.tokens",
+          "MSIME-JP-DUMP 1\n0 0 daee2fcff85945a2a6fa128e841e6119dddbc77388c4a8d5f065f11cad9ca62a\n");
+    Write(shared_source / L"dict_japanese.connection", "");
+
+    const fs::path user_data = dir.path() / L"second-account-data";
+    const RecoveryResult result = dictionary_recovery::RecoverMainDictionary(user_data, tools_dir);
+    REQUIRE(result == RecoveryResult::Rebuilt);
+    REQUIRE(dictionary_recovery::InspectMainDictionary(user_data / L"msime.db") == DictionaryState::Usable);
+    REQUIRE(fs::exists(user_data / L"dict_japanese.dat"));
+    // 共享种子必须保留给后续账户使用。
+    REQUIRE(fs::exists(shared_source / L"msime.dump"));
+}
+
+TEST_CASE(ensure_user_data_seeded_populates_missing_files_without_clobbering_user_config)
+{
+    const DataDir dir(L"user-seed");
+    const fs::path install_root = dir.path() / L"install-root";
+    const fs::path tools_dir = install_root / L"server";
+    const fs::path seed_root = install_root / dictionary_recovery::kSharedSeedDirectory;
+    fs::create_directories(tools_dir);
+    fs::create_directories(seed_root / L"app_data" / L"assets" / L"settings");
+    fs::create_directories(seed_root / L"skins" / L"default" / L"fluent");
+
+    Write(seed_root / L"app_data" / L"config.default.toml", "[input]\nschema = \"quanpin\"\n");
+    Write(seed_root / L"app_data" / L"pinyin.txt", "xing\n");
+    Write(seed_root / L"app_data" / L"assets" / L"settings" / L"icon.svg", "<svg/>");
+    Write(seed_root / L"skins" / L"default" / L"fluent" / L"skin.toml", "schema_version = 1\n");
+
+    const fs::path user_data = dir.path() / L"account-b";
+    dictionary_recovery::EnsureUserDataSeeded(user_data, tools_dir);
+
+    REQUIRE(fs::exists(user_data / L"config.default.toml"));
+    REQUIRE(fs::exists(user_data / L"config.toml"));
+    REQUIRE(fs::exists(user_data / L"pinyin.txt"));
+    REQUIRE(fs::exists(user_data / L"assets" / L"settings" / L"icon.svg"));
+    REQUIRE(fs::exists(user_data / L"skins" / L"default" / L"fluent" / L"skin.toml"));
+    REQUIRE(fs::is_directory(user_data / L"helpcodes" / L"custom"));
+    REQUIRE(fs::is_directory(user_data / L"shuangpin" / L"custom"));
+
+    // 用户改过 config.toml 后，再次播种不能覆盖用户的配置，但模板更新要同步到 config.default.toml。
+    Write(user_data / L"config.toml", "[input]\nschema = \"shuangpin\"\n");
+    Write(seed_root / L"app_data" / L"config.default.toml", "[input]\nschema = \"quanpin\"\npage_size = 7\n");
+    dictionary_recovery::EnsureUserDataSeeded(user_data, tools_dir);
+
+    std::ifstream user_config(user_data / L"config.toml", std::ios::binary);
+    const std::string user_text((std::istreambuf_iterator<char>(user_config)), std::istreambuf_iterator<char>());
+    REQUIRE(user_text.find("shuangpin") != std::string::npos);
+
+    std::ifstream default_config(user_data / L"config.default.toml", std::ios::binary);
+    const std::string default_text((std::istreambuf_iterator<char>(default_config)), std::istreambuf_iterator<char>());
+    REQUIRE(default_text.find("page_size = 7") != std::string::npos);
 }

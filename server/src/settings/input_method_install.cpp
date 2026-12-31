@@ -31,6 +31,40 @@ bool AlreadyListed()
     return status == ERROR_SUCCESS && type == REG_DWORD;
 }
 
+constexpr wchar_t kDataDirKey[] = L"Software\\Metasequoia\\MetasequoiaIME";
+constexpr wchar_t kDataDirValue[] = L"DataDir";
+constexpr wchar_t kSetDataDirSwitch[] = L"--set-data-dir";
+constexpr wchar_t kClearDataDirSwitch[] = L"--clear-data-dir";
+
+bool SetUserDataDir(const std::wstring &path)
+{
+    if (path.empty())
+        return false;
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kDataDirKey, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &key,
+                        nullptr) != ERROR_SUCCESS)
+        return false;
+    const DWORD bytes = static_cast<DWORD>((path.size() + 1) * sizeof(wchar_t));
+    const LSTATUS status =
+        RegSetValueExW(key, kDataDirValue, 0, REG_SZ, reinterpret_cast<const BYTE *>(path.c_str()), bytes);
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS;
+}
+
+bool ClearUserDataDir()
+{
+    HKEY key = nullptr;
+    const LSTATUS open_status =
+        RegOpenKeyExW(HKEY_CURRENT_USER, kDataDirKey, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, &key);
+    if (open_status == ERROR_FILE_NOT_FOUND)
+        return true;
+    if (open_status != ERROR_SUCCESS)
+        return false;
+    const LSTATUS delete_status = RegDeleteValueW(key, kDataDirValue);
+    RegCloseKey(key);
+    return delete_status == ERROR_SUCCESS || delete_status == ERROR_FILE_NOT_FOUND;
+}
+
 } // namespace
 
 bool EnsureInKeyboardList()
@@ -64,6 +98,27 @@ int RunRegisterProfileIfRequested(const wchar_t *commandLine)
     if (!requested)
         return -1;
     return EnsureInKeyboardList() ? 0 : 1;
+}
+
+int RunDataDirCommandIfRequested(const wchar_t *commandLine)
+{
+    if (commandLine == nullptr || *commandLine == L'\0')
+        return -1;
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(commandLine, &argc);
+    if (argv == nullptr)
+        return -1;
+    int result = -1;
+    if (argc == 2 && wcscmp(argv[0], kSetDataDirSwitch) == 0)
+    {
+        result = SetUserDataDir(argv[1]) ? 0 : 1;
+    }
+    else if (argc == 1 && wcscmp(argv[0], kClearDataDirSwitch) == 0)
+    {
+        result = ClearUserDataDir() ? 0 : 1;
+    }
+    LocalFree(argv);
+    return result;
 }
 
 } // namespace input_method_install

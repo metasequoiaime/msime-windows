@@ -171,6 +171,12 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
         }
     });
 
+    // 为同机其他账户首次启动补齐出厂配置、皮肤与只读资源（从 <install_root>\seed\ 复制缺失项），
+    // 必须早于 InitImeConfig()，这样 config.default.toml / config.toml 在首次加载配置前就已落位。
+    if (!pipe_probe)
+        dictionary_recovery::EnsureUserDataSeeded(CommonUtils::get_ime_data_path_w(),
+                                                  dictionary_recovery::ExecutableDirectory());
+
     // Initialize config
     InitImeConfig();
     // 上一次退出时未能落位的模型更新在这里生效：必须早于任何会话创建（此时还没有 .gram 映射）。

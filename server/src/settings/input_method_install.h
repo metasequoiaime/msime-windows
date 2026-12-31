@@ -23,4 +23,9 @@ bool EnsureInKeyboardList();
 // the settings window starts normally.
 int RunRegisterProfileIfRequested(const wchar_t *commandLine);
 
+// Records or removes HKCU\Software\Metasequoia\MetasequoiaIME\DataDir for the interactive user when started by the
+// elevated installer via ShellExecAsOriginalUser (--set-data-dir <path> or --clear-data-dir). Returns the exit code
+// when handled, otherwise -1.
+int RunDataDirCommandIfRequested(const wchar_t *commandLine);
+
 } // namespace input_method_install

@@ -63,7 +63,110 @@ bool RemoveSidecars(const fs::path &data_dir)
     }
     return true;
 }
+void CopyMissingTree(const fs::path &source_root, const fs::path &target_root)
+{
+    std::error_code error;
+    if (!fs::is_directory(source_root, error))
+        return;
+    fs::create_directories(target_root, error);
+    if (error)
+        return;
+    for (fs::recursive_directory_iterator it(source_root, fs::directory_options::skip_permission_denied, error), end;
+         !error && it != end; it.increment(error))
+    {
+        const fs::path relative = fs::relative(it->path(), source_root, error);
+        if (error || relative.empty())
+        {
+            error.clear();
+            continue;
+        }
+        const fs::path destination = target_root / relative;
+        if (it->is_directory(error))
+        {
+            error.clear();
+            fs::create_directories(destination, error);
+            error.clear();
+            continue;
+        }
+        if (!it->is_regular_file(error))
+        {
+            error.clear();
+            continue;
+        }
+        error.clear();
+        if (fs::exists(destination, error) || error)
+        {
+            error.clear();
+            continue;
+        }
+        fs::create_directories(destination.parent_path(), error);
+        error.clear();
+        fs::copy_file(it->path(), destination, fs::copy_options::skip_existing, error);
+        error.clear();
+    }
+}
+
+bool FilesHaveSameSizeAndTimestamp(const fs::path &left, const fs::path &right)
+{
+    std::error_code error;
+    const auto left_size = fs::file_size(left, error);
+    if (error)
+        return false;
+    const auto right_size = fs::file_size(right, error);
+    if (error || left_size != right_size)
+        return false;
+    const auto left_time = fs::last_write_time(left, error);
+    if (error)
+        return false;
+    const auto right_time = fs::last_write_time(right, error);
+    return !error && left_time == right_time;
+}
+
+fs::path SharedSeedRoot(const fs::path &tools_dir)
+{
+    if (tools_dir.empty())
+        return {};
+    const fs::path install_root = tools_dir.parent_path();
+    if (install_root.empty())
+        return {};
+    return install_root / kSharedSeedDirectory;
+}
 } // namespace
+
+void EnsureUserDataSeeded(const fs::path &data_dir, const fs::path &tools_dir)
+{
+    if (data_dir.empty())
+        return;
+    const fs::path seed_root = SharedSeedRoot(tools_dir);
+    std::error_code error;
+    if (seed_root.empty() || !fs::is_directory(seed_root, error))
+        return;
+
+    fs::create_directories(data_dir, error);
+    fs::create_directories(data_dir / L"helpcodes" / L"custom", error);
+    fs::create_directories(data_dir / L"shuangpin" / L"custom", error);
+
+    const fs::path app_data_seed = seed_root / L"app_data";
+    CopyMissingTree(app_data_seed, data_dir);
+    CopyMissingTree(seed_root / L"skins", data_dir / L"skins");
+
+    const fs::path seeded_default = app_data_seed / L"config.default.toml";
+    if (IsFile(seeded_default))
+    {
+        const fs::path target_default = data_dir / L"config.default.toml";
+        if (!IsFile(target_default) || !FilesHaveSameSizeAndTimestamp(seeded_default, target_default))
+        {
+            error.clear();
+            fs::copy_file(seeded_default, target_default, fs::copy_options::overwrite_existing, error);
+        }
+        const fs::path target_config = data_dir / L"config.toml";
+        if (!IsFile(target_config))
+        {
+            error.clear();
+            fs::copy_file(seeded_default, target_config, fs::copy_options::skip_existing, error);
+        }
+    }
+}
 
 DictionaryState InspectMainDictionary(const fs::path &database)
 {
@@ -119,12 +222,30 @@ RecoveryResult RecoverMainDictionary(const fs::path &data_dir, const fs::path &t
         break;
     }
 
-    const fs::path source = data_dir / kKeptSourceDirectory;
+    const fs::path kept_source = data_dir / kKeptSourceDirectory;
+    const fs::path shared_source = SharedSeedRoot(tools_dir) / kSharedDictionarySourceDirectory;
     const fs::path build_tool = tools_dir / kBuildTool;
     if (!IsFile(build_tool))
         return RecoveryResult::ToolMissing;
-    if (!IsFile(source / L"msime.dump"))
+
+    bool remove_source_after_build = false;
+    fs::path source;
+    if (IsFile(kept_source / L"msime.dump"))
+    {
+        source = kept_source;
+        remove_source_after_build = true;
+    }
+    else if (!shared_source.empty() && IsFile(shared_source / L"msime.dump"))
+    {
+        source = shared_source;
+    }
+    else
+    {
         return RecoveryResult::NoSource;
+    }
+
+    std::error_code dir_error;
+    fs::create_directories(data_dir / L"logs", dir_error);
 
     // 生成程序先建 .building、整套成功才替换，失败不会动现有文件；原因由它自己写进日志。
     if (!RemoveSidecars(data_dir) ||
@@ -139,8 +260,11 @@ RecoveryResult RecoverMainDictionary(const fs::path &data_dir, const fs::path &t
     if (IsFile(data_dir / L"msime_user.db"))
         (void)RunTool(tools_dir / kReplayTool, L"--data-dir \"" + data_dir.wstring() + L"\"");
 
-    std::error_code ignored;
-    fs::remove_all(source, ignored);
+    if (remove_source_after_build)
+    {
+        std::error_code ignored;
+        fs::remove_all(source, ignored);
+    }
     return RecoveryResult::Rebuilt;
 }
 

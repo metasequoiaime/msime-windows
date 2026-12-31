@@ -101,7 +101,7 @@ Name: "{#MyTsfRoot32}\{code:GetVersionDir}"
 Name: "{#MyTsfRoot64}\{code:GetVersionDir}"
 Name: "{commonpf64}\metasequoiaime\server"
 ; 用户数据（词库、配置、皮肤、界面资源）。默认在 LocalAppData，安装时可以改到别的盘，
-; 选择写进 HKLM 的 DataDir，Server / TSF DLL / 引擎三方都从那里读。
+; 选择写进当前用户的 HKCU DataDir，其他账户未记录时各自回退到自己的 LocalAppData。
 Name: "{code:GetDataDir}"; Permissions: users-modify
 ; 用户自己的辅助码方案放这里，Server 扫描后列进设置页，升级时保留。
 Name: "{code:GetDataDir}\helpcodes\custom"
@@ -171,21 +171,39 @@ Source: "{#MySourceRoot}\bundled_skins\*"; \
     Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 Source: "{#MySourceRoot}\bundled_skins.manifest"; Flags: dontcopy
 
+; 同机其他账户首次使用输入法时没有安装器为它们初始化过数据目录，Server 启动时从 Program Files 下的
+; 只读 seed\ 目录补齐缺失的皮肤、出厂配置、资源并生成自己的词库（SolidCompression 会自动去重，不增大安装包）。
+Source: "{#MySourceRoot}\default_skins\*"; \
+    DestDir: "{commonpf64}\metasequoiaime\seed\skins\default"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MySourceRoot}\bundled_skins\*"; \
+    DestDir: "{commonpf64}\metasequoiaime\seed\skins"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
+
 #ifdef LightPackage
 ; 轻量包只覆盖设置窗口的图片资源，不带词库/辅助码/出厂配置。
 Source: "{#MySourceRoot}\app_data\assets\settings\*"; \
     DestDir: "{code:GetDataDir}\assets\settings"; \
     Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
+Source: "{#MySourceRoot}\app_data\assets\settings\*"; \
+    DestDir: "{commonpf64}\metasequoiaime\seed\app_data\assets\settings"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
 #else
 ; 包内故意不带 config.toml。通配复制再排除一次，防止以后又把用户配置打进包内。
 Source: "{#MySourceRoot}\app_data\*"; DestDir: "{code:GetDataDir}"; \
     Excludes: "\config.toml,\config.base.toml,\config.default.toml"; \
     Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
+Source: "{#MySourceRoot}\app_data\*"; DestDir: "{commonpf64}\metasequoiaime\seed\app_data"; \
+    Excludes: "\config.toml,\config.base.toml"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; msime.db、english.db、others.db、dict_japanese.dat 以文本源进包（SQLite 页和索引压不动，这样小约 40 MB），
 ; 只在安装过程中用：解到 {tmp}，ssPostInstall 的 BuildDictionaries 还原进数据目录，安装程序退出时随 {tmp} 删掉。
 Source: "{#MySourceRoot}\dictionary_source\*"; DestDir: "{tmp}\dictionary_source"; \
     Flags: ignoreversion deleteafterinstall
+; 同机其他账户首次启动时也需要从文本源生成自己的词库，在安装目录保留一份只读副本。
+Source: "{#MySourceRoot}\dictionary_source\*"; DestDir: "{commonpf64}\metasequoiaime\seed\dictionary_source"; \
+    Flags: ignoreversion
 
 ; 用户配置只在首次安装时从出厂模板生成。升级时绝不覆盖已有 config.toml；
 ; Server 启动时再以 config.default.toml 合并：保留用户改过的值，带入新版新增项。
@@ -211,13 +229,9 @@ Root: HKLM; Subkey: "Software\Metasequoia\MetasequoiaIME"; \
     ValueType: string; ValueName: "ServerPath"; \
     ValueData: "{commonpf64}\metasequoiaime\server\{#MyAppExeName}"; \
     Flags: uninsdeletevalue
-; 用户数据目录的唯一权威来源。Server、TSF DLL 和引擎都按
-; METASEQUOIA_IME_DATA_DIR → 这个键 → %LOCALAPPDATA%\metasequoiaime 的顺序解析；
-; 32 位 TSF DLL 用 KEY_WOW64_64KEY 读，所以这里必须写在 64 位视图里
-; （ArchitecturesInstallIn64BitMode 已经保证了这一点）。
-Root: HKLM; Subkey: "Software\Metasequoia\MetasequoiaIME"; \
-    ValueType: string; ValueName: "DataDir"; ValueData: "{code:GetDataDir}"; \
-    Flags: uninsdeletevalue
+; DataDir 按账户记录在 HKCU\Software\Metasequoia\MetasequoiaIME\DataDir，不再写入 HKLM
+; （避免其他本地账户指向安装者的数据目录）。在 ssPostInstall 里通过 RecordDataDirForUser
+; 以原用户身份写入 HKCU，并清理旧版遗留的 HKLM DataDir。
 
 [Code]
 const
@@ -360,7 +374,8 @@ begin
   end;
 end;
 
-{ 上一次安装（或历史版本）的数据目录。没有注册表值就是历史默认位置。}
+{ 上一次安装（或历史版本）的数据目录。优先读当前账户的 HKCU，未记录时兼容旧版 HKLM，
+  两者都没有就是默认位置。}
 function ResolvePreviousDataDir: String;
 var
   Recorded: String;
@@ -369,6 +384,15 @@ begin
   begin
     Recorded := '';
     if
+      RegQueryStringValue(
+        HKCU,
+        'Software\Metasequoia\MetasequoiaIME',
+        'DataDir',
+        Recorded
+      ) and (Trim(Recorded) <> '')
+    then
+      PreviousDataDir := RemoveBackslashUnlessRoot(Trim(Recorded))
+    else if
       RegQueryStringValue(
         HKLM,
         'Software\Metasequoia\MetasequoiaIME',
@@ -2011,6 +2035,10 @@ begin
   RemoveLegacyWebView2UserData;
   TryDeleteTree(ExpandConstant(
     '{commonpf64}\metasequoiaime\server'));
+#ifndef LightPackage
+  TryDeleteTree(ExpandConstant(
+    '{commonpf64}\metasequoiaime\seed'));
+#endif
   TryDeleteOldVersionDirs(TsfRoot32);
   TryDeleteOldVersionDirs(TsfRoot64);
   { 旧版把 TSF DLL 装在 Program Files 下，升级上来时一并清掉。}
@@ -2023,6 +2051,52 @@ begin
   RemoveDir(ExpandConstant('{commonpf32}\metasequoiaime'));
   { 随后的 [Files] 与 ssPostInstall 会写入新 Server 和登录任务。}
   Result := '';
+end;
+
+{ 按原用户身份记录 HKCU DataDir：标准账户用管理员密码提权安装时，安装器自身的 HKCU 是管理员的，
+  经由 ShellExecAsOriginalUser 交给设置程序写入才能落到当前登录账户的 HKCU；同时清除旧版遗留的
+  HKLM DataDir，免得同机其他账户仍指向安装者的数据目录。}
+procedure RecordDataDirForUser;
+var
+  ErrorCode: Integer;
+  Executable: String;
+  DataPath: String;
+  Recorded: Boolean;
+begin
+  DataPath := GetDataDir('');
+  Recorded := False;
+  Executable := ExpandConstant(
+    '{commonpf64}\metasequoiaime\server\{#MySettingsExeName}');
+  if FileExists(Executable) then
+  begin
+    if ShellExecAsOriginalUser('', Executable,
+      '--set-data-dir "' + DataPath + '"', '', SW_HIDE,
+      ewWaitUntilTerminated, ErrorCode) and (ErrorCode = 0) then
+      Recorded := True
+    else
+      Log('could not record HKCU DataDir as original user (code ' +
+        IntToStr(ErrorCode) + '), falling back to current HKCU');
+  end;
+  if not Recorded then
+    RegWriteStringValue(HKCU, 'Software\Metasequoia\MetasequoiaIME', 'DataDir', DataPath);
+  RegDeleteValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
+end;
+
+procedure ClearDataDirForUser;
+var
+  ErrorCode: Integer;
+  Executable: String;
+begin
+  Executable := ExpandConstant(
+    '{commonpf64}\metasequoiaime\server\{#MySettingsExeName}');
+  if FileExists(Executable) then
+  begin
+    if not ShellExecAsOriginalUser('', Executable, '--clear-data-dir', '', SW_HIDE,
+      ewWaitUntilTerminated, ErrorCode) then
+      Log('could not clear HKCU DataDir as original user: ' + IntToStr(ErrorCode));
+  end;
+  RegDeleteValue(HKCU, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
+  RegDeleteValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
 end;
 
 { TSF 的语言配置要以原用户身份装进键盘列表：提权进程的 HKCU 指向管理员账户，写进去当前用户看不到
@@ -2102,6 +2176,7 @@ procedure CurStepChanged(CurStep: TSetupStep);begin
     { 偏好写入放在最后：它失败只弹提示，不能挡住上面这些必需步骤。}
     ApplyNetworkChoiceToUserConfig;
 #endif
+    RecordDataDirForUser;
     { TSF 的语言配置要以原用户身份装进键盘列表：提权进程的 HKCU 指向管理员账户，写进去当前用户
       看不到（见 server/src/settings/input_method_install.h）。放在最后，失败也不影响装好的文件。}
     RegisterProfileForUser;
@@ -2128,6 +2203,7 @@ begin
   begin
     UninstallRemovesDataDir := UninstallShouldRemoveDataDir(ResolvePreviousDataDir);
     ClearOurInputMethodOverride;
+    ClearDataDirForUser;
     { 设置页「游戏兼容」记下的登记名称。升级时要留着（TSF DLL 注册时读它），卸载时不能留：
       否则日后重装会悄悄沿用别名。}
     RegDeleteValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'GameCompatProfileName');
