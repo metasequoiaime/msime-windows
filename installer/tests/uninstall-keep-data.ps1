@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $probeTimeoutSeconds = 60
@@ -126,6 +126,9 @@ var
 
 function GetFileAttributesW(lpFileName: String): Cardinal;
   external 'GetFileAttributesW@kernel32.dll stdcall';
+
+function SetFileAttributesW(lpFileName: String; dwFileAttributes: Cardinal): Boolean;
+  external 'SetFileAttributesW@kernel32.dll stdcall';
 
 function GetDataDir(Param: String): String;
 begin
@@ -429,11 +432,11 @@ function Assert-UninstallState($State, [string]$Scenario, [string]$KeepRequested
     Assert-That ($State['postUninstall'] -eq 'True') "$Scenario`: second phase did not reach usPostUninstall"
 }
 
-function Invoke-Reinstall([string]$Previous, [string]$Target, [string]$Directory) {
+function Invoke-Reinstall([string]$Previous, [string]$Target, [string]$Directory, [string]$Executable = $probeSetup) {
     $resultPath = Join-Path $Directory 'reinstall-result.txt'
     Remove-Item -LiteralPath $resultPath -ErrorAction SilentlyContinue
     $arguments = @('/VERYSILENT', '/NORESTART', '/MODE=reinstall', "/PREVIOUS=$Previous", "/TARGET=$Target", "/RESULT=$resultPath")
-    $code = Invoke-Probe $probeSetup $arguments 'reinstall probe'
+    $code = Invoke-Probe $Executable $arguments 'reinstall probe'
     Assert-That (Test-Path -LiteralPath $resultPath) "reinstall probe wrote no result (exit $code)"
     return Read-KeyValueFile $resultPath 'reinstall result'
 }
@@ -758,6 +761,99 @@ try {
     finally {
         if (Test-Path -LiteralPath $logsJunction) { [IO.Directory]::Delete($logsJunction) }
     }
+    $scenarioCount++
+
+    $s = New-Scenario 'reinstall-junction-parent-to-real-path-preserves-data'
+    $noGuardScript = Join-Path $probeDirectory 'uninstall-keep-data-noguard-probe.iss'
+    $noGuardSetup = Join-Path $probeDirectory 'uninstall-keep-data-noguard-probe.exe'
+    $noGuardText = $probeText.Replace(
+        "OutputBaseFilename=uninstall-keep-data-probe",
+        "RedirectionGuard=no`r`nOutputBaseFilename=uninstall-keep-data-noguard-probe"
+    )
+    [IO.File]::WriteAllText($noGuardScript, $noGuardText, [Text.UTF8Encoding]::new($false))
+    $noGuardCompile = & (Resolve-Iscc) "/O$probeDirectory" $noGuardScript 2>&1 | ForEach-Object { "$_" }
+    Assert-That (($LASTEXITCODE -eq 0) -and (Test-Path -LiteralPath $noGuardSetup)) "ISCC failed to compile RedirectionGuard=no probe: $($noGuardCompile -join "`n")"
+
+    $realParent = Join-Path $s.Dir 'real-parent'
+    $realData = Join-Path $realParent 'metasequoiaime'
+    $linkParent = Join-Path $s.Dir 'link-parent'
+    $linkData = Join-Path $linkParent 'metasequoiaime'
+    Assert-DataDirIsScratch $realData
+    Write-Fixture $realData 'exclusive' ($userFiles + $factoryFiles)
+    $beforeReal = Get-Snapshot $realData
+    New-Item -ItemType Junction -Path $linkParent -Target $realParent | Out-Null
+    Assert-That (Test-Path -LiteralPath $linkData) "$($s.Name): failed to create parent directory junction"
+    try {
+        $result = Invoke-Reinstall $linkData $realData $s.Dir $noGuardSetup
+        Assert-ReinstallResult $result $s.Name $realData
+        $afterReal = Get-Snapshot $realData
+        foreach ($userFile in $userFiles) {
+            Assert-That ($afterReal.ContainsKey($userFile) -and $afterReal[$userFile] -eq $beforeReal[$userFile]) "$($s.Name): user file $userFile was lost when switching from junction parent to real path"
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $linkParent) { [IO.Directory]::Delete($linkParent) }
+    }
+    $scenarioCount++
+
+    $s = New-Scenario 'reinstall-old-junction-datadir-to-new-dir-aborts'
+    $externalOld = Join-Path $s.Dir 'external-old-data'
+    $oldJunction = Join-Path $s.Dir 'old-junction'
+    $newTarget = Join-Path $s.Dir 'new-target'
+    Assert-DataDirIsScratch $externalOld
+    Assert-DataDirIsScratch $newTarget
+    Write-Fixture $externalOld 'exclusive' @('config.toml', 'msime_user.db')
+    New-Item -ItemType Junction -Path $oldJunction -Target $externalOld | Out-Null
+    Assert-That (Test-Path -LiteralPath $oldJunction) "$($s.Name): failed to create old directory junction"
+    try {
+        $result = Invoke-Reinstall $oldJunction $newTarget $s.Dir
+        Assert-That ($result['migrationProblem'] -ne '') "$($s.Name): expected migrationProblem when old DataDir is a junction"
+        Assert-That ($result['migrationProblem'].Contains($oldJunction)) "$($s.Name): migrationProblem should name old junction path: [$($result['migrationProblem'])]"
+        Assert-That ($result['finished'] -ne 'True') "$($s.Name): reinstall should abort when old DataDir is a junction"
+        Assert-That (Test-Path -LiteralPath (Join-Path $externalOld 'config.toml')) "$($s.Name): old junction target config.toml was deleted"
+        Assert-That (Test-Path -LiteralPath (Join-Path $externalOld 'msime_user.db')) "$($s.Name): old junction target msime_user.db was deleted"
+    }
+    finally {
+        if (Test-Path -LiteralPath $oldJunction) { [IO.Directory]::Delete($oldJunction) }
+    }
+    $scenarioCount++
+
+    $s = New-Scenario 'reinstall-old-junction-subdir-aborts'
+    $previousDir = Join-Path $s.Dir 'data-prev'
+    $externalSkins = Join-Path $s.Dir 'external-skins'
+    $skinsJunction = Join-Path $previousDir 'skins'
+    $newTarget = Join-Path $s.Dir 'new-target'
+    Assert-DataDirIsScratch $previousDir
+    Assert-DataDirIsScratch $externalSkins
+    Assert-DataDirIsScratch $newTarget
+    Write-Fixture $previousDir 'exclusive' @('config.toml', 'msime_user.db')
+    Write-File (Join-Path $externalSkins 'mine\skin.toml') 'custom-skin'
+    New-Item -ItemType Junction -Path $skinsJunction -Target $externalSkins | Out-Null
+    Assert-That (Test-Path -LiteralPath $skinsJunction) "$($s.Name): failed to create skins subdirectory junction"
+    try {
+        $result = Invoke-Reinstall $previousDir $newTarget $s.Dir
+        Assert-That ($result['migrationProblem'] -ne '') "$($s.Name): expected migrationProblem when old skins subdir is a junction"
+        Assert-That ($result['migrationProblem'].Contains('skins')) "$($s.Name): migrationProblem should name skipped junction subdir: [$($result['migrationProblem'])]"
+        Assert-That ($result['finished'] -ne 'True') "$($s.Name): reinstall should abort when a migrated subdir is a junction"
+        Assert-That (Test-Path -LiteralPath (Join-Path $previousDir 'config.toml')) "$($s.Name): old config.toml was moved despite abort"
+        Assert-That (Test-Path -LiteralPath (Join-Path $externalSkins 'mine\skin.toml')) "$($s.Name): external skins target was touched"
+    }
+    finally {
+        if (Test-Path -LiteralPath $skinsJunction) { [IO.Directory]::Delete($skinsJunction) }
+    }
+    $scenarioCount++
+
+    $s = New-Scenario 'uninstall-removes-readonly-file-in-datadir'
+    Assert-DataDirIsScratch $s.Data
+    Write-Fixture $s.Data 'exclusive' ($userFiles + $factoryFiles)
+    $readonlyFile = Join-Path $s.Data 'readonly-leftover.txt'
+    Write-File $readonlyFile 'readonly-content'
+    Set-ItemProperty -LiteralPath $readonlyFile -Name Attributes -Value ([IO.FileAttributes]::ReadOnly)
+    Install-Probe $s.App $s.Dir
+    $state = Invoke-SilentUninstall $s.App $s.Data '' $s.Dir
+    Assert-UninstallState $state $s.Name 'False' 'True' $s.Data
+    Assert-That (-not (Test-Path -LiteralPath $readonlyFile)) "$($s.Name): TryDeleteTree left read-only file behind"
+    Assert-That (-not (Test-Path -LiteralPath $s.Data)) "$($s.Name): TryDeleteTree left data directory behind due to read-only file"
     $scenarioCount++
 
     Write-Host "Uninstall keep-data probe passed $scenarioCount scenarios ($uninstallCount silent uninstalls; $interactiveCount decisions through the replaced interactive branch; the first phase exited before the second phase reached usPostUninstall in $firstPhaseExitedEarlyCount of them, so the probe polls for it)"

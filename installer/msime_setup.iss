@@ -256,6 +256,9 @@ var
 function GetFileAttributesW(lpFileName: String): Cardinal;
   external 'GetFileAttributesW@kernel32.dll stdcall';
 
+function SetFileAttributesW(lpFileName: String; dwFileAttributes: Cardinal): Boolean;
+  external 'SetFileAttributesW@kernel32.dll stdcall';
+
 function IsReparsePoint(const Path: String): Boolean;
 var
   Attrs: Cardinal;
@@ -1262,9 +1265,10 @@ procedure TryDeleteTree(const Path: String);
 var
   FindRec: TFindRec;
   ChildPath: String;
+  Attrs: Cardinal;
 begin
   { 忽略返回值：被占用文件保留，其他能删除的文件仍继续清理。
-    绝不跟踪重解析点/目录联接：只摘掉链接本身，不进入目标目录。}
+    绝不跟踪重解析点/目录联接：只摘掉链接本身，不进入目标目录，也不改目标属性。}
   if (Path = '') or (not DirExists(Path)) then
     exit;
   if IsReparsePoint(Path) then
@@ -1289,13 +1293,21 @@ begin
           else if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
             TryDeleteTree(ChildPath)
           else
+          begin
+            if (FindRec.Attributes and FILE_ATTRIBUTE_READONLY) <> 0 then
+              SetFileAttributesW(ChildPath, FindRec.Attributes and (not FILE_ATTRIBUTE_READONLY));
             DeleteFile(ChildPath);
+          end;
         end;
       until not FindNext(FindRec);
     finally
       FindClose(FindRec);
     end;
   end;
+  Attrs := GetFileAttributesW(Path);
+  if (Attrs <> MsimeInvalidFileAttributes) and ((Attrs and FILE_ATTRIBUTE_REPARSE_POINT) = 0) and
+     ((Attrs and FILE_ATTRIBUTE_READONLY) <> 0) then
+    SetFileAttributesW(Path, Attrs and (not FILE_ATTRIBUTE_READONLY));
   RemoveDir(Path);
 end;
 
@@ -1862,18 +1874,53 @@ function MigrateUserDataDir(const OldDir, NewDir: String): String;
 var
   ResultCode: Integer;
   Moved: Boolean;
+  JunctionSubdirs: String;
 begin
   Result := '';
-  if (OldDir = '') or (CompareText(OldDir, NewDir) = 0) or (not DirExists(OldDir)) then
+  if (OldDir = '') or SameDirectory(OldDir, NewDir) or (not DirExists(OldDir)) then
     exit;
 
   Result := ConfigMigrationProblem(OldDir, NewDir);
   if Result <> '' then
     exit;
 
-  if IsReparsePoint(OldDir) or IsReparsePoint(NewDir) then
+  if PathOrAncestorIsReparsePoint(OldDir) then
   begin
-    Log('Refusing to migrate across reparse-point data directory.');
+    Log('Refusing to migrate from reparse-point data directory: ' + OldDir);
+    Result :=
+      '旧数据目录 ' + OldDir + ' 或其上级目录包含符号链接/目录联接，安装程序无法安全迁移。' + #13#10 +
+      '你的原有数据仍保留在原位置，本次安装已中止。' + #13#10 +
+      '如需继续使用原有数据，请在安装向导中直接填写该联接指向的真实目标目录；' +
+      '如需换到新目录，请先手动将用户数据复制到目标目录并移除旧目录联接后重试。';
+    exit;
+  end;
+
+  if PathOrAncestorIsReparsePoint(NewDir) then
+  begin
+    Log('Refusing to migrate to reparse-point data directory: ' + NewDir);
+    Result :=
+      '目标数据目录 ' + NewDir + ' 或其上级目录包含符号链接/目录联接，安装程序已中止以保护系统安全。';
+    exit;
+  end;
+
+  JunctionSubdirs := '';
+  if IsReparsePoint(AddBackslash(OldDir) + 'skins') then
+    JunctionSubdirs := JunctionSubdirs + 'skins, ';
+  if IsReparsePoint(AddBackslash(OldDir) + 'helpcodes') or
+     IsReparsePoint(AddBackslash(OldDir) + 'helpcodes\custom') then
+    JunctionSubdirs := JunctionSubdirs + 'helpcodes\custom, ';
+  if IsReparsePoint(AddBackslash(OldDir) + 'shuangpin') then
+    JunctionSubdirs := JunctionSubdirs + 'shuangpin, ';
+  if IsReparsePoint(AddBackslash(OldDir) + 'models') then
+    JunctionSubdirs := JunctionSubdirs + 'models, ';
+  if JunctionSubdirs <> '' then
+  begin
+    Delete(JunctionSubdirs, Length(JunctionSubdirs) - 1, 2);
+    Log('Refusing to migrate data directory with junction subdirectories (' + JunctionSubdirs + '): ' + OldDir);
+    Result :=
+      '旧数据目录 ' + OldDir + ' 下的子目录（' + JunctionSubdirs + '）是符号链接/目录联接，安装程序不会跟随迁移它们。' + #13#10 +
+      '为避免遗漏皮肤、模型或自定义方案，本次安装已中止，你的原有数据未被改动。' + #13#10 +
+      '请先将这些子目录中的内容改为普通文件夹（或手动复制到新目录并移除联接），然后重试安装。';
     exit;
   end;
 
