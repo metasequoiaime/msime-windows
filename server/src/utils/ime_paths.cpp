@@ -84,14 +84,15 @@ std::wstring QueryEnvironmentW(const wchar_t *name)
     return value;
 }
 
-// The installer records the data directory the user picked during setup. KEY_WOW64_64KEY is
-// mandatory: a 32-bit reader would otherwise be redirected to Wow6432Node, where the 64-bit
-// setup never wrote anything.
+// The installer records the data directory chosen for the current account under HKCU so other
+// Windows accounts on the same machine fall back to their own %LOCALAPPDATA%\metasequoiaime.
+// KEY_WOW64_64KEY is mandatory: a 32-bit reader would otherwise be redirected to Wow6432Node,
+// where the 64-bit setup never wrote anything.
 std::wstring QueryInstalledDataDir()
 {
     HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Metasequoia\\MetasequoiaIME", 0,
-                      KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS)
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Metasequoia\\MetasequoiaIME", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY,
+                      &key) != ERROR_SUCCESS)
     {
         return {};
     }

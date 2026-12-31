@@ -96,14 +96,15 @@ std::wstring EnvironmentValue(const wchar_t *name)
     return value;
 }
 
-// The data directory the user picked during setup. This DLL is also built 32-bit and loads into
-// 32-bit hosts, so KEY_WOW64_64KEY is mandatory: without it the read is redirected to
-// Wow6432Node, where the 64-bit setup never wrote anything.
+// The data directory recorded for the current account under HKCU (other accounts fall back to
+// their own %LOCALAPPDATA%\metasequoiaime). This DLL is also built 32-bit and loads into 32-bit
+// hosts, so KEY_WOW64_64KEY is mandatory: without it the read is redirected to Wow6432Node,
+// where the 64-bit setup never wrote anything.
 std::wstring InstalledDataDir()
 {
     HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Metasequoia\\MetasequoiaIME", 0,
-                      KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS)
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Metasequoia\\MetasequoiaIME", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY,
+                      &key) != ERROR_SUCCESS)
     {
         return {};
     }

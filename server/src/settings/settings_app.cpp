@@ -16,6 +16,7 @@
 #include "settings/default_input_method.h"
 #include "settings/game_compat_name.h"
 #include "settings/profile_icon.h"
+#include "session/dictionary_recovery.h"
 #include "settings/input_method_install.h"
 #include "settings/dictionary_manager.h"
 #include "settings/native/native_settings_traditional.h"
@@ -1762,6 +1763,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     g_worker->Submit([initial_config] {
         g_worker_com_initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
         TraceStartup("worker: InitImeConfig begin");
+        // 同机其他账户若在 Server 尚未启动前先打开设置窗口，也先补齐出厂配置、皮肤与设置图标资源。
+        dictionary_recovery::EnsureUserDataSeeded(CommonUtils::get_ime_data_path_w(),
+                                                  dictionary_recovery::ExecutableDirectory());
         InitImeConfig();
         TraceStartup("worker: InitImeConfig end");
         // 上一次退出时没能落位的新版本在这里生效：此时还没有任何会话/映射。

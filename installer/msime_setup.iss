@@ -101,7 +101,7 @@ Name: "{#MyTsfRoot32}\{code:GetVersionDir}"
 Name: "{#MyTsfRoot64}\{code:GetVersionDir}"
 Name: "{commonpf64}\metasequoiaime\server"
 ; 用户数据（词库、配置、皮肤、界面资源）。默认在 LocalAppData，安装时可以改到别的盘，
-; 选择写进 HKLM 的 DataDir，Server / TSF DLL / 引擎三方都从那里读。
+; 选择写进当前用户的 HKCU DataDir，其他账户未记录时各自回退到自己的 LocalAppData。
 Name: "{code:GetDataDir}"; Permissions: users-modify
 ; 用户自己的辅助码方案放这里，Server 扫描后列进设置页，升级时保留。
 Name: "{code:GetDataDir}\helpcodes\custom"
@@ -171,21 +171,39 @@ Source: "{#MySourceRoot}\bundled_skins\*"; \
     Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 Source: "{#MySourceRoot}\bundled_skins.manifest"; Flags: dontcopy
 
+; 同机其他账户首次使用输入法时没有安装器为它们初始化过数据目录，Server 启动时从 Program Files 下的
+; 只读 seed\ 目录补齐缺失的皮肤、出厂配置、资源并生成自己的词库（SolidCompression 会自动去重，不增大安装包）。
+Source: "{#MySourceRoot}\default_skins\*"; \
+    DestDir: "{commonpf64}\metasequoiaime\seed\skins\default"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MySourceRoot}\bundled_skins\*"; \
+    DestDir: "{commonpf64}\metasequoiaime\seed\skins"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
+
 #ifdef LightPackage
 ; 轻量包只覆盖设置窗口的图片资源，不带词库/辅助码/出厂配置。
 Source: "{#MySourceRoot}\app_data\assets\settings\*"; \
     DestDir: "{code:GetDataDir}\assets\settings"; \
     Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
+Source: "{#MySourceRoot}\app_data\assets\settings\*"; \
+    DestDir: "{commonpf64}\metasequoiaime\seed\app_data\assets\settings"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
 #else
 ; 包内故意不带 config.toml。通配复制再排除一次，防止以后又把用户配置打进包内。
 Source: "{#MySourceRoot}\app_data\*"; DestDir: "{code:GetDataDir}"; \
     Excludes: "\config.toml,\config.base.toml,\config.default.toml"; \
     Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
+Source: "{#MySourceRoot}\app_data\*"; DestDir: "{commonpf64}\metasequoiaime\seed\app_data"; \
+    Excludes: "\config.toml,\config.base.toml"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; msime.db、english.db、others.db、dict_japanese.dat 以文本源进包（SQLite 页和索引压不动，这样小约 40 MB），
 ; 只在安装过程中用：解到 {tmp}，ssPostInstall 的 BuildDictionaries 还原进数据目录，安装程序退出时随 {tmp} 删掉。
 Source: "{#MySourceRoot}\dictionary_source\*"; DestDir: "{tmp}\dictionary_source"; \
     Flags: ignoreversion deleteafterinstall
+; 同机其他账户首次启动时也需要从文本源生成自己的词库，在安装目录保留一份只读副本。
+Source: "{#MySourceRoot}\dictionary_source\*"; DestDir: "{commonpf64}\metasequoiaime\seed\dictionary_source"; \
+    Flags: ignoreversion
 
 ; 用户配置只在首次安装时从出厂模板生成。升级时绝不覆盖已有 config.toml；
 ; Server 启动时再以 config.default.toml 合并：保留用户改过的值，带入新版新增项。
@@ -211,13 +229,9 @@ Root: HKLM; Subkey: "Software\Metasequoia\MetasequoiaIME"; \
     ValueType: string; ValueName: "ServerPath"; \
     ValueData: "{commonpf64}\metasequoiaime\server\{#MyAppExeName}"; \
     Flags: uninsdeletevalue
-; 用户数据目录的唯一权威来源。Server、TSF DLL 和引擎都按
-; METASEQUOIA_IME_DATA_DIR → 这个键 → %LOCALAPPDATA%\metasequoiaime 的顺序解析；
-; 32 位 TSF DLL 用 KEY_WOW64_64KEY 读，所以这里必须写在 64 位视图里
-; （ArchitecturesInstallIn64BitMode 已经保证了这一点）。
-Root: HKLM; Subkey: "Software\Metasequoia\MetasequoiaIME"; \
-    ValueType: string; ValueName: "DataDir"; ValueData: "{code:GetDataDir}"; \
-    Flags: uninsdeletevalue
+; DataDir 按账户记录在 HKCU\Software\Metasequoia\MetasequoiaIME\DataDir，不再写入 HKLM
+; （避免其他本地账户指向安装者的数据目录）。在 ssPostInstall 里通过 RecordDataDirForUser
+; 以原用户身份写入 HKCU，并清理旧版遗留的 HKLM DataDir。
 
 [Code]
 const
@@ -251,6 +265,169 @@ var
   DataDirAdoptedEmpty: Boolean;
   DictionaryBuildFailed: Boolean;
   UninstallRemovesDataDir: Boolean;
+  SessionUserSidCache: String;
+  SessionUserSidResolved: Boolean;
+
+function WTSQuerySessionInformationW(hServer: THandle; SessionId: Cardinal; InfoClass: Integer;
+  var Buffer: DWORD_PTR; var BytesReturned: Cardinal): Boolean;
+  external 'WTSQuerySessionInformationW@wtsapi32.dll stdcall';
+
+procedure WTSFreeMemory(Memory: DWORD_PTR);
+  external 'WTSFreeMemory@wtsapi32.dll stdcall';
+
+function lstrcpynW(Dest: String; Source: DWORD_PTR; MaxLength: Integer): DWORD_PTR;
+  external 'lstrcpynW@kernel32.dll stdcall';
+
+function LookupAccountNameW(lpSystemName, lpAccountName: String; Sid: String;
+  var cbSid: Cardinal; ReferencedDomainName: String; var cchReferencedDomainName: Cardinal;
+  var peUse: Cardinal): Boolean;
+  external 'LookupAccountNameW@advapi32.dll stdcall';
+
+function ConvertSidToStringSidW(Sid: String; var StringSid: DWORD_PTR): Boolean;
+  external 'ConvertSidToStringSidW@advapi32.dll stdcall';
+
+function MsimeLocalFree(hMem: DWORD_PTR): DWORD_PTR;
+  external 'LocalFree@kernel32.dll stdcall';
+
+function QueryOwnSessionText(InfoClass: Integer): String;
+var
+  Memory: DWORD_PTR;
+  Bytes: Cardinal;
+  Index: Integer;
+begin
+  Result := '';
+  { $FFFFFFFF 即 WTS_CURRENT_SESSION。}
+  if not WTSQuerySessionInformationW(0, $FFFFFFFF, InfoClass, Memory, Bytes) then
+    exit;
+  if Bytes > 2 then
+  begin
+    SetLength(Result, Bytes div 2);
+    lstrcpynW(Result, Memory, Bytes div 2);
+    Index := Pos(#0, Result);
+    if Index > 0 then
+      SetLength(Result, Index - 1);
+  end;
+  WTSFreeMemory(Memory);
+end;
+
+{ 解析当前交互会话的登录用户 SID（S-1-5-21-...），供安装器与卸载器直接读写 HKEY_USERS\<SID>。
+  标准账户用管理员密码提权时，提权进程的 HKCU 指向管理员而非登录用户；卸载器又禁止调用
+  ShellExecAsOriginalUser，直接按会话用户 SID 访问 HKEY_USERS 在安装和卸载阶段都可用。}
+function ResolveSessionUserSid: String;
+var
+  UserName, DomainName, Account: String;
+  SidBuf, RefDomain: String;
+  SidBytes, RefDomainChars, SidUse: Cardinal;
+  SidStrPtr: DWORD_PTR;
+  SidStr: String;
+  NulPos: Integer;
+begin
+  if not SessionUserSidResolved then
+  begin
+    SessionUserSidResolved := True;
+    SessionUserSidCache := '';
+    { 5 = WTSUserName，7 = WTSDomainName }
+    UserName := Trim(QueryOwnSessionText(5));
+    if UserName <> '' then
+    begin
+      DomainName := Trim(QueryOwnSessionText(7));
+      if DomainName <> '' then
+        Account := DomainName + '\' + UserName
+      else
+        Account := UserName;
+      SidBytes := 128;
+      SetLength(SidBuf, 64);
+      RefDomainChars := 256;
+      SetLength(RefDomain, 256);
+      SidUse := 0;
+      if LookupAccountNameW('', Account, SidBuf, SidBytes, RefDomain, RefDomainChars, SidUse) then
+      begin
+        SidStrPtr := 0;
+        if ConvertSidToStringSidW(SidBuf, SidStrPtr) and (SidStrPtr <> 0) then
+        begin
+          SetLength(SidStr, 128);
+          lstrcpynW(SidStr, SidStrPtr, 128);
+          MsimeLocalFree(SidStrPtr);
+          NulPos := Pos(#0, SidStr);
+          if NulPos > 0 then
+            SetLength(SidStr, NulPos - 1);
+          SidStr := Trim(SidStr);
+          if (SidStr <> '') and RegKeyExists(HKU, SidStr) then
+            SessionUserSidCache := SidStr;
+        end;
+      end;
+    end;
+  end;
+  Result := SessionUserSidCache;
+end;
+
+{ 返回登录用户的 %LOCALAPPDATA%（标准账户提权时避免落到管理员的 LocalAppData）。}
+function ResolveSessionLocalAppData: String;
+var
+  Sid, RawPath, ProfilePath: String;
+begin
+  Result := '';
+  Sid := ResolveSessionUserSid;
+  if Sid <> '' then
+  begin
+    RawPath := '';
+    if not RegQueryStringValue(HKU,
+      Sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders',
+      'Local AppData', RawPath) then
+      RegQueryStringValue(HKU,
+        Sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders',
+        'Local AppData', RawPath);
+    RawPath := Trim(RawPath);
+    if (RawPath <> '') and (CompareText(Copy(RawPath, 1, 13), '%USERPROFILE%') = 0) then
+    begin
+      ProfilePath := '';
+      if RegQueryStringValue(HKLM,
+        'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + Sid,
+        'ProfileImagePath', ProfilePath) and (Trim(ProfilePath) <> '') then
+        RawPath := RemoveBackslashUnlessRoot(Trim(ProfilePath)) + Copy(RawPath, 14, MaxInt);
+    end;
+    if (Length(RawPath) >= 2) and (RawPath[2] = ':') and (Pos('%', RawPath) = 0) then
+      Result := RemoveBackslashUnlessRoot(RawPath);
+  end;
+  if Result = '' then
+    Result := RemoveBackslashUnlessRoot(ExpandConstant('{localappdata}'));
+end;
+
+{ 检查 Path 是否落在同机其他账户的 Profile 目录下，避免 B 账户执行首次升级时接管 A 账户的旧版 HKLM DataDir。}
+function IsInsideAnotherUsersProfile(const Path, SessionSid: String): Boolean;
+var
+  NormalizedPath, ProfilePath, NormalizedProfile: String;
+  Subkeys: TArrayOfString;
+  Index: Integer;
+begin
+  Result := False;
+  NormalizedPath := RemoveBackslashUnlessRoot(Trim(Path));
+  if NormalizedPath = '' then
+    exit;
+  if not RegGetSubkeyNames(HKLM, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList', Subkeys) then
+    exit;
+  for Index := 0 to GetArrayLength(Subkeys) - 1 do
+  begin
+    if (CompareText(Copy(Subkeys[Index], 1, 9), 'S-1-5-21-') = 0) and
+       (CompareText(Subkeys[Index], SessionSid) <> 0) then
+    begin
+      ProfilePath := '';
+      if RegQueryStringValue(HKLM,
+        'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + Subkeys[Index],
+        'ProfileImagePath', ProfilePath) and (Trim(ProfilePath) <> '') then
+      begin
+        NormalizedProfile := RemoveBackslashUnlessRoot(Trim(ProfilePath));
+        if (CompareText(NormalizedPath, NormalizedProfile) = 0) or
+           (CompareText(Copy(NormalizedPath, 1, Length(NormalizedProfile) + 1),
+             NormalizedProfile + '\') = 0) then
+        begin
+          Result := True;
+          exit;
+        end;
+      end;
+    end;
+  end;
+end;
 
 // VC 运行库不随包分发：它是系统级共享组件，安装器不该替用户装。缺了它 Server 直接
 // 起不来，而故障现场在安装结束之后，用户看不到任何解释，所以在安装开始前查一遍，
@@ -360,25 +537,50 @@ begin
   end;
 end;
 
-{ 上一次安装（或历史版本）的数据目录。没有注册表值就是历史默认位置。}
+{ 上一次安装（或历史版本）的数据目录。优先读当前登录用户的 HKU\<SID>（提权安装时避免误读管理员的
+  HKCU），未记录时兼容旧版 HKLM（但不接管其他账户 Profile 下的目录），两者都没有则使用登录用户的
+  %LOCALAPPDATA%\metasequoiaime。}
 function ResolvePreviousDataDir: String;
 var
-  Recorded: String;
+  Sid, Recorded: String;
+  Found: Boolean;
 begin
   if PreviousDataDir = '' then
   begin
+    Sid := ResolveSessionUserSid;
     Recorded := '';
-    if
+    Found := False;
+    if Sid <> '' then
+      Found :=
+        RegQueryStringValue(
+          HKU,
+          Sid + '\Software\Metasequoia\MetasequoiaIME',
+          'DataDir',
+          Recorded
+        ) and (Trim(Recorded) <> '')
+    else
+      Found :=
+        RegQueryStringValue(
+          HKCU,
+          'Software\Metasequoia\MetasequoiaIME',
+          'DataDir',
+          Recorded
+        ) and (Trim(Recorded) <> '');
+
+    if Found then
+      PreviousDataDir := RemoveBackslashUnlessRoot(Trim(Recorded))
+    else if
       RegQueryStringValue(
         HKLM,
         'Software\Metasequoia\MetasequoiaIME',
         'DataDir',
         Recorded
-      ) and (Trim(Recorded) <> '')
+      ) and (Trim(Recorded) <> '') and
+      (not IsInsideAnotherUsersProfile(Recorded, Sid))
     then
       PreviousDataDir := RemoveBackslashUnlessRoot(Trim(Recorded))
     else
-      PreviousDataDir := ExpandConstant('{localappdata}\metasequoiaime');
+      PreviousDataDir := AddBackslash(ResolveSessionLocalAppData) + 'metasequoiaime';
   end;
   Result := PreviousDataDir;
 end;
@@ -916,6 +1118,7 @@ begin
     (CompareText(Copy(FileName, 1, 20), 'config.toml.corrupt-') = 0) or
     (CompareText(FileName, '.ime-write-probe') = 0) or
     (CompareText(FileName, 'msime-write-probe.tmp') = 0) or
+    (CompareText(FileName, '.seed-version') = 0) or
     (CompareText(FileName, 'logs') = 0);
 end;
 
@@ -2011,6 +2214,10 @@ begin
   RemoveLegacyWebView2UserData;
   TryDeleteTree(ExpandConstant(
     '{commonpf64}\metasequoiaime\server'));
+#ifndef LightPackage
+  TryDeleteTree(ExpandConstant(
+    '{commonpf64}\metasequoiaime\seed'));
+#endif
   TryDeleteOldVersionDirs(TsfRoot32);
   TryDeleteOldVersionDirs(TsfRoot64);
   { 旧版把 TSF DLL 装在 Program Files 下，升级上来时一并清掉。}
@@ -2023,6 +2230,56 @@ begin
   RemoveDir(ExpandConstant('{commonpf32}\metasequoiaime'));
   { 随后的 [Files] 与 ssPostInstall 会写入新 Server 和登录任务。}
   Result := '';
+end;
+
+{ 将 DataDir 写入当前登录用户的 HKU\<SID>（无交互会话时退回 HKCU），避免标准账户提权安装时误写到
+  管理员的 HKCU；旧版 HKLM DataDir 仅在它不属于其他账户 Profile 时清理。同时写下种子版本标记，
+  供同机其他账户在后续升级时自动刷新资源和词库。}
+procedure RecordDataDirForUser;
+var
+  Sid, DataPath, LegacyDir: String;
+begin
+  DataPath := GetDataDir('');
+  Sid := ResolveSessionUserSid;
+  if Sid <> '' then
+    RegWriteStringValue(HKU, Sid + '\Software\Metasequoia\MetasequoiaIME', 'DataDir', DataPath)
+  else
+    RegWriteStringValue(HKCU, 'Software\Metasequoia\MetasequoiaIME', 'DataDir', DataPath);
+
+  LegacyDir := '';
+  if RegQueryStringValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'DataDir', LegacyDir) then
+  begin
+    if not IsInsideAnotherUsersProfile(LegacyDir, Sid) then
+      RegDeleteValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
+  end;
+
+#ifndef LightPackage
+  if DirExists(ExpandConstant('{commonpf64}\metasequoiaime\seed')) then
+    SaveStringToFile(
+      ExpandConstant('{commonpf64}\metasequoiaime\seed\seed-version.txt'),
+      '{#MyAppVersion}' + #13#10,
+      False
+    );
+  if not DictionaryBuildFailed then
+    SaveStringToFile(
+      AddBackslash(DataPath) + '.seed-version',
+      '{#MyAppVersion}' + #13#10,
+      False
+    );
+#endif
+end;
+
+{ 卸载阶段不能调用 ShellExecAsOriginalUser（Inno Setup 会直接抛异常中止卸载），
+  直接通过登录用户的 HKU\<SID> 与当前 HKCU / 旧版 HKLM 清理 DataDir。}
+procedure ClearDataDirForUser;
+var
+  Sid: String;
+begin
+  Sid := ResolveSessionUserSid;
+  if Sid <> '' then
+    RegDeleteValue(HKU, Sid + '\Software\Metasequoia\MetasequoiaIME', 'DataDir');
+  RegDeleteValue(HKCU, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
+  RegDeleteValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
 end;
 
 { TSF 的语言配置要以原用户身份装进键盘列表：提权进程的 HKCU 指向管理员账户，写进去当前用户看不到
@@ -2102,6 +2359,7 @@ procedure CurStepChanged(CurStep: TSetupStep);begin
     { 偏好写入放在最后：它失败只弹提示，不能挡住上面这些必需步骤。}
     ApplyNetworkChoiceToUserConfig;
 #endif
+    RecordDataDirForUser;
     { TSF 的语言配置要以原用户身份装进键盘列表：提权进程的 HKCU 指向管理员账户，写进去当前用户
       看不到（见 server/src/settings/input_method_install.h）。放在最后，失败也不影响装好的文件。}
     RegisterProfileForUser;
@@ -2128,6 +2386,7 @@ begin
   begin
     UninstallRemovesDataDir := UninstallShouldRemoveDataDir(ResolvePreviousDataDir);
     ClearOurInputMethodOverride;
+    ClearDataDirForUser;
     { 设置页「游戏兼容」记下的登记名称。升级时要留着（TSF DLL 注册时读它），卸载时不能留：
       否则日后重装会悄悄沿用别名。}
     RegDeleteValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'GameCompatProfileName');

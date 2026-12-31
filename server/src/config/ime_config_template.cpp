@@ -638,3 +638,20 @@ std::string MergeConfigIntoTemplate(const std::string &template_text, const std:
 {
     return MergeTomlIntoTemplate(template_text, ParseTomlAssignments(user_text), ParseTomlAssignments(baseline_text));
 }
+
+void WriteSecondaryAccountInitialConfig(const std::filesystem::path &template_path,
+                                        const std::filesystem::path &target_config_path)
+{
+    const std::string template_text = ReadFileText(template_path);
+    if (template_text.empty())
+    {
+        return;
+    }
+    auto values = ParseTomlAssignments(template_text);
+    values[MakeTomlAssignmentId("general", "cloud_candidates")] = "false";
+    const std::string seeded = MergeTomlIntoTemplate(template_text, std::move(values), {});
+    if (!seeded.empty())
+    {
+        SafeFile::ReplaceFileText(target_config_path, seeded);
+    }
+}

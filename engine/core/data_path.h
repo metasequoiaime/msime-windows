@@ -30,14 +30,15 @@ inline std::optional<std::wstring> wide_environment_variable(const wchar_t *name
     return std::wstring(owned_buffer.get());
 }
 
-// The installer lets the user put user data on another volume and records that choice here.
+// The installer lets the user put user data on another volume and records that choice per
+// account under HKCU so other Windows accounts fall back to their own %LOCALAPPDATA%\metasequoiaime.
 // KEY_WOW64_64KEY is mandatory: the 32-bit TSF DLL and any 32-bit host would otherwise be
 // redirected to Wow6432Node, where the 64-bit setup never wrote anything.
 inline std::optional<std::wstring> read_installed_data_directory()
 {
     HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Metasequoia\\MetasequoiaIME", 0,
-                      KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS)
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Metasequoia\\MetasequoiaIME", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY,
+                      &key) != ERROR_SUCCESS)
     {
         return std::nullopt;
     }

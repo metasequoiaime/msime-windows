@@ -17,10 +17,10 @@ GUARD = (
 
 
 def function_body(name: str, kind: str = "function") -> str:
-    signature = f"{kind} {name}("
-    if signature not in SCRIPT:
-        raise AssertionError(f"msime_setup.iss has no `{signature}`")
-    start = SCRIPT.index(signature)
+    match = re.search(rf"^{kind} {re.escape(name)}(?:[(;:])", SCRIPT, re.MULTILINE)
+    if not match:
+        raise AssertionError(f"msime_setup.iss has no `{kind} {name}`")
+    start = match.start()
     return SCRIPT[start : SCRIPT.index("\nend;", start)]
 
 
@@ -78,6 +78,41 @@ class UninstallKeepDataTests(unittest.TestCase):
         hits = [name for name, args in deletion_calls(self.body) if "commonappdata" in args.lower()]
         self.assertEqual(len(hits), 1)
         self.assertRegex(self.body, GUARD)
+
+    def test_datadir_is_recorded_per_user_in_hkcu_not_hklm(self):
+        registry_section = SCRIPT[SCRIPT.index("[Registry]") : SCRIPT.index("[Code]")]
+        self.assertNotRegex(
+            registry_section,
+            r"Root:\s*HKLM;[^\n]*ValueName:\s*\"DataDir\"",
+            "DataDir must not be written machine-wide to HKLM",
+        )
+        resolve_body = function_body("ResolvePreviousDataDir", "function")
+        self.assertIn("ResolveSessionUserSid", resolve_body)
+        self.assertIn("IsInsideAnotherUsersProfile", resolve_body)
+        self.assertLess(
+            resolve_body.index("HKU"),
+            resolve_body.index("HKLM"),
+            "ResolvePreviousDataDir must prefer HKU/HKCU before falling back to legacy HKLM",
+        )
+        record_body = function_body("RecordDataDirForUser", "procedure")
+        self.assertIn("ResolveSessionUserSid", record_body)
+        self.assertIn("seed-version.txt", record_body)
+        self.assertIn("RegDeleteValue(HKLM, 'Software\\Metasequoia\\MetasequoiaIME', 'DataDir')", record_body)
+        clear_body = function_body("ClearDataDirForUser", "procedure")
+        self.assertIn("ResolveSessionUserSid", clear_body)
+        self.assertNotIn(
+            "ShellExecAsOriginalUser",
+            clear_body,
+            "Inno Setup forbids ShellExecAsOriginalUser during Uninstall",
+        )
+        self.assertIn("RecordDataDirForUser;", function_body("CurStepChanged", "procedure"))
+        self.assertIn("ClearDataDirForUser;", self.on_uninstall)
+
+    def test_shared_seed_files_are_installed_under_program_files(self):
+        files_section = SCRIPT[SCRIPT.index("[Files]") : SCRIPT.index("[Icons]")]
+        self.assertIn(r'{commonpf64}\metasequoiaime\seed\app_data', files_section)
+        self.assertIn(r'{commonpf64}\metasequoiaime\seed\dictionary_source', files_section)
+        self.assertIn(r'{commonpf64}\metasequoiaime\seed\skins\default', files_section)
 
 
 if __name__ == "__main__":

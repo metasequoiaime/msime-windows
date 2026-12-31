@@ -57,12 +57,18 @@ function Get-RangeNames([string]$Text, [string]$FirstName, [string]$LastName) {
 }
 
 function Get-ProbeRoutineBody($Routine) {
-    if ($Routine.Name -ne 'UninstallShouldRemoveDataDir') { return $Routine.Body }
-    foreach ($token in @('MsgBox(', 'UninstallSilent')) {
-        $count = [regex]::Matches($Routine.Body, [regex]::Escape($token)).Count
-        Assert-That ($count -eq 1) "UninstallShouldRemoveDataDir has $count occurrences of $token; the interactive probe needs exactly one"
+    if ($Routine.Name -eq 'UninstallShouldRemoveDataDir') {
+        foreach ($token in @('MsgBox(', 'UninstallSilent')) {
+            $count = [regex]::Matches($Routine.Body, [regex]::Escape($token)).Count
+            Assert-That ($count -eq 1) "UninstallShouldRemoveDataDir has $count occurrences of $token; the interactive probe needs exactly one"
+        }
+        return $Routine.Body.Replace('MsgBox(', 'ProbeMsgBox(').Replace('UninstallSilent', 'ProbeUninstallSilent')
     }
-    return $Routine.Body.Replace('MsgBox(', 'ProbeMsgBox(').Replace('UninstallSilent', 'ProbeUninstallSilent')
+    if ($Routine.Name -eq 'ClearDataDirForUser') {
+        Assert-That ($Routine.Body.Contains('Software\Metasequoia\MetasequoiaIME')) 'ClearDataDirForUser no longer targets Software\Metasequoia\MetasequoiaIME'
+        return $Routine.Body.Replace('Software\Metasequoia\MetasequoiaIME', 'Software\Metasequoia\MsimeUninstallProbe')
+    }
+    return $Routine.Body
 }
 
 $issPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\msime_setup.iss')).ProviderPath
@@ -76,6 +82,7 @@ $markerHeader = [regex]::Match((Get-IssRoutine $iss 'WriteDataDirMarker').Body, 
 Assert-That ($markerHeader -ne '') 'msime_setup.iss WriteDataDirMarker has no header line'
 
 $routineNames = @(
+    'QueryOwnSessionText', 'ResolveSessionUserSid', 'ClearDataDirForUser',
     'DataDirMarkerPath', 'DataDirHasMarker', 'DataDirMarkerIsExclusive', 'OwnsDataDirExclusively',
     'WriteDataDirMarker', 'IsPathInside', 'DirectoryIsEmpty', 'DataDirRejectionReason', 'AdoptableDataDir'
 ) + (Get-RangeNames $iss 'IsUserDatabaseFile' 'IsKnownAppDataItem') + @(
@@ -116,11 +123,34 @@ var
   UserConfigExistedBeforeInstall: Boolean;
   DataDirAdoptedEmpty: Boolean;
   UninstallRemovesDataDir: Boolean;
+  SessionUserSidCache: String;
+  SessionUserSidResolved: Boolean;
   ProbeMsgBoxCalls: Integer;
   ProbeMsgBoxButtons: Integer;
   ProbeMsgBoxText: String;
   NetworkPage: TInputOptionWizardPage;
   CloudCandidatesIndex: Integer;
+
+function WTSQuerySessionInformationW(hServer: THandle; SessionId: Cardinal; InfoClass: Integer;
+  var Buffer: DWORD_PTR; var BytesReturned: Cardinal): Boolean;
+  external 'WTSQuerySessionInformationW@wtsapi32.dll stdcall';
+
+procedure WTSFreeMemory(Memory: DWORD_PTR);
+  external 'WTSFreeMemory@wtsapi32.dll stdcall';
+
+function lstrcpynW(Dest: String; Source: DWORD_PTR; MaxLength: Integer): DWORD_PTR;
+  external 'lstrcpynW@kernel32.dll stdcall';
+
+function LookupAccountNameW(lpSystemName, lpAccountName: String; Sid: String;
+  var cbSid: Cardinal; ReferencedDomainName: String; var cchReferencedDomainName: Cardinal;
+  var peUse: Cardinal): Boolean;
+  external 'LookupAccountNameW@advapi32.dll stdcall';
+
+function ConvertSidToStringSidW(Sid: String; var StringSid: DWORD_PTR): Boolean;
+  external 'ConvertSidToStringSidW@advapi32.dll stdcall';
+
+function MsimeLocalFree(hMem: DWORD_PTR): DWORD_PTR;
+  external 'LocalFree@kernel32.dll stdcall';
 
 function GetDataDir(Param: String): String;
 begin
@@ -195,6 +225,7 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     UninstallRemovesDataDir := UninstallShouldRemoveDataDir(ResolvePreviousDataDir);
+    ClearDataDirForUser;
     AppendLine(StatePath, 'previous=' + ResolvePreviousDataDir);
     AppendLine(StatePath, 'keepRequested=' + ProbeFlag(UninstallKeepDataRequested));
     AppendLine(StatePath, 'silent=' + ProbeFlag(UninstallSilent));
@@ -711,6 +742,24 @@ try {
     Assert-That ($decided.Result['decision'] -eq 'False') "$($s.Name): an unmarked directory was offered for removal (decision=$($decided.Result['decision']))"
     Assert-That ($decided.Result['msgboxCalls'] -eq '0') "$($s.Name): an unmarked directory showed the prompt ($($decided.Result['msgboxCalls']) times)"
     $interactiveCount++
+    $scenarioCount++
+
+    $s = New-Scenario 'uninstall-clears-hkcu-datadir-without-crashing'
+    Assert-DataDirIsScratch $s.Data
+    Write-Fixture $s.Data 'exclusive' @('config.toml')
+    $probeRegPath = 'HKCU:\Software\Metasequoia\MsimeUninstallProbe'
+    New-Item -Path $probeRegPath -Force | Out-Null
+    Set-ItemProperty -Path $probeRegPath -Name 'DataDir' -Value $s.Data
+    try {
+        Install-Probe $s.App $s.Dir
+        $state = Invoke-SilentUninstall $s.App $s.Data '/KEEPDATA' $s.Dir
+        Assert-UninstallState $state $s.Name 'True' 'False' $s.Data
+        $remaining = Get-ItemProperty -Path $probeRegPath -Name 'DataDir' -ErrorAction SilentlyContinue
+        Assert-That ($null -eq $remaining) "$($s.Name): ClearDataDirForUser did not delete HKCU DataDir during Uninstall"
+    }
+    finally {
+        Remove-Item -Path $probeRegPath -Recurse -Force -ErrorAction SilentlyContinue
+    }
     $scenarioCount++
 
     Write-Host "Uninstall keep-data probe passed $scenarioCount scenarios ($uninstallCount silent uninstalls; $interactiveCount decisions through the replaced interactive branch; the first phase exited before the second phase reached usPostUninstall in $firstPhaseExitedEarlyCount of them, so the probe polls for it)"
