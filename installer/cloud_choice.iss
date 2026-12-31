@@ -1,9 +1,87 @@
+type
+  TMsimeFileTime = record
+    dwLowDateTime: Cardinal;
+    dwHighDateTime: Cardinal;
+  end;
+  TMsimeByHandleFileInformation = record
+    dwFileAttributes: Cardinal;
+    ftCreationTime: TMsimeFileTime;
+    ftLastAccessTime: TMsimeFileTime;
+    ftLastWriteTime: TMsimeFileTime;
+    dwVolumeSerialNumber: Cardinal;
+    nFileSizeHigh: Cardinal;
+    nFileSizeLow: Cardinal;
+    nNumberOfLinks: Cardinal;
+    nFileIndexHigh: Cardinal;
+    nFileIndexLow: Cardinal;
+  end;
+
+function MsimeCreateFileW(lpFileName: String; dwDesiredAccess, dwShareMode: Cardinal;
+  lpSecurityAttributes: DWORD_PTR; dwCreationDisposition, dwFlagsAndAttributes: Cardinal;
+  hTemplateFile: THandle): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+
+function MsimeGetFileInformationByHandle(hFile: THandle;
+  var lpFileInformation: TMsimeByHandleFileInformation): Boolean;
+  external 'GetFileInformationByHandle@kernel32.dll stdcall';
+
+function MsimeCloseHandle(hObject: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+{ 打开目录句柄取卷序列号与文件 ID，用于判断两个不同路径字符串（例如经目录联接的路径与真实路径）
+  是否指向同一个物理目录。不带 FILE_FLAG_OPEN_REPARSE_POINT，让系统解析到最终目录。}
+function TryGetDirIdentity(const Path: String; var VolumeSerial, IndexHigh, IndexLow: Cardinal): Boolean;
+var
+  Handle: THandle;
+  Info: TMsimeByHandleFileInformation;
+begin
+  Result := False;
+  if (Path = '') or (not DirExists(Path)) then
+    Exit;
+  { dwDesiredAccess=0 (仅查元数据), FILE_SHARE_READ|WRITE|DELETE=7, OPEN_EXISTING=3,
+    FILE_FLAG_BACKUP_SEMANTICS=$02000000 }
+  Handle := MsimeCreateFileW(Path, 0, $7, 0, 3, $02000000, 0);
+  if MsimeGetFileInformationByHandle(Handle, Info) then
+  begin
+    VolumeSerial := Info.dwVolumeSerialNumber;
+    IndexHigh := Info.nFileIndexHigh;
+    IndexLow := Info.nFileIndexLow;
+    Result := True;
+  end;
+  if Handle <> 0 then
+    MsimeCloseHandle(Handle);
+end;
+
+function SameDirectory(const A, B: String): Boolean;
+var
+  NormA, NormB: String;
+  VolA, HighA, LowA: Cardinal;
+  VolB, HighB, LowB: Cardinal;
+begin
+  NormA := RemoveBackslashUnlessRoot(Trim(A));
+  NormB := RemoveBackslashUnlessRoot(Trim(B));
+  if (NormA = '') or (NormB = '') then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if CompareText(NormA, NormB) = 0 then
+  begin
+    Result := True;
+    Exit;
+  end;
+  Result :=
+    TryGetDirIdentity(NormA, VolA, HighA, LowA) and
+    TryGetDirIdentity(NormB, VolB, HighB, LowB) and
+    (VolA = VolB) and (HighA = HighB) and (LowA = LowB);
+end;
+
 { 升级换目录时，旧配置会迁移到新目录。任一目录已有配置，就跳过安装选项。}
 function UserConfigExistsBeforeInstall: Boolean;
 begin
   Result := FileExists(UserConfigPath);
   if (not Result) and
-     (CompareText(GetDataDir(''), ResolvePreviousDataDir) <> 0) then
+     (not SameDirectory(GetDataDir(''), ResolvePreviousDataDir)) then
     Result := FileExists(AddBackslash(ResolvePreviousDataDir) + 'config.toml');
 end;
 
@@ -32,7 +110,7 @@ end;
 function ConfigMigrationProblem(const OldDir, NewDir: String): String;
 begin
   Result := '';
-  if (OldDir = '') or (CompareText(OldDir, NewDir) = 0) or
+  if (OldDir = '') or SameDirectory(OldDir, NewDir) or
      (not DirExists(OldDir)) then
     Exit;
   if MigratedFileConflicts(OldDir, NewDir, 'config.toml') then
@@ -53,6 +131,8 @@ end;
 { 冲突检查通过后两份还同时存在，只能是上次迁移留下的相同副本，删掉源文件再搬。}
 procedure DropMigratedCopy(const OldDir, NewDir, FileName: String);
 begin
+  if SameDirectory(OldDir, NewDir) then
+    Exit;
   if FileExists(AddBackslash(OldDir) + FileName) and
      FileExists(AddBackslash(NewDir) + FileName) then
     DeleteFile(AddBackslash(OldDir) + FileName);
@@ -60,6 +140,8 @@ end;
 
 procedure DropMigratedConfigCopy(const OldDir, NewDir: String);
 begin
+  if SameDirectory(OldDir, NewDir) then
+    Exit;
   DropMigratedCopy(OldDir, NewDir, 'config.toml');
   DropMigratedCopy(OldDir, NewDir, 'custom_translations.txt');
 end;
