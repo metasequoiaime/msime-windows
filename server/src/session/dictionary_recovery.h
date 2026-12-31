@@ -14,6 +14,8 @@ inline constexpr wchar_t kKeptSourceDirectory[] = L"msime-dictionary-source";
 // 供同机其他账户首次启动时初始化自己的数据目录和词库。
 inline constexpr wchar_t kSharedSeedDirectory[] = L"seed";
 inline constexpr wchar_t kSharedDictionarySourceDirectory[] = L"dictionary_source";
+inline constexpr wchar_t kSeedVersionFile[] = L"seed-version.txt";
+inline constexpr wchar_t kUserSeedVersionFile[] = L".seed-version";
 
 enum class DictionaryState
 {

@@ -5,6 +5,8 @@
 #include <sqlite3.h>
 #include <windows.h>
 
+#include <fstream>
+#include <iterator>
 #include <system_error>
 #include <vector>
 
@@ -63,7 +65,7 @@ bool RemoveSidecars(const fs::path &data_dir)
     }
     return true;
 }
-void CopyMissingTree(const fs::path &source_root, const fs::path &target_root)
+void CopyTree(const fs::path &source_root, const fs::path &target_root, bool overwrite_existing)
 {
     std::error_code error;
     if (!fs::is_directory(source_root, error))
@@ -71,6 +73,7 @@ void CopyMissingTree(const fs::path &source_root, const fs::path &target_root)
     fs::create_directories(target_root, error);
     if (error)
         return;
+    const auto copy_opt = overwrite_existing ? fs::copy_options::overwrite_existing : fs::copy_options::skip_existing;
     for (fs::recursive_directory_iterator it(source_root, fs::directory_options::skip_permission_denied, error), end;
          !error && it != end; it.increment(error))
     {
@@ -94,16 +97,65 @@ void CopyMissingTree(const fs::path &source_root, const fs::path &target_root)
             continue;
         }
         error.clear();
-        if (fs::exists(destination, error) || error)
+        if (!overwrite_existing && (fs::exists(destination, error) || error))
         {
             error.clear();
             continue;
         }
         fs::create_directories(destination.parent_path(), error);
         error.clear();
-        fs::copy_file(it->path(), destination, fs::copy_options::skip_existing, error);
+        fs::copy_file(it->path(), destination, copy_opt, error);
         error.clear();
     }
+}
+
+std::string ReadTrimmedText(const fs::path &path)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        return {};
+    std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    while (!text.empty() && (text.back() == '\r' || text.back() == '\n' || text.back() == ' ' || text.back() == '\t'))
+        text.pop_back();
+    return text;
+}
+
+void WriteTextFile(const fs::path &path, const std::string &content)
+{
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (output)
+        output.write(content.data(), static_cast<std::streamsize>(content.size()));
+}
+
+// 同机其他账户首次初始化时未经过安装器的联网功能说明页，因此生成初始 config.toml 时默认关闭
+// cloud_candidates，避免在未提示的情况下开启联网候选；用户随时可在设置页中开启。
+void WriteInitialSecondaryConfig(const fs::path &seeded_default, const fs::path &target_config)
+{
+    std::ifstream input(seeded_default, std::ios::binary);
+    if (!input)
+        return;
+    std::string result;
+    std::string line;
+    bool in_general = false;
+    while (std::getline(input, line))
+    {
+        const bool has_cr = !line.empty() && line.back() == '\r';
+        std::string trimmed = has_cr ? line.substr(0, line.size() - 1) : line;
+        size_t first = trimmed.find_first_not_of(" \t");
+        std::string stripped = first == std::string::npos ? std::string() : trimmed.substr(first);
+        if (!stripped.empty() && stripped.front() == '[')
+        {
+            in_general = (stripped == "[general]");
+        }
+        else if (in_general && stripped.rfind("cloud_candidates", 0) == 0)
+        {
+            line = has_cr ? "cloud_candidates = false\r" : "cloud_candidates = false";
+        }
+        result += line;
+        if (!input.eof())
+            result += '\n';
+    }
+    WriteTextFile(target_config, result);
 }
 
 bool FilesHaveSameSizeAndTimestamp(const fs::path &left, const fs::path &right)
@@ -146,9 +198,15 @@ void EnsureUserDataSeeded(const fs::path &data_dir, const fs::path &tools_dir)
     fs::create_directories(data_dir / L"helpcodes" / L"custom", error);
     fs::create_directories(data_dir / L"shuangpin" / L"custom", error);
 
+    const std::string seed_version = ReadTrimmedText(seed_root / kSeedVersionFile);
+    const std::string user_version = ReadTrimmedText(data_dir / kUserSeedVersionFile);
+    const bool upgrade_needed = !seed_version.empty() && seed_version != user_version;
+
     const fs::path app_data_seed = seed_root / L"app_data";
-    CopyMissingTree(app_data_seed, data_dir);
-    CopyMissingTree(seed_root / L"skins", data_dir / L"skins");
+    CopyTree(app_data_seed, data_dir, upgrade_needed);
+    // 内置默认皮肤随升级刷新；外部皮肤只补缺失项，不覆盖用户修改过的皮肤。
+    CopyTree(seed_root / L"skins" / L"default", data_dir / L"skins" / L"default", upgrade_needed);
+    CopyTree(seed_root / L"skins", data_dir / L"skins", false);
 
     const fs::path seeded_default = app_data_seed / L"config.default.toml";
     if (IsFile(seeded_default))
@@ -162,8 +220,7 @@ void EnsureUserDataSeeded(const fs::path &data_dir, const fs::path &tools_dir)
         const fs::path target_config = data_dir / L"config.toml";
         if (!IsFile(target_config))
         {
-            error.clear();
-            fs::copy_file(seeded_default, target_config, fs::copy_options::skip_existing, error);
+            WriteInitialSecondaryConfig(seeded_default, target_config);
         }
     }
 }
@@ -212,10 +269,19 @@ DictionaryState InspectMainDictionary(const fs::path &database)
 RecoveryResult RecoverMainDictionary(const fs::path &data_dir, const fs::path &tools_dir)
 {
     const fs::path database = data_dir / L"msime.db";
+    const fs::path seed_root = SharedSeedRoot(tools_dir);
+    const fs::path shared_source = seed_root.empty() ? fs::path() : seed_root / kSharedDictionarySourceDirectory;
+    const std::string seed_version = seed_root.empty() ? std::string() : ReadTrimmedText(seed_root / kSeedVersionFile);
+    const std::string user_version = ReadTrimmedText(data_dir / kUserSeedVersionFile);
+    const bool seed_upgrade_pending =
+        !seed_version.empty() && seed_version != user_version && IsFile(shared_source / L"msime.dump");
+
     switch (InspectMainDictionary(database))
     {
     case DictionaryState::Usable:
-        return RecoveryResult::NotNeeded;
+        if (!seed_upgrade_pending)
+            return RecoveryResult::NotNeeded;
+        break;
     case DictionaryState::Unreadable:
         return RecoveryResult::Unreadable;
     case DictionaryState::Unusable:
@@ -223,7 +289,6 @@ RecoveryResult RecoverMainDictionary(const fs::path &data_dir, const fs::path &t
     }
 
     const fs::path kept_source = data_dir / kKeptSourceDirectory;
-    const fs::path shared_source = SharedSeedRoot(tools_dir) / kSharedDictionarySourceDirectory;
     const fs::path build_tool = tools_dir / kBuildTool;
     if (!IsFile(build_tool))
         return RecoveryResult::ToolMissing;
@@ -264,6 +329,10 @@ RecoveryResult RecoverMainDictionary(const fs::path &data_dir, const fs::path &t
     {
         std::error_code ignored;
         fs::remove_all(source, ignored);
+    }
+    if (!seed_version.empty())
+    {
+        WriteTextFile(data_dir / kUserSeedVersionFile, seed_version);
     }
     return RecoveryResult::Rebuilt;
 }

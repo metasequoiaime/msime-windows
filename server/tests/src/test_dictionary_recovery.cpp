@@ -195,6 +195,7 @@ TEST_CASE(dictionary_recovery_rebuilds_from_shared_seed_without_deleting_it)
           "MSIME-JP-DUMP 1\n0 0 daee2fcff85945a2a6fa128e841e6119dddbc77388c4a8d5f065f11cad9ca62a\n");
     Write(shared_source / L"dict_japanese.connection", "");
 
+    Write(install_root / dictionary_recovery::kSharedSeedDirectory / dictionary_recovery::kSeedVersionFile, "1.0.0");
     const fs::path user_data = dir.path() / L"second-account-data";
     const RecoveryResult result = dictionary_recovery::RecoverMainDictionary(user_data, tools_dir);
     REQUIRE(result == RecoveryResult::Rebuilt);
@@ -202,6 +203,11 @@ TEST_CASE(dictionary_recovery_rebuilds_from_shared_seed_without_deleting_it)
     REQUIRE(fs::exists(user_data / L"dict_japanese.dat"));
     // 共享种子必须保留给后续账户使用。
     REQUIRE(fs::exists(shared_source / L"msime.dump"));
+    // 同版本再次启动不再重建；升级 seed-version 后会用新版共享种子重新生成词库。
+    REQUIRE(dictionary_recovery::RecoverMainDictionary(user_data, tools_dir) == RecoveryResult::NotNeeded);
+    Write(install_root / dictionary_recovery::kSharedSeedDirectory / dictionary_recovery::kSeedVersionFile, "2.0.0");
+    REQUIRE(dictionary_recovery::RecoverMainDictionary(user_data, tools_dir) == RecoveryResult::Rebuilt);
+    REQUIRE(dictionary_recovery::RecoverMainDictionary(user_data, tools_dir) == RecoveryResult::NotNeeded);
 }
 
 TEST_CASE(ensure_user_data_seeded_populates_missing_files_without_clobbering_user_config)
@@ -214,7 +220,9 @@ TEST_CASE(ensure_user_data_seeded_populates_missing_files_without_clobbering_use
     fs::create_directories(seed_root / L"app_data" / L"assets" / L"settings");
     fs::create_directories(seed_root / L"skins" / L"default" / L"fluent");
 
-    Write(seed_root / L"app_data" / L"config.default.toml", "[input]\nschema = \"quanpin\"\n");
+    Write(seed_root / dictionary_recovery::kSeedVersionFile, "1.0.0");
+    Write(seed_root / L"app_data" / L"config.default.toml",
+          "[general]\ncloud_candidates = true\n[input]\nschema = \"quanpin\"\n");
     Write(seed_root / L"app_data" / L"pinyin.txt", "xing\n");
     Write(seed_root / L"app_data" / L"assets" / L"settings" / L"icon.svg", "<svg/>");
     Write(seed_root / L"skins" / L"default" / L"fluent" / L"skin.toml", "schema_version = 1\n");
@@ -230,9 +238,22 @@ TEST_CASE(ensure_user_data_seeded_populates_missing_files_without_clobbering_use
     REQUIRE(fs::is_directory(user_data / L"helpcodes" / L"custom"));
     REQUIRE(fs::is_directory(user_data / L"shuangpin" / L"custom"));
 
-    // 用户改过 config.toml 后，再次播种不能覆盖用户的配置，但模板更新要同步到 config.default.toml。
+    // 二级账户未经过安装器的联网说明页，首次生成的 config.toml 默认关闭 cloud_candidates。
+    {
+        std::ifstream initial_config(user_data / L"config.toml", std::ios::binary);
+        const std::string initial_text((std::istreambuf_iterator<char>(initial_config)),
+                                       std::istreambuf_iterator<char>());
+        REQUIRE(initial_text.find("cloud_candidates = false") != std::string::npos);
+    }
+
+    // 用户改过 config.toml 后，升级到新版 seed-version 时要刷新出厂资源、内置皮肤和 config.default.toml，
+    // 但不得覆盖用户自己的 config.toml。
     Write(user_data / L"config.toml", "[input]\nschema = \"shuangpin\"\n");
-    Write(seed_root / L"app_data" / L"config.default.toml", "[input]\nschema = \"quanpin\"\npage_size = 7\n");
+    Write(seed_root / dictionary_recovery::kSeedVersionFile, "2.0.0");
+    Write(seed_root / L"app_data" / L"pinyin.txt", "xing\nyin\n");
+    Write(seed_root / L"skins" / L"default" / L"fluent" / L"skin.toml", "schema_version = 2\n");
+    Write(seed_root / L"app_data" / L"config.default.toml",
+          "[general]\ncloud_candidates = true\n[input]\nschema = \"quanpin\"\npage_size = 7\n");
     dictionary_recovery::EnsureUserDataSeeded(user_data, tools_dir);
 
     std::ifstream user_config(user_data / L"config.toml", std::ios::binary);
@@ -242,4 +263,12 @@ TEST_CASE(ensure_user_data_seeded_populates_missing_files_without_clobbering_use
     std::ifstream default_config(user_data / L"config.default.toml", std::ios::binary);
     const std::string default_text((std::istreambuf_iterator<char>(default_config)), std::istreambuf_iterator<char>());
     REQUIRE(default_text.find("page_size = 7") != std::string::npos);
+
+    std::ifstream pinyin(user_data / L"pinyin.txt", std::ios::binary);
+    const std::string pinyin_text((std::istreambuf_iterator<char>(pinyin)), std::istreambuf_iterator<char>());
+    REQUIRE(pinyin_text.find("yin") != std::string::npos);
+
+    std::ifstream skin(user_data / L"skins" / L"default" / L"fluent" / L"skin.toml", std::ios::binary);
+    const std::string skin_text((std::istreambuf_iterator<char>(skin)), std::istreambuf_iterator<char>());
+    REQUIRE(skin_text.find("schema_version = 2") != std::string::npos);
 }

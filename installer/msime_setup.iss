@@ -265,6 +265,169 @@ var
   DataDirAdoptedEmpty: Boolean;
   DictionaryBuildFailed: Boolean;
   UninstallRemovesDataDir: Boolean;
+  SessionUserSidCache: String;
+  SessionUserSidResolved: Boolean;
+
+function WTSQuerySessionInformationW(hServer: THandle; SessionId: Cardinal; InfoClass: Integer;
+  var Buffer: DWORD_PTR; var BytesReturned: Cardinal): Boolean;
+  external 'WTSQuerySessionInformationW@wtsapi32.dll stdcall';
+
+procedure WTSFreeMemory(Memory: DWORD_PTR);
+  external 'WTSFreeMemory@wtsapi32.dll stdcall';
+
+function lstrcpynW(Dest: String; Source: DWORD_PTR; MaxLength: Integer): DWORD_PTR;
+  external 'lstrcpynW@kernel32.dll stdcall';
+
+function LookupAccountNameW(lpSystemName, lpAccountName: String; Sid: String;
+  var cbSid: Cardinal; ReferencedDomainName: String; var cchReferencedDomainName: Cardinal;
+  var peUse: Cardinal): Boolean;
+  external 'LookupAccountNameW@advapi32.dll stdcall';
+
+function ConvertSidToStringSidW(Sid: String; var StringSid: DWORD_PTR): Boolean;
+  external 'ConvertSidToStringSidW@advapi32.dll stdcall';
+
+function MsimeLocalFree(hMem: DWORD_PTR): DWORD_PTR;
+  external 'LocalFree@kernel32.dll stdcall';
+
+function QueryOwnSessionText(InfoClass: Integer): String;
+var
+  Memory: DWORD_PTR;
+  Bytes: Cardinal;
+  Index: Integer;
+begin
+  Result := '';
+  { $FFFFFFFF 即 WTS_CURRENT_SESSION。}
+  if not WTSQuerySessionInformationW(0, $FFFFFFFF, InfoClass, Memory, Bytes) then
+    exit;
+  if Bytes > 2 then
+  begin
+    SetLength(Result, Bytes div 2);
+    lstrcpynW(Result, Memory, Bytes div 2);
+    Index := Pos(#0, Result);
+    if Index > 0 then
+      SetLength(Result, Index - 1);
+  end;
+  WTSFreeMemory(Memory);
+end;
+
+{ 解析当前交互会话的登录用户 SID（S-1-5-21-...），供安装器与卸载器直接读写 HKEY_USERS\<SID>。
+  标准账户用管理员密码提权时，提权进程的 HKCU 指向管理员而非登录用户；卸载器又禁止调用
+  ShellExecAsOriginalUser，直接按会话用户 SID 访问 HKEY_USERS 在安装和卸载阶段都可用。}
+function ResolveSessionUserSid: String;
+var
+  UserName, DomainName, Account: String;
+  SidBuf, RefDomain: String;
+  SidBytes, RefDomainChars, SidUse: Cardinal;
+  SidStrPtr: DWORD_PTR;
+  SidStr: String;
+  NulPos: Integer;
+begin
+  if not SessionUserSidResolved then
+  begin
+    SessionUserSidResolved := True;
+    SessionUserSidCache := '';
+    { 5 = WTSUserName，7 = WTSDomainName }
+    UserName := Trim(QueryOwnSessionText(5));
+    if UserName <> '' then
+    begin
+      DomainName := Trim(QueryOwnSessionText(7));
+      if DomainName <> '' then
+        Account := DomainName + '\' + UserName
+      else
+        Account := UserName;
+      SidBytes := 128;
+      SetLength(SidBuf, 64);
+      RefDomainChars := 256;
+      SetLength(RefDomain, 256);
+      SidUse := 0;
+      if LookupAccountNameW('', Account, SidBuf, SidBytes, RefDomain, RefDomainChars, SidUse) then
+      begin
+        SidStrPtr := 0;
+        if ConvertSidToStringSidW(SidBuf, SidStrPtr) and (SidStrPtr <> 0) then
+        begin
+          SetLength(SidStr, 128);
+          lstrcpynW(SidStr, SidStrPtr, 128);
+          MsimeLocalFree(SidStrPtr);
+          NulPos := Pos(#0, SidStr);
+          if NulPos > 0 then
+            SetLength(SidStr, NulPos - 1);
+          SidStr := Trim(SidStr);
+          if (SidStr <> '') and RegKeyExists(HKU, SidStr) then
+            SessionUserSidCache := SidStr;
+        end;
+      end;
+    end;
+  end;
+  Result := SessionUserSidCache;
+end;
+
+{ 返回登录用户的 %LOCALAPPDATA%（标准账户提权时避免落到管理员的 LocalAppData）。}
+function ResolveSessionLocalAppData: String;
+var
+  Sid, RawPath, ProfilePath: String;
+begin
+  Result := '';
+  Sid := ResolveSessionUserSid;
+  if Sid <> '' then
+  begin
+    RawPath := '';
+    if not RegQueryStringValue(HKU,
+      Sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders',
+      'Local AppData', RawPath) then
+      RegQueryStringValue(HKU,
+        Sid + '\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders',
+        'Local AppData', RawPath);
+    RawPath := Trim(RawPath);
+    if (RawPath <> '') and (CompareText(Copy(RawPath, 1, 13), '%USERPROFILE%') = 0) then
+    begin
+      ProfilePath := '';
+      if RegQueryStringValue(HKLM,
+        'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + Sid,
+        'ProfileImagePath', ProfilePath) and (Trim(ProfilePath) <> '') then
+        RawPath := RemoveBackslashUnlessRoot(Trim(ProfilePath)) + Copy(RawPath, 14, MaxInt);
+    end;
+    if (Length(RawPath) >= 2) and (RawPath[2] = ':') and (Pos('%', RawPath) = 0) then
+      Result := RemoveBackslashUnlessRoot(RawPath);
+  end;
+  if Result = '' then
+    Result := RemoveBackslashUnlessRoot(ExpandConstant('{localappdata}'));
+end;
+
+{ 检查 Path 是否落在同机其他账户的 Profile 目录下，避免 B 账户执行首次升级时接管 A 账户的旧版 HKLM DataDir。}
+function IsInsideAnotherUsersProfile(const Path, SessionSid: String): Boolean;
+var
+  NormalizedPath, ProfilePath, NormalizedProfile: String;
+  Subkeys: TArrayOfString;
+  Index: Integer;
+begin
+  Result := False;
+  NormalizedPath := RemoveBackslashUnlessRoot(Trim(Path));
+  if NormalizedPath = '' then
+    exit;
+  if not RegGetSubkeyNames(HKLM, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList', Subkeys) then
+    exit;
+  for Index := 0 to GetArrayLength(Subkeys) - 1 do
+  begin
+    if (CompareText(Copy(Subkeys[Index], 1, 9), 'S-1-5-21-') = 0) and
+       (CompareText(Subkeys[Index], SessionSid) <> 0) then
+    begin
+      ProfilePath := '';
+      if RegQueryStringValue(HKLM,
+        'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + Subkeys[Index],
+        'ProfileImagePath', ProfilePath) and (Trim(ProfilePath) <> '') then
+      begin
+        NormalizedProfile := RemoveBackslashUnlessRoot(Trim(ProfilePath));
+        if (CompareText(NormalizedPath, NormalizedProfile) = 0) or
+           (CompareText(Copy(NormalizedPath, 1, Length(NormalizedProfile) + 1),
+             NormalizedProfile + '\') = 0) then
+        begin
+          Result := True;
+          exit;
+        end;
+      end;
+    end;
+  end;
+end;
 
 // VC 运行库不随包分发：它是系统级共享组件，安装器不该替用户装。缺了它 Server 直接
 // 起不来，而故障现场在安装结束之后，用户看不到任何解释，所以在安装开始前查一遍，
@@ -374,23 +537,37 @@ begin
   end;
 end;
 
-{ 上一次安装（或历史版本）的数据目录。优先读当前账户的 HKCU，未记录时兼容旧版 HKLM，
-  两者都没有就是默认位置。}
+{ 上一次安装（或历史版本）的数据目录。优先读当前登录用户的 HKU\<SID>（提权安装时避免误读管理员的
+  HKCU），未记录时兼容旧版 HKLM（但不接管其他账户 Profile 下的目录），两者都没有则使用登录用户的
+  %LOCALAPPDATA%\metasequoiaime。}
 function ResolvePreviousDataDir: String;
 var
-  Recorded: String;
+  Sid, Recorded: String;
+  Found: Boolean;
 begin
   if PreviousDataDir = '' then
   begin
+    Sid := ResolveSessionUserSid;
     Recorded := '';
-    if
-      RegQueryStringValue(
-        HKCU,
-        'Software\Metasequoia\MetasequoiaIME',
-        'DataDir',
-        Recorded
-      ) and (Trim(Recorded) <> '')
-    then
+    Found := False;
+    if Sid <> '' then
+      Found :=
+        RegQueryStringValue(
+          HKU,
+          Sid + '\Software\Metasequoia\MetasequoiaIME',
+          'DataDir',
+          Recorded
+        ) and (Trim(Recorded) <> '')
+    else
+      Found :=
+        RegQueryStringValue(
+          HKCU,
+          'Software\Metasequoia\MetasequoiaIME',
+          'DataDir',
+          Recorded
+        ) and (Trim(Recorded) <> '');
+
+    if Found then
       PreviousDataDir := RemoveBackslashUnlessRoot(Trim(Recorded))
     else if
       RegQueryStringValue(
@@ -398,11 +575,12 @@ begin
         'Software\Metasequoia\MetasequoiaIME',
         'DataDir',
         Recorded
-      ) and (Trim(Recorded) <> '')
+      ) and (Trim(Recorded) <> '') and
+      (not IsInsideAnotherUsersProfile(Recorded, Sid))
     then
       PreviousDataDir := RemoveBackslashUnlessRoot(Trim(Recorded))
     else
-      PreviousDataDir := ExpandConstant('{localappdata}\metasequoiaime');
+      PreviousDataDir := AddBackslash(ResolveSessionLocalAppData) + 'metasequoiaime';
   end;
   Result := PreviousDataDir;
 end;
@@ -940,6 +1118,7 @@ begin
     (CompareText(Copy(FileName, 1, 20), 'config.toml.corrupt-') = 0) or
     (CompareText(FileName, '.ime-write-probe') = 0) or
     (CompareText(FileName, 'msime-write-probe.tmp') = 0) or
+    (CompareText(FileName, '.seed-version') = 0) or
     (CompareText(FileName, 'logs') = 0);
 end;
 
@@ -2053,48 +2232,52 @@ begin
   Result := '';
 end;
 
-{ 按原用户身份记录 HKCU DataDir：标准账户用管理员密码提权安装时，安装器自身的 HKCU 是管理员的，
-  经由 ShellExecAsOriginalUser 交给设置程序写入才能落到当前登录账户的 HKCU；同时清除旧版遗留的
-  HKLM DataDir，免得同机其他账户仍指向安装者的数据目录。}
+{ 将 DataDir 写入当前登录用户的 HKU\<SID>（无交互会话时退回 HKCU），避免标准账户提权安装时误写到
+  管理员的 HKCU；旧版 HKLM DataDir 仅在它不属于其他账户 Profile 时清理。同时写下种子版本标记，
+  供同机其他账户在后续升级时自动刷新资源和词库。}
 procedure RecordDataDirForUser;
 var
-  ErrorCode: Integer;
-  Executable: String;
-  DataPath: String;
-  Recorded: Boolean;
+  Sid, DataPath, LegacyDir: String;
 begin
   DataPath := GetDataDir('');
-  Recorded := False;
-  Executable := ExpandConstant(
-    '{commonpf64}\metasequoiaime\server\{#MySettingsExeName}');
-  if FileExists(Executable) then
-  begin
-    if ShellExecAsOriginalUser('', Executable,
-      '--set-data-dir "' + DataPath + '"', '', SW_HIDE,
-      ewWaitUntilTerminated, ErrorCode) and (ErrorCode = 0) then
-      Recorded := True
-    else
-      Log('could not record HKCU DataDir as original user (code ' +
-        IntToStr(ErrorCode) + '), falling back to current HKCU');
-  end;
-  if not Recorded then
+  Sid := ResolveSessionUserSid;
+  if Sid <> '' then
+    RegWriteStringValue(HKU, Sid + '\Software\Metasequoia\MetasequoiaIME', 'DataDir', DataPath)
+  else
     RegWriteStringValue(HKCU, 'Software\Metasequoia\MetasequoiaIME', 'DataDir', DataPath);
-  RegDeleteValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
+
+  LegacyDir := '';
+  if RegQueryStringValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'DataDir', LegacyDir) then
+  begin
+    if not IsInsideAnotherUsersProfile(LegacyDir, Sid) then
+      RegDeleteValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
+  end;
+
+#ifndef LightPackage
+  if DirExists(ExpandConstant('{commonpf64}\metasequoiaime\seed')) then
+    SaveStringToFile(
+      ExpandConstant('{commonpf64}\metasequoiaime\seed\seed-version.txt'),
+      '{#MyAppVersion}' + #13#10,
+      False
+    );
+  if not DictionaryBuildFailed then
+    SaveStringToFile(
+      AddBackslash(DataPath) + '.seed-version',
+      '{#MyAppVersion}' + #13#10,
+      False
+    );
+#endif
 end;
 
+{ 卸载阶段不能调用 ShellExecAsOriginalUser（Inno Setup 会直接抛异常中止卸载），
+  直接通过登录用户的 HKU\<SID> 与当前 HKCU / 旧版 HKLM 清理 DataDir。}
 procedure ClearDataDirForUser;
 var
-  ErrorCode: Integer;
-  Executable: String;
+  Sid: String;
 begin
-  Executable := ExpandConstant(
-    '{commonpf64}\metasequoiaime\server\{#MySettingsExeName}');
-  if FileExists(Executable) then
-  begin
-    if not ShellExecAsOriginalUser('', Executable, '--clear-data-dir', '', SW_HIDE,
-      ewWaitUntilTerminated, ErrorCode) then
-      Log('could not clear HKCU DataDir as original user: ' + IntToStr(ErrorCode));
-  end;
+  Sid := ResolveSessionUserSid;
+  if Sid <> '' then
+    RegDeleteValue(HKU, Sid + '\Software\Metasequoia\MetasequoiaIME', 'DataDir');
   RegDeleteValue(HKCU, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
   RegDeleteValue(HKLM, 'Software\Metasequoia\MetasequoiaIME', 'DataDir');
 end;

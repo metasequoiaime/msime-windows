@@ -87,14 +87,24 @@ class UninstallKeepDataTests(unittest.TestCase):
             "DataDir must not be written machine-wide to HKLM",
         )
         resolve_body = function_body("ResolvePreviousDataDir", "function")
+        self.assertIn("ResolveSessionUserSid", resolve_body)
+        self.assertIn("IsInsideAnotherUsersProfile", resolve_body)
         self.assertLess(
-            resolve_body.index("HKCU"),
+            resolve_body.index("HKU"),
             resolve_body.index("HKLM"),
-            "ResolvePreviousDataDir must prefer HKCU before falling back to legacy HKLM",
+            "ResolvePreviousDataDir must prefer HKU/HKCU before falling back to legacy HKLM",
         )
         record_body = function_body("RecordDataDirForUser", "procedure")
-        self.assertIn("--set-data-dir", record_body)
+        self.assertIn("ResolveSessionUserSid", record_body)
+        self.assertIn("seed-version.txt", record_body)
         self.assertIn("RegDeleteValue(HKLM, 'Software\\Metasequoia\\MetasequoiaIME', 'DataDir')", record_body)
+        clear_body = function_body("ClearDataDirForUser", "procedure")
+        self.assertIn("ResolveSessionUserSid", clear_body)
+        self.assertNotIn(
+            "ShellExecAsOriginalUser",
+            clear_body,
+            "Inno Setup forbids ShellExecAsOriginalUser during Uninstall",
+        )
         self.assertIn("RecordDataDirForUser;", function_body("CurStepChanged", "procedure"))
         self.assertIn("ClearDataDirForUser;", self.on_uninstall)
 

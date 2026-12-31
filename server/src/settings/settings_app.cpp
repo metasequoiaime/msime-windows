@@ -1685,10 +1685,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     if (const int profile_result = input_method_install::RunRegisterProfileIfRequested(command_line);
         profile_result >= 0)
         return profile_result;
-    // Per-user HKCU DataDir registration/cleanup, also started by the installer as the original user.
-    if (const int data_dir_result = input_method_install::RunDataDirCommandIfRequested(command_line);
-        data_dir_result >= 0)
-        return data_dir_result;
     // The elevated half of the game-compat switch: write HKLM and exit, no window, no single-instance check.
     if (const int elevated_result = game_compat_name::RunElevatedApplyIfRequested(command_line); elevated_result >= 0)
         return elevated_result;
