@@ -239,6 +239,7 @@ const
   VCRuntimeDirectUrl = 'https://aka.ms/vc14/vc_redist.x64.exe';
   { 见 VCRuntimeInstalledInView 上方的说明。}
   VCRuntimeMinMinor = 40;
+  MsimeInvalidFileAttributes = $FFFFFFFF;
 
 var
   VersionDirName: String;
@@ -251,6 +252,86 @@ var
   DataDirAdoptedEmpty: Boolean;
   DictionaryBuildFailed: Boolean;
   UninstallRemovesDataDir: Boolean;
+
+function GetFileAttributesW(lpFileName: String): Cardinal;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
+function IsReparsePoint(const Path: String): Boolean;
+var
+  Attrs: Cardinal;
+begin
+  if Path = '' then
+  begin
+    Result := False;
+    exit;
+  end;
+  Attrs := GetFileAttributesW(Path);
+  Result :=
+    (Attrs <> MsimeInvalidFileAttributes) and
+    ((Attrs and FILE_ATTRIBUTE_REPARSE_POINT) <> 0);
+end;
+
+function PathOrAncestorIsReparsePoint(const Path: String): Boolean;
+var
+  Cur: String;
+  Parent: String;
+begin
+  Result := False;
+  Cur := RemoveBackslashUnlessRoot(Trim(Path));
+  while (Cur <> '') and (Length(Cur) > 3) do
+  begin
+    if IsReparsePoint(Cur) then
+    begin
+      Result := True;
+      exit;
+    end;
+    Parent := RemoveBackslashUnlessRoot(ExtractFileDir(Cur));
+    if (Parent = '') or (CompareText(Parent, Cur) = 0) then
+      break;
+    Cur := Parent;
+  end;
+end;
+
+function SubtreeHasReparsePoint(const Directory: String): Boolean;
+var
+  FindRec: TFindRec;
+  ChildPath: String;
+begin
+  Result := False;
+  if (Directory = '') or (not DirExists(Directory)) then
+    exit;
+  if IsReparsePoint(Directory) then
+  begin
+    Result := True;
+    exit;
+  end;
+  if FindFirst(AddBackslash(Directory) + '*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          if (FindRec.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
+          begin
+            Result := True;
+            exit;
+          end;
+          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+          begin
+            ChildPath := AddBackslash(Directory) + FindRec.Name;
+            if SubtreeHasReparsePoint(ChildPath) then
+            begin
+              Result := True;
+              exit;
+            end;
+          end;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
 
 // VC 运行库不随包分发：它是系统级共享组件，安装器不该替用户装。缺了它 Server 直接
 // 起不来，而故障现场在安装结束之后，用户看不到任何解释，所以在安装开始前查一遍，
@@ -522,6 +603,11 @@ begin
   if CompareText(RemoveBackslashUnlessRoot(Directory), Copy(Directory, 1, 2)) = 0 then
   begin
     Result := '不能直接使用驱动器根目录，请指定一个子目录。';
+    exit;
+  end;
+  if PathOrAncestorIsReparsePoint(Directory) or SubtreeHasReparsePoint(Directory) then
+  begin
+    Result := '数据目录及其上级或子目录不能包含符号链接或目录联接，请另选一个普通目录。';
     exit;
   end;
 
@@ -1073,10 +1159,20 @@ begin
   // Also required when the data directory sits on another volume: files the elevated setup
   // copied there inherit the parent's ACL, which may not let a Medium-IL Server write them.
   AppDataPath := GetDataDir('');
+  if PathOrAncestorIsReparsePoint(AppDataPath) or SubtreeHasReparsePoint(AppDataPath) then
+  begin
+    Log('Refusing to modify ACLs on reparse-point data directory: ' + AppDataPath);
+    exit;
+  end;
   ForceDirectories(AppDataPath);
+  if PathOrAncestorIsReparsePoint(AppDataPath) or SubtreeHasReparsePoint(AppDataPath) then
+  begin
+    Log('Refusing to modify ACLs on reparse-point data directory: ' + AppDataPath);
+    exit;
+  end;
   Exec(
     ExpandConstant('{sys}\icacls.exe'),
-    '"' + AppDataPath + '" /grant *S-1-5-32-545:(OI)(CI)M /T /C /Q',
+    '"' + AppDataPath + '" /grant *S-1-5-32-545:(OI)(CI)M /T /C /Q /L',
     '',
     SW_HIDE,
     ewWaitUntilTerminated,
@@ -1084,7 +1180,7 @@ begin
   );
   Exec(
     ExpandConstant('{sys}\icacls.exe'),
-    '"' + AppDataPath + '" /setintegritylevel (OI)(CI)M /T /C /Q',
+    '"' + AppDataPath + '" /setintegritylevel (OI)(CI)M /T /C /Q /L',
     '',
     SW_HIDE,
     ewWaitUntilTerminated,
@@ -1163,9 +1259,44 @@ begin
 end;
 
 procedure TryDeleteTree(const Path: String);
+var
+  FindRec: TFindRec;
+  ChildPath: String;
 begin
-  { 忽略返回值：被占用文件保留，其他能删除的文件仍继续清理。}
-  DelTree(Path, True, True, True);
+  { 忽略返回值：被占用文件保留，其他能删除的文件仍继续清理。
+    绝不跟踪重解析点/目录联接：只摘掉链接本身，不进入目标目录。}
+  if (Path = '') or (not DirExists(Path)) then
+    exit;
+  if IsReparsePoint(Path) then
+  begin
+    RemoveDir(Path);
+    exit;
+  end;
+  if FindFirst(AddBackslash(Path) + '*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          ChildPath := AddBackslash(Path) + FindRec.Name;
+          if (FindRec.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
+          begin
+            if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+              RemoveDir(ChildPath)
+            else
+              DeleteFile(ChildPath);
+          end
+          else if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+            TryDeleteTree(ChildPath)
+          else
+            DeleteFile(ChildPath);
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+  RemoveDir(Path);
 end;
 
 { 诊断日志每个会话一个文件，文件名前缀 水杉IME诊断日志- 是安装器与写入方唯一的契约，
@@ -1175,6 +1306,8 @@ procedure DeleteDiagnosticLogs(const Directory: String);
 var
   FindRec: TFindRec;
 begin
+  if IsReparsePoint(Directory) then
+    exit;
   DeleteFile(AddBackslash(Directory) + '水杉IME诊断日志.log');
   DeleteFile(AddBackslash(Directory) + '水杉IME诊断日志.log.1');
   if FindFirst(AddBackslash(Directory) + '水杉IME诊断日志-*', FindRec) then
@@ -1195,6 +1328,11 @@ end;
   skins 里分不清哪些是外部皮肤、哪些是别人的东西，宁可留下。}
 procedure DeleteKnownAppDataDir(const ItemPath, FileName: String);
 begin
+  if IsReparsePoint(ItemPath) then
+  begin
+    RemoveDir(ItemPath);
+    exit;
+  end;
   if CompareText(FileName, 'skins') = 0 then
   begin
     { 只删空目录。}
@@ -1222,7 +1360,7 @@ var
   FindRec: TFindRec;
   ItemPath: String;
 begin
-  if (Directory = '') or (not DirExists(Directory)) then
+  if (Directory = '') or (not DirExists(Directory)) or IsReparsePoint(Directory) then
     exit;
   if OwnsDataDirExclusively(Directory) then
   begin
@@ -1264,7 +1402,7 @@ var
   FindRec: TFindRec;
   ItemPath: String;
 begin
-  if (Directory = '') or (not DirExists(Directory)) then
+  if (Directory = '') or (not DirExists(Directory)) or IsReparsePoint(Directory) then
     exit;
   Exclusive := OwnsDataDirExclusively(Directory);
   if (not Exclusive) and (not DataDirHasMarker(Directory)) then
@@ -1381,6 +1519,8 @@ var
   FindRec: TFindRec;
   ItemPath: String;
 begin
+  if IsReparsePoint(HelpcodesPath) then
+    exit;
   if FindFirst(AddBackslash(HelpcodesPath) + '*', FindRec) then
   begin
     try
@@ -1412,7 +1552,7 @@ var
   ItemPath: String;
 begin
   AppDataPath := GetDataDir('');
-  if not DirExists(AppDataPath) then
+  if (not DirExists(AppDataPath)) or IsReparsePoint(AppDataPath) then
     exit;
   { 整个目录归我们时清掉除用户数据以外的一切；旧版安装器可能把标记写进了一个本来就有
     别的文件的文件夹（#537），那里只动名单里输入法自己的东西。}
@@ -1515,6 +1655,11 @@ var
 begin
   Source := ExpandConstant('{tmp}\dictionary_source\');
   Target := AddBackslash(GetDataDir('')) + '{#KeptDictionarySourceName}';
+  if PathOrAncestorIsReparsePoint(Target) or SubtreeHasReparsePoint(Target) then
+  begin
+    Log('Refusing to keep dictionary source under a reparse point: ' + Target);
+    exit;
+  end;
   Names[0] := 'msime.dump';
   Names[1] := 'english.dump';
   Names[2] := 'others.dump';
@@ -1726,6 +1871,12 @@ begin
   if Result <> '' then
     exit;
 
+  if IsReparsePoint(OldDir) or IsReparsePoint(NewDir) then
+  begin
+    Log('Refusing to migrate across reparse-point data directory.');
+    exit;
+  end;
+
   Log('Migrating user data from ' + OldDir + ' to ' + NewDir);
   ForceDirectories(NewDir);
   DropMigratedConfigCopy(OldDir, NewDir);
@@ -1736,7 +1887,7 @@ begin
     'msime_user.db msime_user.db-wal msime_user.db-shm msime_user.db-journal ' +
     'stats.db stats.db-wal stats.db-shm stats.db-journal ' +
     'config.toml config.base.toml custom_translations.txt sync_state.json ' +
-    '/MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
+    '/MOVE /XJ /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
     '',
     SW_HIDE,
     ewWaitUntilTerminated,
@@ -1744,12 +1895,12 @@ begin
   ) and (ResultCode < 8);
 
   { 外部皮肤是用户自己放进来的，同样搬走。}
-  if DirExists(AddBackslash(OldDir) + 'skins') then
+  if DirExists(AddBackslash(OldDir) + 'skins') and (not IsReparsePoint(AddBackslash(OldDir) + 'skins')) then
     Moved :=
       Exec(
         ExpandConstant('{sys}\robocopy.exe'),
         '"' + AddBackslash(OldDir) + 'skins" "' + AddBackslash(NewDir) + 'skins" ' +
-        '/E /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
+        '/E /MOVE /XJ /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
         '',
         SW_HIDE,
         ewWaitUntilTerminated,
@@ -1757,12 +1908,14 @@ begin
       ) and (ResultCode < 8) and Moved;
 
   { 自定义辅助码也是用户自己放进来的。}
-  if DirExists(AddBackslash(OldDir) + 'helpcodes\custom') then
+  if DirExists(AddBackslash(OldDir) + 'helpcodes\custom') and
+     (not IsReparsePoint(AddBackslash(OldDir) + 'helpcodes')) and
+     (not IsReparsePoint(AddBackslash(OldDir) + 'helpcodes\custom')) then
     Moved :=
       Exec(
         ExpandConstant('{sys}\robocopy.exe'),
         '"' + AddBackslash(OldDir) + 'helpcodes\custom" "' + AddBackslash(NewDir) + 'helpcodes\custom" ' +
-        '/E /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
+        '/E /MOVE /XJ /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
         '',
         SW_HIDE,
         ewWaitUntilTerminated,
@@ -1770,12 +1923,12 @@ begin
       ) and (ResultCode < 8) and Moved;
 
   { 自定义双拼方案同理。}
-  if DirExists(AddBackslash(OldDir) + 'shuangpin') then
+  if DirExists(AddBackslash(OldDir) + 'shuangpin') and (not IsReparsePoint(AddBackslash(OldDir) + 'shuangpin')) then
     Moved :=
       Exec(
         ExpandConstant('{sys}\robocopy.exe'),
         '"' + AddBackslash(OldDir) + 'shuangpin" "' + AddBackslash(NewDir) + 'shuangpin" ' +
-        '/E /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
+        '/E /MOVE /XJ /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
         '',
         SW_HIDE,
         ewWaitUntilTerminated,
@@ -1783,12 +1936,12 @@ begin
       ) and (ResultCode < 8) and Moved;
 
   { 下载的 octagram 语法模型包也搬走，否则留在旧目录里随 RemoveDataDir 一起删掉，用户得重下。}
-  if DirExists(AddBackslash(OldDir) + 'models') then
+  if DirExists(AddBackslash(OldDir) + 'models') and (not IsReparsePoint(AddBackslash(OldDir) + 'models')) then
     Moved :=
       Exec(
         ExpandConstant('{sys}\robocopy.exe'),
         '"' + AddBackslash(OldDir) + 'models" "' + AddBackslash(NewDir) + 'models" ' +
-        '/E /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
+        '/E /MOVE /XJ /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
         '',
         SW_HIDE,
         ewWaitUntilTerminated,
@@ -1950,6 +2103,12 @@ begin
   { 静默安装也必须在最终目录确定后、配置迁移前检查。}
   UserConfigExistedBeforeInstall := UserConfigExistsBeforeInstall;
 #endif
+  if PathOrAncestorIsReparsePoint(GetDataDir('')) or SubtreeHasReparsePoint(GetDataDir('')) then
+  begin
+    Result := '数据目录或其子目录包含符号链接/目录联接，安装程序已中止以保护系统安全。';
+    exit;
+  end;
+
   { 迁移会往目录里搬文件，所以要在那之前记下它是不是空着被接手的。}
   DataDirAdoptedEmpty :=
     OwnsDataDirExclusively(GetDataDir('')) or DirectoryIsEmpty(GetDataDir(''));

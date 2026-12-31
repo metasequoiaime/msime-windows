@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $probeTimeoutSeconds = 60
@@ -76,6 +76,7 @@ $markerHeader = [regex]::Match((Get-IssRoutine $iss 'WriteDataDirMarker').Body, 
 Assert-That ($markerHeader -ne '') 'msime_setup.iss WriteDataDirMarker has no header line'
 
 $routineNames = @(
+    'IsReparsePoint', 'PathOrAncestorIsReparsePoint', 'SubtreeHasReparsePoint',
     'DataDirMarkerPath', 'DataDirHasMarker', 'DataDirMarkerIsExclusive', 'OwnsDataDirExclusively',
     'WriteDataDirMarker', 'IsPathInside', 'DirectoryIsEmpty', 'DataDirRejectionReason', 'AdoptableDataDir'
 ) + (Get-RangeNames $iss 'IsUserDatabaseFile' 'IsKnownAppDataItem') + @(
@@ -90,6 +91,7 @@ $constantsText = @(
     "  DataDirMarkerName = '$markerName';"
     "  DataDirExclusiveTag = '$exclusiveTag';"
     "  DataDirSubfolderName = '$subfolderName';"
+    '  MsimeInvalidFileAttributes = $FFFFFFFF;'
 ) -join "`r`n"
 
 $probeTemplate = @'
@@ -121,6 +123,9 @@ var
   ProbeMsgBoxText: String;
   NetworkPage: TInputOptionWizardPage;
   CloudCandidatesIndex: Integer;
+
+function GetFileAttributesW(lpFileName: String): Cardinal;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
 
 function GetDataDir(Param: String): String;
 begin
@@ -711,6 +716,48 @@ try {
     Assert-That ($decided.Result['decision'] -eq 'False') "$($s.Name): an unmarked directory was offered for removal (decision=$($decided.Result['decision']))"
     Assert-That ($decided.Result['msgboxCalls'] -eq '0') "$($s.Name): an unmarked directory showed the prompt ($($decided.Result['msgboxCalls']) times)"
     $interactiveCount++
+    $scenarioCount++
+
+    $s = New-Scenario 'reinstall-junction-datadir-rejected'
+    $previousDir = Join-Path $s.Dir 'data-prev'
+    $externalDir = Join-Path $s.Dir 'external-target'
+    $junctionDir = Join-Path $s.Dir 'data-junction'
+    Assert-DataDirIsScratch $previousDir
+    Assert-DataDirIsScratch $externalDir
+    Write-File (Join-Path $previousDir 'config.toml') $sharedConfig
+    Write-Marker $previousDir 'exclusive'
+    Write-File (Join-Path $externalDir 'canary.txt') 'keep-external-canary'
+    New-Item -ItemType Junction -Path $junctionDir -Target $externalDir | Out-Null
+    Assert-That (Test-Path -LiteralPath $junctionDir) "$($s.Name): failed to create directory junction"
+    try {
+        $result = Invoke-Reinstall $previousDir $junctionDir $s.Dir
+        Assert-That ($result.ContainsKey('rejection') -and $result['rejection'] -ne '') "$($s.Name): expected junction DataDir to be rejected"
+        Assert-That (-not ($result.ContainsKey('finished') -and $result['finished'] -eq 'True')) "$($s.Name): reinstall should not finish for a junction DataDir"
+        Assert-That (Test-Path -LiteralPath (Join-Path $externalDir 'canary.txt')) "$($s.Name): external junction target canary was deleted"
+    }
+    finally {
+        if (Test-Path -LiteralPath $junctionDir) { [IO.Directory]::Delete($junctionDir) }
+    }
+    $scenarioCount++
+
+    $s = New-Scenario 'uninstall-junction-in-datadir-refused'
+    $externalDir = Join-Path $s.Dir 'external-canary-dir'
+    $logsJunction = Join-Path $s.Data 'logs'
+    Assert-DataDirIsScratch $s.Data
+    Assert-DataDirIsScratch $externalDir
+    Write-Fixture $s.Data 'exclusive' @('config.toml')
+    Write-File (Join-Path $externalDir 'canary.txt') 'must-survive-uninstall'
+    New-Item -ItemType Junction -Path $logsJunction -Target $externalDir | Out-Null
+    Assert-That (Test-Path -LiteralPath $logsJunction) "$($s.Name): failed to create nested directory junction"
+    try {
+        Install-Probe $s.App $s.Dir
+        $state = Invoke-SilentUninstall $s.App $s.Data '' $s.Dir
+        Assert-UninstallState $state $s.Name 'False' 'True' $s.Data
+        Assert-That (Test-Path -LiteralPath (Join-Path $externalDir 'canary.txt')) "$($s.Name): RemoveDataDir followed nested junction and deleted external canary"
+    }
+    finally {
+        if (Test-Path -LiteralPath $logsJunction) { [IO.Directory]::Delete($logsJunction) }
+    }
     $scenarioCount++
 
     Write-Host "Uninstall keep-data probe passed $scenarioCount scenarios ($uninstallCount silent uninstalls; $interactiveCount decisions through the replaced interactive branch; the first phase exited before the second phase reached usPostUninstall in $firstPhaseExitedEarlyCount of them, so the probe polls for it)"
