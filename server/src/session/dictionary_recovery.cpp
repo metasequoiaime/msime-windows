@@ -1,5 +1,6 @@
 #include "session/dictionary_recovery.h"
 
+#include "config/ime_config.h"
 #include "engine/core/data_path.h"
 
 #include <sqlite3.h>
@@ -127,37 +128,6 @@ void WriteTextFile(const fs::path &path, const std::string &content)
         output.write(content.data(), static_cast<std::streamsize>(content.size()));
 }
 
-// 同机其他账户首次初始化时未经过安装器的联网功能说明页，因此生成初始 config.toml 时默认关闭
-// cloud_candidates，避免在未提示的情况下开启联网候选；用户随时可在设置页中开启。
-void WriteInitialSecondaryConfig(const fs::path &seeded_default, const fs::path &target_config)
-{
-    std::ifstream input(seeded_default, std::ios::binary);
-    if (!input)
-        return;
-    std::string result;
-    std::string line;
-    bool in_general = false;
-    while (std::getline(input, line))
-    {
-        const bool has_cr = !line.empty() && line.back() == '\r';
-        std::string trimmed = has_cr ? line.substr(0, line.size() - 1) : line;
-        size_t first = trimmed.find_first_not_of(" \t");
-        std::string stripped = first == std::string::npos ? std::string() : trimmed.substr(first);
-        if (!stripped.empty() && stripped.front() == '[')
-        {
-            in_general = (stripped == "[general]");
-        }
-        else if (in_general && stripped.rfind("cloud_candidates", 0) == 0)
-        {
-            line = has_cr ? "cloud_candidates = false\r" : "cloud_candidates = false";
-        }
-        result += line;
-        if (!input.eof())
-            result += '\n';
-    }
-    WriteTextFile(target_config, result);
-}
-
 bool FilesHaveSameSizeAndTimestamp(const fs::path &left, const fs::path &right)
 {
     std::error_code error;
@@ -220,7 +190,7 @@ void EnsureUserDataSeeded(const fs::path &data_dir, const fs::path &tools_dir)
         const fs::path target_config = data_dir / L"config.toml";
         if (!IsFile(target_config))
         {
-            WriteInitialSecondaryConfig(seeded_default, target_config);
+            WriteSecondaryAccountInitialConfig(seeded_default, target_config);
         }
     }
 }

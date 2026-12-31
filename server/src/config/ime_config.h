@@ -277,6 +277,9 @@ struct SyncConfig
 };
 
 void InitImeConfig();
+// 为同机其他账户首次生成 config.toml：基于出厂模板并默认关闭 cloud_candidates（未经过安装器联网说明页）。
+void WriteSecondaryAccountInitialConfig(const std::filesystem::path &template_path,
+                                        const std::filesystem::path &target_config_path);
 void InvalidateImeConfigWriteTime();
 void NotifyImeServerConfigChanged();
 void NotifyImeServerCandidateSkinRefresh();
