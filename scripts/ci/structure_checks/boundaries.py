@@ -80,7 +80,7 @@ def _host_config_reads(path, code):
             "改由 Server 下发（样板：#1756 的 input.discard_spelling_on_blur），要动："
             "engine/contracts/windows_ipc.h 加消息号并抬 MaxKnown；server/src/ipc/event_listener_pipes.cpp 在连接建立时下发；"
             "server/src/window/ime_windows_candidate.cpp 记下旧值、设置变化时广播（漏了这处，已打开的程序不生效）；"
-            "windows/src/IPC/Ipc.h 放原子量；windows/src/IME/MetasequoiaIME_IpcWorker.cpp 的两处消息名单和应用分支",
+            "windows/src/Global/HostState.h 放原子量；windows/src/IPC/HostSettingFrames.cpp 的表加一行，windows/tests/host_setting_frames.cpp 加一条用例",
         )
 
 

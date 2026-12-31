@@ -230,7 +230,7 @@ void CandidateList::TruncateItems(size_t count)
 void CandidateList::SetAppearance(Appearance appearance)
 {
     appearance_ = appearance;
-    // The fallback font list is part of every layout and metric but not of their keys.
+    // The fallback and language font lists are part of every layout and metric but not of their keys.
     textLayoutCache_.clear();
     textMetricCache_.clear();
     InvalidateMeasure();
@@ -245,6 +245,13 @@ const std::wstring &CandidateList::ResolvedFontFamily() const
 const std::wstring &CandidateList::ResolvedTranslationFontFamily() const
 {
     return appearance_.translationFontFamily.empty() ? ResolvedFontFamily() : appearance_.translationFontFamily;
+}
+
+std::wstring CandidateList::LanguageFontFor(const std::wstring &fontFamily) const
+{
+    if (appearance_.languageFontFamily.empty() || fontFamily != ResolvedFontFamily())
+        return {};
+    return appearance_.languageFontFamily;
 }
 
 float CandidateList::TranslationFontSize() const
@@ -316,6 +323,12 @@ ComPtr<IDWriteTextLayout> CandidateList::TextLayoutFor(IDWriteFactory *factory, 
     const float width = std::max(box.width, 1.0f);
     const float height = std::max(box.height, 1.0f);
     std::wstring key = TextCacheKey(L'l', fontFamily, text, {fontSize, width, height});
+    const std::wstring languageFont = LanguageFontFor(fontFamily);
+    if (!languageFont.empty())
+    {
+        key.push_back(L'\0');
+        key.append(languageFont);
+    }
     if (const auto found = textLayoutCache_.find(key); found != textLayoutCache_.end())
     {
         return found->second;
@@ -326,7 +339,7 @@ ComPtr<IDWriteTextLayout> CandidateList::TextLayoutFor(IDWriteFactory *factory, 
         // 定高行只有一行，折行的第二行会被裁掉一半，不如在行尾截断。
         appearance_.uniformRowHeight && orientation_ == Orientation::Vertical ? DWRITE_WORD_WRAPPING_NO_WRAP
                                                                               : DWRITE_WORD_WRAPPING_WRAP,
-        appearance_.fallbackFontFamilies);
+        appearance_.fallbackFontFamilies, languageFont);
     if (!layout)
     {
         return {};
@@ -371,8 +384,10 @@ float CandidateList::EstimateTextWidth(const std::wstring &text, float fontSize,
         return 0.0f;
     }
 
+    const std::wstring languageFont = LanguageFontFor(fontFamily);
+    const std::wstring cacheFont = languageFont.empty() ? fontFamily : fontFamily + L'\x1f' + languageFont;
     float cached = 0.0f;
-    if (LookupTextMetric(L'w', fontFamily, text, fontSize, 0.0f, cached))
+    if (LookupTextMetric(L'w', cacheFont, text, fontSize, 0.0f, cached))
     {
         return cached;
     }
@@ -381,7 +396,7 @@ float CandidateList::EstimateTextWidth(const std::wstring &text, float fontSize,
     ComPtr<IDWriteTextLayout> layout = CreateCachedTextLayout(
         factory, fontFamily, text, fontSize, DWRITE_FONT_WEIGHT_NORMAL, 4096.0f, std::max(fontSize * 2.0f, 1.0f),
         DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
-        appearance_.fallbackFontFamilies);
+        appearance_.fallbackFontFamilies, languageFont);
     if (!layout)
     {
         float width = 0.0f;
@@ -401,7 +416,7 @@ float CandidateList::EstimateTextWidth(const std::wstring &text, float fontSize,
     if (IsCircledCombiningMarks(text))
         textRight = std::max(textRight, 4096.0f + overhang.right);
     const float width = std::ceil(textRight + 1.0f);
-    StoreTextMetric(L'w', fontFamily, text, fontSize, 0.0f, width);
+    StoreTextMetric(L'w', cacheFont, text, fontSize, 0.0f, width);
     return width;
 }
 
@@ -415,18 +430,20 @@ float CandidateList::MeasureTextHeight(const std::wstring &text, float fontSize,
 {
     if (text.empty())
         return 0.0f;
+    const std::wstring languageFont = LanguageFontFor(fontFamily);
+    const std::wstring cacheFont = languageFont.empty() ? fontFamily : fontFamily + L'\x1f' + languageFont;
     float cached = 0.0f;
-    if (LookupTextMetric(L'h', fontFamily, text, fontSize, width, cached))
+    if (LookupTextMetric(L'h', cacheFont, text, fontSize, width, cached))
         return cached;
     const auto layout =
         CreateCachedTextLayout(GetSharedDWriteFactory(), fontFamily, text, fontSize, DWRITE_FONT_WEIGHT_NORMAL, width,
                                65536.0f, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
-                               DWRITE_WORD_WRAPPING_WRAP, appearance_.fallbackFontFamilies);
+                               DWRITE_WORD_WRAPPING_WRAP, appearance_.fallbackFontFamilies, languageFont);
     DWRITE_TEXT_METRICS metrics{};
     if (layout && SUCCEEDED(layout->GetMetrics(&metrics)))
     {
         const float height = std::ceil(metrics.height);
-        StoreTextMetric(L'h', fontFamily, text, fontSize, width, height);
+        StoreTextMetric(L'h', cacheFont, text, fontSize, width, height);
         return height;
     }
     return std::ceil(EstimateTextWidth(text, fontSize, fontFamily) / width) * fontSize * 1.25f;

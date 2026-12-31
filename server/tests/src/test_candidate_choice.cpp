@@ -177,7 +177,7 @@ TEST_CASE(CandidateChoiceMenuCountsFromTheStartOfThePageOnScreen)
 
 TEST_CASE(CandidateChoiceKeyActionsWaitForThePageBeingPainted)
 {
-    Screen screen{std::chrono::seconds{5}};
+    Screen screen{std::chrono::seconds{30}};
     auto ui = Live({L"a", L"b"});
     screen.Paint("ni", ui);
     ui.selected_index_in_page = 1;

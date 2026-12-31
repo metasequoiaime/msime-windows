@@ -17,7 +17,6 @@
 
 namespace
 {
-constexpr wchar_t kConfigMutexName[] = L"Local\\MetasequoiaIme.ConfigFile";
 constexpr wchar_t kStoreMutexName[] = L"Local\\MetasequoiaIme.ClipboardHistory";
 constexpr wchar_t kMonitorClassName[] = L"MetasequoiaIme.ClipboardListener";
 constexpr UINT_PTR kCaptureTimerId = 1;
@@ -340,7 +339,7 @@ std::wstring NormalizeClipboardText(std::wstring text)
 
 bool WriteEnabledFlag(bool enabled)
 {
-    NamedMutex lock(kConfigMutexName);
+    NamedMutex lock(CommonUtils::get_config_file_mutex_name().c_str());
     if (!lock)
         return false;
 

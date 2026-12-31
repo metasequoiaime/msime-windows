@@ -197,8 +197,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
 
     if (!pipe_probe)
     {
-        RegisterCandidateWindowMessage();
-
         WNDCLASSEX wcex;
         RegisterIMEWindowsClass(wcex, hInstance);
     }
@@ -219,6 +217,8 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     std::thread tsf_diagnostic_pipe_listener(FanyNamedPipe::TsfDiagnosticPipeEventListenerLoopThread);
     /* Input statistics frames: one-shot per flush, validated before aggregation. */
     std::thread stats_pipe_listener(MsimeStats::StatsPipeEventListenerLoopThread);
+    /* Hosts that kept the DLL from before an upgrade still open the unsuffixed pipe names. */
+    std::thread legacy_pipe_listener(FanyNamedPipe::LegacyPipeListenerThread);
 
     if (pipe_probe)
     {
@@ -261,7 +261,7 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
                            [](MixedCandidates::Result result, const std::string &input, uint64_t generation) {
                                FanyNamedPipe::EnqueueMixedCandidates(std::move(result), input, generation);
                            });
-    // U 模式第一次查询要解析十几万行的拆字表，放在按键回复里会卡住 Shift+U 之后的第一个字母。
+    // U 模式第一次查询要解析十几万行的拆字表，放在按键回复里会卡住 U 模式唤醒后的第一个字母。
     // 没开这个模式的用户不读这份数据。
     std::thread radical_warmup;
     if (GetConfiguredRadicalModeEnabled())
@@ -315,6 +315,7 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     aux_pipe_listener.join();
     tsf_diagnostic_pipe_listener.join();
     stats_pipe_listener.join();
+    legacy_pipe_listener.join();
     MsimeStats::ShutdownStatsPipe();
 
     ::CloseIpc();

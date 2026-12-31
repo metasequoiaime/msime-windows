@@ -23,6 +23,7 @@
 #include "engine/core/prefix_completion_options.h"
 #include "window/caret_state_indicator_policy.h"
 #include "engine/contracts/multilingual_input.h"
+#include "utils/common_utils.h"
 
 namespace ime_config_detail
 {
@@ -79,7 +80,7 @@ class ConfigFileLock
   public:
     ConfigFileLock()
     {
-        handle_ = CreateMutexW(nullptr, FALSE, L"Local\\MetasequoiaIme.ConfigFile");
+        handle_ = CreateMutexW(nullptr, FALSE, CommonUtils::get_config_file_mutex_name().c_str());
         if (handle_)
         {
             const DWORD result = WaitForSingleObject(handle_, 5000);
@@ -151,6 +152,7 @@ struct ImeSettings
     InputStateShortcutValues input_state_shortcuts;
     int candidate_page_size = 8;
     std::string candidate_font = "Noto Sans SC";
+    std::string candidate_japanese_font = "Noto Sans JP";
     std::string candidate_english_font = "Segoe UI";
     std::string candidate_default_font = "Microsoft YaHei";
     std::vector<std::string> candidate_fallback_fonts = {"Noto Sans SC", "Microsoft YaHei"};
@@ -186,8 +188,8 @@ struct ImeSettings
     bool shuangpin_direct_helpcode_uppercase = false;
     bool shuangpin_direct_helpcode_end_trigger = false;
     bool quanpin_helpcode_enabled = true;
-    std::string shuangpin_helpcode_schema = "lantian";
-    std::string quanpin_helpcode_schema = "lantian";
+    std::string shuangpin_helpcode_schema = "ziranma";
+    std::string quanpin_helpcode_schema = "ziranma";
     // Bitmask of FuzzyPinyinRule bits. All off by default so upgrades never change behavior.
     std::uint32_t fuzzy_pinyin_rules = 0;
     // Master switch, off by default. It gates GetConfiguredFuzzyPinyinOptions only; the rule
@@ -324,7 +326,14 @@ void LoadBoolConfigItems(const toml::table &tbl, ImeSettings &settings);
 void LoadChoiceConfigItems(const toml::table &tbl, ImeSettings &settings);
 void ProtectPlaintextCredentials();
 
+// ime_config_fonts.cpp
+// 系统里装了这款字体，并且它有这个字。
+bool SystemFontCovers(const std::string &family, char32_t character);
+
 // ime_config_template.cpp
+// 老配置没有 japanese_font 时，把升级前候选窗实际在用的汉字字体填进 font（和 japanese_font）。
+void InheritLanguageFonts(std::map<std::string, std::string> &user_values,
+                          const std::function<bool(const std::string &, char32_t)> &covers);
 void RecoverLegacyAcpMangledConfig();
 void SyncConfigWithInstalledTemplate();
 

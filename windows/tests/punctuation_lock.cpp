@@ -22,7 +22,7 @@ void Require(bool condition, const char *scenario)
 int main()
 {
     namespace Lock = Global::PunctuationLock;
-    auto &mode = Global::PunctuationLockMode;
+    auto &mode = Global::hostState.PunctuationLockMode;
     const auto directory =
         std::filesystem::temp_directory_path() / (L"msime-punctuation-lock-" + std::to_wstring(GetCurrentProcessId()));
     const auto config = directory / L"config.toml";

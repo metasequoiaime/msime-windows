@@ -316,6 +316,8 @@ std::wstring BuildConfigMessage(const SkinCatalogView &skins)
             {"page_size", GetConfiguredCandidatePageSize()},
             {"font", GetConfiguredCandidateFont()},
             {"font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateFont())},
+            {"japanese_font", GetConfiguredCandidateJapaneseFont()},
+            {"japanese_font_css_family", ResolveSystemFontFamilyForCss(GetConfiguredCandidateJapaneseFont())},
             {"fallback_fonts", GetConfiguredCandidateFallbackFonts()},
             {"fallback_font_css_families", GetConfiguredCandidateFallbackFontFamilies()},
             {"english_font", GetConfiguredCandidateEnglishFont()},
@@ -341,6 +343,8 @@ std::wstring BuildConfigMessage(const SkinCatalogView &skins)
             {"hotkey_ctrl_win", voice.hotkey_ctrl_win},
             {"hotkey_rctrl_ralt", voice.hotkey_rctrl_ralt},
             {"hotkey_hold_space_lock", voice.hotkey_hold_space_lock},
+            {"custom_hotkey_hold", voice.custom_hotkey_hold},
+            {"custom_hotkey_toggle", voice.custom_hotkey_toggle},
             {"asr_provider", voice.asr_provider},
             {"doubao_auth_mode", voice.doubao_auth_mode},
             {"asr_app_key", voice.asr_app_key},
@@ -377,11 +381,11 @@ std::wstring BuildConfigMessage(const SkinCatalogView &skins)
                                                       {"memoryHint", entry.memory_hint},
                                                       {"license", entry.license},
                                                       {"url", local_asr::SourceUrl(entry.archive)},
+                                                      {"runtimeUrl", local_asr::SourceUrl(local_asr::RuntimeFor(entry).archive)},
                                                       {"needsVad", local_asr::NeedsVad(entry)}});
                  }
                  return catalog;
              }()},
-            {"local_asr_runtime_url", local_asr::SourceUrl(local_asr::RuntimeArchive())},
             {"local_asr_vad_url", local_asr::SourceUrl(local_asr::VadModel())},
             {"polish_provider", voice.polish_provider},
             {"polish_token", voice.polish_token},
@@ -402,7 +406,8 @@ std::wstring BuildConfigMessage(const SkinCatalogView &skins)
             {"notification_sound", voice.start_sound && voice.end_sound},
             {"polish_text", voice.polish_text},
             {"stream_inline_preedit", voice.stream_inline_preedit},
-            {"commit_mode", voice.commit_mode}}},
+            {"commit_mode", voice.commit_mode},
+            {"copy_to_clipboard", voice.copy_to_clipboard}}},
           {"ai_assistant",
            {{"enabled", ai.enabled},
             {"provider", ai.provider},
@@ -449,14 +454,17 @@ std::wstring BuildConfigMessage(const SkinCatalogView &skins)
             {"include_models", sync.include_models},
             {"webdav_url", sync.webdav_url},
             {"webdav_username", sync.webdav_username},
-            {"webdav_password", sync.webdav_password},
+            // 密码与密钥绝不回传给设置页：页面只要知道“有没有保存”，免得明文被显示出来。
+            {"webdav_password", ""},
+            {"webdav_password_set", !sync.webdav_password.empty()},
             {"s3_endpoint", sync.s3_endpoint},
             {"s3_region", sync.s3_region},
             {"s3_bucket", sync.s3_bucket},
             {"s3_path_style", sync.s3_path_style},
             {"s3_prefix", sync.s3_prefix},
             {"s3_access_key", sync.s3_access_key},
-            {"s3_secret_key", sync.s3_secret_key}}},
+            {"s3_secret_key", ""},
+            {"s3_secret_key_set", !sync.s3_secret_key.empty()}}},
           {"helpcode",
            {{"shuangpin_helpcode", GetConfiguredShuangpinHelpcodeEnabled()},
             {"shuangpin_helpcode_direct", GetConfiguredShuangpinHelpcodeDirect()},
@@ -560,6 +568,8 @@ bool ApplyConfigUpdate(const json::object &data)
         return SetConfiguredCandidatePageSize(static_cast<int>(data.at("value").as_int64()));
     if (path == "appearance.font")
         return SetConfiguredCandidateFont(json::value_to<std::string>(data.at("value")));
+    if (path == "appearance.japanese_font")
+        return SetConfiguredCandidateJapaneseFont(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.fallback_fonts")
         return SetConfiguredCandidateFallbackFonts(
             json::value_to<std::vector<std::string>>(json::parse(json::value_to<std::string>(data.at("value")))));

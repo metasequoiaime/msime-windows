@@ -86,9 +86,13 @@ int main()
     CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
     CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 53);
     CHECK(FanyImeWorkerReplyType::ManualPunctuationChanged == 54);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::HostSettingsSnapshot);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::SwitchLanguageByHotkey);
     // ServerCompositionCancel is optional: an unversioned hello or a client without the bit never gets it.
     CHECK(FanyImeProtocol::ServerCompositionCancel == (1u << 9));
+    // Ctrl+Alt+Space caught by the Server: only a client that advertised the bit is sent the opcode.
+    CHECK(FanyImeWorkerReplyType::SwitchLanguageByHotkey == 56);
+    CHECK(FanyImeProtocol::ServerLanguageSwitchHotkey == (1u << 25));
+    CHECK((FanyImeProtocol::ServerLanguageSwitchHotkey & FanyImeProtocol::RequiredCapabilities) == 0);
     CHECK((FanyImeProtocol::ServerCompositionCancel & FanyImeProtocol::RequiredCapabilities) == 0);
     {
         const auto cancelCapabilities = FanyImeProtocol::Capabilities | FanyImeProtocol::ServerCompositionCancel;
@@ -384,7 +388,7 @@ int main()
     CHECK(FanyImeWorkerReplyType::LanguageSwitchTargetChanged == 52);
     CHECK(FanyImeWorkerReplyType::FullwidthFollowsLanguageChanged == 53);
     CHECK(FanyImeWorkerReplyType::ManualPunctuationChanged == 54);
-    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::HostSettingsSnapshot);
+    CHECK(FanyImeWorkerReplyType::MaxKnown == FanyImeWorkerReplyType::SwitchLanguageByHotkey);
     {
         // 二三候选键：设置值 → 生效的键 → 载荷，两侧对同一颗键算出同一个序号。
         namespace Keys = FanyImeCandidateSelectKeys;
@@ -919,5 +923,9 @@ int main()
     CHECK(offsetof(FanyImeStatsEvent, timestamp_utc_ft) == 0);
     CHECK(offsetof(FanyImeStatsEvent, cjk) == 8);
     CHECK(sizeof(FanyImeStatsBatchHeader) + 256 * sizeof(FanyImeStatsEvent) <= FANY_IME_STATS_MAX_FRAME_BYTES);
+    CHECK(FanyImeBuildSessionPipeName(FANY_IME_NAMED_PIPE, 1) == L"\\\\.\\pipe\\FanyImeNamedPipe-1");
+    CHECK(FanyImeBuildSessionPipeName(FANY_IME_AUX_NAMED_PIPE, 42) == L"\\\\.\\pipe\\FanyImeAuxNamedPipe-42");
+    CHECK(FanyImeBuildSessionPipeName(nullptr, 1).empty());
+
     std::cout << "Windows IPC layout, negotiation, upgrade, voice and stats contracts passed\n";
 }

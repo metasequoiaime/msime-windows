@@ -208,7 +208,8 @@ GetDpiForMonitorFn ResolveGetDpiForMonitor()
     HMODULE shcore = ::GetModuleHandleW(L"shcore.dll");
     if (!shcore)
     {
-        shcore = ::LoadLibraryW(L"shcore.dll"); // system DLL; intentionally kept until process exit
+        // system DLL; intentionally kept until process exit
+        shcore = ::LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     }
     return shcore ? reinterpret_cast<GetDpiForMonitorFn>(::GetProcAddress(shcore, "GetDpiForMonitor")) : nullptr;
 }
@@ -752,12 +753,12 @@ STDAPI CLangBarItemButton::GetIcon(_Out_ HICON *phIcon)
 
     DWORD lightIconIndex = (isOn && !(status & TF_LBI_STATUS_DISABLED)) ? _onIconIndex : _offIconIndex;
     if (!(status & TF_LBI_STATUS_DISABLED) && _onIconIndex == static_cast<DWORD>(IME_MODE_ON_ICON_INDEX) &&
-        Global::CapsLockEnabled.load(std::memory_order_relaxed))
+        Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed))
     {
         lightIconIndex = static_cast<DWORD>(IME_MODE_CAP_ICON_INDEX);
     }
     else if (isOn && !(status & TF_LBI_STATUS_DISABLED) && _onIconIndex == static_cast<DWORD>(IME_MODE_ON_ICON_INDEX) &&
-             Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed))
+             Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed))
     {
         lightIconIndex = static_cast<DWORD>(IME_MODE_ON_JP_ICON_INDEX);
     }

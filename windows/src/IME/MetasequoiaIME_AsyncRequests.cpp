@@ -51,6 +51,7 @@ class CPunctuationCommitEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         DeferredReplayCompletion<CMetasequoiaIME> completion{_pTextService, _deferredReplayToken};
 
         if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext) ||
@@ -110,6 +111,7 @@ class CSmartPunctuationEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         // The document/state may already belong to another focus session by
         // the time the request is serviced; the key was claimed synchronously,
         // so there is nothing to hand back to the host here.
@@ -142,6 +144,7 @@ class CSmartPunctuationFallbackEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext))
         {
             return S_FALSE;
@@ -152,6 +155,29 @@ class CSmartPunctuationFallbackEditSession : public CEditSessionBase
   private:
     WCHAR _wch;
     KEYSTROKE_FUNCTION _function;
+    uint64_t _focusToken;
+};
+
+class CJapaneseSelectionScriptEditSession : public CEditSessionBase
+{
+  public:
+    CJapaneseSelectionScriptEditSession(CMetasequoiaIME *pTextService, ITfContext *pContext, UINT keycode,
+                                        uint64_t focusToken)
+        : CEditSessionBase(pTextService, pContext), _keycode(keycode), _focusToken(focusToken)
+    {
+    }
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec) override
+    {
+        if (!_pTextService->_IsFocusSessionCurrent(_focusToken, _pContext))
+        {
+            return S_FALSE;
+        }
+        return _pTextService->_ExecuteJapaneseSelectionScript(ec, _pContext, _keycode);
+    }
+
+  private:
+    UINT _keycode;
     uint64_t _focusToken;
 };
 
@@ -167,6 +193,7 @@ class CDeferredApplicationTextEditSession : public CEditSessionBase
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override
     {
+        const auto sessionScope = _pTextService->_EnterEditSession();
         const bool replayCurrent =
             _pTextService->_IsDeferredKeyReplayCurrent(_replayToken, _focusGeneration, _pContext);
         const bool fallbackActive = _pTextService->_IsServerUnavailableFallbackActive();
@@ -341,6 +368,32 @@ HRESULT CMetasequoiaIME::_RequestSmartPunctuationEditSession(_In_ ITfContext *pC
         }
     }
     return hr;
+}
+
+HRESULT CMetasequoiaIME::_RequestJapaneseSelectionScriptEditSession(_In_ ITfContext *pContext, UINT keycode,
+                                                                    uint64_t expectedFocusGeneration)
+{
+    if (pContext == nullptr)
+    {
+        return E_INVALIDARG;
+    }
+    if (expectedFocusGeneration == 0 || expectedFocusGeneration != _deferredKeyFocusGeneration)
+    {
+        return S_FALSE;
+    }
+
+    CJapaneseSelectionScriptEditSession *pEditSession =
+        new (std::nothrow) CJapaneseSelectionScriptEditSession(this, pContext, keycode, _CaptureFocusSessionToken());
+    if (pEditSession == nullptr)
+    {
+        return E_OUTOFMEMORY;
+    }
+
+    HRESULT editSessionHr = E_FAIL;
+    const HRESULT requestHr =
+        pContext->RequestEditSession(_tfClientId, pEditSession, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &editSessionHr);
+    pEditSession->Release();
+    return FAILED(requestHr) ? requestHr : editSessionHr;
 }
 
 void CMetasequoiaIME::_QueuePendingServerCandidate(UINT msgType, _In_z_ const WCHAR *pCandidateString)

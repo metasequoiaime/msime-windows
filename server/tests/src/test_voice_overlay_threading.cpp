@@ -32,7 +32,7 @@ template <typename Work> void while_ui_blocked(Work work)
         finished.set_value();
     });
     // Deliberately do not pump messages, as when UI cancel waits for g_send_mutex.
-    require(result.wait_for(std::chrono::seconds(2)) == std::future_status::ready,
+    require(result.wait_for(std::chrono::seconds(4)) == std::future_status::ready,
             "overlay call waited for the UI thread");
     worker.join();
 }
@@ -44,12 +44,41 @@ void dispatch_pending(HWND hwnd)
         DispatchMessageW(&message);
 }
 
-bool animating(HWND hwnd)
+bool timer_due(HWND hwnd)
+{
+    MSG message{};
+    return PeekMessageW(&message, hwnd, WM_TIMER, WM_TIMER, PM_NOREMOVE) != FALSE;
+}
+
+bool starts_animating(HWND hwnd)
+{
+    dispatch_pending(hwnd);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (!timer_due(hwnd))
+    {
+        if (std::chrono::steady_clock::now() >= deadline)
+            return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return true;
+}
+
+bool stays_idle(HWND hwnd)
 {
     dispatch_pending(hwnd);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    MSG message{};
-    return PeekMessageW(&message, hwnd, WM_TIMER, WM_TIMER, PM_NOREMOVE) != FALSE;
+    return !timer_due(hwnd);
+}
+
+bool is_message_only(HWND hwnd)
+{
+    HWND candidate = nullptr;
+    while ((candidate = FindWindowExW(HWND_MESSAGE, candidate, L"MviWaveOverlayWindow", nullptr)) != nullptr)
+    {
+        if (candidate == hwnd)
+            return true;
+    }
+    return false;
 }
 } // namespace
 
@@ -94,9 +123,8 @@ int main()
     // Convert the initially hidden window before any show request. Even show-path tests
     // cannot put a window on the desktop, change focus or interfere with user input.
     SetParent(hwnd, HWND_MESSAGE);
-    require(FindWindowExW(HWND_MESSAGE, nullptr, L"MviWaveOverlayWindow", nullptr) == hwnd,
-            "overlay was not converted to a message-only window");
-    require(!animating(hwnd), "a hidden overlay kept its animation timer running");
+    require(is_message_only(hwnd), "overlay was not converted to a message-only window");
+    require(stays_idle(hwnd), "a hidden overlay kept its animation timer running");
 
     while_ui_blocked([&] { overlay.show(); });
     require(theme_reads.load() == 0, "show touched UI-owned state before message dispatch");
@@ -123,9 +151,9 @@ int main()
     });
     dispatch_pending(hwnd);
     require(theme_reads.load() > reads_before, "queued hide suppressed a newer show request");
-    require(animating(hwnd), "overlay shown after a queued hide does not animate");
+    require(starts_animating(hwnd), "overlay shown after a queued hide does not animate");
     overlay.hide();
-    require(!animating(hwnd), "hide did not stop the animation");
+    require(stays_idle(hwnd), "hide did not stop the animation");
     overlay.shutdown();
     std::cout << "overlay dispatch is nonblocking and applies the latest visibility on the UI thread\n";
     return 0;

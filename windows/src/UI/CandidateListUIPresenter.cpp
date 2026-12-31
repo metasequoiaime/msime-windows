@@ -57,9 +57,9 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfConte
     const std::wstring pendingCommitCandidate =
         prefetchedText.empty() ? std::wstring{} : _ApplyCharacterWidthForCommit(prefetchedText);
     const bool japaneseBracketCandidateContext =
-        Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && keystrokeBufLen == 1 &&
+        Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) && keystrokeBufLen == 1 &&
         FanyImeJapaneseBrackets::IsCandidateKey(static_cast<unsigned char>(keystrokes[0]));
-    const bool pairedPunctuationEnabled = Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) &&
+    const bool pairedPunctuationEnabled = Global::hostState.PairedPunctuationEnabled.load(std::memory_order_relaxed) &&
                                           !Global::IsPairedPunctuationExcludedProcess(Global::current_process_name);
     const auto commitJapaneseBracketCandidate = [&](const std::wstring &commitText) -> HRESULT {
         const HRESULT cancelResult = _HandleCancel(ec, pContext);
@@ -252,7 +252,7 @@ HRESULT CMetasequoiaIME::_HandleCandidateFinalizeForVKReturn(TfEditCookie ec, _I
     // Server, which drops its own creating_word state when the candidate
     // presenter teardown below sends HideCandidateWnd.
     const std::wstring rawBuffer = _pCompositionProcessorEngine->GetKeystrokeBuffer().ToWString();
-    const bool fullJapanese = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    const bool fullJapanese = Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     const auto japanesePolicy = GetTemporaryJapanesePolicy();
     std::wstring commitSource = GlobalIme::word_for_creating_word + rawBuffer;
     if (FanyImeTemporaryJapanese::KanaEnterCommit(fullJapanese, japanesePolicy, rawBuffer.data(), rawBuffer.size()))
@@ -1174,7 +1174,7 @@ VOID CCandidateListUIPresenter::_LayoutDestroyNotification()
     // composition first and still terminate the session through those paths.
     if (_pTextService != nullptr && _pTextService->_IsComposing())
     {
-        if (Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+        if (Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
         {
             QueueTsfDiagnosticLog(L"[candidate-layout] ignored transient TF_LC_DESTROY while composing process=" +
                                   Global::current_process_name);

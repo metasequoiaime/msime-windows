@@ -23,10 +23,24 @@ inline const wchar_t *const FANY_IME_TO_TSF_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeT
 inline const wchar_t *const FANY_IME_TO_TSF_WORKER_THREAD_NAMED_PIPE =
     L"\\\\.\\pipe\\FanyImeToTsfWorkerThreadNamedPipe";
 inline const wchar_t *const FANY_IME_AUX_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeAuxNamedPipe";
+// Aux request answered with one UTF-8 JSON message; see README.md, "Reading the current candidates".
+inline const wchar_t *const FANY_IME_AUX_CANDIDATE_STATE = L"CandidateState";
+inline constexpr size_t FANY_IME_AUX_REPLY_MAX_BYTES = 64 * 1024;
 inline const wchar_t *const FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeTsfDiagnosticNamedPipe";
 // Dedicated Tauri-to-Server voice lifecycle channel. It never carries TSF
 // frames and cannot be confused with the legacy Aux endpoint.
 inline const wchar_t *const FANY_IME_VOICE_CONTROL_NAMED_PIPE = L"\\\\.\\pipe\\FanyImeVoiceControlNamedPipe";
+// Named pipes live in the machine-global namespace, so appending the decimal
+// Windows session ID isolates concurrent desktop and RDP sessions from
+// colliding or squatting each other's endpoints.
+inline std::wstring FanyImeBuildSessionPipeName(const wchar_t *base_name, uint32_t session_id)
+{
+    if (base_name == nullptr)
+    {
+        return std::wstring();
+    }
+    return std::wstring(base_name) + L"-" + std::to_wstring(session_id);
+}
 inline constexpr uint32_t FANY_IME_TSF_DIAGNOSTIC_MAGIC = 0x474F4C54; // "TLOG"
 inline constexpr uint32_t FANY_IME_TSF_DIAGNOSTIC_VERSION = 1;
 inline constexpr size_t FANY_IME_TSF_DIAGNOSTIC_MAX_FRAME_BYTES = 16 * 1024;
@@ -636,7 +650,10 @@ constexpr std::uint32_t ManualPunctuationChanged = 54;
 // One frame of the settings the DLL would otherwise read from config.toml, layout in host_settings.h. Sent only to
 // clients that negotiated FanyImeProtocol::HostSettingsSnapshot.
 constexpr std::uint32_t HostSettingsSnapshot = 55;
-constexpr std::uint32_t MaxKnown = HostSettingsSnapshot;
+// Ctrl+Alt+Space caught by the Server's keyboard hook: Chromium hosts and WinUI edit controls never hand Alt chords to
+// TSF. No payload. Sent only to clients that negotiated FanyImeProtocol::ServerLanguageSwitchHotkey.
+constexpr std::uint32_t SwitchLanguageByHotkey = 56;
+constexpr std::uint32_t MaxKnown = SwitchLanguageByHotkey;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

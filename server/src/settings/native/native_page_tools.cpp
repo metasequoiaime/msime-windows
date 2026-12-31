@@ -282,9 +282,9 @@ VisualPtr BuildToolsPage(PageContext &context)
                 BindToggle(context, "utility.date_time_mode")));
     page.AddSection(std::make_shared<TopAlignedRow>(
         QuickTitleBlock(L"U 模式（部件拆字）",
-                        L"中文模式下按 Shift+U，输入一个字各组成部分的拼音连写即可候选出该字，候"
-                        L"选上会反显它的读音。例如「晶」= 日+日+日，输入 ririri。空格上屏；数字选"
-                        L"词。"),
+                        L"中文模式下全拼直接按 u，或按 Shift+U；双拼按 Shift+U。输入一个字各组成"
+                        L"部分的拼音连写即可候选出该字，候选上会反显它的读音。例如「晶」= 日+日+日，"
+                        L"输入 ririri。空格上屏；数字选词。"),
         BindToggle(context, "utility.radical_mode"), 2.0f));
     page.AddSection(std::make_shared<TopAlignedRow>(
         QuickTitleBlock(L"Emoji 快捷输入(E 模式)",

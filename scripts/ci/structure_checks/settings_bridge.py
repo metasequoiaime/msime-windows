@@ -31,6 +31,7 @@ SNAPSHOT_ONLY = {
             "association.sentence_collocation_catalog",
             "keybindings.input_state_shortcuts",
             "appearance.font_css_family",
+            "appearance.japanese_font_css_family",
             "appearance.fallback_font_css_families",
             "appearance.english_font_css_family",
             "appearance.default_font_css_family",
@@ -42,7 +43,6 @@ SNAPSHOT_ONLY = {
             "appearance.candidate_skin_directory",
             "voice_input.local_asr_status",
             "voice_input.local_asr_catalog",
-            "voice_input.local_asr_runtime_url",
             "voice_input.local_asr_vad_url",
             "voice_input.polish_presets",
         )
@@ -55,6 +55,8 @@ SNAPSHOT_ONLY = {
     "ai_assistant.endpoints": _SAVED_PER_SERVICE,
     "ai_assistant.models": _SAVED_PER_SERVICE,
     "ai_assistant.providers": "服务商列表经 aiProviderSync 消息回写",
+    "sync.webdav_password_set": "只读的已保存标志；页面不回写它，密码另走 sync.webdav_password",
+    "sync.s3_secret_key_set": "只读的已保存标志；页面不回写它，密钥另走 sync.s3_secret_key",
 }
 DISPATCH_ONLY = {}
 _TABLE_NOTE = (

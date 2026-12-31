@@ -370,6 +370,24 @@ void run_test(const std::filesystem::path &root)
     require(scheme.build_request().segmentation == "ん", "Deleting the vowel duplicated the nasal.");
     scheme.handle_key(ImeKey::Backspace, 0, 0);
     require(scheme.build_request().raw_input == "n", "Backspace did not remove exactly one typed key.");
+    require(japanese::ScriptTextFromRomaji("nihongo", 0x75) == L"にほんご", "F6 must convert romaji to hiragana.");
+    require(japanese::ScriptTextFromRomaji("nihongo", 0x76) == L"ニホンゴ", "F7 must convert romaji to katakana.");
+    require(japanese::ScriptTextFromRomaji("nihongo", 0x77) == L"ﾆﾎﾝｺﾞ",
+            "F8 must convert romaji to half-width katakana.");
+    require(japanese::ScriptTextFromRomaji("nihongo", 0x78) == L"ｎｉｈｏｎｇｏ",
+            "F9 must convert romaji to full-width alphanumeric.");
+    require(japanese::ScriptTextFromRomaji("kitte", 0x77) == L"ｷｯﾃ", "Geminate kana must stay in the conversion.");
+    require(japanese::ConvertScriptText(L"にほんご", 0x76) == L"ニホンゴ",
+            "Selected hiragana must convert to katakana.");
+    require(japanese::ConvertScriptText(L"ニホンゴ", 0x77) == L"ﾆﾎﾝｺﾞ",
+            "Selected katakana must convert to half-width katakana.");
+    require(japanese::ConvertScriptText(L"ﾆﾎﾝｺﾞ", 0x75) == L"にほんご",
+            "Selected half-width katakana must convert to hiragana.");
+    require(japanese::ConvertScriptText(L"nihongo", 0x76) == L"ニホンゴ", "Selected romaji must convert to katakana.");
+    require(japanese::ConvertScriptText(L"abc123", 0x78) == L"ａｂｃ１２３",
+            "Selected ASCII letters and digits must convert to full-width.");
+    require(japanese::ConvertScriptText(L"日本語", 0x76) == L"日本語", "Kanji without a reading must stay untouched.");
+    require(japanese::ConvertScriptText(L"abc", 0x76) == L"abc", "An incomplete romaji run must stay untouched.");
     test_pending_predictions(root);
 }
 } // namespace

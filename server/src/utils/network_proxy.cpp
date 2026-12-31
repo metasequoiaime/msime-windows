@@ -120,6 +120,9 @@ void ApplyToCurl(CURL *curl)
 {
     if (curl == nullptr)
         return;
+    // Restrict libcurl to HTTP(S) so tampered configs or server redirects cannot invoke file:// or smb://.
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
     // Schannel fails the whole TLS handshake when a CRL/OCSP endpoint is offline. Keep certificate
     // and hostname verification, but tolerate an unavailable revocation source (#1475).
     curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_REVOKE_BEST_EFFORT);

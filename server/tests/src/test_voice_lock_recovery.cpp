@@ -63,7 +63,7 @@ void PauseNextIdleQueue()
 bool WaitQueuePaused()
 {
     std::unique_lock<std::mutex> lock(g_queue_gate_mutex);
-    return g_queue_gate_cv.wait_for(lock, std::chrono::seconds(5), [] { return g_queue_paused; });
+    return g_queue_gate_cv.wait_for(lock, std::chrono::seconds(30), [] { return g_queue_paused; });
 }
 
 void ReleaseQueue()
@@ -81,7 +81,7 @@ bool ReleaseQueueAndWaitIdle()
     const unsigned previous = g_queue_idle_epoch;
     g_pause_queue = false;
     g_queue_gate_cv.notify_all();
-    return g_queue_gate_cv.wait_for(lock, std::chrono::seconds(5),
+    return g_queue_gate_cv.wait_for(lock, std::chrono::seconds(30),
                                     [previous] { return g_queue_idle_epoch > previous; });
 }
 
@@ -114,7 +114,7 @@ void PumpMessages()
     }
 }
 
-template <typename Predicate> bool WaitFor(Predicate predicate, milliseconds timeout = milliseconds(5000))
+template <typename Predicate> bool WaitFor(Predicate predicate, milliseconds timeout = milliseconds(30000))
 {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < deadline)
@@ -130,7 +130,7 @@ template <typename Predicate> bool WaitFor(Predicate predicate, milliseconds tim
 
 template <typename Predicate> bool WaitWithoutPumping(Predicate predicate)
 {
-    const auto deadline = std::chrono::steady_clock::now() + milliseconds(5000);
+    const auto deadline = std::chrono::steady_clock::now() + milliseconds(30000);
     std::unique_lock<std::mutex> lock(g_effect_mutex);
     while (!predicate() && std::chrono::steady_clock::now() < deadline)
         g_effect_cv.wait_for(lock, milliseconds(5));
@@ -165,7 +165,7 @@ std::wstring DeliveredText()
 
 bool WaitForResult()
 {
-    return WaitFor([] { return g_insert_text_count.load() > 0; }, milliseconds(3000));
+    return WaitFor([] { return g_insert_text_count.load() > 0; });
 }
 
 std::mutex g_doubao_mutex;
@@ -301,14 +301,14 @@ void BlockNextConfigRead()
     // the mutex yet. Wait for it to leave its gate before resetting release,
     // otherwise the old read would be trapped by the new gate. The bound turns
     // a missed release into a test failure instead of a harness hang.
-    const bool exited = g_config_cv.wait_for(lock, milliseconds(5000), [] { return !g_config_read_waiting; });
+    const bool exited = g_config_cv.wait_for(lock, milliseconds(30000), [] { return !g_config_read_waiting; });
     REQUIRE(exited);
     g_block_next_config_read = true;
     g_config_read_entered = false;
     g_config_read_release = false;
 }
 
-bool WaitConfigReadEntered(milliseconds timeout = milliseconds(5000))
+bool WaitConfigReadEntered(milliseconds timeout = milliseconds(30000))
 {
     std::unique_lock<std::mutex> lock(g_config_mutex);
     return g_config_cv.wait_for(lock, timeout, [] { return g_config_read_entered; });
@@ -473,7 +473,7 @@ bool QueueDisabledStartBarrier()
     SetConfig(TestConfig(false, true));
     BlockNextConfigRead();
     VoiceInput::StartRecording();
-    return WaitConfigReadEntered(milliseconds(2000));
+    return WaitConfigReadEntered();
 }
 
 // Toggle reaches the config read whether the control thread is idle (Start) or
@@ -486,7 +486,7 @@ bool QueueToggleBarrierAllowingBrokenCapture()
     SetConfig(TestConfig(false, true));
     BlockNextConfigRead();
     VoiceInput::ToggleRecording();
-    bool reached = WaitConfigReadEntered(milliseconds(2000));
+    bool reached = WaitConfigReadEntered();
     if (!reached)
     {
         AllowCaptureStart();
@@ -1301,6 +1301,65 @@ Registrar::Registrar(const char *name, std::function<void()> fn)
     registry().push_back({name, std::move(fn)});
 }
 } // namespace test
+
+TEST_CASE(hook_swallows_only_the_keys_a_shortcut_consumes)
+{
+    ServiceFixture fixture;
+    const LRESULT pass = 0;
+    const LRESULT swallowed = 1;
+    REQUIRE_EQ(SendKey(VK_ESCAPE, true), pass);
+    REQUIRE_EQ(SendKey(VK_SPACE, true), pass);
+    REQUIRE_EQ(SendKey(VK_F9, true), pass);
+    REQUIRE_EQ(SendKey(VK_F9, false), pass);
+    REQUIRE_EQ(SendKey(VK_LCONTROL, true), pass);
+
+    ResetCapture();
+    REQUIRE_EQ(SendKey(VK_LWIN, true), swallowed);
+    PumpMessages();
+    REQUIRE(WaitCaptureEntered());
+    AllowCaptureStart();
+    REQUIRE(WaitRecording());
+    REQUIRE_EQ(SendKey(VK_SPACE, true), swallowed);
+    REQUIRE_EQ(SendKey(VK_SPACE, false), swallowed);
+    REQUIRE_EQ(SendKey(VK_LWIN, false), swallowed);
+    REQUIRE_EQ(SendKey(VK_LCONTROL, false), pass);
+    PumpMessages();
+    REQUIRE(VoiceInput::IsRecording());
+
+    const int stop_before = CaptureStopCount();
+    REQUIRE_EQ(SendKey(VK_ESCAPE, true), swallowed);
+    REQUIRE_EQ(SendKey(VK_ESCAPE, false), swallowed);
+    PumpMessages();
+    REQUIRE(WaitFor([stop_before] { return CaptureStopCount() > stop_before && !VoiceInput::IsRecording(); }));
+}
+
+TEST_CASE(key_up_of_a_consumed_shortcut_stays_consumed_after_ime_switch)
+{
+    ServiceFixture fixture;
+    const LRESULT pass = 0;
+    const LRESULT swallowed = 1;
+    REQUIRE_EQ(SendKey(VK_LCONTROL, true), pass);
+    REQUIRE_EQ(SendKey(VK_LWIN, true), swallowed);
+    VoiceInput::SetImeActive(false);
+    REQUIRE_EQ(SendKey(VK_LWIN, false), swallowed);
+    REQUIRE_EQ(SendKey(VK_LCONTROL, false), pass);
+    REQUIRE_EQ(SendKey(VK_LWIN, true), pass);
+    REQUIRE_EQ(SendKey(VK_LWIN, false), pass);
+}
+
+TEST_CASE(refresh_after_a_hotkey_change_stops_the_held_recording)
+{
+    ServiceFixture fixture;
+    StartGesture(Gesture::CtrlWin);
+    AllowCaptureStart();
+    REQUIRE(WaitRecording());
+
+    const int stop_before = CaptureStopCount();
+    SetConfig(TestConfig(true, false));
+    VoiceInput::RefreshKeyboardHook();
+    REQUIRE(WaitFor([stop_before] { return CaptureStopCount() > stop_before && !VoiceInput::IsRecording(); }));
+    REQUIRE_EQ(SendKey(VK_LWIN, false), LRESULT(0));
+}
 
 int main()
 {

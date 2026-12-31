@@ -28,6 +28,7 @@ class ShadowOverlay
 
     void Follow();
     bool Repaint();
+    void SetDpi(float dpi);
     void PaintIfChanged(const PaintKey &key);
     void Invalidate();
     HWND Handle() const;
@@ -44,5 +45,6 @@ class ShadowOverlay
     ScreenClip clip_;
     msimeui::DeviceResources resources_;
     std::optional<PaintKey> painted_;
+    float dpi_ = 0.0f;
 };
 } // namespace FanyImeUi

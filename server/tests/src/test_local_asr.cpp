@@ -3,7 +3,7 @@
 //
 // 可选的真机识别：设置 MSIME_LOCAL_ASR_TEST_DATA_DIR（已装好运行库与模型的数据目录）、
 // MSIME_LOCAL_ASR_TEST_MODEL（模型 id）与 MSIME_LOCAL_ASR_TEST_WAV（16 kHz 单声道 16 位 PCM WAV），
-// 会载入真实的 sherpa-onnx 识别这段录音并打印结果。CI 不设这些变量，这一段跳过。
+// 会载入真实的运行库识别这段录音并打印结果。CI 不设这些变量，这一段跳过。
 #include "voice-input/local_asr.h"
 #include "voice-input/local_asr_catalog.h"
 
@@ -56,18 +56,31 @@ void TestCatalog()
         CHECK(local_asr::SourceUrl(model.archive).rfind("https://github.com/", 0) == 0);
         CHECK(local_asr::FindModel(model.id) == &model);
     }
-    CHECK(ids.size() == 4);
+    CHECK(ids.size() == 5);
     CHECK(!local_asr::NeedsVad(*local_asr::FindModel("x-asr-zh-en-streaming")));
     CHECK(local_asr::NeedsVad(*local_asr::FindModel("sense-voice-small")));
     CHECK(local_asr::FindModel("missing") == nullptr);
-    CHECK(IsLowerHex64(local_asr::RuntimeArchive().sha256));
+    // TinyASR 的 VAD 在它自己的模型包里，运行库也是单独一套。
+    const local_asr::ModelEntry &tiny = *local_asr::FindModel("tinyasr-zh");
+    CHECK(!local_asr::NeedsVad(tiny));
+    CHECK(&local_asr::RuntimeFor(tiny) == &local_asr::TinyAsrRuntime());
+    CHECK(&local_asr::RuntimeFor(*local_asr::FindModel("sense-voice-small")) == &local_asr::SherpaRuntime());
     CHECK(IsLowerHex64(local_asr::VadModel().sha256));
     // sherpa-onnx-c-api.dll 必须最后载入：它的导入表要解析到前面已载入的 onnxruntime。
-    CHECK(std::string(local_asr::RuntimeLibraries().back().name) == "sherpa-onnx-c-api.dll");
-    for (const local_asr::RuntimeLibrary &library : local_asr::RuntimeLibraries())
+    CHECK(std::string(local_asr::SherpaRuntime().libraries.back().name) == "sherpa-onnx-c-api.dll");
+    std::set<std::string> directories;
+    for (const local_asr::RuntimePackage *runtime : local_asr::Runtimes())
     {
-        CHECK(IsLowerHex64(library.sha256));
-        CHECK(library.size > 0);
+        CHECK(directories.insert(runtime->directory).second);
+        CHECK(IsLowerHex64(runtime->archive.sha256));
+        CHECK(runtime->archive.size > 0);
+        CHECK(std::string(runtime->archive.name).rfind(runtime->root, 0) == 0);
+        CHECK(!runtime->libraries.empty());
+        for (const local_asr::RuntimeLibrary &library : runtime->libraries)
+        {
+            CHECK(IsLowerHex64(library.sha256));
+            CHECK(library.size > 0);
+        }
     }
 }
 
@@ -107,7 +120,7 @@ void TestReadiness()
     const local_asr::ModelEntry &sense = *local_asr::FindModel("sense-voice-small");
     Touch(local_asr::ModelDirectory(streaming));
     CHECK(!local_asr::ReadinessError(streaming.id).empty()); // 缺运行库
-    Touch(local_asr::RuntimeDirectory());
+    Touch(local_asr::RuntimeDirectory(local_asr::SherpaRuntime()));
     CHECK(local_asr::ReadinessError(streaming.id).empty()); // 流式模型不需要 VAD
     CHECK(local_asr::ModelReady(streaming));
 
@@ -116,12 +129,89 @@ void TestReadiness()
     Touch(local_asr::VadDirectory());
     CHECK(local_asr::ReadinessError(sense.id).empty());
 
+    // TinyASR 不认 sherpa 的运行库，只认自己的那一套；DLL 不对同样拒绝载入。
+    const local_asr::ModelEntry &tiny = *local_asr::FindModel("tinyasr-zh");
+    Touch(local_asr::ModelDirectory(tiny));
+    CHECK(!local_asr::ReadinessError(tiny.id).empty());
+    Touch(local_asr::RuntimeDirectory(local_asr::TinyAsrRuntime()));
+    CHECK(local_asr::ReadinessError(tiny.id).empty());
+    std::ofstream(local_asr::RuntimeDirectory(local_asr::TinyAsrRuntime()) / "tinyasr.dll") << "not a dll";
+    const local_asr::RecognitionResult tiny_result =
+        local_asr::Recognize(std::vector<float>(16000, 0.0f), tiny.id, "zh-cn");
+    CHECK(tiny_result.text.empty());
+    CHECK(tiny_result.error.find("校验失败") != std::string::npos);
+
     // 运行库目录有标记但 DLL 不对：识别要报错，而不是载入来路不明的文件。
-    std::ofstream(local_asr::RuntimeDirectory() / "onnxruntime_providers_shared.dll") << "not a dll";
+    std::ofstream(local_asr::RuntimeDirectory(local_asr::SherpaRuntime()) / "onnxruntime_providers_shared.dll")
+        << "not a dll";
     const local_asr::RecognitionResult result =
         local_asr::Recognize(std::vector<float>(16000, 0.0f), sense.id, "zh-cn");
     CHECK(result.text.empty());
     CHECK(!result.error.empty());
+}
+
+bool CreateDirectoryJunction(const std::filesystem::path &link, const std::filesystem::path &target)
+{
+    std::wstring command = L"cmd.exe /c mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\"";
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup,
+                        &process))
+    {
+        return false;
+    }
+    WaitForSingleObject(process.hProcess, 10000);
+    DWORD exit_code = 1;
+    GetExitCodeProcess(process.hProcess, &exit_code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return exit_code == 0;
+}
+
+// 运行库目录或其祖先目录是目录联接（重解析点）时必须在载入 DLL 前拒绝。
+void TestRejectsReparsePointRuntime()
+{
+    wchar_t temp[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, temp);
+    const std::filesystem::path outside =
+        std::filesystem::path(temp) / (L"msime-local-asr-outside-" + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    std::filesystem::remove_all(outside, ec);
+    const std::filesystem::path outside_runtime = outside / L"runtime";
+    Touch(outside_runtime);
+    std::ofstream(outside_runtime / "onnxruntime_providers_shared.dll") << "not a dll";
+
+    {
+        DataDir data(std::filesystem::path(temp) /
+                     (L"msime-local-asr-junction-" + std::to_wstring(GetCurrentProcessId())));
+        const local_asr::ModelEntry &streaming = *local_asr::FindModel("x-asr-zh-en-streaming");
+        Touch(local_asr::ModelDirectory(streaming));
+        std::filesystem::create_directories(local_asr::Root());
+        const std::filesystem::path runtime_link = local_asr::RuntimeDirectory(local_asr::SherpaRuntime());
+        CHECK(CreateDirectoryJunction(runtime_link, outside_runtime));
+        const local_asr::RecognitionResult result =
+            local_asr::Recognize(std::vector<float>(16000, 0.0f), streaming.id, "zh-cn");
+        RemoveDirectoryW(runtime_link.c_str());
+        CHECK(result.text.empty());
+        CHECK(result.error.find("目录异常") != std::string::npos);
+    }
+
+    {
+        DataDir data(std::filesystem::path(temp) /
+                     (L"msime-local-asr-ancestor-junction-" + std::to_wstring(GetCurrentProcessId())));
+        const local_asr::ModelEntry &streaming = *local_asr::FindModel("x-asr-zh-en-streaming");
+        Touch(outside / streaming.id);
+        std::filesystem::create_directories(data.path / L"models");
+        const std::filesystem::path root_link = local_asr::Root();
+        CHECK(CreateDirectoryJunction(root_link, outside));
+        const local_asr::RecognitionResult result =
+            local_asr::Recognize(std::vector<float>(16000, 0.0f), streaming.id, "zh-cn");
+        RemoveDirectoryW(root_link.c_str());
+        CHECK(result.text.empty());
+        CHECK(result.error.find("目录异常") != std::string::npos);
+    }
+
+    std::filesystem::remove_all(outside, ec);
 }
 
 // 流式会话：只有流式模型能开；没下载就不开；运行库载不进来时 Finish 报错而不是挂住或崩溃。
@@ -131,6 +221,7 @@ void TestStreamingSession()
     // 整句模型里快的两个做伪流式（逐句定稿 + 草稿），Fun-ASR-Nano 太慢不做。
     CHECK(local_asr::SupportsStreaming("x-asr-zh-en-offline"));
     CHECK(local_asr::SupportsStreaming("sense-voice-small"));
+    CHECK(local_asr::SupportsStreaming("tinyasr-zh"));
     CHECK(!local_asr::SupportsStreaming("fun-asr-nano"));
     CHECK(!local_asr::SupportsStreaming(""));
 
@@ -148,8 +239,9 @@ void TestStreamingSession()
     }
 
     Touch(local_asr::ModelDirectory(*local_asr::FindModel("x-asr-zh-en-streaming")));
-    Touch(local_asr::RuntimeDirectory());
-    std::ofstream(local_asr::RuntimeDirectory() / "onnxruntime_providers_shared.dll") << "not a dll";
+    Touch(local_asr::RuntimeDirectory(local_asr::SherpaRuntime()));
+    std::ofstream(local_asr::RuntimeDirectory(local_asr::SherpaRuntime()) / "onnxruntime_providers_shared.dll")
+        << "not a dll";
     bool partial = false;
     local_asr::StreamingSession session("x-asr-zh-en-streaming", "zh-cn", [&](const std::string &) { partial = true; });
     CHECK(session.Start());
@@ -312,7 +404,7 @@ int TestRealModel()
         }
         else
         {
-            // 伪流式边录边断句，句首补偿只能参考到当时为止的录音，个别字可能与整段识别不同；整体应当一致。
+            // 伪流式与 TinyASR 边录边断句，句首补偿只能参考到当时为止的录音，个别字可能与整段识别不同；整体应当一致。
             const double similarity = Similarity(streamed, first.text);
             std::cout << "streamed vs whole-clip similarity " << similarity << "\n";
             CHECK(similarity >= 0.9);
@@ -329,6 +421,7 @@ int main()
     {
         TestCatalog();
         TestReadiness();
+        TestRejectsReparsePointRuntime();
         TestStreamingSession();
         TestTidy();
         TestVadSegmentStart();

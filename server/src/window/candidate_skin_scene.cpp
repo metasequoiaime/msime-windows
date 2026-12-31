@@ -616,27 +616,32 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
             const float scale = ShadowAlphaScale(shadow);
             const auto alpha = [scale](float value) { return (std::min)(value * scale, 1.0f); };
             card_->SetShadowEnabled(true);
-            card_->SetShadowPasses({
+            shadowPasses_ = {
                 {12.0f, alpha(candLight ? 0.18f : 0.34f), 8.0f, 10.0f},
                 {4.0f, alpha(candLight ? 0.10f : 0.22f), 2.0f, 3.0f},
-            });
+            };
+            card_->SetShadowPasses(shadowPasses_);
             // 卡片底色半透明时阴影会透上来把毛玻璃压暗，只画在卡片外面。
             card_->SetShadowOutsideOnly(result.backdropActive);
         }
         else
         {
             card_->SetShadowEnabled(false);
+            shadowPasses_.clear();
         }
     }
 
     msimeui::CandidateList::Appearance appearance;
     appearance.fontFamily = settings.fontFamily;
+    appearance.languageFontFamily = settings.languageFontFamily;
     // 皮肤的 font_family 排在最前，用户配置的字体整体退为回退。
     if (package && !package->fontFamily.empty())
     {
         appearance.fallbackFontFamilies.push_back(appearance.fontFamily);
         appearance.fontFamily =
             settings.resolveFontFamily ? settings.resolveFontFamily(package->fontFamily) : Widen(package->fontFamily);
+        // 皮肤的 font_family 同样接管 CJK 字形，不再套用户的语言字体。
+        appearance.languageFontFamily.clear();
     }
     for (const auto &font : settings.fallbackFontFamilies)
         appearance.fallbackFontFamilies.push_back(font);
@@ -827,6 +832,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
     }
     preedit_->SetFontFamily(appearance.fontFamily);
     preedit_->SetFallbackFontFamilies(appearance.fallbackFontFamilies);
+    preedit_->SetLanguageFontFamily(appearance.languageFontFamily);
     preedit_->SetFontSize(settings.preeditFontSize);
     preedit_->SetColor(palette.preeditText);
     preedit_->SetCaretColor(tokens.preeditCaret.a > 0.001f ? tokens.preeditCaret : tokens.accent);
@@ -896,6 +902,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         {
             decorationWord_->SetFontFamily(appearance.fontFamily);
             decorationWord_->SetFallbackFontFamilies(appearance.fallbackFontFamilies);
+            decorationWord_->SetLanguageFontFamily(appearance.languageFontFamily);
             decorationWord_->SetColor(
                 ParseCandidateCssColor(decorationCandidate_->color, D2D1::ColorF(D2D1::ColorF::White)));
         }
@@ -922,6 +929,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
             // 挂件可以声明 layouts，横竖各用自己那一套；没声明的横竖都画。
             layers = CandidateSkinLayers::SplitDecorations(package->freeDecorations, skinLayout);
         }
+        hasDecorations_ = decorationShown || !layers.below.empty() || !layers.above.empty();
         skinOverlayBack_->SetItems(OverlayItems(layers.below, packageRoot));
         skinOverlayFront_->SetItems(OverlayItems(layers.above, packageRoot));
     }
@@ -947,6 +955,8 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         brush.radiusY = 0.0f;
     }
     card_->SetBrush(brush);
+    cardRadiusDip_ = brush.radiusX;
+    cardStrokeDip_ = brush.strokeWidth;
     if (package && package->schemaVersion >= 2)
     {
         // 内容从面板外缘量起：content_insets_dip，或九宫格边宽加基底内边距，不会压到边框贴图上。
@@ -992,6 +1002,61 @@ float CandidateSkinScene::ListVisibleBottom() const
     if (pagerBelowList_ && pager_)
         bottom -= pager_->GetBounds().height + kCandidateBodyRowSpacingDip;
     return bottom;
+}
+
+msimeui::RectF CandidateSkinScene::CardOutline(float &radiusDip) const
+{
+    radiusDip = 0.0f;
+    if (!card_)
+        return {};
+    const float reach = cardStrokeDip_ * 0.5f;
+    const msimeui::RectF card = card_->GetBounds();
+    radiusDip = cardRadiusDip_ > 0.0f ? cardRadiusDip_ + reach : 0.0f;
+    return {card.x - reach, card.y - reach, card.width + reach * 2.0f, card.height + reach * 2.0f};
+}
+
+bool CandidateSkinScene::PaintsOutsideCard() const
+{
+    return hasDecorations_ || !shadowPasses_.empty();
+}
+
+std::vector<msimeui::RectF> CandidateSkinScene::PartsPastCard() const
+{
+    std::vector<msimeui::RectF> parts;
+    if (!card_)
+        return parts;
+    const msimeui::RectF card = card_->GetBounds();
+    const auto keep = [&](const msimeui::RectF &rect) {
+        if (rect.width > 0.0f && rect.height > 0.0f &&
+            (rect.y + rect.height > card.y + card.height || rect.x + rect.width > card.x + card.width))
+        {
+            const float left = (std::min)(rect.x, card.x);
+            const float right = (std::max)(rect.x + rect.width, card.x + card.width);
+            parts.push_back({left, rect.y, right - left, rect.height});
+        }
+    };
+    msimeui::RectF preedit = preedit_->GetBounds();
+    preedit.height = (std::max)(preedit.height, preedit_->TextHeight());
+    keep(preedit);
+    for (size_t index = 0; index < list_->GetItemCount(); ++index)
+        keep(list_->GetItemBounds(index));
+    if (pager_)
+        keep(pager_->GetBounds());
+    if (expandScroller_)
+        keep(expandScroller_->GetBounds());
+    return parts;
+}
+
+void CandidateSkinScene::PaintOutsideCard(msimeui::DeviceResources &deviceResources)
+{
+    if (!card_)
+        return;
+    decorationBox_->Render(deviceResources);
+    skinOverlayBack_->Render(deviceResources);
+    if (!shadowPasses_.empty())
+        outsideShadow_.Render(deviceResources.GetRenderTarget(), card_->GetBounds(), cardRadiusDip_,
+                              shadowPasses_.data(), shadowPasses_.size());
+    skinOverlayFront_->Render(deviceResources);
 }
 
 void CandidateSkinScene::SetDecorationCandidates(const std::vector<PageWord> &page, size_t selectedIndex)

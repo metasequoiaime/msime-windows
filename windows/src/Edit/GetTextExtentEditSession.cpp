@@ -1,6 +1,7 @@
 #include "Private.h"
 #include "EditSession.h"
 #include "GetTextExtentEditSession.h"
+#include "MetasequoiaIME.h"
 #include "TfTextLayoutSink.h"
 #include "Ipc.h"
 #include "FanyDefines.h"
@@ -33,6 +34,7 @@ CGetTextExtentEditSession::CGetTextExtentEditSession(_In_ CMetasequoiaIME *pText
 
 STDAPI CGetTextExtentEditSession::DoEditSession(TfEditCookie ec)
 {
+    const auto sessionScope = _pTextService->_EnterEditSession();
     RECT rc = {0, 0, 0, 0};
     BOOL isClipped = TRUE;
     HRESULT hr = S_OK;

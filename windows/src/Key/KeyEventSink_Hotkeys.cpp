@@ -208,8 +208,8 @@ void CMetasequoiaIME::_HandleHookedBareShiftRelease(UINT sequence, bool right)
     {
         return;
     }
-    const bool slotShift =
-        (Global::CandidateSelectKeys.load(std::memory_order_relaxed) & FanyImeCandidateSelectKeys::kShift) != 0;
+    const bool slotShift = (Global::hostState.CandidateSelectKeys.load(std::memory_order_relaxed) &
+                            FanyImeCandidateSelectKeys::kShift) != 0;
     if (!slotShift && !HostSettings::SwitchLanguageHotkeys().shift)
     {
         return;
@@ -435,6 +435,16 @@ bool CMetasequoiaIME::_QueueInputHotkey(_In_ ITfContext *pContext, REFGUID hotke
     return *pIsEaten != FALSE;
 }
 
+// The Server took the Space of Ctrl+Alt+Space, and the host may never have shown us its Alt either. Disarm the
+// bare-Ctrl and bare-Shift toggles, or releasing the chord would switch a second time.
+void CMetasequoiaIME::_HandleServerLanguageSwitchHotkey(_In_ ITfContext *pContext)
+{
+    _shiftHotkeyArmed = false;
+    _ctrlHotkeyArmed = false;
+    BOOL eaten = FALSE;
+    (void)_QueueInputHotkey(pContext, Global::MetasequoiaIMEGuidImeModePreserveKey02, &eaten);
+}
+
 bool CMetasequoiaIME::_TryQueueCandidateSlotRelease(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
                                                     bool hookVerified)
 {
@@ -457,7 +467,7 @@ bool CMetasequoiaIME::_TryQueueCandidateSlotRelease(_In_ ITfContext *pContext, W
                                                          FanyImeCandidateSelectKeys::kRightShiftScanCode)
                              : (code == VK_RCONTROL || (static_cast<ULONG_PTR>(lParam) & 0x01000000u) != 0);
     const UINT slotVk = FanyImeCandidateSelectKeys::ModifierReleaseKey(
-        Global::CandidateSelectKeys.load(std::memory_order_relaxed), shift, right);
+        Global::hostState.CandidateSelectKeys.load(std::memory_order_relaxed), shift, right);
     // 离线时没有候选权威，排进去的选词只会变成原样上屏，不如照旧切换中英文。
     if (slotVk == 0 || !Global::g_connected || _serverUnavailableFallbackActive || _IsKeyboardDisabled() ||
         _pCompositionProcessorEngine == nullptr || _pThreadMgr == nullptr || !_DeferredKeyQueueHasCapacity())

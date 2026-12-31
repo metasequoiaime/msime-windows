@@ -792,4 +792,440 @@ std::vector<std::string> KanaForRomajiPrefix(std::string_view pending)
     kana.erase(std::unique(kana.begin(), kana.end()), kana.end());
     return kana;
 }
+
+namespace
+{
+constexpr unsigned kScriptKeyF6 = 0x75;
+constexpr unsigned kScriptKeyF7 = 0x76;
+constexpr unsigned kScriptKeyF8 = 0x77;
+constexpr unsigned kScriptKeyF9 = 0x78;
+
+constexpr wchar_t kHalfwidthKatakanaToFullwidth[] =
+    L"ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン";
+
+std::wstring Utf8ToWide(std::string_view text)
+{
+    const std::u32string codepoints = utf8::utf8to32(text);
+    std::wstring wide;
+    wide.reserve(codepoints.size());
+    for (const char32_t codepoint : codepoints)
+        wide.push_back(static_cast<wchar_t>(codepoint));
+    return wide;
+}
+
+bool IsHiragana(wchar_t ch)
+{
+    return (ch >= 0x3041 && ch <= 0x3096) || ch == 0x309D || ch == 0x309E;
+}
+
+bool IsKatakana(wchar_t ch)
+{
+    return (ch >= 0x30A1 && ch <= 0x30F6) || ch == 0x30FC || ch == 0x30FD || ch == 0x30FE;
+}
+
+bool IsHalfwidthKatakana(wchar_t ch)
+{
+    return ch >= 0xFF61 && ch <= 0xFF9F;
+}
+
+wchar_t HiraganaToKatakanaChar(wchar_t ch)
+{
+    if ((ch >= 0x3041 && ch <= 0x3096) || ch == 0x309D || ch == 0x309E)
+        return static_cast<wchar_t>(ch + 0x60);
+    return ch;
+}
+
+wchar_t KatakanaToHiraganaChar(wchar_t ch)
+{
+    if ((ch >= 0x30A1 && ch <= 0x30F6) || ch == 0x30FD || ch == 0x30FE)
+        return static_cast<wchar_t>(ch - 0x60);
+    return ch;
+}
+
+wchar_t FullwidthToHalfwidthBase(wchar_t full)
+{
+    for (size_t i = 0; i < sizeof(kHalfwidthKatakanaToFullwidth) / sizeof(kHalfwidthKatakanaToFullwidth[0]); ++i)
+        if (kHalfwidthKatakanaToFullwidth[i] == full)
+            return static_cast<wchar_t>(0xFF66 + i);
+    switch (full)
+    {
+    case L'。':
+        return 0xFF61;
+    case L'「':
+        return 0xFF62;
+    case L'」':
+        return 0xFF63;
+    case L'、':
+        return 0xFF64;
+    case L'・':
+        return 0xFF65;
+    default:
+        return 0;
+    }
+}
+
+std::wstring KatakanaToHalfwidth(wchar_t full)
+{
+    wchar_t base = full;
+    wchar_t mark = 0;
+    switch (full)
+    {
+    case L'ガ':
+        base = L'カ', mark = 0xFF9E;
+        break;
+    case L'ギ':
+        base = L'キ', mark = 0xFF9E;
+        break;
+    case L'グ':
+        base = L'ク', mark = 0xFF9E;
+        break;
+    case L'ゲ':
+        base = L'ケ', mark = 0xFF9E;
+        break;
+    case L'ゴ':
+        base = L'コ', mark = 0xFF9E;
+        break;
+    case L'ザ':
+        base = L'サ', mark = 0xFF9E;
+        break;
+    case L'ジ':
+        base = L'シ', mark = 0xFF9E;
+        break;
+    case L'ズ':
+        base = L'ス', mark = 0xFF9E;
+        break;
+    case L'ゼ':
+        base = L'セ', mark = 0xFF9E;
+        break;
+    case L'ゾ':
+        base = L'ソ', mark = 0xFF9E;
+        break;
+    case L'ダ':
+        base = L'タ', mark = 0xFF9E;
+        break;
+    case L'ヂ':
+        base = L'チ', mark = 0xFF9E;
+        break;
+    case L'ヅ':
+        base = L'ツ', mark = 0xFF9E;
+        break;
+    case L'デ':
+        base = L'テ', mark = 0xFF9E;
+        break;
+    case L'ド':
+        base = L'ト', mark = 0xFF9E;
+        break;
+    case L'バ':
+        base = L'ハ', mark = 0xFF9E;
+        break;
+    case L'ビ':
+        base = L'ヒ', mark = 0xFF9E;
+        break;
+    case L'ブ':
+        base = L'フ', mark = 0xFF9E;
+        break;
+    case L'ベ':
+        base = L'ヘ', mark = 0xFF9E;
+        break;
+    case L'ボ':
+        base = L'ホ', mark = 0xFF9E;
+        break;
+    case L'ヴ':
+        base = L'ウ', mark = 0xFF9E;
+        break;
+    case L'パ':
+        base = L'ハ', mark = 0xFF9F;
+        break;
+    case L'ピ':
+        base = L'ヒ', mark = 0xFF9F;
+        break;
+    case L'プ':
+        base = L'フ', mark = 0xFF9F;
+        break;
+    case L'ペ':
+        base = L'ヘ', mark = 0xFF9F;
+        break;
+    case L'ポ':
+        base = L'ホ', mark = 0xFF9F;
+        break;
+    default:
+        break;
+    }
+    const wchar_t half = FullwidthToHalfwidthBase(base);
+    if (!half)
+        return std::wstring(1, full);
+    std::wstring result(1, half);
+    if (mark)
+        result.push_back(mark);
+    return result;
+}
+
+std::wstring HalfwidthToFullwidth(wchar_t base, wchar_t mark)
+{
+    switch (base)
+    {
+    case 0xFF61:
+        return L"。";
+    case 0xFF62:
+        return L"「";
+    case 0xFF63:
+        return L"」";
+    case 0xFF64:
+        return L"、";
+    case 0xFF65:
+        return L"・";
+    default:
+        break;
+    }
+    if (base < 0xFF66 || base > 0xFF9D)
+        return std::wstring(1, base);
+    const wchar_t full = kHalfwidthKatakanaToFullwidth[base - 0xFF66];
+    if (mark == 0)
+        return std::wstring(1, full);
+    wchar_t voiced = 0;
+    if (mark == 0xFF9E)
+    {
+        switch (full)
+        {
+        case L'カ':
+            voiced = L'ガ';
+            break;
+        case L'キ':
+            voiced = L'ギ';
+            break;
+        case L'ク':
+            voiced = L'グ';
+            break;
+        case L'ケ':
+            voiced = L'ゲ';
+            break;
+        case L'コ':
+            voiced = L'ゴ';
+            break;
+        case L'サ':
+            voiced = L'ザ';
+            break;
+        case L'シ':
+            voiced = L'ジ';
+            break;
+        case L'ス':
+            voiced = L'ズ';
+            break;
+        case L'セ':
+            voiced = L'ゼ';
+            break;
+        case L'ソ':
+            voiced = L'ゾ';
+            break;
+        case L'タ':
+            voiced = L'ダ';
+            break;
+        case L'チ':
+            voiced = L'ヂ';
+            break;
+        case L'ツ':
+            voiced = L'ヅ';
+            break;
+        case L'テ':
+            voiced = L'デ';
+            break;
+        case L'ト':
+            voiced = L'ド';
+            break;
+        case L'ハ':
+            voiced = L'バ';
+            break;
+        case L'ヒ':
+            voiced = L'ビ';
+            break;
+        case L'フ':
+            voiced = L'ブ';
+            break;
+        case L'ヘ':
+            voiced = L'ベ';
+            break;
+        case L'ホ':
+            voiced = L'ボ';
+            break;
+        case L'ウ':
+            voiced = L'ヴ';
+            break;
+        default:
+            break;
+        }
+    }
+    else if (mark == 0xFF9F)
+    {
+        switch (full)
+        {
+        case L'ハ':
+            voiced = L'パ';
+            break;
+        case L'ヒ':
+            voiced = L'ピ';
+            break;
+        case L'フ':
+            voiced = L'プ';
+            break;
+        case L'ヘ':
+            voiced = L'ペ';
+            break;
+        case L'ホ':
+            voiced = L'ポ';
+            break;
+        default:
+            break;
+        }
+    }
+    if (voiced)
+        return std::wstring(1, voiced);
+    std::wstring result(1, full);
+    result.push_back(mark == 0xFF9E ? 0x309B : 0x309C);
+    return result;
+}
+
+void AppendScriptTarget(std::wstring &out, wchar_t fullwidthKatakana, unsigned key)
+{
+    const wchar_t kana = HiraganaToKatakanaChar(fullwidthKatakana);
+    if (key == kScriptKeyF6)
+        out += KatakanaToHiraganaChar(kana);
+    else if (key == kScriptKeyF7)
+        out += kana;
+    else
+        out += KatakanaToHalfwidth(kana);
+}
+
+bool IsAsciiLetter(wchar_t ch)
+{
+    return (ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z');
+}
+} // namespace
+
+std::wstring ScriptTextFromRomaji(std::string_view raw, unsigned key)
+{
+    if (key == kScriptKeyF9)
+    {
+        std::wstring fullwidth;
+        for (const char ch : raw)
+        {
+            if (ch == '\'')
+                continue;
+            if (ch >= '!' && ch <= '~')
+                fullwidth.push_back(static_cast<wchar_t>(0xFF01 + (ch - '!')));
+            else
+                fullwidth.push_back(static_cast<wchar_t>(static_cast<unsigned char>(ch)));
+        }
+        return fullwidth;
+    }
+    std::wstring text;
+    std::string_view rest = raw;
+    while (!rest.empty())
+    {
+        const auto segment = FirstRomajiSegment(rest);
+        if (segment.empty())
+            break;
+        const auto converted = ConvertRomaji(segment);
+        const auto kana = Utf8ToWide(converted.hiragana);
+        for (const wchar_t ch : kana)
+            AppendScriptTarget(text, ch, key);
+        const auto consumed = converted.segments.empty() ? 0 : converted.segments.back().input_end;
+        const auto pending = segment.substr(consumed);
+        text.append(pending.begin(), pending.end());
+        rest.remove_prefix(static_cast<size_t>(segment.data() - rest.data()) + segment.size());
+    }
+    return text;
+}
+
+std::wstring ConvertScriptText(std::wstring_view text, unsigned key)
+{
+    if (key == kScriptKeyF9)
+    {
+        std::wstring out;
+        for (size_t i = 0; i < text.size(); ++i)
+        {
+            const wchar_t ch = text[i];
+            if (IsHalfwidthKatakana(ch))
+            {
+                const wchar_t mark =
+                    i + 1 < text.size() && (text[i + 1] == 0xFF9E || text[i + 1] == 0xFF9F) ? text[++i] : 0;
+                out += HalfwidthToFullwidth(ch, mark);
+            }
+            else if (ch == L' ')
+            {
+                out += static_cast<wchar_t>(0x3000);
+            }
+            else if (ch >= 0x21 && ch <= 0x7E)
+            {
+                out += static_cast<wchar_t>(ch + 0xFEE0);
+            }
+            else
+            {
+                out += ch;
+            }
+        }
+        return out;
+    }
+    std::wstring out;
+    for (size_t i = 0; i < text.size();)
+    {
+        const wchar_t ch = text[i];
+        if (IsAsciiLetter(ch))
+        {
+            size_t end = i;
+            std::string romaji;
+            while (end < text.size() && IsAsciiLetter(text[end]))
+            {
+                const wchar_t letter = text[end];
+                romaji.push_back(static_cast<char>(letter >= L'A' && letter <= L'Z' ? letter - L'A' + 'a' : letter));
+                ++end;
+            }
+            const auto converted = ConvertRomaji(romaji);
+            if (converted.complete && converted.pending.empty() && !converted.hiragana.empty())
+            {
+                for (const wchar_t kana : Utf8ToWide(converted.hiragana))
+                    AppendScriptTarget(out, kana, key);
+            }
+            else
+            {
+                out.append(text.data() + i, end - i);
+            }
+            i = end;
+            continue;
+        }
+        if (IsHalfwidthKatakana(ch))
+        {
+            const wchar_t mark =
+                i + 1 < text.size() && (text[i + 1] == 0xFF9E || text[i + 1] == 0xFF9F) ? text[++i] : 0;
+            for (const wchar_t full : HalfwidthToFullwidth(ch, mark))
+            {
+                if (IsKatakana(full) || IsHiragana(full))
+                    AppendScriptTarget(out, full, key);
+                else
+                    out += full;
+            }
+            ++i;
+            continue;
+        }
+        if (IsHiragana(ch) || IsKatakana(ch))
+        {
+            if (ch == 0x30FC || ch == 0x30FD || ch == 0x30FE)
+            {
+                if (key == kScriptKeyF8)
+                    out += KatakanaToHalfwidth(ch);
+                else
+                    out += key == kScriptKeyF6 ? KatakanaToHiraganaChar(ch) : ch;
+            }
+            else
+            {
+                const wchar_t full = HiraganaToKatakanaChar(ch);
+                AppendScriptTarget(out, full, key);
+            }
+            ++i;
+            continue;
+        }
+        out += ch;
+        ++i;
+    }
+    return out;
+}
 } // namespace japanese

@@ -157,6 +157,33 @@ can start a Roman Japanese composition from an empty state (an old DLL would
 swallow the reply) advertises the bit. Other clients keep the existing direct
 `CommitExactText` behavior.
 
+### Language switch caught by the Server
+
+`ServerLanguageSwitchHotkey` (bit 25) is optional. Many hosts never hand Alt chords to TSF, so the Server's keyboard
+hook recognises Ctrl+Alt+Space and sends Worker `SwitchLanguageByHotkey` (opcode 56, no payload) to the active client,
+which runs the same path as its own hotkey. The Server takes the key only from a client that negotiated the bit; for
+every other client it leaves the chord to the application.
+
+### Reading the current candidates
+
+A client that writes `CandidateState` (UTF-16, no terminator) to the Aux pipe gets one UTF-8 JSON message back, at most
+`FANY_IME_AUX_REPLY_MAX_BYTES`, and closes the pipe once it has read it. Tests that drive real applications use it to
+check the candidates without looking at pixels; `tests/app/ime.py` is the client. The Server answers only a process of
+the same user that is at least medium integrity and not an app container, the gate `ConfigChanged` uses. The request
+changes nothing in the Server.
+
+| Field | Meaning |
+|---|---|
+| `version` | 1; fields may be added without raising it |
+| `visible`, `phase` | whether the candidate window is on screen: `hidden`, `awaiting_anchor`, `shown`, `paint_failed` |
+| `generation`, `painted_generation` | the page in `candidates`, and the last one drawn; equal once the screen shows this page |
+| `client_pid` | process whose input field owns the candidates |
+| `raw`, `segmented`, `picked`, `caret` | keys typed so far, their segmentation, the words already picked, the caret in `raw` |
+| `candidates[]` | `text` is what gets committed; `shown`, `annotation`, `badge`, `translation`, `phonetic`, `fixed` are what is drawn |
+| `selected`, `page`, `page_count`, `has_previous_page`, `has_next_page`, `letter_labels` | all indexes are 0-based |
+| `english_candidates` | the separate English candidate mode is on |
+| `mode` | `ime_open` (Chinese or Japanese), `full_width`, `native_punctuation`, `caps_lock`; null before the first report |
+
 ### Host settings snapshot
 
 `HostSettingsSnapshot` (bit 24) is optional. Only clients that negotiate it receive Worker `HostSettingsSnapshot`

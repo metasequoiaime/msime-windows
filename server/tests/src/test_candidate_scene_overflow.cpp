@@ -162,3 +162,49 @@ TEST_CASE(CandidateSceneKeepsEveryRowWhenThePageFits)
     LayoutScene(scene);
     REQUIRE_EQ(scene.List()->CountItemsEndingAbove(scene.ListVisibleBottom()), kPageSize);
 }
+
+TEST_CASE(candidate_scene_names_the_rows_and_preedit_lines_that_reach_past_the_card)
+{
+    CandidateSkinScene fits;
+    FillLargeFontScene(fits, 18.0f);
+    LayoutScene(fits);
+    REQUIRE(fits.PartsPastCard().empty());
+
+    CandidateSkinScene rows;
+    FillLargeFontScene(rows, 72.0f);
+    LayoutScene(rows);
+    const msimeui::RectF card = rows.CardVisual()->GetBounds();
+    const std::vector<msimeui::RectF> parts = rows.PartsPastCard();
+    const auto covered = [&parts](float y) {
+        return std::any_of(parts.begin(), parts.end(),
+                           [y](const msimeui::RectF &part) { return y >= part.y && y <= part.y + part.height; });
+    };
+    for (size_t index = 0; index < kPageSize; ++index)
+    {
+        if (ItemBottom(rows, index) > card.y + card.height)
+        {
+            REQUIRE(covered(ItemBottom(rows, index) - 1.0f));
+        }
+    }
+    for (const msimeui::RectF &part : parts)
+    {
+        REQUIRE(part.x <= card.x);
+        REQUIRE(part.x + part.width >= card.x + card.width);
+    }
+
+    CandidateSkinScene preedit;
+    FillLargeFontScene(preedit, 18.0f);
+    std::wstring typed;
+    for (int i = 0; i < 400; ++i)
+    {
+        typed += L"zhuang'";
+    }
+    preedit.Preedit()->SetText(typed);
+    LayoutScene(preedit);
+    const msimeui::RectF capped = preedit.CardVisual()->GetBounds();
+    const float textBottom = preedit.Preedit()->GetBounds().y + preedit.Preedit()->TextHeight();
+    REQUIRE(textBottom > capped.y + capped.height);
+    const std::vector<msimeui::RectF> tall = preedit.PartsPastCard();
+    REQUIRE(std::any_of(tall.begin(), tall.end(),
+                        [textBottom](const msimeui::RectF &part) { return part.y + part.height >= textBottom; }));
+}

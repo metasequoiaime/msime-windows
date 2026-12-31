@@ -1,5 +1,6 @@
 #include "utils/dr_dict_lookup.h"
 
+#include "utils/desktop_shell_launch.h"
 #include "utils/dr_dict_lookup_policy.h"
 
 #include <objbase.h>
@@ -12,6 +13,26 @@ namespace DrDictLookup
 {
 namespace
 {
+// App Paths 里登记的 DR Dict 路径；没登记或文件不在时为空。
+std::wstring RegisteredExecutable()
+{
+    const std::wstring key = std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + kExecutable;
+    for (const HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE})
+    {
+        wchar_t path[1024]{};
+        DWORD bytes = sizeof(path);
+        if (RegGetValueW(root, key.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, path, &bytes) != ERROR_SUCCESS)
+            continue;
+        std::wstring executable = path;
+        if (executable.size() >= 2 && executable.front() == L'"' && executable.back() == L'"')
+            executable = executable.substr(1, executable.size() - 2);
+        const DWORD attributes = GetFileAttributesW(executable.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+            return executable;
+    }
+    return {};
+}
+
 // 做法与 DR Reader 的「查词典」一致（dr-reader app/src/application.cpp 的 lookup_in_dr_dict）：
 // 已运行的 DR Dict 经 WM_COPYDATA 交给它的弹窗宿主；否则用 --lookup 启动它。
 void Lookup(const std::wstring &word, const Placement &placement)
@@ -36,9 +57,18 @@ void Lookup(const std::wstring &word, const Placement &placement)
         }
     }
 
+    const std::wstring arguments = BuildLaunchArguments(word, placement);
+    if (DesktopShellLaunch::IsCurrentProcessPrivileged())
+    {
+        // 资源管理器找不到程序时会弹报错框，框关掉之前调用不返回，所以先确认登记的程序在。
+        const std::wstring executable = RegisteredExecutable();
+        if (!executable.empty())
+            DesktopShellLaunch::LaunchViaDesktopShell(executable.c_str(), arguments.c_str(), nullptr);
+        return;
+    }
+
     // ShellExecuteEx 要求调用线程初始化 COM（App Paths 解析、关联程序都可能走 shell 扩展）。
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    const std::wstring arguments = BuildLaunchArguments(word, placement);
     SHELLEXECUTEINFOW info{};
     info.cbSize = sizeof(info);
     info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;

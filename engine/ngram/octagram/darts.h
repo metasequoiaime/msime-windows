@@ -409,10 +409,16 @@ inline U DoubleArrayImpl<A, B, T, C>::exactMatchSearch(const key_type *key,
   U result;
   set_result(&result, static_cast<value_type>(-1), 0);
 
+  if (array_ == NULL || node_pos >= size_) {
+    return result;
+  }
   unit_type unit = array_[node_pos];
   if (length != 0) {
     for (std::size_t i = 0; i < length; ++i) {
       node_pos ^= unit.offset() ^ static_cast<uchar_type>(key[i]);
+      if (node_pos >= size_) {
+        return result;
+      }
       unit = array_[node_pos];
       if (unit.label() != static_cast<uchar_type>(key[i])) {
         return result;
@@ -421,6 +427,9 @@ inline U DoubleArrayImpl<A, B, T, C>::exactMatchSearch(const key_type *key,
   } else {
     for ( ; key[length] != '\0'; ++length) {
       node_pos ^= unit.offset() ^ static_cast<uchar_type>(key[length]);
+      if (node_pos >= size_) {
+        return result;
+      }
       unit = array_[node_pos];
       if (unit.label() != static_cast<uchar_type>(key[length])) {
         return result;
@@ -431,7 +440,11 @@ inline U DoubleArrayImpl<A, B, T, C>::exactMatchSearch(const key_type *key,
   if (!unit.has_leaf()) {
     return result;
   }
-  unit = array_[node_pos ^ unit.offset()];
+  const std::size_t leaf_pos = node_pos ^ unit.offset();
+  if (leaf_pos >= size_) {
+    return result;
+  }
+  unit = array_[leaf_pos];
   set_result(&result, static_cast<value_type>(unit.value()), length);
   return result;
 }
@@ -443,11 +456,17 @@ inline std::size_t DoubleArrayImpl<A, B, T, C>::commonPrefixSearch(
     std::size_t length, std::size_t node_pos) const {
   std::size_t num_results = 0;
 
+  if (array_ == NULL || node_pos >= size_) {
+    return num_results;
+  }
   unit_type unit = array_[node_pos];
   node_pos ^= unit.offset();
   if (length != 0) {
     for (std::size_t i = 0; i < length; ++i) {
       node_pos ^= static_cast<uchar_type>(key[i]);
+      if (node_pos >= size_) {
+        return num_results;
+      }
       unit = array_[node_pos];
       if (unit.label() != static_cast<uchar_type>(key[i])) {
         return num_results;
@@ -455,6 +474,9 @@ inline std::size_t DoubleArrayImpl<A, B, T, C>::commonPrefixSearch(
 
       node_pos ^= unit.offset();
       if (unit.has_leaf()) {
+        if (node_pos >= size_) {
+          return num_results;
+        }
         if (num_results < max_num_results) {
           set_result(&results[num_results], static_cast<value_type>(
               array_[node_pos].value()), i + 1);
@@ -465,6 +487,9 @@ inline std::size_t DoubleArrayImpl<A, B, T, C>::commonPrefixSearch(
   } else {
     for ( ; key[length] != '\0'; ++length) {
       node_pos ^= static_cast<uchar_type>(key[length]);
+      if (node_pos >= size_) {
+        return num_results;
+      }
       unit = array_[node_pos];
       if (unit.label() != static_cast<uchar_type>(key[length])) {
         return num_results;
@@ -472,6 +497,9 @@ inline std::size_t DoubleArrayImpl<A, B, T, C>::commonPrefixSearch(
 
       node_pos ^= unit.offset();
       if (unit.has_leaf()) {
+        if (node_pos >= size_) {
+          return num_results;
+        }
         if (num_results < max_num_results) {
           set_result(&results[num_results], static_cast<value_type>(
               array_[node_pos].value()), length + 1);
@@ -488,12 +516,18 @@ template <typename A, typename B, typename T, typename C>
 inline typename DoubleArrayImpl<A, B, T, C>::value_type
 DoubleArrayImpl<A, B, T, C>::traverse(const key_type *key,
     std::size_t &node_pos, std::size_t &key_pos, std::size_t length) const {
+  if (array_ == NULL || node_pos >= size_) {
+    return static_cast<value_type>(-2);
+  }
   id_type id = static_cast<id_type>(node_pos);
   unit_type unit = array_[id];
 
   if (length != 0) {
     for ( ; key_pos < length; ++key_pos) {
       id ^= unit.offset() ^ static_cast<uchar_type>(key[key_pos]);
+      if (static_cast<std::size_t>(id) >= size_) {
+        return static_cast<value_type>(-2);
+      }
       unit = array_[id];
       if (unit.label() != static_cast<uchar_type>(key[key_pos])) {
         return static_cast<value_type>(-2);
@@ -503,6 +537,9 @@ DoubleArrayImpl<A, B, T, C>::traverse(const key_type *key,
   } else {
     for ( ; key[key_pos] != '\0'; ++key_pos) {
       id ^= unit.offset() ^ static_cast<uchar_type>(key[key_pos]);
+      if (static_cast<std::size_t>(id) >= size_) {
+        return static_cast<value_type>(-2);
+      }
       unit = array_[id];
       if (unit.label() != static_cast<uchar_type>(key[key_pos])) {
         return static_cast<value_type>(-2);
@@ -514,7 +551,11 @@ DoubleArrayImpl<A, B, T, C>::traverse(const key_type *key,
   if (!unit.has_leaf()) {
     return static_cast<value_type>(-1);
   }
-  unit = array_[id ^ unit.offset()];
+  const std::size_t leaf_pos = static_cast<std::size_t>(id ^ unit.offset());
+  if (leaf_pos >= size_) {
+    return static_cast<value_type>(-2);
+  }
+  unit = array_[leaf_pos];
   return static_cast<value_type>(unit.value());
 }
 

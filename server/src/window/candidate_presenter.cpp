@@ -9,6 +9,7 @@
 #include "ipc/ipc.h"
 #include "log/candidate_diag_log.h"
 #include "skin/candidate_skin_catalog.h"
+#include "window/candidate_click_through.h"
 #include "window/candidate_skin_layers.h"
 #include "window/candidate_menu_placement.h"
 #include "window/candidate_present.h"
@@ -26,6 +27,7 @@
 #include "window/candidate_wheel_paging.h"
 #include "window/host_pointer_dispatch.h"
 #include "window/ime_windows.h"
+#include "window/ime_windows_internal.h"
 
 #include "msimeui/Controls.h"
 #include "msimeui/DeviceResources.h"
@@ -138,7 +140,10 @@ struct CandidatePresenter::SkinSelection
     std::string skinId;
     std::string themeCand;
     bool light = false;
-    std::string font;
+    // 窗口界面文字（右键菜单等）沿用中文主字体，与旧行为一致。
+    std::string chineseFont;
+    // 当前输入语言使用的字体，同时也是 fallbackFonts 的第一项。
+    std::string languageFont;
     int fontSize = 0;
     int preeditFontSize = 0;
     std::string layout;
@@ -178,7 +183,13 @@ CandidatePresenter::SkinSelection CandidatePresenter::ReadSkinSelection()
     // with, so the resolved mode must participate in the fingerprint.
     skin.light = ResolveConfiguredTheme(GetConfiguredThemeCand()) == "light";
     skin.themeCand = GetConfiguredThemeCand();
-    skin.font = GetConfiguredCandidateFont();
+    // 临时日文组字（中文模式下的日文输入）同样按日文渲染候选。
+    const auto composition = Global::published_composition.Load();
+    const bool japanese = composition->japanese_romaji || composition->japanese_kana ||
+                          composition->temporary_japanese || GetActiveInputMode() == "japanese";
+    skin.chineseFont = GetConfiguredCandidateFont();
+    skin.fallbackFonts = GetConfiguredCandidateFontFallbacksForLanguage(japanese ? "japanese" : "chinese");
+    skin.languageFont = skin.fallbackFonts.empty() ? std::string{} : skin.fallbackFonts.front();
     skin.fontSize = GetConfiguredCandidateFontSize();
     skin.preeditFontSize = GetConfiguredCandidateWindowPreeditFontSize();
     skin.layout = GetConfiguredCandidateWindowLayout();
@@ -195,7 +206,6 @@ CandidatePresenter::SkinSelection CandidatePresenter::ReadSkinSelection()
     skin.pageSize = GetConfiguredCandidatePageSize();
     skin.reloadRevision = GetCandidateSkinReloadRevision();
     skin.systemTransparency = SystemTransparencyEnabled();
-    skin.fallbackFonts = GetConfiguredCandidateFallbackFonts();
     return skin;
 }
 
@@ -232,7 +242,7 @@ struct CandidatePresenter::PresentHost : FanyImeUi::CandidatePresentRecovery::Ho
     {
         DrDictDock::Hide();
         owner.StopAnimationFrames();
-        SetCandidateHostCloaked(true);
+        owner.CloakHost();
         FanyNamedPipe::SetCandidateWindowPhase(FanyImeIpc::WindowPhase::PaintFailed);
     }
     void schedule_retry(UINT delayMs) override
@@ -262,6 +272,9 @@ struct CandidatePresenter::Impl
     FanyImeUi::CandidatePresentRecovery recovery{presentHost};
     msimeui::DeviceResources resources;
     std::unique_ptr<msimeui::Window> window;
+    std::unique_ptr<FanyImeUi::CandidateClickThrough> clickThrough;
+    msimeui::DeviceResources::AnimationClock::time_point animationEpoch{};
+    msimeui::DeviceResources::AnimationClock::time_point frameTime{};
     // 整棵候选框场景与套皮肤的逻辑（与设置页的皮肤预览共用）。下面几个是它里面的控件，候选窗要直接摆弄；
     // 场景结构（排列方式、翻页箭头、卷轴展开）变了它们就换成新建的那一批（见 RebuildScene）。
     CandidateSkinScene scene;
@@ -343,6 +356,13 @@ bool CandidatePresenter::Bind(HWND hwnd)
     impl_->window = std::make_unique<msimeui::Window>(L"metasequoiaime_windows", L"cand", 1, 1);
     impl_->window->AdoptExistingHwnd(hwnd);
     impl_->window->SetStealFocusOnClick(false);
+    impl_->clickThrough =
+        std::make_unique<FanyImeUi::CandidateClickThrough>(hwnd, [this](msimeui::DeviceResources &resources) {
+            resources.SetAnimationsEnabled(impl_->resources.AreAnimationsEnabled());
+            resources.SetAnimationEpoch(impl_->animationEpoch);
+            resources.SetFrameTime(impl_->frameTime);
+            impl_->scene.PaintOutsideCard(resources);
+        });
     bound_ = true;
     // 绘制设备此刻建不起来（开机时磁盘或显卡正忙）不算绑定失败：每一帧都会先确保设备，之后的显示请求能建起来。
     const bool composition = impl_->resources.EnsureForComposition(hwnd);
@@ -387,9 +407,10 @@ void CandidatePresenter::ApplySkin(const SkinSelection &skin)
         return;
     }
     std::ostringstream fingerprint;
-    fingerprint << skin.skinId << '|' << skin.themeCand << '|' << (skin.light ? 'L' : 'D') << '|' << skin.font << '|'
-                << skin.fontSize << '|' << skin.preeditFontSize << '|' << skin.layout << '|' << skin.textColor << '|'
-                << skin.firstTextColor << '|' << skin.firstBackground << '|' << skin.preeditStyle;
+    fingerprint << skin.skinId << '|' << skin.themeCand << '|' << (skin.light ? 'L' : 'D') << '|' << skin.chineseFont
+                << '|' << skin.languageFont << '|' << skin.fontSize << '|' << skin.preeditFontSize << '|' << skin.layout
+                << '|' << skin.textColor << '|' << skin.firstTextColor << '|' << skin.firstBackground << '|'
+                << skin.preeditStyle;
     fingerprint << '|' << skin.englishFont << '|' << skin.fitContent;
     // 译文字体只在候选词翻译开着时生效，开关本身也要进指纹。
     fingerprint << '|' << skin.translationFontActive << '|' << skin.translationFont.size() << ':'
@@ -413,6 +434,7 @@ void CandidatePresenter::ApplySkin(const SkinSelection &skin)
     StopAnimationFrames();
     animationClockRunning_ = false;
     impl_->resources.ClearImageCaches();
+    impl_->clickThrough->Reset();
 
     CandidateSkinScene::Settings settings;
     settings.skinsRoot = std::filesystem::path(AssetRoot()) / L"skins";
@@ -422,6 +444,7 @@ void CandidatePresenter::ApplySkin(const SkinSelection &skin)
     settings.fontSize = static_cast<float>((std::max)(12, skin.fontSize));
     settings.preeditFontSize = static_cast<float>((std::max)(12, skin.preeditFontSize));
     settings.fontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(skin.englishFont));
+    settings.languageFontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(skin.languageFont));
     settings.resolveFontFamily = [](const std::string &family) {
         return string_to_wstring(ResolveSystemFontFamilyForCss(family));
     };
@@ -468,7 +491,7 @@ void CandidatePresenter::ApplySkin(const SkinSelection &skin)
     impl_->menuHover = tokens.menuHover;
 
     msimeui::Theme theme = msimeui::ThemeManager::GetCurrent();
-    theme.textInputFontFamily = string_to_wstring(skin.font);
+    theme.textInputFontFamily = string_to_wstring(ResolveSystemFontFamilyForCss(skin.chineseFont));
     if (theme.textInputFontFamily.empty())
     {
         theme.textInputFontFamily = L"Microsoft YaHei UI";
@@ -667,6 +690,7 @@ void CandidatePresenter::ScrollExpanded(short delta)
     impl_->expandScroller->SetScrollOffset(offset - static_cast<float>(delta) / static_cast<float>(WHEEL_DELTA) *
                                                         expandRowStepDip_);
     RequestMoreExpandedIfNearEnd();
+    impl_->clickThrough->Change();
     Present();
     ValidateRect(hwnd_, nullptr);
 }
@@ -703,6 +727,7 @@ void CandidatePresenter::ShowItemContextMenu(size_t pageIndex, POINT clientPoint
     POINT clickScreen = clientPoint;
     ClientToScreen(hwnd_, &clickScreen);
     CloseContextMenu(true);
+    impl_->clickThrough->Change();
     impl_->contextMenuPageIndex = pageIndex;
 
     // A mouse callback has no posted-message handoff at all, so it must not walk the worker's live page either.
@@ -867,6 +892,7 @@ void CandidatePresenter::CloseContextMenu(bool restoreHost)
     const bool hadPopup = impl_->contextMenu || impl_->contextSubmenu;
     if (hadPopup)
     {
+        impl_->clickThrough->Change();
         // Window caches the hovered and focused Visual as raw pointers. They
         // point into the popup destroyed a few lines below, so they have to be
         // dropped first or the next mouse message dispatches through a dangling
@@ -1179,11 +1205,12 @@ FanyImeUi::CandidateFrameResult CandidatePresenter::ShowFromGlobalState(POINT ca
         DrDictDock::Hide();
         CloseContextMenu(false);
         StopAnimationFrames();
-        SetCandidateHostCloaked(true);
+        CloakHost();
         FanyNamedPipe::SetCandidateWindowPhase(FanyImeIpc::WindowPhase::AwaitingAnchor);
         CAND_DIAG_LOGF(L"candidate-d2d show deferred: no usable caret anchor ({},{})", caret.x, caret.y);
         return {FanyImeUi::CandidateFrameOutcome::AwaitingAnchor};
     }
+    impl_->clickThrough->Change();
     CloseContextMenu(false);
     SkinSelection skin = ReadSkinSelection();
     ApplySkin(skin);
@@ -1193,7 +1220,8 @@ FanyImeUi::CandidateFrameResult CandidatePresenter::ShowFromGlobalState(POINT ca
     impl_->resources.SetAnimationsEnabled(skinAnimates_ && input.systemAnimations);
     if (!animationClockRunning_)
     {
-        impl_->resources.SetAnimationEpoch(msimeui::DeviceResources::AnimationClock::now());
+        impl_->animationEpoch = msimeui::DeviceResources::AnimationClock::now();
+        impl_->resources.SetAnimationEpoch(impl_->animationEpoch);
         animationClockRunning_ = true;
     }
     impl_->preedit->SetText(input.preedit.text);
@@ -1353,6 +1381,10 @@ void CandidatePresenter::Hide()
     {
         return;
     }
+    if (impl_ && impl_->clickThrough)
+    {
+        impl_->clickThrough->Dismiss();
+    }
     CloseContextMenu(false);
     StopAnimationFrames();
     animationClockRunning_ = false;
@@ -1380,7 +1412,7 @@ void CandidatePresenter::Hide()
     // right, so the stale card spilled onto the next monitor. Leave nothing
     // behind to show.
     PresentEmptyFrame();
-    SetCandidateHostCloaked(true);
+    CloakHost();
     lastHostWidthPx_ = 0;
     lastHostHeightPx_ = 0;
     stickyCard_.Reset();
@@ -1422,8 +1454,11 @@ bool CandidatePresenter::DrawFrame(bool revealing)
         lastSkinFingerprint_.clear();
         impl_->resources.SetBackdropComposition(false);
     }
+    FanyImeUi::CandidateOutline outline;
     // BeginFrame inside samples the animation clock and starts the next-frame deadline over.
-    const auto paint = [this, width, height]() {
+    const auto paint = [this, width, height, &outline]() {
+        impl_->frameTime = msimeui::DeviceResources::AnimationClock::now();
+        impl_->resources.SetFrameTime(impl_->frameTime);
         ID2D1RenderTarget *target = impl_->resources.GetRenderTarget();
         target->Clear(D2D1::ColorF(0, 0.0f));
         if (msimeui::Scene *scene = impl_->window->GetScene())
@@ -1462,6 +1497,8 @@ bool CandidatePresenter::DrawFrame(bool revealing)
             // 和这一帧的内容同一次提交，卡片怎么伸缩毛玻璃都贴着它。
             impl_->resources.SetBackdrop(impl_->card->GetBounds(), backdropRadiusDip_);
         }
+        outline = Outline();
+        impl_->clickThrough->BeforePresent(outline);
     };
     FanyImeUi::CandidatePresentFailure incomplete{};
     if (const auto failure = FanyImeUi::DrawCandidateFrame(impl_->resources, hwnd_, width, height, paint,
@@ -1477,8 +1514,61 @@ bool CandidatePresenter::DrawFrame(bool revealing)
         LogPresentFailure(incomplete);
     }
     impl_->recovery.Succeeded(revealing, !incomplete.step);
+    impl_->clickThrough->AfterPresent(outline);
     ScheduleAnimationFrame();
     return true;
+}
+
+FanyImeUi::CandidateOutline CandidatePresenter::Outline() const
+{
+    const float scale = impl_->window->GetDpi() / 96.0f;
+    const auto pixels = [scale](const msimeui::RectF &rect) {
+        constexpr float kRounding = 0.01f;
+        return RECT{static_cast<LONG>(std::floor(rect.x * scale + kRounding)),
+                    static_cast<LONG>(std::floor(rect.y * scale + kRounding)),
+                    static_cast<LONG>(std::ceil((rect.x + rect.width) * scale - kRounding)),
+                    static_cast<LONG>(std::ceil((rect.y + rect.height) * scale - kRounding))};
+    };
+    FanyImeUi::CandidateOutline outline;
+    float radiusDip = 0.0f;
+    const msimeui::RectF card = impl_->scene.CardOutline(radiusDip);
+    outline.card = pixels(card);
+    outline.radiusPx = radiusDip * scale;
+    for (const msimeui::RectF &part : impl_->scene.PartsPastCard())
+    {
+        outline.extras.push_back(pixels(part));
+    }
+    const auto keepMenu = [&](const msimeui::Popup &popup) {
+        const msimeui::Thickness reach = msimeui::Popup::BuiltInShadowReach();
+        const msimeui::RectF bounds = popup.GetBounds();
+        outline.extras.push_back(
+            pixels({bounds.x - reach.left, bounds.y - reach.top, bounds.width + reach.left + reach.right,
+                    bounds.height + reach.top + reach.bottom}));
+    };
+    if (impl_->contextMenuOpen && impl_->contextMenu)
+    {
+        keepMenu(*impl_->contextMenu);
+    }
+    if (impl_->contextSubmenuOpen && impl_->contextSubmenu)
+    {
+        keepMenu(*impl_->contextSubmenu);
+    }
+    outline.paintsOutside = impl_->scene.PaintsOutsideCard();
+    const msimeui::Scene *scene = impl_->window->GetScene();
+    if (const auto deadline = scene ? scene->GetNextFrameDeadline() : std::nullopt)
+    {
+        outline.animationFrame = deadline->time_since_epoch().count();
+    }
+    return outline;
+}
+
+void CandidatePresenter::CloakHost()
+{
+    if (impl_ && impl_->clickThrough)
+    {
+        impl_->clickThrough->Dismiss();
+    }
+    SetCandidateHostCloaked(true);
 }
 
 void CandidatePresenter::ScheduleAnimationFrame()
@@ -1606,12 +1696,26 @@ bool CandidatePresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
     {
     case WM_ERASEBKGND:
         return true;
+    case WM_WINDOWPOSCHANGED:
+        impl_->clickThrough->Follow();
+        return false;
+    case WM_DESTROY:
+        impl_->clickThrough->Dismiss();
+        return false;
     case WM_TIMER:
         if (wParam == kCandidatePresentRetryTimerId)
         {
             // SetTimer 是周期定时器，一次重试只跑一次。
             KillTimer(hwnd_, kCandidatePresentRetryTimerId);
             impl_->recovery.RetryDue();
+            return true;
+        }
+        if (impl_->clickThrough->TakeSettleTimer(wParam))
+        {
+            if (FanyNamedPipe::IsCandidateWindowOnScreen() && !ime_windows_detail::IsHostWindowCloaked(hwnd_))
+            {
+                impl_->clickThrough->Clip(Outline(), impl_->window->GetDpi());
+            }
             return true;
         }
         if (wParam != kCandidateAnimationTimerId)

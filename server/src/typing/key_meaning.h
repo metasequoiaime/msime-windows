@@ -107,6 +107,11 @@ struct CommitText
     std::optional<std::string> learn_word;
 };
 
+struct ConvertJapaneseScript
+{
+    UINT keycode;
+};
+
 struct CommitHighlighted
 {
     WCHAR kana_punctuation;
@@ -210,7 +215,7 @@ struct ForwardToEngine
 };
 
 using KeyMeaning = std::variant<SwitchLanguage, ToggleEnglish, ToggleCharacterSet, LookUpHighlighted, CommitGloss,
-                                EditKana, StartBracketList, CommitText, CommitHighlighted, Decline, CommitPunctuation,
-                                CommitZhuyin, SelectZhuyin, FeedZhuyin, Select, Edit, AppendSymbol, Browse,
-                                CancelCreatingWord, ResetComposition, ForwardToEngine>;
+                                EditKana, StartBracketList, CommitText, ConvertJapaneseScript, CommitHighlighted,
+                                Decline, CommitPunctuation, CommitZhuyin, SelectZhuyin, FeedZhuyin, Select, Edit,
+                                AppendSymbol, Browse, CancelCreatingWord, ResetComposition, ForwardToEngine>;
 } // namespace typing

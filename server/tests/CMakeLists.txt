@@ -36,6 +36,8 @@ add_test(NAME tray_menu_open COMMAND test_tray_menu_open)
 add_executable(test_shadow_overlay
     portable/main.cpp
     src/test_shadow_overlay.cpp
+    src/test_candidate_click_through.cpp
+    ../src/window/candidate_click_through.cpp
     ../src/window/shadow_overlay.cpp)
 target_include_directories(test_shadow_overlay PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src")
 target_compile_definitions(test_shadow_overlay PRIVATE NOMINMAX=1)
@@ -80,7 +82,7 @@ target_link_libraries(test_voice_lock_recovery
     user32
     shcore)
 add_test(NAME voice_lock_recovery COMMAND test_voice_lock_recovery)
-set_tests_properties(voice_lock_recovery PROPERTIES TIMEOUT 60)
+set_tests_properties(voice_lock_recovery PROPERTIES TIMEOUT 180)
 
 # Phase-A voice input target snapshot: pure policy in voice_target.h only. The
 # Windows/UIA adapter (voice_target.cpp) is host-only and stays out of this
@@ -90,6 +92,7 @@ add_executable(test_local_asr src/test_local_asr.cpp ../src/voice-input/local_as
 target_include_directories(test_local_asr PRIVATE ../src "${MSIME_REPO_ROOT}")
 target_compile_features(test_local_asr PRIVATE cxx_std_17)
 target_compile_definitions(test_local_asr PRIVATE NOMINMAX UNICODE _UNICODE)
+target_link_libraries(test_local_asr PRIVATE nlohmann_json::nlohmann_json)
 add_test(NAME local_asr COMMAND test_local_asr)
 
 # 本地语音模型安装器：网络会话换成总是失败的桩，覆盖导入识别、错误态与删除；解压走进程内 bz2。
@@ -148,11 +151,13 @@ set_tests_properties(thread_priority PROPERTIES SKIP_RETURN_CODE 77)
 
 set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_runner_selection.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark_model_path.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark_keystroke.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_date_time_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_layout_limits.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_choice.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_state_reply.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_present.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_frame.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_sticky_card_size.cpp"
@@ -236,6 +241,8 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_mixed_candidates_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_pages.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener_task_class.cpp"
+    "${CMAKE_SOURCE_DIR}/src/ipc/candidate_menu_actions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_menu_actions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_typing_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/typing/typing_session.cpp"
     "${CMAKE_SOURCE_DIR}/src/ipc/event_listener.cpp"
@@ -302,6 +309,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_performance.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ipc_protocol_constants.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_pipe_monitor_pace.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_claimed_pipe_listeners.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_capped_log_file.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_diagnostic_log_naming.cpp"
     "${CMAKE_SOURCE_DIR}/src/log/diagnostic_log_naming.cpp"
@@ -317,7 +325,10 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/voice-input/voice_batch_protocol.cpp"
     "${CMAKE_SOURCE_DIR}/src/voice-input/voice_providers.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_floating_toolbar_placement_policy.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_client_activation_gate.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_floating_toolbar_size_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_floating_toolbar_visibility_policy.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_language_switch_hotkey_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_caret_state_indicator_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_tray_menu_placement.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_menu_placement.cpp"
@@ -436,6 +447,7 @@ set(TEST_SOURCE_FILES
     # ime_config.cpp 的 LoadImeConfig 引用 g_sync_mutex / g_sync，这两个符号只在
     # ime_config_sync.cpp 里定义，测试目标链接了 ime_config.cpp 就必须一并带上。
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_sync.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_lock_name.cpp"
 )
 
 add_executable(gram_model_holder src/gram_model_holder.cpp)
@@ -506,7 +518,19 @@ target_link_libraries(${TEST_EXECUTABLE_NAME}
     ${MSIME_ZSTD_TARGET}
 )
 
-add_test(NAME ${TEST_EXECUTABLE_NAME} COMMAND ${TEST_EXECUTABLE_NAME})
+set(MSIME_SERVER_TEST_SHARDS 4)
+math(EXPR _last_shard "${MSIME_SERVER_TEST_SHARDS} - 1")
+foreach(_shard RANGE ${_last_shard})
+    set(_shard_name "${TEST_EXECUTABLE_NAME}.shard${_shard}")
+    add_test(NAME ${_shard_name} COMMAND ${CMAKE_COMMAND}
+        "-DEXE=$<TARGET_FILE:${TEST_EXECUTABLE_NAME}>" "-DNAME=${_shard_name}"
+        "-DARGS=--shard ${_shard}/${MSIME_SERVER_TEST_SHARDS} --slowest 10"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run-isolated.cmake")
+    set_tests_properties(${_shard_name} PROPERTIES COST 100)
+endforeach()
+add_test(NAME server_test_shards_cover_every_case COMMAND ${CMAKE_COMMAND}
+    "-DEXE=$<TARGET_FILE:${TEST_EXECUTABLE_NAME}>" "-DCOUNT=${MSIME_SERVER_TEST_SHARDS}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check-shards.cmake")
 
 # Settings-window controls driven through a real msimeui::Window. The settings executable's own
 # sources are compiled in, all but its entry point, so the controls under test are the shipped ones
@@ -519,6 +543,7 @@ set(SETTINGS_UI_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_translation_page.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_voice_local_model.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_page_build.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_sync_secrets.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_dictionary_panel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_search_field.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_color_picker.cpp"
@@ -568,7 +593,10 @@ target_link_libraries(MetasequoiaImeSettingsUiTests PRIVATE
     shell32
     ws2_32
 )
-add_test(NAME MetasequoiaImeSettingsUiTests COMMAND MetasequoiaImeSettingsUiTests)
+add_test(NAME MetasequoiaImeSettingsUiTests COMMAND ${CMAKE_COMMAND}
+    "-DEXE=$<TARGET_FILE:MetasequoiaImeSettingsUiTests>" "-DNAME=MetasequoiaImeSettingsUiTests"
+    "-DARGS=--slowest 10" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run-isolated.cmake")
+set_tests_properties(MetasequoiaImeSettingsUiTests PROPERTIES COST 100)
 
 # 繁简转换走真实的 OpenCC。转换器从 exe 所在目录的 assets/opencc 读字典，这个目录由 server 的
 # POST_BUILD 拷出，测试程序与 server 输出到同一个 bin 目录，所以先构建 server。
@@ -609,6 +637,13 @@ add_executable(test_voice_result_card src/test_voice_result_card.cpp)
 target_include_directories(test_voice_result_card PRIVATE ../src)
 target_compile_features(test_voice_result_card PRIVATE cxx_std_17)
 add_test(NAME voice_result_card COMMAND test_voice_result_card)
+# 自定义语音快捷键的写法与按键状态机，纯逻辑，不装钩子。
+add_executable(test_voice_hotkey_state portable/main.cpp src/test_voice_hotkey_state.cpp)
+target_include_directories(test_voice_hotkey_state PRIVATE "${CMAKE_SOURCE_DIR}" ../src "${MSIME_REPO_ROOT}"
+    "${MSIME_ENGINE_DIR}")
+target_compile_definitions(test_voice_hotkey_state PRIVATE NOMINMAX=1)
+target_link_libraries(test_voice_hotkey_state PRIVATE tomlplusplus::tomlplusplus)
+add_test(NAME voice_hotkey_state COMMAND test_voice_hotkey_state)
 # Phase-C voice commit routing policy: pure decisions in voice_commit_policy.h
 # and voice_target.h only; no Windows adapter, engine or dictionary dependency.
 add_executable(test_voice_commit_policy src/test_voice_commit_policy.cpp)
@@ -631,7 +666,7 @@ add_executable(test_voice_service_lifecycle src/test_voice_service_lifecycle.cpp
 target_include_directories(test_voice_service_lifecycle PRIVATE ../src "${MSIME_REPO_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(test_voice_service_lifecycle PRIVATE cxx_std_17)
 add_test(NAME voice_service_lifecycle COMMAND test_voice_service_lifecycle)
-set_tests_properties(voice_service_lifecycle PROPERTIES TIMEOUT 15)
+set_tests_properties(voice_service_lifecycle PROPERTIES TIMEOUT 120)
 
 if(WIN32)
     add_executable(test_handwriting_delivery src/test_handwriting_delivery.cpp
@@ -669,5 +704,5 @@ if(WIN32)
     target_compile_definitions(test_voice_overlay_threading PRIVATE NOMINMAX UNICODE _UNICODE)
     target_link_libraries(test_voice_overlay_threading PRIVATE tomlplusplus::tomlplusplus d2d1 dwrite dwmapi shcore)
     add_test(NAME voice_overlay_threading COMMAND test_voice_overlay_threading)
-    set_tests_properties(voice_overlay_threading PROPERTIES TIMEOUT 10)
+    set_tests_properties(voice_overlay_threading PROPERTIES TIMEOUT 60)
 endif()

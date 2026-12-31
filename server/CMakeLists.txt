@@ -363,6 +363,7 @@ set(SRC_FILES
     "./src/ipc/session_outlets.cpp"
     "./src/typing/typing_session.cpp"
     "./src/ipc/event_listener_task_class.cpp"
+    "./src/ipc/candidate_menu_actions.cpp"
     "./src/ipc/event_listener_worker.cpp"
     "./src/ipc/ipc.cpp"
     "./src/ipc/ipc.h"
@@ -445,6 +446,8 @@ set(SRC_FILES
     "./src/utils/thread_priority.h"
     "./src/utils/window_utils.cpp"
     "./src/utils/window_utils.h"
+    "./src/window/candidate_click_through.cpp"
+    "./src/window/candidate_click_through.h"
     "./src/window/candidate_presenter.cpp"
     "./src/window/candidate_presenter.h"
     "./src/window/candidate_layout_limits.h"
@@ -539,6 +542,9 @@ target_link_libraries(${PROJECT_NAME} PRIVATE CURL::libcurl)
 target_link_libraries(${PROJECT_NAME} PRIVATE ZLIB::ZLIB)
 target_link_libraries(${PROJECT_NAME} PRIVATE d2d1 dwrite dwmapi shell32 shcore ole32 oleaut32 oleacc bcrypt wintrust crypt32)
 target_link_libraries(${PROJECT_NAME} PRIVATE oleaut32)
+
+# settings_launcher.cpp 也编进设置程序，那里没有诊断日志。
+target_compile_definitions(${MY_EXECUTABLE_NAME} PRIVATE MSIME_SERVER_DIAGNOSTIC_LOG)
 
 # The helper executables below already build at /W4. The server itself -- the process that owns
 # every network call and the skin loader -- was still at the default /W3.
@@ -906,10 +912,10 @@ add_custom_command(TARGET ${SETTINGS_EXECUTABLE_NAME} POST_BUILD
         "$<TARGET_FILE_DIR:${SETTINGS_EXECUTABLE_NAME}>/dict"
 )
 
-# OpenCC 配置与它们引用的字典：s2t 做标准繁体转换，t2tw、t2hk 在 s2t 结果上取台湾、香港写法，
+# OpenCC 配置与它们引用的字典：s2t 做标准繁体转换（用本仓的配置，比 OpenCC 自带的多几条词条），t2tw、t2hk 在 s2t 结果上取台湾、香港写法，
 # t2s 把繁体转回简体，STCharacters 同时给单字的全部写法。tests/ 的真数据测试读这里拷出的目录。
 set(MSIME_OPENCC_RUNTIME_FILES
-    ${MSIME_VENDOR_DIR}/opencc/data/config/s2t.json
+    ${CMAKE_SOURCE_DIR}/assets/opencc/s2t.json
     ${MSIME_VENDOR_DIR}/opencc/data/config/t2tw.json
     ${MSIME_VENDOR_DIR}/opencc/data/config/t2hk.json
     ${CMAKE_BINARY_DIR}/opencc/data/CJK_Compatibility_Ideographs.ocd2

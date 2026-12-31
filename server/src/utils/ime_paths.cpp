@@ -1,6 +1,7 @@
 #include "common_utils.h"
 
 #include <aclapi.h>
+#include <cstdint>
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
@@ -35,6 +36,22 @@ bool PathHasEmptyComponent(const std::wstring &path)
         }
     }
     return false;
+}
+
+std::uint64_t HashDirectory(const std::wstring &directory)
+{
+    std::wstring normalized = std::filesystem::path(directory).lexically_normal().wstring();
+    while (!normalized.empty() && normalized.back() == L'\\')
+    {
+        normalized.pop_back();
+    }
+    CharLowerBuffW(normalized.data(), static_cast<DWORD>(normalized.size()));
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (const wchar_t unit : normalized)
+    {
+        hash = (hash ^ static_cast<std::uint64_t>(unit)) * 1099511628211ULL;
+    }
+    return hash;
 }
 
 bool IsUsableAbsolutePath(const std::wstring &path)
@@ -428,6 +445,17 @@ std::wstring get_ime_config_dir_w()
         return from_env;
     }
     return get_ime_data_path_w();
+}
+
+std::wstring get_config_file_mutex_name()
+{
+    std::wstring name = L"Local\\MetasequoiaIme.ConfigFile";
+    const std::wstring from_env = QueryEnvironmentW(L"METASEQUOIA_IME_CONFIG_DIR");
+    if (IsUsableAbsolutePath(from_env))
+    {
+        name += L"." + std::to_wstring(HashDirectory(from_env));
+    }
+    return name;
 }
 
 void ensure_ime_data_writable()

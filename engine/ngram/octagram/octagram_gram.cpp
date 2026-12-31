@@ -233,6 +233,27 @@ GramDb::~GramDb()
 
 bool GramDb::open(const std::filesystem::path &file)
 {
+    auto reset_mapping = [&]() {
+        trie_.clear();
+        array_size_ = 0;
+        view_bytes_ = 0;
+        if (view_ != nullptr)
+        {
+            UnmapViewOfFile(view_);
+            view_ = nullptr;
+        }
+        if (mapping_handle_ != nullptr)
+        {
+            CloseHandle(mapping_handle_);
+            mapping_handle_ = nullptr;
+        }
+        if (file_handle_ != nullptr)
+        {
+            CloseHandle(file_handle_);
+            file_handle_ = nullptr;
+        }
+    };
+    reset_mapping();
     error_.clear();
 
     // std::filesystem::path 在 Windows 上是宽字符，直接喂 Create*W，不经窄化。
@@ -242,7 +263,6 @@ bool GramDb::open(const std::filesystem::path &file)
     if (file_handle_ == INVALID_HANDLE_VALUE)
     {
         // 归一成 void* 空值：INVALID_HANDLE_VALUE 不是 nullptr，但语义上就是没打开。
-        CloseHandle(file_handle_);
         file_handle_ = nullptr;
         error_ = "cannot open file";
         return false;
@@ -251,6 +271,7 @@ bool GramDb::open(const std::filesystem::path &file)
     LARGE_INTEGER size{};
     if (!GetFileSizeEx(file_handle_, &size) || size.QuadPart <= 0)
     {
+        reset_mapping();
         error_ = "empty file";
         return false;
     }
@@ -259,12 +280,14 @@ bool GramDb::open(const std::filesystem::path &file)
     mapping_handle_ = CreateFileMappingW(file_handle_, nullptr, PAGE_READONLY, 0, 0, nullptr);
     if (mapping_handle_ == nullptr)
     {
+        reset_mapping();
         error_ = "cannot create mapping";
         return false;
     }
     view_ = static_cast<const char *>(MapViewOfFile(mapping_handle_, FILE_MAP_READ, 0, 0, 0));
     if (view_ == nullptr)
     {
+        reset_mapping();
         error_ = "cannot map view";
         return false;
     }
@@ -278,6 +301,7 @@ bool GramDb::open(const std::filesystem::path &file)
     constexpr size_t kHeaderBytes = 44;
     if (view_bytes_ < kHeaderBytes)
     {
+        reset_mapping();
         error_ = "file too small for Metadata";
         return false;
     }
@@ -285,29 +309,36 @@ bool GramDb::open(const std::filesystem::path &file)
     if (format != "Rime::Grammar/")
     {
         error_ = "format magic mismatch: " + std::string(format);
+        reset_mapping();
         return false;
     }
     array_size_ = read_u32(view_ + kArraySizeOffset);
     const int32_t offset = static_cast<int32_t>(read_u32(view_ + kOffsetPtrOffset));
-    const char *self = view_ + kOffsetPtrOffset;
-    const char *array = self + offset;
-    // darts 单元 4 字节；镜像必须完整落在映射内。
-    if (offset < 0 || array < view_ || array_size_ > (view_bytes_ - static_cast<size_t>(array - view_)) / 4)
+    const size_t array_offset = offset >= 0 ? kOffsetPtrOffset + static_cast<size_t>(offset) : view_bytes_ + 1;
+    // darts 单元 4 字节；镜像必须完整落在映射内。空表（array_size_ == 0）由 Darts 边界检查安全拦截。
+    if (offset < 0 || array_offset > view_bytes_ || array_size_ > (view_bytes_ - array_offset) / 4)
     {
+        reset_mapping();
         error_ = "double-array image out of bounds";
         return false;
     }
+    const char *array = view_ + array_offset;
     trie_.set_array(array, array_size_);
     return true;
 }
 
 int GramDb::lookup(const char *context_encoded, const char *word_encoded, Match *results) const
 {
+    if (array_size_ == 0)
+        return 0;
     size_t node_pos = 0;
     size_t key_pos = 0;
     trie_.traverse(context_encoded, node_pos, key_pos);
     if (key_pos == std::strlen(context_encoded))
-        return static_cast<int>(trie_.commonPrefixSearch(word_encoded, results, kMaxResults, 0, node_pos));
+    {
+        const size_t found = trie_.commonPrefixSearch(word_encoded, results, kMaxResults, 0, node_pos);
+        return static_cast<int>((std::min<size_t>)(found, static_cast<size_t>(kMaxResults)));
+    }
     return 0;
 }
 
@@ -342,7 +373,7 @@ double GramDb::query(std::string_view context, std::string_view word, bool is_re
     {
         ++s.context_windows;
         Match matches[kMaxResults];
-        const int num = lookup(context_ptr, word_query.bytes, matches);
+        const int num = (std::min)(lookup(context_ptr, word_query.bytes, matches), kMaxResults);
         if (num <= 0)
             continue;
         ++s.matched_windows;

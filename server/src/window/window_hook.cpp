@@ -8,6 +8,9 @@
 #include "defines/globals.h"
 #include "defines/defines.h"
 #include "ipc/event_listener.h"
+#include "ipc/ipc.h"
+#include "window/hotkey_claim.h"
+#include "window/language_switch_hotkey_policy.h"
 #include "watchdog/watchdog_protocol.h"
 #include "log/ftb_diag_log.h"
 #include <atomic>
@@ -22,12 +25,13 @@ std::atomic<int> g_caps_lock{0};
 // Low-level hooks get every typematic repeat of a held key with no repeat
 // flag, but Windows toggles Caps Lock only on the first press.
 bool g_caps_key_held = false;
+FanyImeUi::LanguageSwitchHotkey g_language_switch_hotkey;
 
 void PublishServerCapsLockState(int enabled)
 {
-    if (::global_hwnd_ftb && IsWindow(::global_hwnd_ftb))
+    if (::host_windows.toolbar && IsWindow(::host_windows.toolbar))
     {
-        PostMessage(::global_hwnd_ftb, UPDATE_FTB_CAPS_LOCK, static_cast<WPARAM>(enabled), 0);
+        PostMessage(::host_windows.toolbar, UPDATE_FTB_CAPS_LOCK, static_cast<WPARAM>(enabled), 0);
     }
 }
 } // namespace
@@ -71,6 +75,10 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
     {
         g_caps_key_held = false;
     }
+    if (nCode == HC_ACTION && (wParam == WM_KEYUP || wParam == WM_SYSKEYUP))
+    {
+        g_language_switch_hotkey.OnKeyUp(reinterpret_cast<KBDLLHOOKSTRUCT *>(lParam)->vkCode);
+    }
 
     // When Alt is held, Windows normally reports the following non-system key
     // as WM_SYSKEYDOWN rather than WM_KEYDOWN.  Handle both; otherwise all of
@@ -91,6 +99,28 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         bool alt = IsKeyPressed(VK_MENU);
         bool shift = IsKeyPressed(VK_SHIFT);
         bool win = IsKeyPressed(VK_LWIN) || IsKeyPressed(VK_RWIN);
+
+        // Ctrl+Alt+Space 切换语言：和 Ctrl+Alt+Enter 一样，按着 Alt 的键很多宿主不交给 TSF。只在开关勾选、
+        // 前台输入框用的是水杉、别的程序没注册这个全局热键时吃掉；吃掉之后 TSF 收不到这一下，不会再切第二次。
+        PipeClientActivation switch_target;
+        const auto language_switch = g_language_switch_hotkey.OnKeyDown(
+            p->vkCode, {ctrl, alt, shift, win},
+            [&] {
+                if (GetConfiguredSwitchLanguageCtrlAltSpaceEnabled())
+                {
+                    switch_target = LanguageSwitchHotkeyTarget();
+                }
+                return switch_target.client_id;
+            },
+            [] { return IsHotKeyClaimed(MOD_CONTROL | MOD_ALT, VK_SPACE); });
+        if (language_switch.toggle_client != 0)
+        {
+            FanyNamedPipe::EnqueueLanguageSwitchHotkey(switch_target.client_id, switch_target.epoch);
+        }
+        if (language_switch.consume)
+        {
+            return 1;
+        }
 
         // Ctrl + Shift + Win + K opens the standalone screen keyboard. Consume the
         // shortcut so the foreground application does not receive a stray K.
@@ -126,7 +156,7 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         //
         if (ctrl && shift && alt && p->vkCode == 'C')
         {
-            PostMessage(::global_hwnd, WM_CLEAR_IME_ENGINE_CACHE, 0, 0);
+            PostMessage(::host_windows.candidate, WM_CLEAR_IME_ENGINE_CACHE, 0, 0);
         }
 
         //
@@ -159,7 +189,7 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
                 (void)0;
 #endif
                 // 代次在按下这一刻取：等界面线程处理到消息时再取，中间的重画会让删除落到别的词上，而删除收不回。
-                PostMessage(::global_hwnd, WM_DELETE_CANDIDATE, idx + 1,
+                PostMessage(::host_windows.candidate, WM_DELETE_CANDIDATE, idx + 1,
                             static_cast<LPARAM>(FanyNamedPipe::LastPaintedCandidatePageGeneration()));
                 // This is an IME command, not text intended for the foreground
                 // application.  Consuming it also prevents an Alt+number side
@@ -183,11 +213,11 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
             POINT pt = p->pt;
 
             RECT rc;
-            GetWindowRect(global_hwnd_menu, &rc);
+            GetWindowRect(::host_windows.menu, &rc);
             if (!PtInRect(&rc, pt))
             {
                 FTB_DIAG_LOGF(L"menu hide on click-outside {}", DescribeTrayMenuHostState());
-                ShowWindow(global_hwnd_menu, SW_HIDE);
+                ShowWindow(::host_windows.menu, SW_HIDE);
             }
         }
     }
@@ -205,8 +235,6 @@ void CALLBACK WinEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject,
     }
 }
 
-static bool g_isHiddenDueToFullscreen = false;
-
 void OnWinEvent(HWND hwnd, DWORD event)
 {
     if (!IsWindow(hwnd) || !IsWindowVisible(hwnd))
@@ -214,42 +242,12 @@ void OnWinEvent(HWND hwnd, DWORD event)
 
     // Stay out of the way while the toolbar cannot paint: without a presenter
     // the host is only ever cloaked, so the check below would act on a toolbar
-    // that is not on screen and leave g_isHiddenDueToFullscreen set for a
-    // restore nobody asked for.
+    // that is not on screen and leave it marked hidden for fullscreen, asking for a
+    // restore nobody wanted.
     if (!FloatingToolbarPresenter::Instance().IsBound())
         return;
 
-    hwnd = GetForegroundWindow();
-    bool nowFullscreen = CheckFullscreen(hwnd);
-
-    if (nowFullscreen)
-    {
-        if (IsWindowVisible(::global_hwnd_ftb))
-        {
-            // This hides the toolbar for as long as the foreground window keeps
-            // looking fullscreen, so a false positive here is indistinguishable
-            // from the toolbar failing to appear. Name the window that caused
-            // it: an overlay from a screenshot tool or a borderless app is very
-            // hard to tell apart from a real fullscreen client afterwards.
-            wchar_t foreground_class[64] = {};
-            GetClassNameW(hwnd, foreground_class, ARRAYSIZE(foreground_class));
-            RECT foreground_rect{};
-            GetWindowRect(hwnd, &foreground_rect);
-            FTB_DIAG_LOGF(L"fullscreen detected: class={} rect=({},{},{}x{}) -> hiding toolbar", foreground_class,
-                          foreground_rect.left, foreground_rect.top, foreground_rect.right - foreground_rect.left,
-                          foreground_rect.bottom - foreground_rect.top);
-            HideFloatingToolbarHost();
-            g_isHiddenDueToFullscreen = true;
-        }
-    }
-    else
-    {
-        if (g_isHiddenDueToFullscreen)
-        {
-            ApplyConfiguredFloatingToolbarVisibility(L"fullscreen-exit");
-            g_isHiddenDueToFullscreen = false;
-        }
-    }
+    HideOrRestoreFloatingToolbarForFullscreen(GetForegroundWindow());
 
     // Ownership belongs to the focused window, so only a real foreground change
     // can answer it. Location changes fire per caret move and stay cheap.

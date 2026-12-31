@@ -3,11 +3,13 @@
 #include "../../../engine/contracts/diagnostic_key_label.h"
 #include "../../../engine/contracts/ipc_negotiation.h"
 #include "../../../engine/contracts/long_commit_text.h"
+#include <aclapi.h>
 #include <algorithm>
 #include <cstring>
 #include <debugapi.h>
 #include <deque>
 #include <handleapi.h>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <minwindef.h>
@@ -82,6 +84,262 @@ uint32_t diagnosticLogDroppedCount = 0;
 bool diagnosticFlushScheduled = false;
 std::atomic<uint64_t> issue47Sequence{0};
 
+DWORD CurrentPipeSessionId()
+{
+    DWORD sessionId = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &sessionId);
+    return sessionId;
+}
+
+std::wstring BuildCurrentSessionPipeName(const wchar_t *baseName)
+{
+    return FanyImeBuildSessionPipeName(baseName, static_cast<uint32_t>(CurrentPipeSessionId()));
+}
+
+bool QueryTokenUserSid(HANDLE token, std::vector<BYTE> &buffer, PSID &sid)
+{
+    DWORD needed = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+    if (needed == 0)
+    {
+        return false;
+    }
+    buffer.resize(needed);
+    if (!GetTokenInformation(token, TokenUser, buffer.data(), needed, &needed))
+    {
+        return false;
+    }
+    sid = reinterpret_cast<TOKEN_USER *>(buffer.data())->User.Sid;
+    return sid != nullptr;
+}
+
+bool QueryTokenIntegrityRid(HANDLE token, DWORD &rid)
+{
+    DWORD needed = 0;
+    GetTokenInformation(token, TokenIntegrityLevel, nullptr, 0, &needed);
+    if (needed == 0)
+    {
+        return false;
+    }
+    std::vector<BYTE> buffer(needed);
+    if (!GetTokenInformation(token, TokenIntegrityLevel, buffer.data(), needed, &needed))
+    {
+        return false;
+    }
+    PSID labelSid = reinterpret_cast<TOKEN_MANDATORY_LABEL *>(buffer.data())->Label.Sid;
+    if (!labelSid)
+    {
+        return false;
+    }
+    const PUCHAR subAuthCount = GetSidSubAuthorityCount(labelSid);
+    if (!subAuthCount || *subAuthCount == 0)
+    {
+        return false;
+    }
+    rid = *GetSidSubAuthority(labelSid, static_cast<DWORD>(*subAuthCount - 1));
+    return true;
+}
+
+bool IsCurrentProcessAppContainer()
+{
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    {
+        return false;
+    }
+    DWORD isAppContainer = 0;
+    DWORD size = sizeof(isAppContainer);
+    const bool ok =
+        GetTokenInformation(token, TokenIsAppContainer, &isAppContainer, sizeof(isAppContainer), &size) != FALSE;
+    CloseHandle(token);
+    return ok && isAppContainer != 0;
+}
+
+bool QueryProcessImagePath(HANDLE process, std::wstring &path)
+{
+    std::wstring buffer(MAX_PATH, L'\0');
+    for (;;)
+    {
+        DWORD size = static_cast<DWORD>(buffer.size());
+        if (QueryFullProcessImageNameW(process, 0, buffer.data(), &size))
+        {
+            buffer.resize(size);
+            path = std::move(buffer);
+            return true;
+        }
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || buffer.size() >= 32768)
+        {
+            return false;
+        }
+        buffer.resize(buffer.size() * 2);
+    }
+}
+
+bool IsInstalledSystemTipModule()
+{
+    HMODULE selfModule = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&IsInstalledSystemTipModule), &selfModule) ||
+        !selfModule)
+    {
+        return false;
+    }
+    wchar_t modulePath[MAX_PATH * 2]{};
+    const DWORD moduleLen = GetModuleFileNameW(selfModule, modulePath, static_cast<DWORD>(std::size(modulePath)));
+    if (moduleLen == 0 || moduleLen >= std::size(modulePath))
+    {
+        return false;
+    }
+    wchar_t winDir[MAX_PATH]{};
+    const UINT winLen = GetWindowsDirectoryW(winDir, static_cast<UINT>(std::size(winDir)));
+    if (winLen == 0 || winLen >= std::size(winDir))
+    {
+        return false;
+    }
+    std::wstring baseDir(winDir, winLen);
+    if (!baseDir.empty() && baseDir.back() != L'\\')
+    {
+        baseDir.push_back(L'\\');
+    }
+    const std::wstring sys32Prefix = baseDir + L"System32\\IME\\MetasequoiaIME\\";
+    const std::wstring wow64Prefix = baseDir + L"SysWOW64\\IME\\MetasequoiaIME\\";
+    return _wcsnicmp(modulePath, sys32Prefix.c_str(), sys32Prefix.size()) == 0 ||
+           _wcsnicmp(modulePath, wow64Prefix.c_str(), wow64Prefix.size()) == 0;
+}
+
+std::wstring ReadInstalledServerImagePath()
+{
+    // On the heap: this runs on host threads whose stacks may be small.
+    std::wstring path(32768, L'\0');
+    DWORD bytes = static_cast<DWORD>(path.size() * sizeof(wchar_t));
+    const LSTATUS status = RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\Metasequoia\\MetasequoiaIME", L"ServerPath",
+                                        RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, path.data(), &bytes);
+    if (status != ERROR_SUCCESS)
+    {
+        return {};
+    }
+    path.resize(wcslen(path.c_str()));
+    return path;
+}
+
+bool VerifyPipeOwnerMatchesCurrentUser(HANDLE pipe)
+{
+    HANDLE selfToken = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &selfToken))
+    {
+        return false;
+    }
+    std::vector<BYTE> selfUserBuf;
+    PSID selfSid = nullptr;
+    const bool haveSelfSid = QueryTokenUserSid(selfToken, selfUserBuf, selfSid);
+    CloseHandle(selfToken);
+    if (!haveSelfSid)
+    {
+        return false;
+    }
+    PSID pipeOwnerSid = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (GetSecurityInfo(pipe, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &pipeOwnerSid, nullptr, nullptr, nullptr,
+                        &sd) != ERROR_SUCCESS)
+    {
+        return false;
+    }
+    const bool matches = pipeOwnerSid != nullptr && EqualSid(pipeOwnerSid, selfSid) != FALSE;
+    LocalFree(sd);
+    return matches;
+}
+
+std::wstring NormalizeWin32Path(const std::wstring &path)
+{
+    if (path.empty())
+    {
+        return {};
+    }
+    const DWORD needed = GetLongPathNameW(path.c_str(), nullptr, 0);
+    if (needed == 0)
+    {
+        return path;
+    }
+    std::wstring expanded(needed, L'\0');
+    const DWORD written = GetLongPathNameW(path.c_str(), expanded.data(), needed);
+    if (written == 0 || written >= needed)
+    {
+        return path;
+    }
+    expanded.resize(written);
+    return expanded;
+}
+
+// Verify that the peer owning a Server named pipe belongs to the same user
+// account, is not a Low-IL or AppContainer process, and (for installed builds)
+// matches the HKLM-registered ServerPath executable.
+bool VerifyPipeServerIdentityInternal(HANDLE pipe)
+{
+    ULONG serverPid = 0;
+    if (!GetNamedPipeServerProcessId(pipe, &serverPid) || serverPid == 0)
+    {
+        return false;
+    }
+
+    HANDLE serverProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, serverPid);
+    if (!serverProcess)
+    {
+        // AppContainer sandboxes cannot OpenProcess external processes by OS
+        // policy, so verify that the pipe object owner SID matches our own user
+        // account (READ_CONTROL is granted to AC in the Server pipe SDDL).
+        return GetLastError() == ERROR_ACCESS_DENIED && IsCurrentProcessAppContainer() &&
+               VerifyPipeOwnerMatchesCurrentUser(pipe);
+    }
+
+    bool verified = false;
+    HANDLE serverToken = nullptr;
+    HANDLE selfToken = nullptr;
+    if (OpenProcessToken(serverProcess, TOKEN_QUERY, &serverToken) &&
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &selfToken))
+    {
+        std::vector<BYTE> serverUserBuf;
+        std::vector<BYTE> selfUserBuf;
+        PSID serverSid = nullptr;
+        PSID selfSid = nullptr;
+        DWORD isAppContainer = 1;
+        DWORD isAppContainerSize = sizeof(isAppContainer);
+        DWORD integrityRid = 0;
+        if (QueryTokenUserSid(serverToken, serverUserBuf, serverSid) &&
+            QueryTokenUserSid(selfToken, selfUserBuf, selfSid) && EqualSid(serverSid, selfSid) &&
+            GetTokenInformation(serverToken, TokenIsAppContainer, &isAppContainer, sizeof(isAppContainer),
+                                &isAppContainerSize) &&
+            isAppContainer == 0 && QueryTokenIntegrityRid(serverToken, integrityRid) &&
+            integrityRid >= SECURITY_MANDATORY_MEDIUM_RID)
+        {
+            if (IsInstalledSystemTipModule())
+            {
+                const std::wstring expectedServerPath = NormalizeWin32Path(ReadInstalledServerImagePath());
+                std::wstring serverImagePath;
+                if (!expectedServerPath.empty() && QueryProcessImagePath(serverProcess, serverImagePath))
+                {
+                    const std::wstring normalizedImage = NormalizeWin32Path(serverImagePath);
+                    verified = _wcsicmp(normalizedImage.c_str(), expectedServerPath.c_str()) == 0;
+                }
+            }
+            else
+            {
+                verified = true;
+            }
+        }
+    }
+
+    if (selfToken)
+    {
+        CloseHandle(selfToken);
+    }
+    if (serverToken)
+    {
+        CloseHandle(serverToken);
+    }
+    CloseHandle(serverProcess);
+    return verified;
+}
+
 void CALLBACK FlushTsfDiagnosticLogs(PTP_CALLBACK_INSTANCE, PVOID);
 
 void ScheduleDiagnosticFlushLocked()
@@ -107,22 +365,28 @@ void ScheduleDiagnosticFlushLocked()
 
 bool SendDiagnosticBatch(const FanyImeTsfDiagnosticBatchHeader &header, const std::wstring &payload)
 {
+    const std::wstring diagnosticPipeName = BuildCurrentSessionPipeName(FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE);
     HANDLE pipe = INVALID_HANDLE_VALUE;
     for (int attempt = 0; attempt < 2; ++attempt)
     {
-        pipe = CreateFileW(FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+        pipe = CreateFileW(diagnosticPipeName.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
                            SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
         if (pipe != INVALID_HANDLE_VALUE)
         {
             break;
         }
-        if (GetLastError() != ERROR_PIPE_BUSY || !WaitNamedPipeW(FANY_IME_TSF_DIAGNOSTIC_NAMED_PIPE, 20))
+        if (GetLastError() != ERROR_PIPE_BUSY || !WaitNamedPipeW(diagnosticPipeName.c_str(), 20))
         {
             break;
         }
     }
     if (pipe == INVALID_HANDLE_VALUE)
     {
+        return false;
+    }
+    if (!VerifyPipeServerIdentityInternal(pipe))
+    {
+        CloseHandle(pipe);
         return false;
     }
 
@@ -153,7 +417,7 @@ void CALLBACK FlushTsfDiagnosticLogs(PTP_CALLBACK_INSTANCE instance, PVOID conte
     bool loggingDisabled = false;
     {
         std::lock_guard lock(diagnosticLogMutex);
-        if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+        if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
         {
             diagnosticLogRecords.clear();
             diagnosticLogQueuedUnits = 0;
@@ -536,7 +800,8 @@ bool WritePipeHello(HANDLE hPipeHandle, UINT pipeRole)
                 FanyImeProtocol::ServerCompositionCancel | FanyImeProtocol::FocusFieldAttestation |
                 FanyImeProtocol::VoiceInsertReceipt | FanyImeProtocol::LongCommitText |
                 FanyImeProtocol::VerbatimCandidate | FanyImeProtocol::JapaneseBracketCandidates |
-                FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot);
+                FanyImeProtocol::LanguageSwitchTarget | FanyImeProtocol::HostSettingsSnapshot |
+                FanyImeProtocol::ServerLanguageSwitchHotkey | FanyImeProtocol::JapaneseScriptComposition);
         BOOL ret = WriteFile(hPipeHandle, &hello, sizeof(hello), &bytesWritten, NULL);
         // Never authorize keys from merely writing a hello. An old Server
         // without negotiation times out into the existing raw-input fallback.
@@ -593,10 +858,11 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
     // account. SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION lets it check
     // who connected but never act as this thread, which matters most for the
     // app container and low integrity hosts the TIP is loaded into.
+    const std::wstring sessionPipeName = BuildCurrentSessionPipeName(pipeName);
     const DWORD flags = SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION |
                         (pipeRole == FanyImePipeRole::Main ? 0 : FILE_FLAG_OVERLAPPED);
-    HANDLE openedPipe = CreateFile(   //
-        pipeName,                     //
+    HANDLE openedPipe = CreateFileW(  //
+        sessionPipeName.c_str(),      //
         GENERIC_READ | GENERIC_WRITE, //
         0,                            //
         nullptr,                      //
@@ -607,14 +873,20 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
 
     if (openedPipe == INVALID_HANDLE_VALUE)
     {
-        if (GetLastError() == ERROR_PIPE_BUSY && WaitNamedPipeW(pipeName, 10))
+        if (GetLastError() == ERROR_PIPE_BUSY && WaitNamedPipeW(sessionPipeName.c_str(), 10))
         {
-            openedPipe = CreateFileW(pipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, flags, nullptr);
+            openedPipe = CreateFileW(sessionPipeName.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                     flags, nullptr);
         }
     }
 
     if (openedPipe == INVALID_HANDLE_VALUE)
     {
+        return false;
+    }
+    if (!VerifyPipeServerIdentityInternal(openedPipe))
+    {
+        CloseHandle(openedPipe);
         return false;
     }
 
@@ -658,6 +930,11 @@ bool TryOpenClientPipe(HANDLE &hPipeHandle, const wchar_t *pipeName, UINT pipeRo
     return true;
 }
 } // namespace
+
+bool VerifyPipeServerIdentity(HANDLE pipe)
+{
+    return VerifyPipeServerIdentityInternal(pipe);
+}
 
 void BindNamedpipeFocusState(CMetasequoiaIME *owner, FocusSession *focusSession, std::atomic<HANDLE> *workerPipeHandle,
                              std::atomic<UINT> *workerPipeGeneration,
@@ -959,6 +1236,12 @@ bool SupportsJapaneseScriptKeys()
            (negotiatedServerCapabilities & FanyImeProtocol::JapaneseScriptKeys) != 0;
 }
 
+bool SupportsJapaneseScriptComposition()
+{
+    return hPipe && hPipe != INVALID_HANDLE_VALUE &&
+           (negotiatedServerCapabilities & FanyImeProtocol::JapaneseScriptComposition) != 0;
+}
+
 bool SupportsJapaneseModeShortcut()
 {
     return hPipe && hPipe != INVALID_HANDLE_VALUE &&
@@ -973,19 +1256,19 @@ bool SupportsReverseTemporaryInput()
 
 bool UsesHorizontalArrowSelection()
 {
-    return Global::HorizontalArrowSelectionEnabled.load(std::memory_order_relaxed) && !Global::IsUiLessMode() &&
-           SupportsCompositionRestore();
+    return Global::hostState.HorizontalArrowSelectionEnabled.load(std::memory_order_relaxed) &&
+           !Global::IsUiLessMode() && SupportsCompositionRestore();
 }
 
 bool UsesDirectHelpcodeEndTrigger()
 {
-    return Global::DirectHelpcodeEndTriggerKeys.load(std::memory_order_relaxed) != 0 && !Global::IsUiLessMode() &&
-           SupportsCompositionRestore();
+    return Global::hostState.DirectHelpcodeEndTriggerKeys.load(std::memory_order_relaxed) != 0 &&
+           !Global::IsUiLessMode() && SupportsCompositionRestore();
 }
 
 bool UsesPagingHelpcodeTrigger()
 {
-    return Global::PagingHelpcodeKeys.load(std::memory_order_relaxed) != 0 && !Global::IsUiLessMode() &&
+    return Global::hostState.PagingHelpcodeKeys.load(std::memory_order_relaxed) != 0 && !Global::IsUiLessMode() &&
            SupportsCompositionRestore();
 }
 
@@ -1005,7 +1288,7 @@ FanyImeMultilingualInput::Target GetEffectiveLanguageSwitchTarget()
 {
     if (SupportsLanguageSwitchTarget())
     {
-        return Global::LanguageSwitchTarget.load(std::memory_order_relaxed);
+        return Global::hostState.LanguageSwitchTarget.load(std::memory_order_relaxed);
     }
     return FanyImeMultilingualInput::Target::Follow;
 }
@@ -1187,7 +1470,7 @@ KeyEventSendResult SendKeyEventToUIProcess(uint64_t *requestId, unsigned inputSt
 void DebugTsfKeyLatency(const wchar_t *stage, uint64_t requestId, double elapsedMs, HRESULT result)
 {
     constexpr double kSlowStageThresholdMs = 8.0;
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed) ||
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed) ||
         (elapsedMs < kSlowStageThresholdMs && SUCCEEDED(result)))
     {
         return;
@@ -1203,7 +1486,7 @@ void DebugTsfKeyLatency(const wchar_t *stage, uint64_t requestId, double elapsed
 void DebugTsfIssue47(const wchar_t *stage, uint64_t requestId, UINT code, WCHAR wch, UINT category, UINT function,
                      int eaten, BOOL composing, size_t virtualKeyLength, HRESULT result, uint64_t correlationToken)
 {
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -1240,7 +1523,7 @@ std::wstring DescribeWindowForDiagnostic(HWND hwnd)
 
 void QueueTsfHostWindowDiagnostic(_In_z_ const wchar_t *event, const std::wstring &detail)
 {
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -1258,7 +1541,7 @@ void QueueTsfHostWindowDiagnostic(_In_z_ const wchar_t *event, const std::wstrin
 
 void QueueNamedpipeFocusGateDiagnostic(bool allowed)
 {
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -1274,7 +1557,7 @@ void QueueNamedpipeFocusGateDiagnostic(bool allowed)
 
 void QueueTsfDiagnosticLog(const std::wstring &line)
 {
-    if (!Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -1773,13 +2056,14 @@ static struct FanyImeNamedpipeDataToTsf *TryReadDataFromServerPipeWithDeadline(u
  */
 bool SendToAuxNamedpipe(const std::wstring &pipeData, bool waitForAcknowledgement)
 {
+    const std::wstring auxPipeName = BuildCurrentSessionPipeName(FANY_IME_AUX_NAMED_PIPE);
     HANDLE hAuxPipe = INVALID_HANDLE_VALUE;
 
     // 重试几次，等待 Server 准备好
     for (int retry = 0; retry < 5; ++retry)
     {
         hAuxPipe = CreateFileW(                              //
-            FANY_IME_AUX_NAMED_PIPE,                         //
+            auxPipeName.c_str(),                             //
             GENERIC_READ | GENERIC_WRITE,                    //
             0,                                               //
             nullptr,                                         //
@@ -1798,6 +2082,11 @@ bool SendToAuxNamedpipe(const std::wstring &pipeData, bool waitForAcknowledgemen
     }
     if (!hAuxPipe || hAuxPipe == INVALID_HANDLE_VALUE)
     {
+        return false;
+    }
+    if (!VerifyPipeServerIdentityInternal(hAuxPipe))
+    {
+        CloseHandle(hAuxPipe);
         return false;
     }
     DWORD bytesWritten = 0;
@@ -2153,12 +2442,12 @@ int SendIMEStatusSnapshotToUIProcessViaNamedPipe(bool kbdIsOpen, bool fullwidthI
     namedpipeData.modifiers_down = fullwidthIsOpen ? 1u : 0u;
     namedpipeData.pinyin_length = puncIsOpen ? 1 : 0;
     namedpipeData.wch = (GetKeyState(VK_CAPITAL) & 0x0001) != 0 ? 1 : 0;
-    const int punctuationPick = Global::ManualPunctuation.Unreported();
+    const int punctuationPick = Global::hostState.ManualPunctuation.Unreported();
     namedpipeData.point[0] = punctuationPick;
     const bool sent = SendToNamedpipe();
     if (sent)
     {
-        Global::ManualPunctuation.Reported(punctuationPick);
+        Global::hostState.ManualPunctuation.Reported(punctuationPick);
     }
     return sent ? 0 : -1;
 }

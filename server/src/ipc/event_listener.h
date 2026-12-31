@@ -47,6 +47,7 @@ void AuxPipeEventListenerLoopThread();
 void TsfDiagnosticPipeEventListenerLoopThread();
 void ToTsfPipeEventListenerLoopThread();
 void ToTsfWorkerThreadPipeEventListenerLoopThread();
+void LegacyPipeListenerThread();
 
 // Delivers an activation that arrived before the candidate window existed. Call
 // once the window is available; a no-op when nothing was deferred.
@@ -81,6 +82,8 @@ void EnqueueCandidatePageFitted(uint64_t page_generation, int page_start, int co
 void SetCandidateWindowPhase(FanyImeIpc::WindowPhase phase);
 bool IsCandidateWindowOnScreen();
 std::uint64_t LastPaintedCandidatePageGeneration();
+// 当前候选与输入串，UTF-8 JSON，给实测工具读。任意线程调用，只读已发布的快照。
+std::string DescribeCandidateState();
 // Paging carries a step count rather than a candidate index. Steps coalesce
 // into a page task already queued for the same client, so spinning the wheel
 // cannot outrun the worker with a long run of engine-backed page moves.
@@ -93,6 +96,8 @@ void EnqueueCandidateUiExpand();
 // DR Dict 查预编辑（Ctrl+Alt+Enter）：键盘钩子在候选窗显示时调用，按当前候选页所属的客户端排进工作线程。
 // 只投递任务，不碰输入状态，钩子回调里可以直接调。
 void EnqueueDictionaryPreeditLookup();
+// Ctrl+Alt+Space：键盘钩子认出后排进工作线程，由它让该客户端走自己的语言切换路径。只投递任务，钩子回调里可以直接调。
+void EnqueueLanguageSwitchHotkey(uint64_t client_id, uint64_t activation_epoch);
 void EnqueuePipeSessionInvalidatedTask(uint64_t client_id, uint64_t invalidation_epoch);
 void EnqueueReloadInputSessionTask();
 void EnqueueEnsureInputSessionMatchesConfigTask();

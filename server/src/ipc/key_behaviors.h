@@ -152,6 +152,8 @@ KeyOutcome Perform(const typing::CommitGloss &meaning, const typing::KeyRequest 
                    typing::TypingSession &session);
 KeyOutcome Perform(const typing::EditKana &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
                    typing::TypingSession &session);
+KeyOutcome Perform(const typing::ConvertJapaneseScript &meaning, const typing::KeyRequest &request,
+                   const KeyOrigin &origin, typing::TypingSession &session);
 KeyOutcome Perform(const typing::StartBracketList &meaning, const typing::KeyRequest &request, const KeyOrigin &origin,
                    typing::TypingSession &session);
 KeyOutcome Perform(const typing::CommitText &meaning, const typing::KeyRequest &request);

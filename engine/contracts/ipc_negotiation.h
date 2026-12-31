@@ -73,6 +73,13 @@ constexpr std::uint32_t LanguageSwitchTarget = 1u << 23;
 // Optional: the client assembles the Worker HostSettingsSnapshot frames (host_settings.h) and keeps the settings it
 // would otherwise read from config.toml.
 constexpr std::uint32_t HostSettingsSnapshot = 1u << 24;
+// Optional: the client runs its language-switch hotkey path when the Server caught Ctrl+Alt+Space in its keyboard
+// hook. Without it the Server leaves the chord to the application and to TSF.
+constexpr std::uint32_t ServerLanguageSwitchHotkey = 1u << 25;
+// Optional: the client keeps the F6-F9 conversion as a composition with the
+// reading stored and the converted text as a selected prefix, so the keys can
+// convert again before Enter commits. Older clients keep the commit behavior.
+constexpr std::uint32_t JapaneseScriptComposition = 1u << 26;
 constexpr bool IsJapaneseModeShortcut(std::uint32_t key, std::uint32_t modifiers)
 {
     return key == 'R' && (modifiers & 7u) == 3u;

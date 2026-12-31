@@ -66,7 +66,7 @@ struct DeferredShadowState
 bool ProjectedFollowedPunctuationOpen(const DeferredShadowState &shadow)
 {
     return Global::ResolvePunctuationOpen(Global::PreferredPunctuationOpen(
-               shadow.imeOpen, Global::CapsLockEnabled.load(std::memory_order_relaxed),
+               shadow.imeOpen, Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed),
                (shadow.temporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0, shadow.japaneseMode,
                shadow.prefersChinesePunctuation)) != FALSE;
 }
@@ -294,7 +294,7 @@ void ApplyDeferredKeyState(DeferredShadowState &shadow, const _KEYSTROKE_STATE &
             clearComposition();
             break;
         }
-        if (Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) && !shadow.japaneseMode)
+        if (Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed) && !shadow.japaneseMode)
         {
             if (code == VK_RETURN || FanyImeZhuyin::LookupShiftPunctuationWide(wch) != L'\0')
             {
@@ -448,9 +448,9 @@ void CMetasequoiaIME::_EnsureDeferredKeyProjection()
     _deferredKeyProjectionValid = true;
     _deferredProjectedImeOpen = _pCompositionProcessorEngine && _pThreadMgr &&
                                 _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
-    _deferredProjectedJapaneseMode = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+    _deferredProjectedJapaneseMode = Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
     _deferredProjectedTemporaryJapanesePolicy = GetTemporaryJapanesePolicy();
-    _deferredProjectedPrefersChinesePunctuation = Global::ManualPunctuation.PrefersChinese();
+    _deferredProjectedPrefersChinesePunctuation = Global::hostState.ManualPunctuation.PrefersChinese();
     _deferredProjectedPunctuationOpen =
         _pCompositionProcessorEngine && _pThreadMgr &&
         _pCompositionProcessorEngine->GetPunctuationMode(_pThreadMgr, _tfClientId) != FALSE;
@@ -561,7 +561,7 @@ void CMetasequoiaIME::_ApplyDeferredPreservedKeyProjection(REFGUID preservedKey)
         _deferredProjectedImeOpen = !_deferredProjectedImeOpen;
         _deferredProjectedPunctuationOpen =
             Global::ResolvePunctuationOpen(Global::PreferredPunctuationOpen(
-                _deferredProjectedImeOpen, Global::CapsLockEnabled.load(std::memory_order_relaxed),
+                _deferredProjectedImeOpen, Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed),
                 (_deferredProjectedTemporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0,
                 _deferredProjectedJapaneseMode, _deferredProjectedPrefersChinesePunctuation)) != FALSE;
         _deferredProjectedInputLength = 0;
@@ -578,7 +578,7 @@ void CMetasequoiaIME::_ApplyDeferredPreservedKeyProjection(REFGUID preservedKey)
         _deferredProjectedPunctuationOpen = Global::ResolvePunctuationOpen(!_deferredProjectedPunctuationOpen) != FALSE;
         if (!Global::IsPunctuationLocked() &&
             IsChinesePunctuationState(
-                _deferredProjectedImeOpen, Global::CapsLockEnabled.load(std::memory_order_relaxed),
+                _deferredProjectedImeOpen, Global::hostState.CapsLockEnabled.load(std::memory_order_relaxed),
                 (_deferredProjectedTemporaryJapanesePolicy & FanyImeTemporaryJapanese::EnglishCandidates) != 0,
                 _deferredProjectedJapaneseMode))
         {
@@ -639,9 +639,9 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
             ? Global::ServerTakesTranslationKeys(_deferredProjectedJapaneseMode,
                                                  _deferredProjectedTemporaryJapanesePolicy,
                                                  _deferredProjectedRawInput.data(), _deferredProjectedRawInput.size())
-            : Global::ServerTakesTranslationKeys(Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed),
-                                                 GetTemporaryJapanesePolicy(), composingInput.Get(),
-                                                 composingInput.GetLength());
+            : Global::ServerTakesTranslationKeys(
+                  Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+                  GetTemporaryJapanesePolicy(), composingInput.Get(), composingInput.GetLength());
     // DR Dict 查高亮候选（Ctrl+Shift+Enter）同理，与同步分类器一致。
     if (projectedImeOpen && !_IsKeyboardDisabled() &&
         ((projectedCandidateActive &&
@@ -701,10 +701,10 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     else
     {
         shadow.imeOpen = _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
-        shadow.japaneseMode = Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed);
+        shadow.japaneseMode = Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed);
         shadow.temporaryJapanesePolicy = GetTemporaryJapanesePolicy();
         shadow.punctuationOpen = _pCompositionProcessorEngine->GetPunctuationMode(_pThreadMgr, _tfClientId) != FALSE;
-        shadow.prefersChinesePunctuation = Global::ManualPunctuation.PrefersChinese();
+        shadow.prefersChinesePunctuation = Global::hostState.ManualPunctuation.PrefersChinese();
         shadow.doubleSingleByteOpen =
             _pCompositionProcessorEngine->GetDoubleSingleByteMode(_pThreadMgr, _tfClientId) != FALSE;
         shadow.inputLength = min(static_cast<size_t>(MAX_PINYIN_LENGTH),
@@ -779,7 +779,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         return setKeyState(CATEGORY_COMPOSING, FUNCTION_SERVER_COMPOSITION_REWRITE);
     }
 
-    if (shadow.imeOpen && !shadow.japaneseMode && Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed))
+    if (shadow.imeOpen && !shadow.japaneseMode && Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed))
     {
         const bool zhuyinComposing =
             shadow.inputLength != 0 || shadow.candidateActive ||
@@ -827,8 +827,8 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     // 单引号仍是输入。生效时单引号不再是手动隔音符；分号让给下面的 ing 韵母和辅助码引导键。
     const bool candidateSlotCharacterKey =
         shadow.imeOpen &&
-        FanyImeCandidateSelectKeys::IsEnabledCharacterKey(Global::CandidateSelectKeys.load(std::memory_order_relaxed),
-                                                          *classifiedCode, *classifiedWch) &&
+        FanyImeCandidateSelectKeys::IsEnabledCharacterKey(
+            Global::hostState.CandidateSelectKeys.load(std::memory_order_relaxed), *classifiedCode, *classifiedWch) &&
         !FanyImeTemporaryJapanese::IsMode(shadow.japaneseMode, shadow.temporaryJapanesePolicy, shadow.rawInput.data(),
                                           shadow.rawInput.size()) &&
         !(*classifiedCode == VK_OEM_7 &&
@@ -859,15 +859,17 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         }
         // 直接辅助码开着时 ; 韵母不看奇偶（辅码会打乱奇偶），交给下面的 IsDirectHelpcodeInputKey，与同步路径和
         // Server 用同一条规则；这里再按奇偶放行，uiab/; 这类输入两边就会分叉。
-        if (!isInputKey && !shadow.japaneseMode && Global::MicrosoftShuangpinEnabled.load(std::memory_order_relaxed) &&
-            !Global::DirectHelpcodeEnabled.load(std::memory_order_relaxed) && *classifiedCode == VK_OEM_1 &&
+        if (!isInputKey && !shadow.japaneseMode &&
+            Global::hostState.MicrosoftShuangpinEnabled.load(std::memory_order_relaxed) &&
+            !Global::hostState.DirectHelpcodeEnabled.load(std::memory_order_relaxed) && *classifiedCode == VK_OEM_1 &&
             *classifiedWch == L';' && !shadow.rawInput.empty())
         {
             // 与同步路径同一条规则：大写触发开着、或缓冲里有末尾段时，段不算这一节的键。
             isInputKey = FanyImeMidSentenceHelpcode::AcceptsSemicolonFinalAt(
                 shadow.rawInput.data(), shadow.rawInput.size(), min(shadow.caret, shadow.rawInput.size()),
-                {Global::MidSentenceHelpcodeUppercaseEnabled.load(std::memory_order_relaxed),
-                 (Global::EndHelpcodeTriggers.load(std::memory_order_relaxed) & FanyImeEndHelpcode::kUppercase) != 0});
+                {Global::hostState.MidSentenceHelpcodeUppercaseEnabled.load(std::memory_order_relaxed),
+                 (Global::hostState.EndHelpcodeTriggers.load(std::memory_order_relaxed) &
+                  FanyImeEndHelpcode::kUppercase) != 0});
         }
         // 与 CompositionProcessorEngine_KeyClassify.cpp 的句中辅助码、末尾辅助码（间接）判断一致，按影子状态算。
         if (!isInputKey && !shadow.japaneseMode)
@@ -916,15 +918,16 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
 
     if (shadow.imeOpen && FanyImeTemporaryJapanese::RouteScriptKey(
                               SupportsJapaneseScriptKeys(), shadow.japaneseMode, shadow.temporaryJapanesePolicy,
-                              shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode, capturedModifiers))
+                              shadow.rawInput.data(), shadow.rawInput.size(), *classifiedCode, capturedModifiers,
+                              SupportsJapaneseScriptComposition() && !GlobalIme::word_for_creating_word.empty()))
         return setKeyState(CATEGORY_CANDIDATE, FUNCTION_SERVER_CANDIDATE_KEY);
     // Same direct-output rule as _IsKeyEaten, on the projected state. A pending
     // revert is not considered: a queued key never replays as one.
     const bool japaneseSmartPunctuation = FanyImeTemporaryJapanese::ShouldHandleJapaneseSmartPunctuationLocally(
         shadow.japaneseMode, shadow.punctuationOpen && !shadow.doubleSingleByteOpen, shadow.inputLength > 0,
-        shadow.candidateActive, Global::SmartPunctuationEnabled.load(std::memory_order_relaxed),
-        Global::SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
-            Global::SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed),
+        shadow.candidateActive, Global::hostState.SmartPunctuationEnabled.load(std::memory_order_relaxed),
+        Global::hostState.SmartPunctuationDirectDigitEnabled.load(std::memory_order_relaxed) ||
+            Global::hostState.SmartPunctuationDirectLetterEnabled.load(std::memory_order_relaxed),
         /*revertArmed=*/false, *classifiedWch);
     if (shadow.imeOpen && !japaneseSmartPunctuation && SupportsJapaneseStandaloneMarks() &&
         FanyImeTemporaryJapanese::RouteStandaloneMark(shadow.japaneseMode, shadow.temporaryJapanesePolicy,
@@ -1020,7 +1023,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
         // 与同步路径一致：直接弄出 ￥ / ¥ 的键盘把键交给标点上屏，等 Server 回金额文本。
         if (shadow.candidateActive && FanyImeVModeInput::IsCurrencySymbol(*classifiedWch) &&
             FanyImeVModeInput::IsComposition(shadow.rawInput.data(), shadow.rawInput.size(),
-                                             Global::VModeTrigger.load(std::memory_order_relaxed)))
+                                             Global::hostState.VModeTrigger.load(std::memory_order_relaxed)))
         {
             return setKeyState(CATEGORY_COMPOSING, FUNCTION_PUNCTUATION);
         }
@@ -1076,7 +1079,7 @@ _KEYSTROKE_STATE CMetasequoiaIME::_ResolvePagingHelpcodeKeyState(UINT code, WCHA
         // 上下键只移高亮，翻过的页还在，预判保持不变；其余候选键按是不是生效分组里的翻页键算。
         if (code != VK_UP && code != VK_DOWN)
         {
-            _pagingHelpcodeHint = (Global::PagingHelpcodeKeys.load(std::memory_order_relaxed) &
+            _pagingHelpcodeHint = (Global::hostState.PagingHelpcodeKeys.load(std::memory_order_relaxed) &
                                    FanyImePagingHelpcode::GroupForKey(code)) != 0;
         }
     }
@@ -1386,8 +1389,8 @@ void CMetasequoiaIME::_FailDeferredKey(uint64_t replayToken, DeferredKeyFailureR
     // the host and never sent again. A delivered commit whose reply was lost
     // may already have run on the Server; resending it would pick again from a
     // page the first run may have reordered, so the user chooses again.
-    const bool zhuyinListOpen = Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
-                                !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+    const bool zhuyinListOpen = Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+                                !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
                                 Global::ZhuyinCandidateListOpen.load(std::memory_order_relaxed);
     const LocalResetText resetText =
         LocalResetTextForFailedKey(static_cast<UINT>(_deferredKeyInFlight.wParam), zhuyinListOpen);
@@ -1548,9 +1551,9 @@ void CMetasequoiaIME::_DrainOneDeferredKeyDown()
         return;
     }
 
-    if (Global::ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
-        !Global::JapaneseInputModeEnabled.load(std::memory_order_relaxed) && (key.modifiersDown & 0b00000110u) == 0 &&
-        key.keyState.Function != FUNCTION_TOGGLE_CHARACTER_SET &&
+    if (Global::hostState.ZhuyinSchemeEnabled.load(std::memory_order_relaxed) &&
+        !Global::hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed) &&
+        (key.modifiersDown & 0b00000110u) == 0 && key.keyState.Function != FUNCTION_TOGGLE_CHARACTER_SET &&
         key.keyState.Function != FUNCTION_TOGGLE_ENGLISH_CANDIDATES &&
         key.keyState.Function != FUNCTION_LANGUAGE_SWITCH_MODE)
     {

@@ -80,6 +80,11 @@ bool SendStatsBatch(const FanyImeStatsBatchHeader &header, const FanyImeStatsEve
         // disk. The caller adds the loss to dropped_count.
         return false;
     }
+    if (!VerifyPipeServerIdentity(pipe))
+    {
+        CloseHandle(pipe);
+        return false;
+    }
 
     // The queue capacity bounds a batch, so the whole frame fits on the stack
     // (28 + 256 * 24 = 6172 bytes, far below the 16 KiB frame limit).
@@ -155,7 +160,7 @@ void MsimeStats::QueueStatisticsEvent(const CharClassCounts &counts)
     {
         return;
     }
-    if (!Global::StatisticsEnabled.load(std::memory_order_relaxed))
+    if (!Global::hostState.StatisticsEnabled.load(std::memory_order_relaxed))
     {
         // The Server drops frames while the switch is off, but the opt-out has
         // to cost the input path nothing: with it off nothing is queued and the

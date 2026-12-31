@@ -285,17 +285,19 @@ theme_handwriting = "follow"
 theme_voice = "follow"
 # 字体（中文）
 font = "Noto Sans SC"
-# 英文字体（拉丁字母优先使用；汉字仍回落到 font）
+# 字体（日文）
+japanese_font = "Noto Sans JP"
+# 英文字体（拉丁字母优先使用；汉字仍回落到当前语言的字体）
 english_font = "Segoe UI"
 # 缺省字体，如果系统中没有找到指定字体，则使用缺省字体
 default_font = "Microsoft YaHei"
-# 主字体缺字时依次使用这些补充字体，最后回落到系统字体；[] 表示仅使用系统回落。
+# 当前语言字体缺字时依次使用这些补充字体，最后回落到系统字体；[] 表示仅使用系统回落。
 fallback_fonts = ["Noto Sans SC", "Microsoft YaHei"]
 # 字体大小（px），可选：12–72
 font_size = 16
 # 候选窗口顶部预编辑字号（px），可选：12–72
 candidate_window_preedit_font_size = 16
-# 候选译文（含音标）的字体，"" 表示跟随 english_font；仅在开启候选词翻译时生效
+# 候选译文（含音标）的字体，"" 表示跟随候选字体；仅在开启候选词翻译时生效
 translation_font = ""
 # 候选译文字号（px），0 表示自动（候选字号的 78%），可选：0 或 8–72；仅在开启候选词翻译时生效
 translation_font_size = 0
@@ -504,7 +506,7 @@ fuzzy_pinyin_hint = true
 [helpcode]
 # 双拼辅助码
 shuangpin_helpcode = true
-# 双拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "shouyouplus", "xiaohe", "jiajia"，
+# 双拼辅助码方案，可选："ziranma", "shouyou2_0", "xiaohe"，
 # 或 "custom/<文件名>"（数据目录 helpcodes\custom\<文件名>.txt 中的自定义方案）
 shuangpin_helpcode_schema = "ziranma"
 # 是否在候选窗口中显示双拼辅助码
@@ -546,7 +548,7 @@ shuangpin_direct_helpcode_uppercase = false
 shuangpin_direct_helpcode_end_trigger = false
 # 全拼辅助码
 quanpin_helpcode = true
-# 全拼辅助码方案，可选："lantian", "ziranma", "shouyou2_0", "shouyouplus", "xiaohe", "jiajia"，
+# 全拼辅助码方案，可选："ziranma", "shouyou2_0", "xiaohe"，
 # 或 "custom/<文件名>"（数据目录 helpcodes\custom\<文件名>.txt 中的自定义方案）
 quanpin_helpcode_schema = "ziranma"
 # 是否在候选窗口中显示全拼辅助码
@@ -634,14 +636,20 @@ hotkey_ctrl_f9 = true
 hotkey_ctrl_win = false
 hotkey_rctrl_ralt = false
 hotkey_hold_space_lock = true
+# 自定义长按录音快捷键（按住开始、松开停止），例如 "F2"、"RCtrl"、"Ctrl+Alt+S"；留空不启用。
+# 字母、数字、标点、空格等要配合 Ctrl / Alt / Win；可以单独用的只有 F1-F24、Pause、ScrollLock、PrintScreen、
+# Insert、多媒体键和右侧的 Ctrl / Alt / Shift / Win
+custom_hotkey_hold = ""
+# 自定义点按切换快捷键（按一下开始、再按一下停止），例如 "F8"、"Ctrl+Shift+V"，规则同上；留空不启用
+custom_hotkey_toggle = ""
 # ASR 服务: doubao | openai | siliconflow | groq | local
 # openai / siliconflow / groq 均走 OpenAI 兼容的 /v1/audio/transcriptions。
 # local 在本机离线识别，不联网也不需要 Token；模型不随安装包分发，需在设置页下载。
 # 新装默认 local；升级用户保留原来的服务商。
 asr_provider = "local"
 # asr_provider = "local" 时使用的本地模型：
-#   x-asr-zh-en-streaming | x-asr-zh-en-offline | sense-voice-small | fun-asr-nano
-# 默认中英流式：边说边出字，内存占用最小。留空表示尚未选择。
+#   x-asr-zh-en-streaming | x-asr-zh-en-offline | sense-voice-small | fun-asr-nano | tinyasr-zh
+# 默认中英流式：边说边出字，内存占用较小。留空表示尚未选择。
 local_asr_model = "x-asr-zh-en-streaming"
 # 豆包鉴权方式: api_key | legacy
 #   api_key：新版控制台，只需一个 API Key，填入 asr_token 即可，asr_app_key 不使用。
@@ -669,7 +677,7 @@ doubao_enable_itn = true
 doubao_enable_punc = true
 doubao_enable_ddc = false
 # 二遍识别：仅双向流式（bigmodel_async）生效，句末重新识别并修正实时结果。
-doubao_enable_nonstream = false
+doubao_enable_nonstream = true
 # 在豆包语音控制台“自学习平台 -> 热词管理”创建词表后，将热词 ID 填在这里；留空则不使用。
 doubao_boosting_table_id = ""
 # OpenAI 兼容识别模型。豆包流式不使用此项；留空则按提供商填默认值。
@@ -716,6 +724,8 @@ polish_text = false
 stream_inline_preedit = false
 # 上屏方式: tsf | sendinput | ctrl_v
 commit_mode = "tsf"
+# 语音识别完成后同时将结果复制到剪贴板（不影响原有上屏方式）
+copy_to_clipboard = false
 
 #
 # Soft Keyboard
@@ -751,7 +761,7 @@ date_time_menu = true # 日期时间混入候选时，在第三位放一个「�
 # YYYY YY MM M DD D HH H hh h mm m ss s，中文数字 YYYy Mm Dd Hh hH mM sS，星期 Dw，上午下午 Ap；单引号里原样输出
 date_time_date_format = "" # rq / riqi / date，例如 "YYYY/M/D"
 date_time_time_format = "" # sj / shijian / time，例如 "HH:mm:ss"
-radical_mode = true # Shift+U 进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
+radical_mode = true # 全拼小写 u 或 Shift+U（双拼仅 Shift+U）进入 U 模式（部件拆字反查）：输入部件拼音连写，候选出汉字并反显注音
 date_time_mode = true # Shift+T 进入日期与时间快捷输入模式（全拼/双拼/五笔）
 emoji_mode = true # Shift+E 进入 Emoji 快捷输入模式（支持全拼/简拼/双拼/英文）
 kaomoji_mode = true # Shift+M 进入颜文字快捷输入模式（支持全拼/简拼/双拼/英文）

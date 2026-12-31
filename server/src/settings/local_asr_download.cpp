@@ -40,7 +40,8 @@ struct Task
 {
     Component component;
     const RemoteFile *file;
-    const ModelEntry *model; // Component::Model 时有效
+    const ModelEntry *model;                  // Component::Model 时有效
+    const local_asr::RuntimePackage *runtime; // Component::Runtime 时有效
 };
 
 enum class State
@@ -239,23 +240,23 @@ bool ResetStaging(const fs::path &staging, std::string &error)
     return true;
 }
 
-bool InstallRuntime(HANDLE archive, std::string &error)
+bool InstallRuntime(const local_asr::RuntimePackage &runtime, HANDLE archive, std::string &error)
 {
-    const fs::path target = local_asr::RuntimeDirectory();
+    const fs::path target = local_asr::RuntimeDirectory(runtime);
     const fs::path staging = StagingFor(target);
     if (!ResetStaging(staging, error))
         return false;
     bz2_tar::Spec spec;
-    spec.root = local_asr::kRuntimeArchiveRoot;
+    spec.root = runtime.root;
     // 包里的 lib/ 是发布目录结构，落盘时不该跟着落地。
-    for (const local_asr::RuntimeLibrary &library : local_asr::RuntimeLibraries())
-        spec.wanted.push_back(std::string("lib/") + library.name);
-    spec.strip = 1;
-    spec.budget = ExtractBudget(local_asr::RuntimeArchive());
-    spec.compressed_size = local_asr::RuntimeArchive().size;
+    for (const local_asr::RuntimeLibrary &library : runtime.libraries)
+        spec.wanted.push_back(std::string(runtime.lib_dir) + library.name);
+    spec.strip = *runtime.lib_dir ? 1 : 0;
+    spec.budget = ExtractBudget(runtime.archive);
+    spec.compressed_size = runtime.archive.size;
     if (!Unpack(archive, staging, spec, error))
         return false;
-    for (const local_asr::RuntimeLibrary &library : local_asr::RuntimeLibraries())
+    for (const local_asr::RuntimeLibrary &library : runtime.libraries)
     {
         Handle file(OpenLocked(staging / library.name));
         if (!file.valid() || !Matches(file.get(), library.size, library.sha256))
@@ -266,12 +267,9 @@ bool InstallRuntime(HANDLE archive, std::string &error)
     }
     {
         std::ofstream notice(staging / "NOTICE.md", std::ios::binary | std::ios::trunc);
-        notice << "# sherpa-onnx 1.13.8 运行库（本地语音识别）\n\n"
-               << "- 来源：" << local_asr::SourceUrl(local_asr::RuntimeArchive()) << "\n"
-               << "- sherpa-onnx：Apache-2.0（https://github.com/k2-fsa/sherpa-onnx）\n"
-               << "- ONNX Runtime：MIT（https://github.com/microsoft/onnxruntime）\n";
+        notice << runtime.notice << "- 来源：" << local_asr::SourceUrl(runtime.archive) << "\n";
     }
-    WriteMarker(staging, local_asr::RuntimeArchive().sha256);
+    WriteMarker(staging, runtime.archive.sha256);
     return Promote(staging, target, error);
 }
 
@@ -362,8 +360,8 @@ bool Install(const Task &task, HANDLE file, bool imported, std::string &error)
     switch (task.component)
     {
     case Component::Runtime:
-        target = local_asr::RuntimeDirectory();
-        installed = InstallRuntime(file, error);
+        target = local_asr::RuntimeDirectory(*task.runtime);
+        installed = InstallRuntime(*task.runtime, file, error);
         break;
     case Component::Vad:
         target = local_asr::VadDirectory();
@@ -386,12 +384,13 @@ bool Install(const Task &task, HANDLE file, bool imported, std::string &error)
 std::vector<Task> MissingComponents(const ModelEntry &model)
 {
     std::vector<Task> tasks;
-    if (!local_asr::RuntimeInstalled())
-        tasks.push_back({Component::Runtime, &local_asr::RuntimeArchive(), nullptr});
+    const local_asr::RuntimePackage &runtime = local_asr::RuntimeFor(model);
+    if (!local_asr::RuntimeInstalled(runtime))
+        tasks.push_back({Component::Runtime, &runtime.archive, nullptr, &runtime});
     if (local_asr::NeedsVad(model) && !local_asr::VadInstalled())
-        tasks.push_back({Component::Vad, &local_asr::VadModel(), nullptr});
+        tasks.push_back({Component::Vad, &local_asr::VadModel(), nullptr, nullptr});
     if (!local_asr::ModelFilesInstalled(model))
-        tasks.push_back({Component::Model, &model.archive, &model});
+        tasks.push_back({Component::Model, &model.archive, &model, nullptr});
     return tasks;
 }
 
@@ -415,7 +414,7 @@ bool DownloadFile(const RemoteFile &file, const fs::path &destination,
         if (request != nullptr)
         {
             // release 资产经 302 跳到 CDN。
-            DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+            DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
             WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
         }
     }
@@ -548,14 +547,17 @@ void ImportThread(std::string id, fs::path source)
     const long long size = FileSize(file.get());
     // 先按大小筛掉明显不是的文件，免得对任意大文件整份算哈希。
     std::vector<Task> candidates;
-    if (size == local_asr::RuntimeArchive().size)
-        candidates.push_back({Component::Runtime, &local_asr::RuntimeArchive(), nullptr});
+    for (const local_asr::RuntimePackage *runtime : local_asr::Runtimes())
+    {
+        if (size == runtime->archive.size)
+            candidates.push_back({Component::Runtime, &runtime->archive, nullptr, runtime});
+    }
     if (size == local_asr::VadModel().size)
-        candidates.push_back({Component::Vad, &local_asr::VadModel(), nullptr});
+        candidates.push_back({Component::Vad, &local_asr::VadModel(), nullptr, nullptr});
     for (const ModelEntry &model : local_asr::Catalog())
     {
         if (size == model.archive.size)
-            candidates.push_back({Component::Model, &model.archive, &model});
+            candidates.push_back({Component::Model, &model.archive, &model, nullptr});
     }
     const std::string sha256 = candidates.empty() ? std::string() : Sha256Hex(file.get());
     for (const Task &task : candidates)
@@ -597,7 +599,7 @@ std::string MissingDetail(const ModelEntry &model)
     std::vector<std::string> missing;
     if (!local_asr::ModelFilesInstalled(model))
         missing.push_back("模型");
-    if (!local_asr::RuntimeInstalled())
+    if (!local_asr::RuntimeInstalled(local_asr::RuntimeFor(model)))
         missing.push_back("运行库");
     if (local_asr::NeedsVad(model) && !local_asr::VadInstalled())
         missing.push_back("断句模型 silero_vad");

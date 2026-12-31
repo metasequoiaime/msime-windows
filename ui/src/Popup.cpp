@@ -30,6 +30,21 @@ RectF DeflateRectLocal(const RectF &rect, const Thickness &thickness)
             std::max(rect.height - thickness.top - thickness.bottom, 0.0f)};
 }
 
+struct ShadowLayer
+{
+    float spread;
+    float offsetY;
+    float alpha;
+};
+
+constexpr float kBorderWidth = 1.0f;
+
+static constexpr ShadowLayer kLayers[] = {
+    {1.0f, 1.0f, 0.08f},
+    {4.0f, 4.0f, 0.045f},
+    {8.0f, 9.0f, 0.02f},
+};
+
 void DrawPopupShadow(DeviceResources &deviceResources, const RectF &bounds, float radius)
 {
     ID2D1RenderTarget *target = deviceResources.GetRenderTarget();
@@ -37,19 +52,6 @@ void DrawPopupShadow(DeviceResources &deviceResources, const RectF &bounds, floa
     {
         return;
     }
-
-    struct ShadowLayer
-    {
-        float spread;
-        float offsetY;
-        float alpha;
-    };
-
-    static constexpr ShadowLayer kLayers[] = {
-        {1.0f, 1.0f, 0.08f},
-        {4.0f, 4.0f, 0.045f},
-        {8.0f, 9.0f, 0.02f},
-    };
 
     for (const ShadowLayer &layer : kLayers)
     {
@@ -69,6 +71,19 @@ void DrawPopupShadow(DeviceResources &deviceResources, const RectF &bounds, floa
     }
 }
 } // namespace
+
+Thickness Popup::BuiltInShadowReach()
+{
+    Thickness reach{0.0f, kBorderWidth * 0.5f, 0.0f, 0.0f};
+    for (const ShadowLayer &layer : kLayers)
+    {
+        reach.left = std::max(reach.left, layer.spread);
+        reach.top = std::max(reach.top, layer.spread - layer.offsetY);
+        reach.right = std::max(reach.right, layer.spread);
+        reach.bottom = std::max(reach.bottom, layer.spread + layer.offsetY);
+    }
+    return reach;
+}
 
 Popup::Popup(std::shared_ptr<Visual> child) : child_(std::move(child))
 {
@@ -162,7 +177,7 @@ void Popup::RenderChrome(DeviceResources &deviceResources)
         }
     }
 
-    FillRoundedRect(deviceResources, bounds_, cornerRadius_, backgroundFill_, borderColor_, 1.0f);
+    FillRoundedRect(deviceResources, bounds_, cornerRadius_, backgroundFill_, borderColor_, kBorderWidth);
     if (topHighlight_.a > 0.0f)
     {
         if (ID2D1SolidColorBrush *brush = deviceResources.GetSolidColorBrush(topHighlight_))

@@ -1,3 +1,4 @@
+#include "utils/desktop_shell_launch.h"
 #include "utils/dr_dict_lookup_policy.h"
 #include "engine/contracts/dictionary_lookup_keys.h"
 #include "tests/includes/test_framework.h"
@@ -112,4 +113,36 @@ TEST_CASE(dr_dict_launch_arguments_survive_command_line_parsing)
     REQUIRE(BuildLaunchArguments(L"w", keyboard) == L"--lookup \"w\" --keyboard");
     keyboard.caret = DrDictLookup::CaretRect{-10, 20, -9, 44};
     REQUIRE(BuildLaunchArguments(L"w", keyboard) == L"--lookup \"w\" --caret -10,20,-9,44 --keyboard");
+}
+
+TEST_CASE(desktop_shell_launch_privilege_check_matches_process_token)
+{
+    HANDLE token = nullptr;
+    REQUIRE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) != FALSE);
+    bool expected = false;
+    DWORD ui_access = 0;
+    DWORD size = sizeof(ui_access);
+    if (GetTokenInformation(token, TokenUIAccess, &ui_access, sizeof(ui_access), &size) && ui_access != 0)
+        expected = true;
+    TOKEN_ELEVATION elevation{};
+    size = sizeof(elevation);
+    if (GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size) &&
+        elevation.TokenIsElevated != 0)
+        expected = true;
+    DWORD needed = 0;
+    GetTokenInformation(token, TokenIntegrityLevel, nullptr, 0, &needed);
+    if (needed != 0)
+    {
+        std::vector<BYTE> buffer(needed);
+        if (GetTokenInformation(token, TokenIntegrityLevel, buffer.data(), needed, &needed))
+        {
+            PSID label_sid = reinterpret_cast<TOKEN_MANDATORY_LABEL *>(buffer.data())->Label.Sid;
+            const PUCHAR count = label_sid ? GetSidSubAuthorityCount(label_sid) : nullptr;
+            if (count && *count > 0 &&
+                *GetSidSubAuthority(label_sid, static_cast<DWORD>(*count - 1)) >= SECURITY_MANDATORY_HIGH_RID)
+                expected = true;
+        }
+    }
+    CloseHandle(token);
+    REQUIRE_EQ(DesktopShellLaunch::IsCurrentProcessPrivileged(), expected);
 }

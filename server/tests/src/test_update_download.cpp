@@ -238,6 +238,21 @@ TEST_CASE(update_download_open_verified_installer_rejects_a_mismatch)
     fs::remove_all(directory, ec);
 }
 
+TEST_CASE(update_download_accepts_only_known_release_publishers_after_a_certificate_change)
+{
+    using native_settings::update_download::IsTrustedPublisherChange;
+    const std::wstring certum = L"C=CN, S=Hubei, L=Qianjiang, O=Open Source Developer, CN=Open Source Developer LU FAN";
+    const std::wstring signpath = L"CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US";
+    REQUIRE(IsTrustedPublisherChange(certum, certum));
+    REQUIRE(IsTrustedPublisherChange(certum, signpath));
+    REQUIRE(IsTrustedPublisherChange(signpath, certum));
+    REQUIRE(!IsTrustedPublisherChange(certum, L"CN=Someone Else, C=US"));
+    REQUIRE(!IsTrustedPublisherChange(certum, L"CN=SignPath Foundation Fake, C=US"));
+    REQUIRE(!IsTrustedPublisherChange(certum, L"O=SignPath Foundation, CN=Someone Else"));
+    REQUIRE(!IsTrustedPublisherChange(certum, L""));
+    REQUIRE(!IsTrustedPublisherChange(L"CN=Local Test", signpath));
+}
+
 TEST_CASE(update_download_unsigned_file_is_a_definite_signature_failure)
 {
     namespace fs = std::filesystem;
@@ -256,6 +271,17 @@ TEST_CASE(update_download_unsigned_file_is_a_definite_signature_failure)
     // 没有签名是这份文件本身的结论，不能被归为「环境暂时验证不了」，否则伪造的
     // 未签名包会被一直重试。
     REQUIRE(VerifyAuthenticode(probe) == SignatureCheck::Invalid);
+
+    // 测试二进制本身未签名时，不强求签名；传入已加读锁的句柄验签后，句柄仍保持锁定。
+    REQUIRE(!CurrentExecutableRequiresSignature());
+    const std::string expected = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"; // "hello"
+    HANDLE locked = INVALID_HANDLE_VALUE;
+    REQUIRE(OpenVerifiedInstaller(probe, expected, locked));
+    REQUIRE(VerifyAuthenticode(probe, locked) == SignatureCheck::Invalid);
+    HANDLE writer = CreateFileW(probe.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(writer == INVALID_HANDLE_VALUE);
+    CloseHandle(locked);
 
     fs::remove_all(directory, ec);
 }

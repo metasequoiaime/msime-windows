@@ -1,12 +1,23 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <windows.h>
 
 namespace msimeui
 {
 class DeviceResources;
 }
+
+// What the last layout left behind for the next one: the measured bar size (0 until the first
+// successful measure) and the off-screen margin the host was placed with, so a resize that
+// changes it (shadow toggled) can keep the visible bar where it was.
+struct FloatingToolbarHostGeometry
+{
+    double content_width_dip = 0.0;
+    double content_height_dip = 0.0;
+    std::optional<RECT> insets_px;
+};
 
 class FloatingToolbarPresenter
 {
@@ -15,6 +26,7 @@ class FloatingToolbarPresenter
 
     bool Bind(HWND hwnd);
     bool IsBound() const;
+    FloatingToolbarHostGeometry &HostGeometry();
     void Present();
     // Whole-toolbar opacity (0..1) for the auto-hide fade; redraws on change.
     void SetOpacity(float opacity);
@@ -58,4 +70,5 @@ class FloatingToolbarPresenter
     std::unique_ptr<Impl> impl_;
     HWND hwnd_ = nullptr;
     bool bound_ = false;
+    FloatingToolbarHostGeometry geometry_;
 };

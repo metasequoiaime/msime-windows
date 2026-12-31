@@ -41,6 +41,65 @@ TEST_CASE(font_fallback_upgrade_preserves_legacy_fonts_and_order)
             std::string::npos);
 }
 
+TEST_CASE(shipped_japanese_font_default_and_upgrade_preserve_choice)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto working_path =
+        std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
+        "server/assets/config/config.toml";
+    std::ifstream development(working_path, std::ios::binary);
+    REQUIRE(static_cast<bool>(development));
+    const std::string working((std::istreambuf_iterator<char>(development)), {});
+    REQUIRE_EQ(toml::parse(installed)["appearance"]["japanese_font"].value_or(std::string()),
+               std::string("Noto Sans JP"));
+    REQUIRE_EQ(toml::parse(working)["appearance"]["japanese_font"].value_or(std::string()),
+               std::string("Noto Sans JP"));
+
+    const std::string old_template = "[appearance]\nfont = \"Noto Sans SC\"\n";
+    const auto upgraded = toml::parse(MergeConfigIntoTemplate(installed, old_template, old_template));
+    REQUIRE_EQ(upgraded["appearance"]["japanese_font"].value_or(std::string()), std::string("Noto Sans JP"));
+    const std::string configured = old_template + "japanese_font = \"Yu Gothic UI\"\n";
+    for (const auto &baseline : {std::string(), old_template, installed})
+    {
+        const auto preserved = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
+        REQUIRE_EQ(preserved["appearance"]["japanese_font"].value_or(std::string()), std::string("Yu Gothic UI"));
+    }
+}
+
+TEST_CASE(upgrade_keeps_the_han_font_candidates_were_drawn_with)
+{
+    using namespace ime_config_detail;
+    const auto covers = [](const std::string &font, char32_t character) {
+        return font == "KaiTi" || font == "Noto Sans SC" || font == "Yu Gothic UI" ||
+               (font == "Han Only" && character == U'中');
+    };
+    const auto upgrade = [&covers](const std::string &english, const std::string &fallbacks,
+                                   const std::string &extra = std::string()) {
+        auto values = ParseTomlAssignments("[appearance]\nfont = \"Noto Sans SC\"\nenglish_font = \"" + english +
+                                           "\"\nfallback_fonts = " + fallbacks + "\n" + extra);
+        InheritLanguageFonts(values, covers);
+        const auto japanese = values.find(MakeTomlAssignmentId("appearance", "japanese_font"));
+        return values.at(MakeTomlAssignmentId("appearance", "font")) + "|" +
+               (japanese == values.end() ? std::string() : japanese->second);
+    };
+    const std::string stock = "[\"Noto Sans SC\", \"Microsoft YaHei\"]";
+    REQUIRE_EQ(upgrade("Segoe UI", stock), std::string("\"Noto Sans SC\"|"));
+    REQUIRE_EQ(upgrade("KaiTi", stock), std::string("\"KaiTi\"|\"KaiTi\""));
+    REQUIRE_EQ(upgrade("Yu Gothic UI", stock), std::string("\"Yu Gothic UI\"|\"Yu Gothic UI\""));
+    REQUIRE_EQ(upgrade("Segoe UI", "[\"Missing\", \"KaiTi\"]"), std::string("\"KaiTi\"|\"KaiTi\""));
+    REQUIRE_EQ(upgrade("Han Only", stock), std::string("\"Han Only\"|"));
+    REQUIRE_EQ(upgrade("Segoe UI", "[]"), std::string("\"Noto Sans SC\"|"));
+    // 已经有日文字体的配置不再改动。
+    REQUIRE_EQ(upgrade("KaiTi", stock, "japanese_font = \"Meiryo UI\"\n"),
+               std::string("\"Noto Sans SC\"|\"Meiryo UI\""));
+
+    std::map<std::string, std::string> fresh;
+    InheritLanguageFonts(fresh, covers);
+    REQUIRE(fresh.empty());
+}
+
 TEST_CASE(radical_mode_upgrade_inherits_renamed_unicode_mode_switch)
 {
     const std::string next = "[utility]\nradical_mode = true\n";
@@ -76,6 +135,29 @@ TEST_CASE(enumeration_comma_slash_defaults_on_only_for_new_installs)
             false));
     const auto again = MergeConfigIntoTemplate(installed, installed, installed);
     REQUIRE(toml::parse(again)["input"]["enumeration_comma_slash"].value_or(false));
+}
+
+TEST_CASE(doubao_second_pass_defaults_on_only_for_new_installs)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const auto second_pass = [&installed](const std::string &user, const std::string &baseline) {
+        const auto merged = toml::parse(MergeConfigIntoTemplate(installed, user, baseline));
+        const auto value = merged["voice_input"]["doubao_enable_nonstream"].value<bool>();
+        REQUIRE(value.has_value());
+        return *value;
+    };
+    REQUIRE(second_pass("", ""));
+    // 老用户：没有这个键，或者还是旧默认的 false，都保持关。
+    const std::string before_the_key = "[voice_input]\nvoice_input = true\n";
+    REQUIRE(!second_pass(before_the_key, before_the_key));
+    const std::string off = before_the_key + "doubao_enable_nonstream = false\n";
+    REQUIRE(!second_pass(off, off));
+    REQUIRE(!second_pass(off, installed));
+    const std::string on = before_the_key + "doubao_enable_nonstream = true\n";
+    REQUIRE(second_pass(on, off));
+    REQUIRE(second_pass(installed, installed));
 }
 
 TEST_CASE(shortcut_config_upgrade_preserves_word_selection_and_adds_defaults)

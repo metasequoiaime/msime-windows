@@ -7,6 +7,7 @@
 #include "FocusSession.h"
 #include "CommitReplyWait.h"
 #include "../Key/DateTimeKeyPolicy.h"
+#include "../Global/HostState.h"
 #include <Windows.h>
 #include <atomic>
 #include <cstddef>
@@ -62,6 +63,7 @@ bool SupportsCompositionRestore();
 bool SupportsJapaneseCandidateKeys();
 bool SupportsJapaneseStandaloneMarks();
 bool SupportsJapaneseScriptKeys();
+bool SupportsJapaneseScriptComposition();
 bool SupportsJapaneseModeShortcut();
 bool SupportsReverseTemporaryInput();
 // 候选态下的普通左右键交给 Server 决定移高亮还是移光标：Server 打开了横排左右键选词、协商过 CompositionRestore
@@ -134,6 +136,7 @@ int SendCaretStateSwitchEventToUIProcessViaNamedPipe(UINT eventType, bool enable
                                                      bool capsLockEnabled, bool imeOpen);
 
 bool SendToAuxNamedpipe(const std::wstring &pipeData, bool waitForAcknowledgement = false);
+bool VerifyPipeServerIdentity(HANDLE pipe);
 
 //
 // For named pipe
@@ -231,18 +234,9 @@ namespace DataFromServerMsgType = FanyImeReplyType;
 
 namespace DataToTsfWorkerThreadMsgType = FanyImeWorkerReplyType;
 
-namespace PunctuationLock
-{
-constexpr int Follow = 0;
-constexpr int AlwaysChinese = 1;
-constexpr int AlwaysEnglish = 2;
-} // namespace PunctuationLock
-
-inline std::atomic<int> PunctuationLockMode{PunctuationLock::Follow};
-
 inline BOOL ResolvePunctuationOpen(BOOL followImeOpen)
 {
-    switch (PunctuationLockMode.load(std::memory_order_relaxed))
+    switch (hostState.PunctuationLockMode.load(std::memory_order_relaxed))
     {
     case PunctuationLock::AlwaysChinese:
         return TRUE;
@@ -255,83 +249,14 @@ inline BOOL ResolvePunctuationOpen(BOOL followImeOpen)
 
 inline bool IsPunctuationLocked()
 {
-    return PunctuationLockMode.load(std::memory_order_relaxed) != PunctuationLock::Follow;
+    return hostState.PunctuationLockMode.load(std::memory_order_relaxed) != PunctuationLock::Follow;
 }
-
-inline std::atomic_bool PagingCommaPeriodEnabled{false};
-// Default off: the whole smart-punctuation family ships disabled and is only
-// enabled by an explicit user opt-in; the Server overwrites this on connect.
-inline std::atomic_bool SmartPunctuationEnabled{false};
-// Default off until the Server sends the persisted setting.
-inline std::atomic_bool SmartPunctuationRepeatToChineseEnabled{false};
-// Default off: a space right after a committed Chinese punctuation converts it
-// to its ASCII form (plain punctuation and individually-occurring pairs).
-inline std::atomic_bool SmartPunctuationSpaceConvertEnabled{false};
-// Default off: direct ASCII output for ',' '.' ':' after ASCII digits. Gated
-// in CCompositionProcessorEngine::ResolvePunctuation.
-inline std::atomic_bool SmartPunctuationDirectDigitEnabled{false};
-// Default off: direct ASCII output for ',' '.' ':' after ASCII letters. Gated
-// in CCompositionProcessorEngine::ResolvePunctuation.
-inline std::atomic_bool SmartPunctuationDirectLetterEnabled{false};
-// Default on until the Server sends the persisted setting.
-inline std::atomic_bool PairedPunctuationEnabled{true};
-// 按语言记忆全半角（input.fullwidth_follows_language）。默认关：未收到 Server
-// 的值前保持手动全半角；经 FullwidthFollowsLanguageChanged 同步。
-inline std::atomic_bool FullwidthFollowsLanguageEnabled{false};
-// 按语言记忆的全半角值（input.fullwidth_chinese / input.fullwidth_japanese），默认半角。
-inline std::atomic_bool ChineseFullwidthEnabled{false};
-inline std::atomic_bool JapaneseFullwidthEnabled{false};
-// 中文标点下出顿号的键，FanyImeEnumerationComma::kBackslash / kSlash 的组合。Server 连上之前（以及不发这个
-// 消息的旧 Server）保持历史行为：只有 \。规则见 engine/contracts/enumeration_comma.h。
-inline std::atomic<unsigned> EnumerationCommaKeys{FanyImeEnumerationComma::kLegacyKeys};
-// 横排候选时左右方向键移动高亮（Server 发 HorizontalArrowSelectionChanged）。开着时候选态下的左右键交给 Server
-// 决定移高亮还是移光标，TSF 只应用回复；Server 连上之前和旧 Server 都是关，左右键照旧本地移光标。
-inline std::atomic_bool HorizontalArrowSelectionEnabled{false};
-inline std::atomic_bool MicrosoftShuangpinEnabled{false};
-// 双拼句中辅助码开着、勾了反引号且当前是双拼：组合中的反引号按
-// engine/contracts/mid_sentence_helpcode.h 的形状规则当编码键吃掉，见 CompositionProcessorEngine_KeyClassify.cpp。
-inline std::atomic_bool MidSentenceHelpcodeEnabled{false};
-// 同上，换成分号触发键（设置里多选）。分号触发的段在按键缓冲里同样记成反引号。
-inline std::atomic_bool MidSentenceHelpcodeSemicolonEnabled{false};
-// 句中辅助码的大写触发生效：完整音节后的大写字母自己开一段。字母键照常吃，只改变反引号/分号与 ; 韵母
-// 判断时这一节怎么数（大写段不算键），规则见 engine/contracts/mid_sentence_helpcode.h。
-inline std::atomic_bool MidSentenceHelpcodeUppercaseEnabled{false};
-// 双拼末尾辅助码（间接）此刻生效的触发键，FanyImeEndHelpcode::kBacktick / kSemicolon / kUppercase 的组合。
-// 反引号、分号在输入末尾能开一段时当编码键吃掉，缓冲里记成 kEndMarker；大写位只改变 ; 韵母等判断时这一节
-// 怎么数。规则见 engine/contracts/mid_sentence_helpcode.h。
-inline std::atomic<unsigned> EndHelpcodeTriggers{0};
-// 双拼直接辅助码（万象式）开着且当前是双拼：四码后的 / 当编码键吃掉，; 韵母不再看奇偶，规则见
-// engine/contracts/direct_helpcode.h。
-inline std::atomic_bool DirectHelpcodeEnabled{false};
-// 直接辅助码开着时 / 是不是四码的终止键（设置里可以只留「第二位辅码大写」）。没勾时 / 仍按标点处理。
-inline std::atomic_bool DirectHelpcodeSlashEnabled{true};
-// 直接辅助码下进入末尾辅助码的引导键（Server 发 DirectHelpcodeEndTriggerChanged），FanyImeEndHelpcode::kBacktick /
-// kSemicolon 的组合。输入末尾形状合适的引导键、以及删掉它留下的末尾段开头的退格都交给 Server 改写输入串，TSF 照
-// 它的 CompositionRestored 重建缓冲，规则见 engine/contracts/direct_helpcode.h。
-inline std::atomic<unsigned> DirectHelpcodeEndTriggerKeys{0};
-// 翻页键触发辅助码此刻生效的翻页键分组（Server 发 PagingHelpcodeKeysChanged），FanyImePagingHelpcode::kMinusEqual 等的
-// 组合。上一颗交给 Server 的键是这些组里的翻页键时，紧跟的字母交给 Server 决定进不进辅助码；缓冲末尾是一段短末尾段时的
-// 退格也交给 Server。两者都照 Server 的 CompositionRestored 重建缓冲，规则见 engine/contracts/paging_helpcode.h。
-inline std::atomic<unsigned> PagingHelpcodeKeys{0};
-// V 模式（数字转中文、算式计算）由哪个前缀开启：双拼只认大写 V，全拼 V、v 都认，关着或不是全拼/双拼时
-// 不开。V 后面的数字和 . + - * / ( ) 按 engine/contracts/v_mode_input.h 的规则当编码键吃掉。
-inline std::atomic<FanyImeVModeInput::Trigger> VModeTrigger{FanyImeVModeInput::Trigger::Off};
-// 离开时清除未选词的拼音（DiscardSpellingOnBlurChanged）。默认关：拼音留在原处，和收不到这个消息的旧 Server 一样。
-// 只决定键盘输入的拼音是否标成可丢弃的 InlinePreview::Spelling；语音预览始终丢弃，不受它控制。
-inline std::atomic_bool DiscardSpellingOnBlurEnabled{false};
-// 中英文间加空格（ChineseAsciiSpacingChanged）。默认关：收到 Server 的值之前上屏文字原样写入。
-inline std::atomic_bool ChineseAsciiSpacingEnabled{false};
-// 二三候选键（CandidateSelectKeysChanged）此刻生效的键，FanyImeCandidateSelectKeys::kSemicolon 等的组合。Server
-// 已按方案 算好（日语、注音为 0，全拼没开单引号选词时不含 kQuote）。默认 0：收不到这个消息的旧 Server 下 ; ' 与左右
-// Shift / Ctrl 照旧。规则见 engine/contracts/candidate_select_keys.h。
-inline std::atomic<unsigned> CandidateSelectKeys{0};
-inline std::atomic_bool JapaneseInputModeEnabled{false};
 
 // The compartment only decides whether an idle key is claimed; a key that commits a candidate is
 // converted regardless, so the English lock has to be applied to the text as well.
 inline bool LockKeepsAsciiPunctuation()
 {
-    return PunctuationLockMode.load(std::memory_order_relaxed) == PunctuationLock::AlwaysEnglish;
+    return hostState.PunctuationLockMode.load(std::memory_order_relaxed) == PunctuationLock::AlwaysEnglish;
 }
 
 // The Server has no translation to commit for a Japanese composition or in a UI-less host, whatever the switches say.
@@ -341,20 +266,13 @@ inline bool ServerTakesTranslationKeys(bool japaneseMode, FanyImeTemporaryJapane
 {
     return !FanyImeTemporaryJapanese::IsMode(japaneseMode, policy, raw, length) && !IsUiLessMode();
 }
-inline std::atomic_bool ZhuyinSchemeEnabled{false};
 inline std::atomic_bool ZhuyinCandidateListOpen{false};
-// Destination policy for language-switch hotkeys, received from the Server
-// (LanguageSwitchTargetChanged). TSF never reads this target from config.toml.
-inline std::atomic<FanyImeMultilingualInput::Target> LanguageSwitchTarget{FanyImeMultilingualInput::Target::Follow};
-inline std::atomic_bool CapsLockEnabled{false};
 
 // The Server's English-candidates mode as last received by this client.
 inline bool EnglishCandidatesActive()
 {
     return (::GetTemporaryJapanesePolicy() & FanyImeTemporaryJapanese::EnglishCandidates) != 0;
 }
-
-inline FanyImeManualPunctuation::Memory ManualPunctuation;
 
 inline BOOL PreferredPunctuationOpen(BOOL imeOpen, bool capsLockEnabled, bool englishCandidates, bool japanese,
                                      bool prefersChinese)
@@ -367,26 +285,22 @@ inline BOOL PreferredPunctuationOpen(BOOL imeOpen, bool capsLockEnabled, bool en
 inline BOOL PreferredPunctuationOpen(BOOL imeOpen, bool capsLockEnabled, bool englishCandidates)
 {
     return PreferredPunctuationOpen(imeOpen, capsLockEnabled, englishCandidates,
-                                    JapaneseInputModeEnabled.load(std::memory_order_relaxed),
-                                    ManualPunctuation.PrefersChinese());
+                                    hostState.JapaneseInputModeEnabled.load(std::memory_order_relaxed),
+                                    hostState.ManualPunctuation.PrefersChinese());
 }
 
 // The punctuation the mode-following paths select; a configured lock still wins. englishCandidates is
 // passed explicitly where the caller knows a newer value than the one last received from the Server.
 inline BOOL ResolveFollowedPunctuationOpen(BOOL imeOpen, bool englishCandidates)
 {
-    return ResolvePunctuationOpen(
-        PreferredPunctuationOpen(imeOpen, CapsLockEnabled.load(std::memory_order_relaxed), englishCandidates));
+    return ResolvePunctuationOpen(PreferredPunctuationOpen(
+        imeOpen, hostState.CapsLockEnabled.load(std::memory_order_relaxed), englishCandidates));
 }
 
 inline BOOL ResolveFollowedPunctuationOpen(BOOL imeOpen)
 {
     return ResolveFollowedPunctuationOpen(imeOpen, EnglishCandidatesActive());
 }
-inline std::atomic_bool TsfDiagnosticLogEnabled{false};
-// Default off, like the persisted setting: until the Server sends the switch on
-// connect, the capture paths classify nothing and never touch the stats pipe.
-inline std::atomic_bool StatisticsEnabled{false};
 // The field this thread last checked declares a password or PIN input scope.
 // Rechecked on the key that starts a composition; KeyEvent packets carry it as
 // FanyImePipeFlags::SensitiveField.

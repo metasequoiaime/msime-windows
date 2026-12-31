@@ -26,6 +26,9 @@ struct VoiceInputConfig
     bool hotkey_ctrl_win = false;
     bool hotkey_rctrl_ralt = false;
     bool hotkey_hold_space_lock = true;
+    // 自定义的长按录音键与点按开关键，写法与限制见 voice-input/voice_custom_hotkey.h；空 = 不启用。
+    std::string custom_hotkey_hold;
+    std::string custom_hotkey_toggle;
     // doubao | openai | siliconflow | groq | local
     std::string asr_provider = "local";
     // asr_provider == "local" 时使用的本地模型 id（voice-input/local_asr_catalog.h）；空 = 未选择。
@@ -42,7 +45,7 @@ struct VoiceInputConfig
     bool doubao_enable_itn = true;
     bool doubao_enable_punc = true;
     bool doubao_enable_ddc = false;
-    bool doubao_enable_nonstream = false;
+    bool doubao_enable_nonstream = true;
     std::string doubao_boosting_table_id;
     // OpenAI-compatible transcriptions model. Unused for doubao streaming.
     std::string asr_model;
@@ -73,6 +76,8 @@ struct VoiceInputConfig
     bool stream_inline_preedit = false;
     // tsf | sendinput | ctrl_v
     std::string commit_mode = "tsf";
+    // When true, copy recognized voice text to clipboard alongside normal commit.
+    bool copy_to_clipboard = false;
 };
 
 struct AiAssistantConfig
@@ -311,8 +316,13 @@ const std::filesystem::path &GetImeConfigPath();
 std::string GetConfiguredSessionBackend();
 int GetConfiguredCandidatePageSize();
 bool SetConfiguredCandidatePageSize(int page_size);
+// 候选窗按语言使用的字体：中文用 appearance.font，日文用 appearance.japanese_font。
 std::string GetConfiguredCandidateFont();
 bool SetConfiguredCandidateFont(const std::string &font);
+std::string GetConfiguredCandidateJapaneseFont();
+bool SetConfiguredCandidateJapaneseFont(const std::string &font);
+// 某种语言的候选字形回落顺序（不含英文主字体）：该语言字体在前，随后是 fallback_fonts，去重。
+std::vector<std::string> GetConfiguredCandidateFontFallbacksForLanguage(const std::string &language);
 std::string GetConfiguredCandidateEnglishFont();
 bool SetConfiguredCandidateEnglishFont(const std::string &font);
 std::string GetConfiguredCandidateDefaultFont();
@@ -687,7 +697,7 @@ double GetConfiguredAssocSentenceCollocationPenalty();
 double GetConfiguredAssocSentenceCollocationNonPenalty();
 double GetConfiguredAssocSentenceCollocationWeakPenalty();
 double GetConfiguredAssocSentenceCollocationRearPenalty();
-// Shift+U 部件拆字反查（U 模式）。
+// U 模式部件拆字反查；全拼小写 u 或 Shift+U，双拼 Shift+U。
 bool GetConfiguredRadicalModeEnabled();
 bool SetConfiguredRadicalModeEnabled(bool enabled);
 // 全拼/双拼里把编码精确匹配的快捷短语混进候选。

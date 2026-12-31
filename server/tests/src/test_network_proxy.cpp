@@ -4,6 +4,7 @@
 #include "src/config/ime_config.h"
 #include "src/utils/network_proxy.h"
 
+#include <curl/curl.h>
 #include <string>
 
 TEST_CASE(network_proxy_server_normalization)
@@ -45,4 +46,15 @@ TEST_CASE(network_proxy_picks_https_entry_from_windows_proxy_list)
     REQUIRE_EQ(PickHttpsProxyFromWindowsList(L"http=10.0.0.1:80 socks=10.0.0.3:1080"), std::string("10.0.0.1:80"));
     REQUIRE(PickHttpsProxyFromWindowsList(L"socks=10.0.0.3:1080").empty());
     REQUIRE(PickHttpsProxyFromWindowsList(L"").empty());
+}
+
+TEST_CASE(network_proxy_apply_to_curl_blocks_non_http_protocols)
+{
+    CURL *curl = curl_easy_init();
+    REQUIRE(curl != nullptr);
+    NetworkProxy::ApplyToCurl(curl);
+    curl_easy_setopt(curl, CURLOPT_URL, "file:///C:/Windows/win.ini");
+    const CURLcode code = curl_easy_perform(curl);
+    curl_easy_cleanup(curl);
+    REQUIRE_EQ(code, CURLE_UNSUPPORTED_PROTOCOL);
 }

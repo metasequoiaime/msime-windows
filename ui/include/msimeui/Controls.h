@@ -214,6 +214,8 @@ class Popup : public Visual
   public:
     explicit Popup(std::shared_ptr<Visual> child);
 
+    static Thickness BuiltInShadowReach();
+
     void SetAnchorRect(const RectF &anchorRect);
     void SetPlacement(PopupPlacement placement);
     void SetOffset(float x, float y);
@@ -628,6 +630,8 @@ class CandidateList : public Visual
     {
         std::wstring fontFamily;
         std::vector<std::wstring> fallbackFontFamilies;
+        // 候选文字里汉字与假名等 CJK 字符的字体；拉丁字母等仍用 fontFamily。空表示不覆盖。
+        std::wstring languageFontFamily;
         float itemHeight = 28.0f;
         float itemGap = 2.0f;
         float fontSize = 16.0f;
@@ -804,6 +808,7 @@ class CandidateList : public Visual
     RectF ItemRect(size_t index) const;
     const std::wstring &ResolvedFontFamily() const;
     const std::wstring &ResolvedTranslationFontFamily() const;
+    std::wstring LanguageFontFor(const std::wstring &fontFamily) const;
     float TranslationFontSize() const;
     // Results of EstimateTextWidth / MeasureTextHeight. A frame measures the
     // list several times (natural size, sticky size, arrange at the final

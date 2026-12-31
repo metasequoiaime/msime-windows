@@ -99,6 +99,14 @@ void type(metasequoia::InputSession &session, const std::string &text)
         require(session.handle_character(character).handled, "A pinyin character was not handled.");
 }
 
+// 全拼默认用小写 u 进入 U 模式；继续验证 u 开头的字母词时关掉它，表示用户选择不启用 U 模式。
+void disable_radical_mode(metasequoia::InputSession &session)
+{
+    auto options = session.local_mode_options();
+    options.radical = false;
+    session.set_local_mode_options(options);
+}
+
 std::size_t find_index(const metasequoia::InputSession &session, const std::string &word)
 {
     const auto &candidates = session.candidates();
@@ -243,11 +251,11 @@ void prepare_dictionary(const std::filesystem::path &directory, bool with_latin_
             "COMMIT;");
 }
 
-// 蓝天辅码表（会话默认的辅码方案）里几个字的码。
+// 会话默认的辅码方案（自然码）的夹具表里几个字的码。
 void prepare_helpcodes(const std::filesystem::path &directory)
 {
     std::filesystem::create_directories(directory / "helpcodes");
-    std::ofstream(directory / "helpcodes" / "helpcode.txt", std::ios::binary)
+    std::ofstream(directory / "helpcodes" / "zrm_helpcode_big_unique.txt", std::ios::binary)
         << "特=ua\n同=ub\n知=nb\n智=nk\n职=nz\n这=lw\n";
 }
 
@@ -310,8 +318,9 @@ void test_quanpin_candidates(const metasequoia::RuntimePaths &paths)
                 "Selecting a latin word must consume the whole input.");
     }
     {
-        // u 开头切不成拼音，照样按字母串认；U 模式要按 Shift+U 才进。
+        // u 开头切不成拼音，关掉 U 模式后仍按字母串认。
         metasequoia::InputSession session(SchemeType::Quanpin, 0u, true, true, true, paths);
+        disable_radical_mode(session);
         type(session, "upan");
         require(first_is(session, "U盘"), "A latin word starting with u must be offered on its own.");
     }
@@ -594,7 +603,9 @@ void test_completion_gate(const metasequoia::RuntimePaths &paths)
     }
     {
         // 补全词 U盘锁 权重 20 高过整串命中的 U盘 5，仍排在 U盘 后面。
-        const auto session = quanpin("upan");
+        auto session = std::make_unique<metasequoia::InputSession>(SchemeType::Quanpin, 0u, true, true, true, paths);
+        disable_radical_mode(*session);
+        type(*session, "upan");
         const auto exact = find_index(*session, "U盘");
         const auto completion = find_index(*session, "U盘锁");
         require(exact < session->candidates().size() && completion == exact + 1 &&

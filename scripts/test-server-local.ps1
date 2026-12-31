@@ -52,7 +52,7 @@ $env:LOCALAPPDATA = Join-Path $stage 'user-local'
 $env:METASEQUOIA_IME_DATA_DIR = $data
 
 $arguments = @('--test-dir', (Join-Path $server $BuildDir), '-C', 'Release', '--output-on-failure',
-               '--timeout', '120')
+               '--timeout', '120', '-j', '4')
 if ($Build) {
     cmake --build (Join-Path $server $BuildDir) --config Release --target ALL_BUILD --parallel
     if ($LASTEXITCODE -ne 0) { throw 'Build failed; ctest would only report missing executables.' }

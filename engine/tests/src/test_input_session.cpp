@@ -1054,6 +1054,82 @@ void run_zero_initial_learned_order_tests(const std::filesystem::path &data_dire
             "A learned row must compete with the zero-initial lead by weight instead of being moved behind it.");
 }
 
+// lue 是 lve 的另一种写法，不能让碰巧逐字母相同的 lu'e（卤鹅）领衔；lve 没有 lu'e 的读法，
+// 先打过 lue 也不能把它带进来。
+void run_umlaut_spelling_literal_word_tests(const std::filesystem::path &data_directory)
+{
+    const auto directory = data_directory / "umlaut-spelling-literal-word";
+    std::filesystem::create_directories(directory);
+    {
+        Database database(directory / "msime.db");
+        database.execute("CREATE TABLE tbl_1_l(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                         "INSERT INTO tbl_1_l VALUES('lve','l','略',3339);"
+                         "INSERT INTO tbl_1_l VALUES('lve','l','掠',2060);"
+                         "CREATE TABLE tbl_2_l(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                         "INSERT INTO tbl_2_l VALUES('lu''e','le','卤鹅',720);");
+    }
+    QuanpinDictionary dictionary(metasequoia::path_to_utf8(directory / "msime.db"));
+    require(database_word_list(dictionary.query("lue")) == std::vector<std::string>{"略", "掠", "卤鹅"},
+            "The lue spelling of lve must keep 略 ahead of a word that splits the syllable.");
+    require(database_word_list(dictionary.query("lve")) == std::vector<std::string>{"略", "掠"},
+            "Candidates for lve must not depend on lue having been typed first.");
+}
+
+// 单打 e：「而」的权重是「额」的一百多倍，额、呃、饿仍要排在它前面，生僻的「厄」不跟着上来；
+// 单打 a 时「锕」同样不越过常用字。选「呃」调到首位之后，其余 e 音字不能掉回「而」后面。
+// 权重取自 msime-dictionary 构建的词库；锁定词库上的次序由 Server 的 test_quanpin_scheme 覆盖。
+void run_zero_initial_dominant_reading_tests(const std::filesystem::path &data_directory)
+{
+    const auto directory = data_directory / "zero-initial-dominant-reading";
+    std::filesystem::create_directories(directory);
+    {
+        Database database(directory / "msime.db");
+        database.execute("CREATE TABLE tbl_1_e(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                         "INSERT INTO tbl_1_e VALUES('er','e','而',1693239);"
+                         "INSERT INTO tbl_1_e VALUES('en','e','嗯',731821);"
+                         "INSERT INTO tbl_1_e VALUES('e','e','额',15596);"
+                         "INSERT INTO tbl_1_e VALUES('e','e','呃',2786);"
+                         "INSERT INTO tbl_1_e VALUES('e','e','饿',2456);"
+                         "INSERT INTO tbl_1_e VALUES('e','e','厄',584);"
+                         "CREATE TABLE tbl_1_a(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
+                         "INSERT INTO tbl_1_a VALUES('a','a','啊',759839);"
+                         "INSERT INTO tbl_1_a VALUES('an','a','按',125622);"
+                         "INSERT INTO tbl_1_a VALUES('a','a','阿',11249);"
+                         "INSERT INTO tbl_1_a VALUES('a','a','锕',1384);");
+    }
+    metasequoia::RuntimePaths paths;
+    paths.resources = directory;
+    paths.user_data = directory;
+    paths.cache = directory;
+    paths.dictionaries = directory;
+    const std::string main_path = metasequoia::path_to_utf8(directory / "msime.db");
+    const std::string journal = metasequoia::path_to_utf8(paths.user(metasequoia::assets::user_journal));
+
+    std::vector<WordItem> shipped;
+    {
+        QuanpinDictionary dictionary(main_path, paths);
+        shipped = dictionary.query("e");
+        require(database_word_list(dictionary.query("a")) == std::vector<std::string>{"啊", "阿", "按", "锕"},
+                "A rare character must not lead the page just because its reading is the typed letter.");
+    }
+    require(database_word_list(shipped) == std::vector<std::string>{"额", "呃", "饿", "而", "嗯", "厄"},
+            "Common characters read e must lead even when another reading's weight dwarfs them.");
+
+    bool ranking_changed = false;
+    require(user_dictionary::adjust_candidate_ranking(main_path, journal, "e", shipped, "e", "呃", "promote", 1, 1,
+                                                      false, &ranking_changed,
+                                                      user_dictionary::DictionaryKind::Pinyin) &&
+                ranking_changed,
+            "Choosing a zero-initial character must write a weight.");
+    QuanpinDictionary learned(main_path, paths);
+    const auto learned_words = database_word_list(learned.query("e"));
+    const auto index_of = [&learned_words](const char *word) {
+        return std::find(learned_words.begin(), learned_words.end(), word) - learned_words.begin();
+    };
+    require(index_of("呃") < index_of("额") && index_of("额") < index_of("饿") && index_of("饿") < index_of("而"),
+            "Learning one zero-initial character must not drop the others behind the dominant reading.");
+}
+
 // 光标驱动的前缀解码（PRD R2–R7，Stage 1）：候选与量化边界按「光标之前的完整音节
 // 单元前缀」重算。自建隔离词库，不与主 fixture 互相污染；Server（Stage 2）将以
 // set_caret + recompute_candidates 的同一方式消费这些入口。
@@ -1623,7 +1699,7 @@ void run_autocorrect_off_consistency_tests(const std::filesystem::path &data_dir
 {
     const std::filesystem::path directory = data_directory / "autocorrect-off-consistency";
     std::filesystem::create_directories(directory);
-    write_file(directory / "helpcodes" / "helpcode.txt", "好=ef\n用=gh\n啊=ij\n阿=kl\n");
+    write_file(directory / "helpcodes" / "zrm_helpcode_big_unique.txt", "好=ef\n用=gh\n啊=ij\n阿=kl\n");
     {
         Database database(directory / "msime.db");
         database.execute("CREATE TABLE tbl_3_h(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
@@ -1655,7 +1731,7 @@ void run_autocorrect_off_consistency_tests(const std::filesystem::path &data_dir
     {
         metasequoia::InputSession helpcode(SchemeType::Quanpin, 0u, true, true, true, paths);
         helpcode.set_quanpin_helpcode_enabled(true);
-        require(helpcode.set_helpcode_schema("lantian"), "The helpcode fixture was not selected.");
+        require(helpcode.set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
         type(helpcode, "haoyongaK");
         require(find_candidate_index(helpcode, "好用啊") < helpcode.candidates().size(),
                 "With autocorrection off a helpcode must still offer the literal reading hao'yong'a.");
@@ -2630,10 +2706,8 @@ int run_test()
 #ifndef METASEQUOIA_FREQUENCY_TESTS_ONLY
     {
         const std::filesystem::path helpcode_directory = data_directory / "helpcodes";
-        write_file(helpcode_directory / "helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
-        write_file(helpcode_directory / "zrm_helpcode_big_unique.txt", "你=cb\n拟=ad\n好=ef\n");
+        write_file(helpcode_directory / "zrm_helpcode_big_unique.txt", "你=ab\n拟=cd\n好=ef\n");
         write_file(helpcode_directory / "shouyou2_0_helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
-        write_file(helpcode_directory / "shouyouplus_helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
         write_file(helpcode_directory / "xiaohe_helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
 
         Database database(data_directory / "msime.db");
@@ -3208,8 +3282,8 @@ int run_test()
                 "Switching without a composition did not update the active scheme.");
         session.switch_scheme(SchemeType::Quanpin);
 
-        const std::vector<std::string> supported_helpcode_schemas{"lantian",     "ziranma", "shouyou2_0",
-                                                                  "shouyouplus", "xiaohe",  "jiajia"};
+        const std::vector<std::string> supported_helpcode_schemas{"lantian",    "shouyouplus", "jiajia",
+                                                                  "shouyou2_0", "xiaohe",      "ziranma"};
         for (const std::string &schema : supported_helpcode_schemas)
         {
             require(metasequoia::InputSession::is_supported_helpcode_schema(schema) &&
@@ -3232,7 +3306,7 @@ int run_test()
                     custom_schemas[1].name_en == "Mine",
                 "Custom helpcode schemas were not discovered with their header names.");
         require(HelpcodeUtils::is_helpcode_schema_available(data_directory, "custom/我的码") &&
-                    HelpcodeUtils::is_helpcode_schema_available(data_directory, "lantian") &&
+                    HelpcodeUtils::is_helpcode_schema_available(data_directory, "ziranma") &&
                     !HelpcodeUtils::is_helpcode_schema_available(data_directory, "custom/missing"),
                 "Custom helpcode availability did not follow the files on disk.");
         for (const std::string schema : {"custom/", "custom/../helpcode", "custom/a\\b", "custom/.hidden"})
@@ -3252,9 +3326,34 @@ int run_test()
                     "A custom helpcode table did not drive candidate reordering.");
         }
 
+        // A retired schema has no shipped table: it filters nothing until a custom table of the same name appears.
+        // 拟好 was learned to the front above, so only a table that knows 你=ab can put 你好 first.
+        for (const std::string schema : {"lantian", "shouyouplus", "jiajia"})
+        {
+            require(HelpcodeUtils::is_helpcode_schema_available(data_directory, schema) &&
+                        HelpcodeUtils::load_helpcode_keymap(data_directory, schema)->empty(),
+                    "A retired helpcode schema did not resolve to an empty table.");
+        }
+        {
+            metasequoia::InputSession retired(SchemeType::Quanpin);
+            retired.set_quanpin_helpcode_enabled(true);
+            require(retired.set_helpcode_schema("lantian"), "A retired helpcode schema was not selected.");
+            type(retired, "nihaoA");
+            require(!retired.candidates().empty() && retired.candidates().front().word == "拟好",
+                    "A retired helpcode schema was silently answered by another table.");
+            retired.handle_command(metasequoia::Command::Cancel);
+            write_file(custom_directory / "lantian.txt", "你=ab\n拟=cd\n好=ef\n");
+            require(retired.set_helpcode_schema("ziranma") && retired.set_helpcode_schema("lantian"),
+                    "A retired helpcode schema was not reselected.");
+            type(retired, "nihaoA");
+            require(!retired.candidates().empty() && retired.candidates().front().word == "你好",
+                    "A custom table named like a retired schema did not take its place.");
+            std::filesystem::remove(custom_directory / "lantian.txt");
+        }
+
         metasequoia::InputSession quanpin_helpcode(SchemeType::Quanpin);
         quanpin_helpcode.set_quanpin_helpcode_enabled(true);
-        require(quanpin_helpcode.set_helpcode_schema("lantian"), "The Lantian helpcode fixture was not selected.");
+        require(quanpin_helpcode.set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
         type(quanpin_helpcode, "nihaoC");
         require(!quanpin_helpcode.candidates().empty() && quanpin_helpcode.candidates().front().word == "拟好",
                 "Quanpin helpcode did not reorder candidates after a complete spelling.");
@@ -3294,7 +3393,7 @@ int run_test()
                     shuangpin_without_helpcode.preedit() == "ni",
                 "A setter-disabled Shuangpin helpcode key was swallowed.");
 
-        // 句中辅助码：反引号后的第一码筛它前面那个音节上的字（lantian 夹具：你=ab、拟=cd、好=ef）。
+        // 句中辅助码：反引号后的第一码筛它前面那个音节上的字（自然码夹具：你=ab、拟=cd、好=ef）。
         {
             const auto has_word = [](const metasequoia::InputSession &target, const std::string &word) {
                 const auto &items = target.candidates();
@@ -3303,7 +3402,7 @@ int run_test()
             const auto enabled_session = []() {
                 auto session = std::make_unique<metasequoia::InputSession>(SchemeType::Shuangpin);
                 session->set_mid_sentence_helpcode_enabled(true);
-                require(session->set_helpcode_schema("lantian"), "The Lantian helpcode fixture was not selected.");
+                require(session->set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
                 return session;
             };
 
@@ -3401,7 +3500,7 @@ int run_test()
                 session->set_shuangpin_helpcode_enabled(false);
                 session->set_mid_sentence_helpcode_enabled(true);
                 session->set_mid_sentence_uppercase_trigger_enabled(uppercase);
-                require(session->set_helpcode_schema("lantian"), "The Lantian helpcode fixture was not selected.");
+                require(session->set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
                 return session;
             };
 
@@ -3461,7 +3560,7 @@ int run_test()
         }
 
         // 双拼末尾辅助码关掉直接触发：辅码改由引导键（输入串里的 |，宿主把反引号或分号换成它）或大写字母
-        // 引出，一码按首末字重排、两码按首末字筛选（lantian 夹具：你=ab、拟=cd、好=ef）。
+        // 引出，一码按首末字重排、两码按首末字筛选（自然码夹具：你=ab、拟=cd、好=ef）。
         {
             const auto has_word = [](const metasequoia::InputSession &target, const std::string &word) {
                 const auto &items = target.candidates();
@@ -3472,7 +3571,7 @@ int run_test()
                                                                            metasequoia::RuntimePaths::legacy());
                 session->set_shuangpin_helpcode_enabled(true);
                 session->set_shuangpin_helpcode_triggers(false, uppercase);
-                require(session->set_helpcode_schema("lantian"), "The Lantian helpcode fixture was not selected.");
+                require(session->set_helpcode_schema("ziranma"), "The helpcode fixture was not selected.");
                 return session;
             };
 
@@ -3600,6 +3699,8 @@ int run_test()
     run_single_letter_candidate_order_tests(data_directory);
     run_zero_initial_window_order_tests(data_directory);
     run_zero_initial_learned_order_tests(data_directory);
+    run_zero_initial_dominant_reading_tests(data_directory);
+    run_umlaut_spelling_literal_word_tests(data_directory);
     run_autocorrect_context_ranking_tests(data_directory);
     run_autocorrect_context_layering_tests(data_directory);
     run_autocorrect_context_user_choice_tests(data_directory);
@@ -3729,16 +3830,16 @@ int run_test()
             "Shuangpin frequency learning did not persist through the canonical pinyin key.");
 
     // 句中辅助码筛过的列表里，要的词排第一；直接上屏也要按不带约束的排序调频，下次不敲辅助码
-    // 它就排在前面（lantian 夹具：你=ab、拟=cd）。
+    // 它就排在前面（自然码夹具：你=ab、拟=cd）。
     user_dictionary::close_default_user_database();
     const std::filesystem::path mid_sentence_directory = data_directory / "frequency-shuangpin-mid-sentence";
     prepare_shuangpin_frequency_fixture(mid_sentence_directory);
-    write_file(mid_sentence_directory / "helpcodes" / "helpcode.txt", "你=ab\n拟=cd\n好=ef\n");
+    write_file(mid_sentence_directory / "helpcodes" / "zrm_helpcode_big_unique.txt", "你=ab\n拟=cd\n好=ef\n");
     set_data_directory(mid_sentence_directory);
     {
         metasequoia::InputSession mid_sentence_learning(SchemeType::Shuangpin);
         mid_sentence_learning.set_mid_sentence_helpcode_enabled(true);
-        require(mid_sentence_learning.set_helpcode_schema("lantian") &&
+        require(mid_sentence_learning.set_helpcode_schema("ziranma") &&
                     mid_sentence_learning.set_frequency_adjustment({metasequoia::FrequencyAdjustmentMode::Pin, 1, 1}),
                 "The mid-sentence frequency fixture could not be configured.");
         type(mid_sentence_learning, "ni`chc");
@@ -3834,6 +3935,7 @@ int run_test()
     write_file(radical_directory / "radical" / "decomposition.txt", "# 部件拼音连写<Tab>汉字<Tab>字频<Tab>读音\n"
                                                                     "ririri\t晶\t106\tjīng\n"
                                                                     "ririri\t曑\t1\tshēn\n"
+                                                                    "huohuohuo\t焱\t50\tyàn\n"
                                                                     "heng\t一\t18584\tyī\n"
                                                                     "hengheng\t丁\t900\n"
                                                                     "koukoukou\t品\t500\tpǐn\n"
@@ -3862,6 +3964,32 @@ int run_test()
     require(radical_commit.handled && radical_commit.commit == "晶" && !radical_session.has_composition() &&
                 radical_session.local_input_mode() == metasequoia::LocalInputMode::None,
             "Committing a radical candidate did not leave the local mode.");
+    // 全拼的拼音音节不以 u 开头，小写 u 也能唤醒 U 模式，预编辑仍以大写 U 标记。
+    metasequoia::InputSession lowercase_radical(SchemeType::Quanpin);
+    require(lowercase_radical.handle_character('u').handled &&
+                lowercase_radical.local_input_mode() == metasequoia::LocalInputMode::Radical &&
+                lowercase_radical.preedit() == "U",
+            "Lowercase u did not enter an empty radical composition in Quanpin.");
+    type(lowercase_radical, "huohuohuo");
+    require(lowercase_radical.preedit() == "Uhuohuohuo" && !lowercase_radical.candidates().empty() &&
+                lowercase_radical.candidates().front().word == "焱",
+            "Lowercase u radical mode did not resolve 焱 from 火火火.");
+    require(lowercase_radical.handle_command(metasequoia::Command::Cancel).handled &&
+                lowercase_radical.local_input_mode() == metasequoia::LocalInputMode::None,
+            "Cancel did not leave lowercase-u radical mode.");
+
+    metasequoia::InputSession composing_lowercase_u(SchemeType::Quanpin);
+    type(composing_lowercase_u, "ni");
+    require(composing_lowercase_u.handle_character('u').handled &&
+                composing_lowercase_u.local_input_mode() == metasequoia::LocalInputMode::None &&
+                composing_lowercase_u.preedit() == "niu",
+            "Lowercase u inside an existing pinyin composition started U mode.");
+
+    metasequoia::InputSession shuangpin_lowercase_u(SchemeType::Shuangpin);
+    require(shuangpin_lowercase_u.handle_character('u').handled &&
+                shuangpin_lowercase_u.local_input_mode() == metasequoia::LocalInputMode::None &&
+                shuangpin_lowercase_u.preedit() == "u",
+            "Lowercase u started U mode in Shuangpin.");
 
     // 前缀收窄：连写码 heng 的最高频命中是 一（18584，高于任何 heng* 的更长码）。
     require(radical_session.handle_character('U', true).handled, "Radical mode could not be re-entered for prefixing.");
@@ -3914,6 +4042,12 @@ int run_test()
     require(!disabled_radical.handle_character('U', true).handled && !disabled_radical.has_composition() &&
                 disabled_radical.local_input_mode() == metasequoia::LocalInputMode::None,
             "A disabled radical shortcut swallowed Shift+U.");
+    metasequoia::InputSession disabled_lowercase_radical(SchemeType::Quanpin);
+    disabled_lowercase_radical.set_local_mode_options(disabled_local_modes);
+    require(disabled_lowercase_radical.handle_character('u').handled &&
+                disabled_lowercase_radical.local_input_mode() == metasequoia::LocalInputMode::None &&
+                disabled_lowercase_radical.preedit() == "u",
+            "A disabled radical shortcut swallowed lowercase u.");
 
     metasequoia::InputSession wubi_radical(SchemeType::Wubi);
     require(!wubi_radical.handle_character('U', true).handled && !wubi_radical.has_composition() &&

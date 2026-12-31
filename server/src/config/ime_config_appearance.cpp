@@ -37,6 +37,33 @@ bool SetConfiguredCandidateFont(const std::string &font)
     return StoreSetting("appearance", "font", EscapeTomlBasicString(font), &ImeSettings::candidate_font, font);
 }
 
+std::string GetConfiguredCandidateJapaneseFont()
+{
+    return CurrentImeSettings()->candidate_japanese_font;
+}
+
+bool SetConfiguredCandidateJapaneseFont(const std::string &font)
+{
+    if (font.empty() || font.size() > 64)
+        return false;
+    return StoreSetting("appearance", "japanese_font", EscapeTomlBasicString(font),
+                        &ImeSettings::candidate_japanese_font, font);
+}
+
+std::vector<std::string> GetConfiguredCandidateFontFallbacksForLanguage(const std::string &language)
+{
+    const auto settings = CurrentImeSettings();
+    std::vector<std::string> fonts;
+    const auto add = [&fonts](const std::string &font) {
+        if (!font.empty() && std::find(fonts.begin(), fonts.end(), font) == fonts.end())
+            fonts.push_back(font);
+    };
+    add(language == "japanese" ? settings->candidate_japanese_font : settings->candidate_font);
+    for (const auto &font : settings->candidate_fallback_fonts)
+        add(font);
+    return fonts;
+}
+
 std::string GetConfiguredCandidateEnglishFont()
 {
     return CurrentImeSettings()->candidate_english_font;

@@ -222,8 +222,8 @@ void Read()
                     "engine/contracts/windows_ipc.h",
                     "server/src/ipc/event_listener_pipes.cpp",
                     "server/src/window/ime_windows_candidate.cpp",
-                    "windows/src/IPC/Ipc.h",
-                    "windows/src/IME/MetasequoiaIME_IpcWorker.cpp",
+                    "windows/src/Global/HostState.h",
+                    "windows/src/IPC/HostSettingFrames.cpp",
                 ),
             )
             self.assertIn("同样内容有 2 处，其中 1 处是新增", self.run_checks()[1])

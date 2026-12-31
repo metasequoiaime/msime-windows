@@ -45,10 +45,14 @@ std::string SkinBase(const SettingsModel &model, const std::string &id);
 std::wstring SkinResourcePath(const SettingsModel &model, const std::string &id, const std::string &relative);
 
 // Candidate font of the previews: appearance.english_font_css_family followed by the
-// supplementary families, at the size the preview host inherits.
+// current input language's font (appearance.font_css_family or
+// appearance.japanese_font_css_family) and the supplementary families, at the size
+// the preview host inherits.
 struct CandidateFont
 {
     std::wstring primary = L"Segoe UI";
+    // 当前输入语言使用的字体，候选文字里的 CJK 字符用它，拉丁字母仍用 primary。
+    std::wstring languageFont;
     std::vector<std::wstring> fallbacks;
     float size = 16.0f;
 };

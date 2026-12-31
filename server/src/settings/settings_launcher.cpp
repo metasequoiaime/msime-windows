@@ -1,9 +1,14 @@
 #include "settings_launcher.h"
 
+#ifdef MSIME_SERVER_DIAGNOSTIC_LOG
+#include "log/candidate_diag_log.h"
+#endif
+#include "utils/desktop_shell_launch.h"
 #include "utils/serial_task_runner.h"
 
 #include <Windows.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <filesystem>
 
 #pragma comment(lib, "Shell32.lib")
@@ -33,6 +38,17 @@ HWND FindApplicationWindow(const wchar_t *window_class)
 
 void LaunchExecutable(const wchar_t *path, const wchar_t *argument, const wchar_t *directory)
 {
+    // 权限偏高时才经资源管理器降权。普通权限直接启动：子进程要继承环境变量，开发版靠它指定独立的数据目录。
+    if (DesktopShellLaunch::IsCurrentProcessPrivileged())
+    {
+        if (!DesktopShellLaunch::LaunchViaDesktopShell(path, argument, directory))
+        {
+#ifdef MSIME_SERVER_DIAGNOSTIC_LOG
+            DIAG_LOGF(L"launch via desktop shell failed: {}", std::filesystem::path(path).filename().wstring());
+#endif
+        }
+        return;
+    }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     ShellExecuteW(nullptr, L"open", path, argument, directory, SW_SHOWNORMAL);
     if (SUCCEEDED(com))

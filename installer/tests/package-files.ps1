@@ -34,7 +34,7 @@ try {
         'windows/image/msime.ico',
         'windows/image/profile-icons/legacy.ico',
         'windows/image/profile-icons/legacy.svg',
-        'engine/helpcode/helpcodes/helpcode.txt',
+        'engine/helpcode/helpcodes/zrm_helpcode_big_unique.txt',
         'engine/radical/decomposition.txt',
         'engine/googlepinyinime-rev/data/dict_pinyin.dat',
         'MetasequoiaImeDict/source/mozc_dictionary_oss/README.txt',
@@ -91,7 +91,7 @@ strings = "あ亜".encode()
                          'tsf_dll/64/MetasequoiaImeTsf.dll', 'tsf_dll/64/MetasequoiaImeTsf.pdb',
                          'server_exe/MetasequoiaImeServer.pdb',
                          'server_exe/MetasequoiaImeDictionaryReplay.pdb',
-                         'app_data/helpcodes/helpcode.txt', 'app_data/radical/decomposition.txt',
+                         'app_data/helpcodes/zrm_helpcode_big_unique.txt', 'app_data/radical/decomposition.txt',
                          'default_skins/fluent/skin.toml',
                          'THIRD_PARTY_NOTICES.txt', 'LICENSE.txt', 'MetasequoiaImeTip.ico')) {
         if (-not (Test-Path (Join-Path $installer $file))) { throw "Missing packaged file: $file" }

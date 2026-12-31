@@ -9,6 +9,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cwchar>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -28,7 +30,9 @@ static_assert(kPipeClientAccessMask == 0x0012019Bu,
 // account both connect to the server and add instances to its pipe names. The DACL is therefore limited to
 // LocalSystem, the account this server runs as, and app containers, the last of which get connect-only rights so UWP
 // text input still reaches the server. The low mandatory label keeps low integrity and app container hosts able to
-// write to the pipe. Returns an empty string when the owner SID is unknown; the caller must fail pipe creation instead
+// write to the pipe. The owner is spelled out because app container hosts identify the server by it: a full
+// administrator token (UAC off, built-in Administrator) would otherwise make BUILTIN\Administrators the owner.
+// Returns an empty string when the owner SID is unknown; the caller must fail pipe creation instead
 // of falling back to a permissive descriptor.
 inline std::wstring BuildPipeSecurityDescriptorSddl(const std::wstring &owner_sid)
 {
@@ -37,7 +41,130 @@ inline std::wstring BuildPipeSecurityDescriptorSddl(const std::wstring &owner_si
         return std::wstring();
     }
 
-    return L"S:(ML;;NW;;;LW)D:(A;;FA;;;SY)(A;;FA;;;" + owner_sid + L")(A;;0x12019b;;;AC)";
+    return L"O:" + owner_sid + L"S:(ML;;NW;;;LW)D:(A;;FA;;;SY)(A;;FA;;;" + owner_sid + L")(A;;0x12019b;;;AC)";
+}
+
+inline DWORD CurrentPipeSessionId()
+{
+    DWORD session_id = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
+    return session_id;
+}
+
+inline std::wstring BuildSessionPipeName(const wchar_t *base_name)
+{
+    return FanyImeBuildSessionPipeName(base_name, static_cast<uint32_t>(CurrentPipeSessionId()));
+}
+
+enum class PipeNames
+{
+    Session,
+    Legacy,
+};
+
+inline std::wstring BuildPipeName(const wchar_t *base_name, PipeNames names)
+{
+    return names == PipeNames::Legacy ? std::wstring(base_name) : BuildSessionPipeName(base_name);
+}
+
+// Verifies the process at the other end of a named pipe belongs to the same
+// user, is not an AppContainer, runs at Medium+ integrity, and optionally
+// matches a sibling executable next to the current process binary.
+inline bool VerifyPipePeerProcess(HANDLE pipe, bool peer_is_server, const wchar_t *required_sibling_exe = nullptr)
+{
+    ULONG peer_pid = 0;
+    const BOOL got_pid =
+        peer_is_server ? GetNamedPipeServerProcessId(pipe, &peer_pid) : GetNamedPipeClientProcessId(pipe, &peer_pid);
+    if (!got_pid || peer_pid == 0)
+    {
+        return false;
+    }
+
+    HANDLE peer_process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, peer_pid);
+    if (!peer_process)
+    {
+        return false;
+    }
+
+    const auto query_image = [](HANDLE process, std::wstring &path) {
+        std::wstring buffer(MAX_PATH, L'\0');
+        for (;;)
+        {
+            DWORD size = static_cast<DWORD>(buffer.size());
+            if (QueryFullProcessImageNameW(process, 0, buffer.data(), &size))
+            {
+                buffer.resize(size);
+                path = std::move(buffer);
+                return true;
+            }
+            if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || buffer.size() >= 32768)
+            {
+                return false;
+            }
+            buffer.resize(buffer.size() * 2);
+        }
+    };
+
+    bool verified = false;
+    HANDLE peer_token = nullptr;
+    HANDLE self_token = nullptr;
+    if (OpenProcessToken(peer_process, TOKEN_QUERY, &peer_token) &&
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &self_token))
+    {
+        DWORD peer_user_size = 0;
+        DWORD self_user_size = 0;
+        DWORD label_size = 0;
+        GetTokenInformation(peer_token, TokenUser, nullptr, 0, &peer_user_size);
+        GetTokenInformation(self_token, TokenUser, nullptr, 0, &self_user_size);
+        GetTokenInformation(peer_token, TokenIntegrityLevel, nullptr, 0, &label_size);
+        std::vector<BYTE> peer_user(peer_user_size);
+        std::vector<BYTE> self_user(self_user_size);
+        std::vector<BYTE> label_buf(label_size);
+        DWORD is_app_container = 1;
+        DWORD is_app_container_size = sizeof(is_app_container);
+        if (peer_user_size != 0 && self_user_size != 0 && label_size != 0 &&
+            GetTokenInformation(peer_token, TokenUser, peer_user.data(), peer_user_size, &peer_user_size) &&
+            GetTokenInformation(self_token, TokenUser, self_user.data(), self_user_size, &self_user_size) &&
+            EqualSid(reinterpret_cast<TOKEN_USER *>(peer_user.data())->User.Sid,
+                     reinterpret_cast<TOKEN_USER *>(self_user.data())->User.Sid) &&
+            GetTokenInformation(peer_token, TokenIsAppContainer, &is_app_container, sizeof(is_app_container),
+                                &is_app_container_size) &&
+            is_app_container == 0 &&
+            GetTokenInformation(peer_token, TokenIntegrityLevel, label_buf.data(), label_size, &label_size))
+        {
+            PSID label_sid = reinterpret_cast<TOKEN_MANDATORY_LABEL *>(label_buf.data())->Label.Sid;
+            const PUCHAR count = label_sid ? GetSidSubAuthorityCount(label_sid) : nullptr;
+            if (count && *count > 0 &&
+                *GetSidSubAuthority(label_sid, static_cast<DWORD>(*count - 1)) >= SECURITY_MANDATORY_MEDIUM_RID)
+            {
+                if (required_sibling_exe == nullptr || peer_pid == GetCurrentProcessId())
+                {
+                    verified = true;
+                }
+                else
+                {
+                    std::wstring peer_image;
+                    std::wstring self_image;
+                    if (query_image(peer_process, peer_image) && query_image(GetCurrentProcess(), self_image))
+                    {
+                        const std::filesystem::path expected =
+                            std::filesystem::path(self_image).parent_path() / required_sibling_exe;
+                        verified = _wcsicmp(peer_image.c_str(), expected.c_str()) == 0;
+                    }
+                }
+            }
+        }
+    }
+    if (self_token)
+    {
+        CloseHandle(self_token);
+    }
+    if (peer_token)
+    {
+        CloseHandle(peer_token);
+    }
+    CloseHandle(peer_process);
+    return verified;
 }
 } // namespace FanyImeIpc
 
@@ -64,14 +191,19 @@ bool NegotiateMainPipeClient(const FanyImeNamedpipeData &hello, uint64_t registr
 int CloseIpc();
 int InitNamedPipe();
 int CloseNamedPipe();
-HANDLE CreateMainNamedPipeInstance();
-HANDLE CreateAuxNamedPipeInstance();
-HANDLE CreateTsfDiagnosticNamedPipeInstance();
+HANDLE CreateMainNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                   bool claim_name = false);
+HANDLE CreateAuxNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                  bool claim_name = false);
+HANDLE CreateTsfDiagnosticNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                            bool claim_name = false);
 // Session-suffixed statistics channel; the TSF DLL is the only client.
 HANDLE CreateStatsNamedPipeInstance();
 HANDLE CreateVoiceControlNamedPipeInstance();
-HANDLE CreateToTsfNamedPipeInstance();
-HANDLE CreateToTsfWorkerThreadNamedPipeInstance();
+HANDLE CreateToTsfNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                    bool claim_name = false);
+HANDLE CreateToTsfWorkerThreadNamedPipeInstance(FanyImeIpc::PipeNames names = FanyImeIpc::PipeNames::Session,
+                                                bool claim_name = false);
 int OpenToTsfNamedPipe();
 int CloseToTsfNamedPipe();
 int OpenToTsfWorkerThreadNamedPipe();
@@ -94,6 +226,7 @@ bool ClientNegotiatedJapaneseBracketCandidates(uint64_t client_id);
 bool ClientNegotiatedJapaneseUnitEditing(uint64_t client_id);
 bool ClientNegotiatedJapaneseKanaLayout(uint64_t client_id);
 bool ClientNegotiatedJapaneseScriptKeys(uint64_t client_id);
+bool ClientNegotiatedJapaneseScriptComposition(uint64_t client_id);
 bool ClientNegotiatedJapaneseModeShortcut(uint64_t client_id);
 bool ClientNegotiatedReverseTemporaryInput(uint64_t client_id);
 // True only for a versioned client that advertised CaretStateIndicator, i.e.
@@ -163,6 +296,9 @@ bool IsForegroundInputThreadConnectedPipeClient();
 // the thread owning that window's keyboard focus (a child window on an attached
 // input queue). Shared with the pipe routing checks.
 bool PipeClientOwnsForegroundInput(uint64_t client_id);
+// The activation that should switch language for a Ctrl+Alt+Space caught now: the active client, when it owns the
+// foreground input and negotiated ServerLanguageSwitchHotkey. client_id is 0 otherwise.
+PipeClientActivation LanguageSwitchHotkeyTarget();
 void ShutdownPipeClients();
 bool SendToTsfClientViaNamedpipe(uint64_t client_id, uint64_t activation_epoch, UINT msg_type, uint64_t request_id,
                                  const std::wstring &pipeData);

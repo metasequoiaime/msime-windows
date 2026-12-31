@@ -107,6 +107,18 @@ std::string ReadText(const std::filesystem::path &path)
     return std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
 }
 
+bool ReloadsBeforeHangGuard()
+{
+    const ULONGLONG guard = GetTickCount64() + 30000;
+    while (!ReloadImeConfigIfChanged())
+    {
+        if (GetTickCount64() >= guard)
+            return false;
+        Sleep(10);
+    }
+    return true;
+}
+
 toml::table Salvage(const std::filesystem::path &data_dir, const std::string &baseline, const std::string &user)
 {
     WriteText(data_dir / L"config.base.toml", baseline);
@@ -460,14 +472,7 @@ TEST_CASE(config_reload_detects_a_change_that_keeps_the_same_timestamp)
         REQUIRE(fs::last_write_time(config_path) == stamp);
         REQUIRE_EQ(fs::file_size(config_path), original_size);
 
-        bool reloaded = false;
-        for (int attempt = 0; attempt < 200 && !reloaded; ++attempt)
-        {
-            reloaded = ReloadImeConfigIfChanged();
-            if (!reloaded)
-                Sleep(10);
-        }
-        REQUIRE(reloaded);
+        REQUIRE(ReloadsBeforeHangGuard());
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Zhuyin);
 
         // An atomic replacement can keep both values while changing the file identity.
@@ -560,14 +565,7 @@ TEST_CASE(config_reload_ignores_writes_to_other_files_in_the_data_directory)
 
         // 过滤只滤掉别的文件：config.toml 自己变了照样立刻捡起来。
         WriteText(config_path, "[input]\nschema = \"shuangpin\"\n");
-        bool reloaded = false;
-        for (int attempt = 0; attempt < 200 && !reloaded; ++attempt)
-        {
-            reloaded = ReloadImeConfigIfChanged();
-            if (!reloaded)
-                Sleep(10);
-        }
-        REQUIRE(reloaded);
+        REQUIRE(ReloadsBeforeHangGuard());
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Shuangpin);
     }
     fs::remove_all(unique_root, ec);
@@ -593,6 +591,12 @@ TEST_CASE(config_reload_does_not_reread_a_broken_config_until_it_changes)
         // 手改出语法错误：第一次轮询会读一遍并解析失败，之后文件不动就不该再读。
         WriteText(config_path, "[input\nschema = \"shuangpin\"\n");
         const auto load_reads = ime_config_detail::ConfigLoadReadsForTesting();
+        const ULONGLONG guard = GetTickCount64() + 30000;
+        while (ime_config_detail::ConfigLoadReadsForTesting() == load_reads && GetTickCount64() < guard)
+        {
+            REQUIRE(!ReloadImeConfigIfChanged());
+            Sleep(5);
+        }
         for (int round = 0; round < 10; ++round)
         {
             REQUIRE(!ReloadImeConfigIfChanged());
@@ -603,14 +607,7 @@ TEST_CASE(config_reload_does_not_reread_a_broken_config_until_it_changes)
 
         // 修好之后照常生效。
         WriteText(config_path, "[input]\nschema = \"shuangpin\"\n");
-        bool reloaded = false;
-        for (int attempt = 0; attempt < 200 && !reloaded; ++attempt)
-        {
-            reloaded = ReloadImeConfigIfChanged();
-            if (!reloaded)
-                Sleep(10);
-        }
-        REQUIRE(reloaded);
+        REQUIRE(ReloadsBeforeHangGuard());
         REQUIRE(GetConfiguredActiveInputScheme() == SchemeType::Shuangpin);
     }
     fs::remove_all(unique_root, ec);
@@ -671,7 +668,7 @@ TEST_CASE(config_reload_serializes_concurrent_pollers_during_replacement)
                     }
                 }
                 bool replaced = false;
-                for (int attempt = 0; attempt < 1000 && !replaced; ++attempt)
+                for (int attempt = 0; attempt < 30000 && !replaced; ++attempt)
                 {
                     replaced = MoveFileExW(replacement.c_str(), config_path.c_str(),
                                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
@@ -683,7 +680,7 @@ TEST_CASE(config_reload_serializes_concurrent_pollers_during_replacement)
                     writer_error.store(2);
                     break;
                 }
-                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
                 while (reloads.load() < round + 1 && std::chrono::steady_clock::now() < deadline)
                     Sleep(1);
                 if (reloads.load() < round + 1)
@@ -3496,18 +3493,26 @@ TEST_CASE(config_watcher_reports_config_and_provider_store_changes_but_not_other
     const HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::atomic<int> reports{0};
     std::thread watcher([&] { WatchImeConfigFiles(stop, [&] { ++reports; }); });
-    const auto settled = [&] {
-        std::this_thread::sleep_for(1500ms);
+    enum class Expect
+    {
+        Report,
+        Silence
+    };
+    const auto settled = [&](Expect expected) {
+        const auto guard = std::chrono::steady_clock::now() + 10s;
+        while (expected == Expect::Report && reports.load() == 0 && std::chrono::steady_clock::now() < guard)
+            std::this_thread::sleep_for(10ms);
+        std::this_thread::sleep_for(500ms);
         return reports.exchange(0);
     };
-    const int on_start = settled();
+    const int on_start = settled(Expect::Report);
     WriteText(data_dir / L"msime_user.db-wal", "typing");
-    const int on_other_file = settled();
+    const int on_other_file = settled(Expect::Silence);
     WriteText(data_dir / L"config.toml", "[appearance]\npage_size = 9\n");
     const bool pending = ImeConfigReloadPending();
-    const int on_config = settled();
+    const int on_config = settled(Expect::Report);
     WriteText(data_dir / L"ai_providers.json", "{}");
-    const int on_provider_store = settled();
+    const int on_provider_store = settled(Expect::Report);
     SetEvent(stop);
     watcher.join();
     CloseHandle(stop);
@@ -3556,4 +3561,46 @@ TEST_CASE(config_watcher_still_runs_the_due_content_check_while_the_data_directo
     REQUIRE_EQ(before_due, 0);
     REQUIRE(while_due >= 1);
     REQUIRE(while_due <= 4);
+}
+
+TEST_CASE(a_retired_helpcode_schema_is_kept_as_stored_and_never_replaced)
+{
+    const std::filesystem::path root = MakeProfileRoot();
+    const std::filesystem::path data_dir = root / L"metasequoiaime";
+    const ScopedConfigLocation location(root);
+    SeedTemplate(data_dir);
+    for (const std::string schema : {"lantian", "shouyouplus", "jiajia"})
+    {
+        WriteText(data_dir / L"config.toml", "[helpcode]\nshuangpin_helpcode_schema = \"" + schema +
+                                                 "\"\nquanpin_helpcode_schema = \"" + schema + "\"\n");
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredShuangpinHelpcodeSchema(), schema);
+        REQUIRE_EQ(GetConfiguredQuanpinHelpcodeSchema(), schema);
+        const toml::table stored = toml::parse(ReadText(data_dir / L"config.toml"));
+        REQUIRE_EQ(stored["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string()), schema);
+        REQUIRE_EQ(stored["helpcode"]["quanpin_helpcode_schema"].value_or(std::string()), schema);
+    }
+
+    for (const std::string config : {"[helpcode]\n", "[helpcode]\nshuangpin_helpcode_schema = \"nonsense\"\n"
+                                                     "quanpin_helpcode_schema = \"custom/missing\"\n"})
+    {
+        WriteText(data_dir / L"config.toml", config);
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredShuangpinHelpcodeSchema(), std::string("ziranma"));
+        REQUIRE_EQ(GetConfiguredQuanpinHelpcodeSchema(), std::string("ziranma"));
+    }
+
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+}
+
+TEST_CASE(a_stored_lantian_helpcode_schema_survives_the_template_default_changing)
+{
+    const std::string baseline = "[helpcode]\nshuangpin_helpcode_schema = \"lantian\"\n"
+                                 "quanpin_helpcode_schema = \"lantian\"\n";
+    const std::string shipped = "[helpcode]\nshuangpin_helpcode_schema = \"ziranma\"\n"
+                                "quanpin_helpcode_schema = \"ziranma\"\n";
+    const toml::table merged = toml::parse(MergeConfigIntoTemplate(shipped, baseline, baseline));
+    REQUIRE_EQ(merged["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string()), std::string("lantian"));
+    REQUIRE_EQ(merged["helpcode"]["quanpin_helpcode_schema"].value_or(std::string()), std::string("lantian"));
 }

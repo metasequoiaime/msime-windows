@@ -29,6 +29,11 @@ is the C API header (`sherpa-onnx/c-api/c-api.h`) of `k2-fsa/sherpa-onnx` v1.13.
 same file `metasequoiaime/msime` vendors. The Server's on-device recognition compiles against it and
 loads the matching prebuilt runtime at run time; see `server/src/voice-input/local_asr_catalog.h`.
 
+`voice/third_party/tinyasr/` is likewise only a C API header: `include/tinyasr.h` of
+`dkaraush/tinyasr` (commit `39021c5372df3d311c9968583c60331e03ab097b`), copied unmodified with its
+GPL-3.0 `LICENSE`. Upstream publishes no binaries, so `scripts/package-tinyasr.py` builds the matching
+runtime from the same commit; update the header, the script and the catalog together.
+
 `ngram/octagram/darts.h` is the only file of that copy in the tree — upstream ships it as
 `include/darts.h` next to `COPYING.md`, both of which are renamed on import to sit beside the
 `octagram_gram` reader that is ours. It is a header-only double-array trie: `octagram_gram` uses
@@ -48,6 +53,9 @@ the new tag:
 - `DoubleArrayBuilder`'s `BLOCK_SIZE` / `NUM_EXTRA_BLOCKS` / `NUM_EXTRAS` change from an unnamed `enum`
   to `static const std::size_t`.
 - A `label()` comment typo is fixed (`associted` → `associated`).
+- `exactMatchSearch()`, `commonPrefixSearch()`, and `traverse()` check `array_ != NULL` and array bounds
+  (`>= size_`) before indexing `array_` so corrupted or untrusted `.gram` files cannot trigger
+  out-of-bounds reads.
 
 The `open()` and `save()` rewrites follow from the same decision as the rest of this reader: loading
 goes through Win32 mmap, so the file-opening and file-writing entry points are dead here. Verify the

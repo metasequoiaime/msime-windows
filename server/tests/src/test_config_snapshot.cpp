@@ -96,8 +96,13 @@ TEST_CASE(threads_reading_during_reloads_see_one_whole_config_or_the_other)
     }
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    const auto hang_guard = deadline + std::chrono::seconds(30);
     int reloads = 0;
-    for (int i = 0; i < 200 && std::chrono::steady_clock::now() < deadline; ++i)
+    const auto racing = [&](int i) {
+        const auto now = std::chrono::steady_clock::now();
+        return (i < 200 && now < deadline) || (reloads <= 10 && now < hang_guard);
+    };
+    for (int i = 0; racing(i); ++i)
     {
         const std::string text = (i % 2 == 0 ? kLong : kShort).Text();
         ime_config_detail::WriteFileBytes(config.File(), text);
@@ -124,15 +129,18 @@ TEST_CASE(settings_changed_from_two_threads_at_once_are_all_kept)
     };
     std::thread fonts(change, &SetConfiguredCandidateFont, 'c');
     std::thread english(change, &SetConfiguredCandidateEnglishFont, 'd');
+    std::thread japanese(change, &SetConfiguredCandidateJapaneseFont, 'f');
     change(&SetConfiguredCandidateDefaultFont, 'e');
     fonts.join();
     english.join();
+    japanese.join();
 
     REQUIRE_EQ(failures.load(), 0);
     for (int pass = 0; pass < 2; ++pass)
     {
         REQUIRE_EQ(GetConfiguredCandidateFont(), Mark('c', 40));
         REQUIRE_EQ(GetConfiguredCandidateEnglishFont(), Mark('d', 40));
+        REQUIRE_EQ(GetConfiguredCandidateJapaneseFont(), Mark('f', 40));
         REQUIRE_EQ(GetConfiguredCandidateDefaultFont(), Mark('e', 40));
         config.Reload();
     }

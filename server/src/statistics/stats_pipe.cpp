@@ -188,9 +188,13 @@ void StatsPipeEventListenerLoopThread()
 
         if (listening_pipe && listening_pipe != INVALID_HANDLE_VALUE)
         {
-            DisconnectNamedPipe(listening_pipe);
-            CloseHandle(listening_pipe);
-            listening_pipe = INVALID_HANDLE_VALUE;
+            DWORD wait_mode = PIPE_READMODE_MESSAGE | PIPE_WAIT;
+            if (!DisconnectNamedPipe(listening_pipe) ||
+                !SetNamedPipeHandleState(listening_pipe, &wait_mode, nullptr, nullptr))
+            {
+                CloseHandle(listening_pipe);
+                listening_pipe = INVALID_HANDLE_VALUE;
+            }
         }
     }
 

@@ -60,7 +60,7 @@ LRESULT CALLBACK WndProcMenuWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         if (TrayMenuPresenter::Instance().IsBound())
         {
             TrayMenuPresenter::Instance().ShowFromLangBar();
-            SetHostWindowCloaked(::global_hwnd_menu, false);
+            SetHostWindowCloaked(::host_windows.menu, false);
             g_menuMouseHook.Open();
         }
         break;

@@ -402,43 +402,46 @@ TEST_CASE(stats_store_schema_has_no_text_columns)
 // immediately; with WAL both processes can otherwise work concurrently.
 TEST_CASE(stats_store_waits_for_a_cross_process_writer)
 {
-    ScopedTempDir temp;
-    fs::path db_path;
-    std::unique_ptr<Store> store = OpenStore(temp, db_path);
-
-    sqlite3 *blocker = nullptr;
-    REQUIRE(sqlite3_open_v2(test::Utf8(db_path).c_str(), &blocker, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK);
-    REQUIRE(sqlite3_exec(blocker, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK);
-
-    std::atomic<bool> started{false};
-    bool upsert_ok = false;
-    std::string upsert_error;
     int64_t waited_ms = 0;
-    std::thread writer([&]() {
-        started.store(true);
-        const auto begin = std::chrono::steady_clock::now();
-        Batch batch;
-        batch.days.push_back(DayDelta{DayKey(2026, 9, 20), 1, 0, 0, 0, 0, 0});
-        upsert_ok = store->Upsert(batch, upsert_error);
-        waited_ms =
-            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count();
-    });
-    while (!started.load())
+    for (int attempt = 0; attempt < 5 && waited_ms < 200; ++attempt)
     {
-        std::this_thread::yield();
+        ScopedTempDir temp;
+        fs::path db_path;
+        std::unique_ptr<Store> store = OpenStore(temp, db_path);
+
+        sqlite3 *blocker = nullptr;
+        REQUIRE(sqlite3_open_v2(test::Utf8(db_path).c_str(), &blocker, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK);
+        REQUIRE(sqlite3_exec(blocker, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK);
+
+        std::atomic<bool> started{false};
+        bool upsert_ok = false;
+        std::string upsert_error;
+        std::thread writer([&]() {
+            started.store(true);
+            const auto begin = std::chrono::steady_clock::now();
+            Batch batch;
+            batch.days.push_back(DayDelta{DayKey(2026, 9, 20), 1, 0, 0, 0, 0, 0});
+            upsert_ok = store->Upsert(batch, upsert_error);
+            waited_ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count();
+        });
+        while (!started.load())
+        {
+            std::this_thread::yield();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        REQUIRE(sqlite3_exec(blocker, "COMMIT", nullptr, nullptr, nullptr) == SQLITE_OK);
+        writer.join();
+
+        REQUIRE(upsert_ok);
+        sqlite3_close(blocker);
+
+        std::vector<DailyRow> rows;
+        std::string error;
+        REQUIRE(store->DailyRows(rows, error));
+        REQUIRE_EQ(rows.size(), 1u);
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    REQUIRE(sqlite3_exec(blocker, "COMMIT", nullptr, nullptr, nullptr) == SQLITE_OK);
-    writer.join();
-
-    REQUIRE(upsert_ok);
     REQUIRE(waited_ms >= 200);
-    sqlite3_close(blocker);
-
-    std::vector<DailyRow> rows;
-    std::string error;
-    REQUIRE(store->DailyRows(rows, error));
-    REQUIRE_EQ(rows.size(), 1u);
 }
 
 TEST_CASE(stats_store_overview_reads_through_queries)

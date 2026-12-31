@@ -16,6 +16,7 @@
 | 改控件库 `msimeui`（`ui/`） | [ui/AGENTS.md](ui/AGENTS.md) |
 | 新增或改配置项、改出厂默认值 | 下面〈组件之间的边界〉、[docs/spec.md 的配置升级](docs/spec.md#配置升级)、[server/AGENTS.md](server/AGENTS.md) |
 | 增改 IPC 消息 | [engine/contracts/README.md](engine/contracts/README.md)、[windows/AGENTS.md 的 IPC 协议](windows/AGENTS.md#ipc-协议单一契约) |
+| 在真实软件里实测、发版前测试 | 下面〈在实际软件里实测〉、[docs/development/release-testing.md](docs/development/release-testing.md) |
 | 打包、签名、发版、改产品锁 | [docs/development/product-release.md](docs/development/product-release.md)、[installer/README.md](installer/README.md) |
 | 构建、提交前检查 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 查现行的跨组件规则和术语 | [docs/spec.md](docs/spec.md)、[docs/glossary.md](docs/glossary.md) |
@@ -53,7 +54,7 @@ Windows 端的全部一方源码在本仓。**合仓改变的是仓库数量，�
 
 ## 在实际软件里实测
 
-输入行为的改动（按键、上屏、焦点、候选窗）由 agent 自己到真实软件里测，不要写完代码就把实测留给用户；会封号的软件除外，见下面第一条。单元测试和 pipe-probe 通过不能代替这一步。发版前还要完整测一轮，见 [docs/development/product-release.md](docs/development/product-release.md#发版前实测)。
+输入行为的改动（按键、上屏、焦点、候选窗）由 agent 自己到真实软件里测，不要写完代码就把实测留给用户；会封号的软件除外，见下面第一条。单元测试和 pipe-probe 通过不能代替这一步。发版前还要按[功能清单](docs/development/release-testing.md)完整测一轮。
 
 - **微信这类可能封号的软件只能由用户手动测。** 微信、QQ、企业微信等会检测自动化操作的聊天软件，以及带反作弊的游戏，agent 不要对它们发键、模拟点击、读取控件或注入，用户同意占用前台也不行。改为给用户一份手动步骤：在哪个输入框、按什么键、期望看到什么，再根据用户反馈和诊断日志排查。可以另找同类控件的软件先自测，但汇报时要写明原软件还没验证。拿不准会不会封号的，先问用户。
 - **在出问题的那个软件里测。** 用户报的是 Excel、VS Code 或浏览器里的问题，就在同一个软件、同一种输入框里先复现，改完再按同样步骤验证；记事本里正常不算验证过。没有指明软件时，按 [windows/AGENTS.md 的回归清单](windows/AGENTS.md#构建与验证)选宿主。软件没装、要登录或复现不了时，直接告诉用户，不要换一个软件测完就说修好了。
@@ -61,7 +62,7 @@ Windows 端的全部一方源码在本仓。**合仓改变的是仓库数量，�
 - **发键前先跟用户约好。** 真实按键只会进前台窗口，会和用户正在打的字混在一起。说明要用哪个软件、大约多久，得到同意再开始；每次发键前核对前台窗口是不是目标，不是就立刻停下，不要抢回来。
 - **按键要真的经过输入法。** 用 `SendInput` 发虚拟键码和扫描码，`dwExtraInfo` 留 0。`KEYEVENTF_UNICODE`、`WM_CHAR`、粘贴和直接设置控件文字都绕过输入法，测了不算。目标软件以管理员身份运行时，普通权限发的键进不去。
 - **不碰用户的内容。** 用新建的空白文档或空输入框。网页聊天框、评论框这类回车就会发送的地方，不要按回车。为测试改过的设置要改回去；测试输入会进用户的词频和统计，发键前一并说明。
-- **看实际结果。** 读回输入框里的文字，候选窗和预编辑用截图看；偶发问题要重复多次并记下次数。结果不对时查[诊断日志](docs/development/windows-tsf-dev.md#诊断日志)。
+- **看实际结果。** 读回输入框里的文字；候选、高亮、页码和输入串用 `python tests/app/ime.py state` 读，每次选词前先核对，不要靠截图认字，用法见 [release-testing.md](docs/development/release-testing.md#不看截图直接读候选)；外观和行内预编辑才看截图。偶发问题要重复多次并记下次数。结果不对时查[诊断日志](docs/development/windows-tsf-dev.md#诊断日志)。
 - **如实汇报。** 写明软件及版本、操作步骤、期望和实际结果，以及哪些没测、为什么。手感、动画是否顺眼、真人语音这类仍请用户判断。
 
 ## 产品输入清单

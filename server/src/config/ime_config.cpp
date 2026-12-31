@@ -563,6 +563,9 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         settings.candidate_font = tbl["appearance"]["font"].value_or(std::string("Noto Sans SC"));
         if (settings.candidate_font.empty())
             settings.candidate_font = "Noto Sans SC";
+        settings.candidate_japanese_font = tbl["appearance"]["japanese_font"].value_or(std::string("Noto Sans JP"));
+        if (settings.candidate_japanese_font.empty())
+            settings.candidate_japanese_font = "Noto Sans JP";
         settings.candidate_english_font = tbl["appearance"]["english_font"].value_or(std::string("Segoe UI"));
         if (settings.candidate_english_font.empty())
             settings.candidate_english_font = "Segoe UI";
@@ -692,13 +695,13 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
             settings.shuangpin_mid_sentence_helpcode_enabled, settings.shuangpin_direct_helpcode_enabled);
         settings.quanpin_helpcode_enabled = tbl["helpcode"]["quanpin_helpcode"].value_or(true);
         const std::string shuangpin_helpcode_schema =
-            tbl["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string("lantian"));
+            tbl["helpcode"]["shuangpin_helpcode_schema"].value_or(std::string("ziranma"));
         settings.shuangpin_helpcode_schema =
-            IsHelpcodeSchemaAvailable(shuangpin_helpcode_schema) ? shuangpin_helpcode_schema : "lantian";
+            IsHelpcodeSchemaAvailable(shuangpin_helpcode_schema) ? shuangpin_helpcode_schema : "ziranma";
         const std::string quanpin_helpcode_schema =
-            tbl["helpcode"]["quanpin_helpcode_schema"].value_or(std::string("lantian"));
+            tbl["helpcode"]["quanpin_helpcode_schema"].value_or(std::string("ziranma"));
         settings.quanpin_helpcode_schema =
-            IsHelpcodeSchemaAvailable(quanpin_helpcode_schema) ? quanpin_helpcode_schema : "lantian";
+            IsHelpcodeSchemaAvailable(quanpin_helpcode_schema) ? quanpin_helpcode_schema : "ziranma";
         settings.fuzzy_pinyin_enabled = tbl["input"]["fuzzy_pinyin"].value_or(false);
         settings.fuzzy_seeded = tbl["input"]["fuzzy_seeded"].value_or(false);
         settings.fuzzy_pinyin_rules = 0;
@@ -975,6 +978,8 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         voice.hotkey_ctrl_win = tbl["voice_input"]["hotkey_ctrl_win"].value_or(false);
         voice.hotkey_rctrl_ralt = tbl["voice_input"]["hotkey_rctrl_ralt"].value_or(false);
         voice.hotkey_hold_space_lock = tbl["voice_input"]["hotkey_hold_space_lock"].value_or(true);
+        voice.custom_hotkey_hold = tbl["voice_input"]["custom_hotkey_hold"].value_or(std::string());
+        voice.custom_hotkey_toggle = tbl["voice_input"]["custom_hotkey_toggle"].value_or(std::string());
         voice.asr_provider = tbl["voice_input"]["asr_provider"].value_or(std::string("local"));
         voice.asr_app_key = tbl["voice_input"]["asr_app_key"].value_or(std::string());
         voice.doubao_auth_mode = VoiceInput::NormalizeDoubaoAuthMode(
@@ -1009,7 +1014,7 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         voice.doubao_enable_itn = tbl["voice_input"]["doubao_enable_itn"].value_or(true);
         voice.doubao_enable_punc = tbl["voice_input"]["doubao_enable_punc"].value_or(true);
         voice.doubao_enable_ddc = tbl["voice_input"]["doubao_enable_ddc"].value_or(false);
-        voice.doubao_enable_nonstream = tbl["voice_input"]["doubao_enable_nonstream"].value_or(false);
+        voice.doubao_enable_nonstream = tbl["voice_input"]["doubao_enable_nonstream"].value_or(true);
         voice.doubao_boosting_table_id = tbl["voice_input"]["doubao_boosting_table_id"].value_or(std::string());
         voice.asr_model = tbl["voice_input"]["asr_model"].value_or(std::string());
         voice.local_asr_model = tbl["voice_input"]["local_asr_model"].value_or(std::string("x-asr-zh-en-streaming"));
@@ -1070,6 +1075,7 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         {
             voice.commit_mode = "tsf";
         }
+        voice.copy_to_clipboard = tbl["voice_input"]["copy_to_clipboard"].value_or(false);
         settings.voice = std::move(voice);
         settings.ai.enabled = tbl["ai_assistant"]["enabled"].value_or(false);
         // The provider registry lives in the data directory (ai_providers.json) and has to be read

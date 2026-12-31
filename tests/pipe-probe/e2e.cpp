@@ -17,11 +17,33 @@ struct Scenario
 };
 
 const Scenario kScenarios[] = {
+    {"quanpin", "a host still on the pipe names without the session suffix types and commits",
+     [] {
+         Client c(true, 0, true);
+         c.Type("nihao");
+         c.ExpectCommit(Space, L"你好", "space");
+     }},
     {"quanpin", "space commits the first candidate of typed pinyin",
      [] {
          Client c(false);
          c.Type("nihao");
          c.ExpectCommit(Space, L"你好", "space");
+     }},
+    {"quanpin", "the Aux pipe reports the page a client is typing on and nothing after Escape",
+     [] {
+         Client c;
+         c.Type("shi");
+         c.Press(Down, "arrow down");
+         const std::string typed = ReadCandidateState();
+         const auto has = [&typed](const std::string &part) { return typed.find(part) != std::string::npos; };
+         Expect(has("\"raw\":\"shi\"") && has("\"selected\":1") && has("\"text\":\"" + Utf8(c.words.at(1)) + "\"") &&
+                    has("\"client_pid\":" + std::to_string(GetCurrentProcessId())),
+                "unexpected state " + typed);
+         c.Send(EscapeKey);
+         c.Activate();
+         const std::string after = ReadCandidateState();
+         Expect(after.find("\"candidates\":[]") != std::string::npos && after.find("\"raw\":\"\"") != std::string::npos,
+                "state after Escape: " + after);
      }},
     {"quanpin", "a digit commits the candidate at that position",
      [] {

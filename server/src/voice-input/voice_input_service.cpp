@@ -5,6 +5,8 @@
 
 #include "voice_input_service.h"
 #include "voice_input_gesture.h"
+#include "voice_hotkey_state.h"
+#include "voice_recording_lock.h"
 #include "config/ime_config.h"
 #include "doubao_asr_client.h"
 #include "local_asr.h"
@@ -58,69 +60,67 @@ constexpr unsigned kSampleRate = 16000;
 constexpr long kPolishTimeoutMs = 3000L;
 // DeepSeek thinking spends seconds reasoning before it answers; the user opted into that wait.
 constexpr long kPolishThinkingTimeoutMs = 30000L;
-metasequoia::voice::AudioCapture g_capture;
-std::mutex g_mutex;
-std::vector<float> g_samples;
-// 录音期间边收边识别的会话（豆包，或本地流式模型）；整句识别时为空，音频攒在 g_samples。
-std::unique_ptr<StreamingAsr> g_stream_asr;
-std::atomic<std::size_t> g_recorded_frames{0};
-std::atomic<std::uint64_t> g_voice_session{0};
-std::atomic<std::uint64_t> g_dismissed_overlay_session{0};
-std::vector<std::future<void>> g_network_tasks;
-std::mutex g_send_mutex;
-VoiceInput::VoiceInsertReceipts g_voice_insert_receipts;
+using ControlCommand = VoiceInput::ControlPolicy::Command;
+using ControlRequest = VoiceInput::ControlPolicy::Request;
+using VoiceInput::HotkeyAction;
+using VoiceInput::RecordingLock;
 // Per chunk. The host runs the insert as an async edit session, which a busy
 // Word or Chromium host can grant well after a second; every drop the TSF can
 // see reports a rejection at once, so only a host that never grants the
 // session waits this long.
 constexpr auto kVoiceInsertReceiptTimeout = std::chrono::milliseconds(3000);
-std::atomic<bool> g_stream_inline_this_session{false};
-// Inline composition owner route for the current session; guarded by g_send_mutex.
-VoiceInput::Target g_inline_owner;
-// Session that bound g_inline_owner; guarded by g_send_mutex. It keeps a
-// cancellation from reaching a composition another session bound while the
-// cancellation's UIA capture ran outside the lock.
-std::uint64_t g_inline_owner_session = 0;
-std::wstring g_last_inline_preedit;
-std::thread g_control_thread;
-std::mutex g_control_mutex;
-std::condition_variable g_control_cv;
-using ControlCommand = VoiceInput::ControlPolicy::Command;
-using ControlRequest = VoiceInput::ControlPolicy::Request;
-std::deque<ControlRequest> g_control_commands;
-// 0 = no lock; an even ticket = Space asked for a lock the control thread has
-// not applied yet; ticket | 1 = applied. Tickets are never reused, so a command
-// carrying an old ticket cannot touch a newer request.
-std::atomic<std::uintptr_t> g_lock_state{0};
-std::atomic<std::uintptr_t> g_next_lock_ticket{2};
-std::atomic<bool> g_recording{false};
-std::atomic<bool> g_starting{false};
-std::atomic<bool> g_abort_start{false};
-std::atomic<bool> g_muted_system_audio{false};
-std::atomic<bool> g_ime_active{false};
-bool g_initialized = false;
-WaveOverlay g_overlay;
-VoiceResultCard g_result_card;
-CuePlayer g_cue_player;
-HHOOK g_keyboard_hook = nullptr;
-HWND g_message_window = nullptr;
-std::atomic<bool> g_ralt_pressed{false};
-std::atomic<bool> g_lctrl_pressed{false};
-std::atomic<bool> g_rctrl_pressed{false};
-std::atomic<bool> g_lwin_pressed{false};
-std::atomic<bool> g_rwin_pressed{false};
-std::atomic<bool> g_f9_pressed{false};
-std::atomic<bool> g_ctrl_f9_consumed{false};
-std::atomic<bool> g_suppress_ralt_until_up{false};
-std::atomic<bool> g_suppress_win_until_up{false};
-enum class HoldShortcut
+struct InlineComposition
 {
-    None,
-    RAlt,
-    CtrlWin,
-    RCtrlRAlt
+    std::mutex send_mutex;
+    VoiceInput::VoiceInsertReceipts receipts;
+    std::atomic<bool> streaming{false};
+    // Inline composition owner route for the current session; guarded by send_mutex.
+    VoiceInput::Target owner;
+    // Session that bound the owner; guarded by send_mutex. It keeps a
+    // cancellation from reaching a composition another session bound while the
+    // cancellation's UIA capture ran outside the lock.
+    std::uint64_t owner_session = 0;
+    std::wstring last_preedit;
 };
-std::atomic<HoldShortcut> g_active_hold_shortcut{HoldShortcut::None};
+struct ControlQueue
+{
+    std::thread thread;
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::deque<ControlRequest> commands;
+};
+struct VoiceSession
+{
+    metasequoia::voice::AudioCapture capture;
+    std::mutex samples_mutex;
+    std::vector<float> samples;
+    // 录音期间边收边识别的会话（豆包，或本地流式模型）；整句识别时为空，音频攒在 samples。
+    std::unique_ptr<StreamingAsr> stream_asr;
+    std::atomic<std::size_t> recorded_frames{0};
+    std::atomic<std::uint64_t> id{0};
+    std::atomic<std::uint64_t> dismissed_overlay_id{0};
+    std::vector<std::future<void>> network_tasks;
+    InlineComposition composition;
+    ControlQueue control;
+    RecordingLock lock;
+    std::atomic<bool> recording{false};
+    std::atomic<bool> starting{false};
+    std::atomic<bool> abort_start{false};
+    std::atomic<bool> muted_system_audio{false};
+    std::atomic<bool> ime_active{false};
+};
+struct VoiceHost
+{
+    bool initialized = false;
+    WaveOverlay overlay;
+    VoiceResultCard result_card;
+    CuePlayer cue_player;
+    HHOOK keyboard_hook = nullptr;
+    HWND message_window = nullptr;
+};
+VoiceSession g_session;
+VoiceHost g_host;
+VoiceInput::HotkeyState g_hotkey;
 constexpr UINT kStartRecordingMessage = WM_APP + 181;
 constexpr UINT kStopRecordingMessage = WM_APP + 182;
 constexpr UINT kToggleRecordingMessage = WM_APP + 183;
@@ -160,113 +160,74 @@ void MuteSystemAudioIfEnabled(const VoiceInputConfig &config)
     if (!config.mute_system_audio)
         return;
     VoiceInput::MuteOtherSystemAudio(config.duck_volume_percent);
-    g_muted_system_audio = true;
+    g_session.muted_system_audio = true;
 }
 
 void RestoreSystemAudioIfMuted()
 {
-    if (!g_muted_system_audio.exchange(false))
+    if (!g_session.muted_system_audio.exchange(false))
         return;
     VoiceInput::RestoreOtherSystemAudio();
-}
-
-std::uintptr_t LockTicketOf(std::uintptr_t state)
-{
-    return state & ~std::uintptr_t{1};
-}
-
-std::uintptr_t CurrentLockTicket()
-{
-    return LockTicketOf(g_lock_state.load(std::memory_order_acquire));
-}
-
-// Clear the pending or applied lock only when it belongs to the request the
-// command was created for. A newer Space request always has a newer ticket.
-void ClearLockForRequest(std::uintptr_t lock_ticket)
-{
-    if (lock_ticket == 0)
-        return;
-    std::uintptr_t state = g_lock_state.load(std::memory_order_acquire);
-    while (LockTicketOf(state) == lock_ticket)
-    {
-        if (g_lock_state.compare_exchange_weak(state, 0, std::memory_order_acq_rel, std::memory_order_acquire))
-            return;
-    }
-}
-
-// A Stop/Cancel executes on the control thread, so an applied lock present at
-// its entry belongs to the recording it is ending. Clear that applied lock, or
-// the pending request carrying this command's ticket; a newer pending request
-// must stay for its own Lock command.
-void ClearRecordingLock(std::uintptr_t lock_ticket)
-{
-    std::uintptr_t state = g_lock_state.load(std::memory_order_acquire);
-    while (state != 0 && ((state & std::uintptr_t{1}) != 0 || LockTicketOf(state) == lock_ticket))
-    {
-        if (g_lock_state.compare_exchange_weak(state, 0, std::memory_order_acq_rel, std::memory_order_acquire))
-            return;
-    }
 }
 
 void EnqueueControlCommand(ControlCommand command, std::uintptr_t lock_ticket = 0, std::uint64_t posted_session = 0)
 {
     bool notify = false;
     {
-        std::lock_guard<std::mutex> lock(g_control_mutex);
+        std::lock_guard<std::mutex> lock(g_session.control.mutex);
         // Recording-time window messages retain their original session. Check
         // before queue policy can remove Starts or abort a newer startup. Use
         // the same lock order as UI cancellation, fencing recording changes too.
-        std::unique_lock<std::mutex> send_lock(g_send_mutex, std::defer_lock);
+        std::unique_lock<std::mutex> send_lock(g_session.composition.send_mutex, std::defer_lock);
         if (posted_session != 0)
         {
             send_lock.lock();
-            if (!g_recording || g_voice_session != posted_session)
+            if (!g_session.recording || g_session.id != posted_session)
             {
-                ClearLockForRequest(lock_ticket);
+                g_session.lock.ClearForRequest(lock_ticket);
                 return;
             }
         }
-        if ((command == ControlCommand::Stop || command == ControlCommand::Cancel) && !g_recording && !g_starting)
+        if ((command == ControlCommand::Stop || command == ControlCommand::Cancel) && !g_session.recording &&
+            !g_session.starting)
         {
             // Retire queued starts and this ticket while preserving a finished ASR.
-            VoiceInput::ControlPolicy::Enqueue(g_control_commands, ControlRequest{ControlCommand::Stop, 0, lock_ticket},
-                                               false, false);
-            ClearLockForRequest(lock_ticket);
-            g_abort_start = false;
+            VoiceInput::ControlPolicy::Enqueue(g_session.control.commands,
+                                               ControlRequest{ControlCommand::Stop, 0, lock_ticket}, false, false);
+            g_session.lock.ClearForRequest(lock_ticket);
+            g_session.abort_start = false;
             return;
         }
         // Bind a stop (including a stop-type Toggle) before a UI cancel can
         // advance the session. UI cancellation queues under this same lock.
         const std::uint64_t session_cookie =
             posted_session != 0 ? posted_session
-            : command == ControlCommand::Stop || (command == ControlCommand::Toggle && g_recording.load())
-                ? g_voice_session.load()
+            : command == ControlCommand::Stop || (command == ControlCommand::Toggle && g_session.recording.load())
+                ? g_session.id.load()
                 : 0;
-        const auto result =
-            VoiceInput::ControlPolicy::Enqueue(g_control_commands, ControlRequest{command, session_cookie, lock_ticket},
-                                               g_recording.load(), g_starting.load());
+        const auto result = VoiceInput::ControlPolicy::Enqueue(g_session.control.commands,
+                                                               ControlRequest{command, session_cookie, lock_ticket},
+                                                               g_session.recording.load(), g_session.starting.load());
         if (result.abort_start)
-            g_abort_start = true;
+            g_session.abort_start = true;
         notify = result.enqueued;
     }
     if (notify)
-        g_control_cv.notify_one();
+        g_session.control.cv.notify_one();
 }
 
 void ApplyLockRequest(std::uintptr_t lock_ticket)
 {
     if (lock_ticket == 0)
         return;
-    std::uintptr_t expected = lock_ticket;
-    if (g_recording)
+    if (g_session.recording)
     {
-        if (g_lock_state.compare_exchange_strong(expected, lock_ticket | std::uintptr_t{1}, std::memory_order_acq_rel,
-                                                 std::memory_order_acquire))
-            g_overlay.set_actions_visible(true);
+        if (g_session.lock.Apply(lock_ticket))
+            g_host.overlay.set_actions_visible(true);
     }
     else
     {
-        g_lock_state.compare_exchange_strong(expected, 0, std::memory_order_acq_rel, std::memory_order_acquire);
+        g_session.lock.Withdraw(lock_ticket);
     }
 }
 
@@ -279,32 +240,32 @@ void ControlLoop()
         // Stop/Cancel can enqueue while the worker is parked before dequeue.
         bool idle;
         {
-            std::lock_guard<std::mutex> lock(g_control_mutex);
-            idle = g_control_commands.empty();
+            std::lock_guard<std::mutex> lock(g_session.control.mutex);
+            idle = g_session.control.commands.empty();
         }
         VoiceInput::Detail::ControlQueueCheckpoint(idle);
 #endif
         ControlRequest request;
         bool starts_recording = false;
         {
-            std::unique_lock<std::mutex> lock(g_control_mutex);
-            g_control_cv.wait(lock, [] { return !g_control_commands.empty(); });
-            request = g_control_commands.front();
-            g_control_commands.pop_front();
+            std::unique_lock<std::mutex> lock(g_session.control.mutex);
+            g_session.control.cv.wait(lock, [] { return !g_session.control.commands.empty(); });
+            request = g_session.control.commands.front();
+            g_session.control.commands.pop_front();
             // Mark startup in the same critical section that removes the
             // request. A Stop/Cancel arriving while GetConfig or the provider
-            // prep still runs must see g_starting instead of an idle gap.
+            // prep still runs must see g_session.starting instead of an idle gap.
             if ((request.command == ControlCommand::Start ||
                  (request.command == ControlCommand::Toggle && request.session_cookie == 0)) &&
-                !g_recording)
+                !g_session.recording)
             {
                 starts_recording = true;
-                g_starting = true;
+                g_session.starting = true;
             }
         }
         if (request.command == ControlCommand::Exit)
         {
-            g_cue_player.shutdown();
+            g_host.cue_player.shutdown();
             return;
         }
         if (request.command == ControlCommand::Start)
@@ -314,11 +275,11 @@ void ControlLoop()
         else if (request.command == ControlCommand::Toggle)
         {
             // The decision was already made when the request was dequeued;
-            // only this thread changes g_recording between the two points.
+            // only this thread changes g_session.recording between the two points.
             if (starts_recording)
                 StartRecording();
             else
-                StopRecording(request.session_cookie != 0 ? request.session_cookie : g_voice_session.load(),
+                StopRecording(request.session_cookie != 0 ? request.session_cookie : g_session.id.load(),
                               request.lock_ticket);
         }
         else if (request.command == ControlCommand::Lock)
@@ -333,103 +294,86 @@ void ControlLoop()
         if (starts_recording)
         {
             // Every StartRecording return path lands here. A late Stop/Cancel
-            // may have set g_abort_start; that request is queued and will
+            // may have set g_session.abort_start; that request is queued and will
             // handle the recording, but the flag must not poison the next start.
-            std::lock_guard<std::mutex> lock(g_control_mutex);
-            g_starting = false;
-            g_abort_start = false;
+            std::lock_guard<std::mutex> lock(g_session.control.mutex);
+            g_session.starting = false;
+            g_session.abort_start = false;
         }
     }
-}
-
-bool IsCtrlPressed()
-{
-    return g_lctrl_pressed || g_rctrl_pressed;
-}
-bool IsWinPressed()
-{
-    return g_lwin_pressed || g_rwin_pressed;
 }
 
 bool ShouldInstallKeyboardHook(const VoiceInputConfig &config)
 {
     return config.enabled &&
-           (config.hotkey_ralt || config.hotkey_ctrl_f9 || config.hotkey_ctrl_win || config.hotkey_rctrl_ralt);
+           (config.hotkey_ralt || config.hotkey_ctrl_f9 || config.hotkey_ctrl_win || config.hotkey_rctrl_ralt ||
+            VoiceInput::ParseCustomHotkey(config.custom_hotkey_hold).valid() ||
+            VoiceInput::ParseCustomHotkey(config.custom_hotkey_toggle).valid());
 }
 
 void ResetKeyboardShortcutState()
 {
-    g_ralt_pressed = false;
-    g_lctrl_pressed = false;
-    g_rctrl_pressed = false;
-    g_lwin_pressed = false;
-    g_rwin_pressed = false;
-    g_f9_pressed = false;
-    g_ctrl_f9_consumed = false;
-    g_suppress_ralt_until_up = false;
-    g_suppress_win_until_up = false;
-    g_active_hold_shortcut = HoldShortcut::None;
-    g_lock_state = 0;
-}
-
-bool IsHoldShortcutPressed(HoldShortcut shortcut)
-{
-    switch (shortcut)
-    {
-    case HoldShortcut::RAlt:
-        return g_ralt_pressed;
-    case HoldShortcut::CtrlWin:
-        return IsCtrlPressed() && IsWinPressed();
-    case HoldShortcut::RCtrlRAlt:
-        return g_rctrl_pressed && g_ralt_pressed;
-    default:
-        return false;
-    }
+    g_hotkey.Reset();
+    g_session.lock.state = 0;
 }
 
 // Keep the full 64-bit cookie on both x86 and x64. Startup/idle messages keep
 // their existing queue semantics; only an already recording session is bound.
 void PostRecordingControlMessage(UINT message, std::uintptr_t lock_ticket)
 {
-    const std::uint64_t session = g_voice_session.load();
-    auto posted_session = std::make_unique<std::uint64_t>(g_recording.load() ? session : 0);
-    if (PostMessageW(g_message_window, message, lock_ticket, reinterpret_cast<LPARAM>(posted_session.get())))
+    const std::uint64_t session = g_session.id.load();
+    auto posted_session = std::make_unique<std::uint64_t>(g_session.recording.load() ? session : 0);
+    if (PostMessageW(g_host.message_window, message, lock_ticket, reinterpret_cast<LPARAM>(posted_session.get())))
         posted_session.release();
 }
 
-void ActivateHoldShortcut(HoldShortcut shortcut)
+void StartHoldRecording()
 {
-    g_active_hold_shortcut = shortcut;
-    if (shortcut == HoldShortcut::RAlt || shortcut == HoldShortcut::RCtrlRAlt)
-        g_suppress_ralt_until_up = true;
-    else if (shortcut == HoldShortcut::CtrlWin)
-        g_suppress_win_until_up = true;
-    const std::uintptr_t lock_state = g_lock_state.load(std::memory_order_acquire);
-    if (lock_state != 0)
-        PostRecordingControlMessage(kStopRecordingMessage, LockTicketOf(lock_state));
+    if (const std::uintptr_t ticket = g_session.lock.CurrentTicket(); ticket != 0)
+        PostRecordingControlMessage(kStopRecordingMessage, ticket);
     else
-        PostMessageW(g_message_window, kStartRecordingMessage, 0, 0);
+        PostMessageW(g_host.message_window, kStartRecordingMessage, 0, 0);
 }
 
 void RequestLock()
 {
-    if (g_lock_state.load(std::memory_order_acquire) != 0)
+    const std::uintptr_t lock_ticket = g_session.lock.Request();
+    if (lock_ticket == 0)
         return;
-    const std::uintptr_t lock_ticket = g_next_lock_ticket.fetch_add(2, std::memory_order_relaxed);
-    std::uintptr_t expected = 0;
-    if (!g_lock_state.compare_exchange_strong(expected, lock_ticket, std::memory_order_acq_rel,
-                                              std::memory_order_acquire))
-        return;
-    if (!PostMessageW(g_message_window, kLockRecordingMessage, lock_ticket, 0))
-        ClearLockForRequest(lock_ticket);
+    if (!PostMessageW(g_host.message_window, kLockRecordingMessage, lock_ticket, 0))
+        g_session.lock.ClearForRequest(lock_ticket);
 }
 
 void ReleaseHoldShortcut()
 {
     // Do not cancel a pending lock here; its Lock command decides whether the
     // recording exists to apply it to. Only a truly unlocked hold stops now.
-    if (g_lock_state.load(std::memory_order_acquire) == 0)
+    if (!g_session.lock.IsRequested())
         PostRecordingControlMessage(kStopRecordingMessage, 0);
+}
+
+void PerformHotkeyAction(HotkeyAction action)
+{
+    switch (action)
+    {
+    case HotkeyAction::None:
+        return;
+    case HotkeyAction::CancelRecording:
+        PostMessageW(g_host.message_window, kCancelRecordingMessage, g_session.lock.CurrentTicket(), 0);
+        return;
+    case HotkeyAction::ToggleRecording:
+        PostRecordingControlMessage(kToggleRecordingMessage, g_session.lock.CurrentTicket());
+        return;
+    case HotkeyAction::StartHold:
+        StartHoldRecording();
+        return;
+    case HotkeyAction::ReleaseHold:
+        ReleaseHoldShortcut();
+        return;
+    case HotkeyAction::RequestLock:
+        RequestLock();
+        return;
+    }
 }
 
 void ForceReleaseRAlt()
@@ -439,6 +383,17 @@ void ForceReleaseRAlt()
     input.ki.wVk = VK_RMENU;
     input.ki.dwFlags = KEYEVENTF_KEYUP;
     SendInput(1, &input, sizeof(input));
+}
+
+// 0xE8 是没有分配含义的虚拟键，只用来隔开修饰键的按下与抬起，见 HotkeyDecision::mask_modifiers。
+void MaskHeldModifiers()
+{
+    INPUT input[2]{};
+    input[0].type = INPUT_KEYBOARD;
+    input[0].ki.wVk = 0xE8;
+    input[1] = input[0];
+    input[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, input, sizeof(INPUT));
 }
 
 LRESULT CALLBACK VoiceMessageWindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
@@ -479,121 +434,22 @@ LRESULT CALLBACK VoiceMessageWindowProc(HWND hwnd, UINT message, WPARAM wparam, 
 LRESULT CALLBACK HandleKeyboardHook(int code, WPARAM wparam, LPARAM lparam)
 {
     if (code != HC_ACTION)
-        return CallNextHookEx(g_keyboard_hook, code, wparam, lparam);
+        return CallNextHookEx(g_host.keyboard_hook, code, wparam, lparam);
     const auto *key = reinterpret_cast<KBDLLHOOKSTRUCT *>(lparam);
     if (!key)
-        return CallNextHookEx(g_keyboard_hook, code, wparam, lparam);
+        return CallNextHookEx(g_host.keyboard_hook, code, wparam, lparam);
     const bool down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
     const bool up = wparam == WM_KEYUP || wparam == WM_SYSKEYUP;
 
     const VoiceInputConfig config = GetConfiguredVoiceInput();
-    const HoldShortcut active_before = g_active_hold_shortcut.load();
-
-    if (key->vkCode == VK_LCONTROL || key->vkCode == VK_RCONTROL)
-    {
-        auto &state = key->vkCode == VK_LCONTROL ? g_lctrl_pressed : g_rctrl_pressed;
-        if (down)
-            state = true;
-        else if (up)
-            state = false;
-    }
-    else if (key->vkCode == VK_LWIN || key->vkCode == VK_RWIN)
-    {
-        auto &state = key->vkCode == VK_LWIN ? g_lwin_pressed : g_rwin_pressed;
-        if (down)
-            state = true;
-        else if (up)
-            state = false;
-    }
-    else if (key->vkCode == VK_RMENU)
-    {
-        if (down)
-            g_ralt_pressed = true;
-        else if (up)
-            g_ralt_pressed = false;
-    }
-
-    // 录音期间即使 TIP 已经失去激活，也必须还能用 Esc 收掉这次录音。提示条是
-    // HWND_TOPMOST 的独立窗口，不随输入法激活状态消失；而长按热键的松手事件在
-    // 切走输入法时就收不到了（下面的 !g_ime_active 分支会把它直接放行），
-    // 这时 Esc 是唯一的兜底。
-    if (key->vkCode == VK_ESCAPE && g_recording.load())
-    {
-        if (down)
-            PostMessageW(g_message_window, kCancelRecordingMessage, CurrentLockTicket(), 0);
+    const VoiceInput::HotkeyDecision decision =
+        g_hotkey.OnKey(key->vkCode, down, up, config, g_session.recording.load(), g_session.ime_active.load());
+    PerformHotkeyAction(decision.action);
+    if (decision.mask_modifiers)
+        MaskHeldModifiers();
+    if (decision.swallow)
         return 1;
-    }
-
-    if (!g_ime_active)
-    {
-        // A shortcut key-down already consumed while this TIP was active must
-        // keep its matching key-up consumed, even if the user switches IMEs.
-        const bool suppress_ralt = key->vkCode == VK_RMENU && g_suppress_ralt_until_up;
-        const bool suppress_win = (key->vkCode == VK_LWIN || key->vkCode == VK_RWIN) && g_suppress_win_until_up;
-        if (up && key->vkCode == VK_RMENU)
-            g_suppress_ralt_until_up = false;
-        if (up && (key->vkCode == VK_LWIN || key->vkCode == VK_RWIN))
-            g_suppress_win_until_up = false;
-        if (suppress_ralt || suppress_win)
-            return 1;
-        return CallNextHookEx(g_keyboard_hook, code, wparam, lparam);
-    }
-
-    if (key->vkCode == VK_F9 && config.hotkey_ctrl_f9)
-    {
-        if (down && !g_f9_pressed.exchange(true) && IsCtrlPressed())
-        {
-            g_ctrl_f9_consumed = true;
-            PostRecordingControlMessage(kToggleRecordingMessage, CurrentLockTicket());
-            return 1;
-        }
-        if (up)
-        {
-            g_f9_pressed = false;
-            if (g_ctrl_f9_consumed.exchange(false))
-                return 1;
-        }
-    }
-    else if (key->vkCode == VK_F9 && up)
-    {
-        g_f9_pressed = false;
-        g_ctrl_f9_consumed = false;
-    }
-
-    if (active_before == HoldShortcut::None && down)
-    {
-        if (config.hotkey_rctrl_ralt && key->vkCode == VK_RMENU && g_rctrl_pressed)
-            ActivateHoldShortcut(HoldShortcut::RCtrlRAlt);
-        else if (config.hotkey_ctrl_win && (key->vkCode == VK_LWIN || key->vkCode == VK_RWIN) && IsCtrlPressed())
-            ActivateHoldShortcut(HoldShortcut::CtrlWin);
-        else if (config.hotkey_ralt && key->vkCode == VK_RMENU)
-            ActivateHoldShortcut(HoldShortcut::RAlt);
-    }
-    else if (active_before != HoldShortcut::None && up && !IsHoldShortcutPressed(active_before))
-    {
-        g_active_hold_shortcut = HoldShortcut::None;
-        ReleaseHoldShortcut();
-    }
-
-    const HoldShortcut active_now = g_active_hold_shortcut.load();
-    if (key->vkCode == VK_SPACE && active_now != HoldShortcut::None && config.hotkey_hold_space_lock)
-    {
-        if (down)
-            RequestLock();
-        return 1;
-    }
-
-    // 组合键按书写顺序触发（先 Ctrl，后 Win/RAlt），只屏蔽第二个键的完整
-    // 按下/抬起周期。这样既不会打开开始菜单或触发 Alt 行为，也不会制造粘键。
-    const bool suppress_ralt = key->vkCode == VK_RMENU && g_suppress_ralt_until_up;
-    const bool suppress_win = (key->vkCode == VK_LWIN || key->vkCode == VK_RWIN) && g_suppress_win_until_up;
-    if (up && key->vkCode == VK_RMENU)
-        g_suppress_ralt_until_up = false;
-    if (up && (key->vkCode == VK_LWIN || key->vkCode == VK_RWIN))
-        g_suppress_win_until_up = false;
-    if (suppress_ralt || suppress_win)
-        return 1;
-    return CallNextHookEx(g_keyboard_hook, code, wparam, lparam);
+    return CallNextHookEx(g_host.keyboard_hook, code, wparam, lparam);
 }
 
 size_t WriteResponse(char *data, size_t size, size_t count, void *user)
@@ -986,7 +842,7 @@ bool CommitCtrlVViaClipboard(const std::wstring &text, const VoiceInput::Target 
     }
     // Let the focused app settle, then re-verify before any clipboard mutation.
     Sleep(30);
-    const bool target_ok = g_voice_session == voice_session && VoiceInput::IsTargetCurrentFast(target) &&
+    const bool target_ok = g_session.id == voice_session && VoiceInput::IsTargetCurrentFast(target) &&
                            (!VoiceInput::HasBoundRoute(target) || IsPipeRouteCurrent(target));
     if (!target_ok)
     {
@@ -1082,7 +938,7 @@ bool IsForegroundPipeClient(const VoiceInput::Target &target, std::uint64_t clie
 // Capture a value-only target snapshot and bind the current TSF pipe
 // client/epoch/focus token when that client belongs to the captured foreground
 // host or the focused child route. The COM/UIA work happens in the platform
-// adapter and must always run outside g_send_mutex.
+// adapter and must always run outside g_session.composition.send_mutex.
 //
 // When that bound client reported an editable focused document for this focus
 // token, TSF decides: the target is editable and the TSF field serial is its
@@ -1152,11 +1008,11 @@ bool SendVoiceCompositionToOwner(const VoiceInput::Target &owner, UINT msg_type,
 
 void PushInlinePreedit(const std::wstring &text)
 {
-    if (!g_stream_inline_this_session.load() || !g_recording.load())
+    if (!g_session.composition.streaming.load() || !g_session.recording.load())
     {
         return;
     }
-    if (text.empty() || text == g_last_inline_preedit)
+    if (text.empty() || text == g_session.composition.last_preedit)
     {
         return;
     }
@@ -1166,20 +1022,20 @@ void PushInlinePreedit(const std::wstring &text)
     // the check fails: a Win+. round-trip advances only the generation while
     // the DLL retains the composition, so the owner is still the only route
     // that can cancel it later. Update/Commit stay strictly re-verified.
-    if (!OwnerRouteValid(g_inline_owner))
+    if (!OwnerRouteValid(g_session.composition.owner))
     {
         return;
     }
-    if (SendVoiceCompositionToOwner(g_inline_owner,
+    if (SendVoiceCompositionToOwner(g_session.composition.owner,
                                     Global::DataFromServerMsgTypeToTsfWorkerThread::UpdateVoiceComposition, text))
     {
-        g_last_inline_preedit = text;
+        g_session.composition.last_preedit = text;
     }
     else
     {
         // The route refused this update. Leave teardown to the cancellation or
         // commit path, which reconciles the captured identity outside the lock.
-        g_last_inline_preedit.clear();
+        g_session.composition.last_preedit.clear();
     }
 }
 
@@ -1194,13 +1050,13 @@ struct InlineLateBind
 // Start binds the inline owner once. If that capture found no bound route yet
 // (the client was still activating, or its focus state had not arrived), retry
 // from the first few recognition results instead of showing the whole session
-// on the overlay. The capture runs outside g_send_mutex like every other one;
+// on the overlay. The capture runs outside g_session.composition.send_mutex like every other one;
 // the bind is re-validated under it and only while this session still records.
 void TryLateBindInlineOwner(std::uint64_t voice_session, InlineLateBind &state)
 {
     constexpr int kMaxAttempts = 5;
     constexpr ULONGLONG kRetryIntervalMs = 300;
-    if (g_stream_inline_this_session.load() || !g_recording.load() || state.attempts >= kMaxAttempts)
+    if (g_session.composition.streaming.load() || !g_session.recording.load() || state.attempts >= kMaxAttempts)
     {
         return;
     }
@@ -1212,45 +1068,45 @@ void TryLateBindInlineOwner(std::uint64_t voice_session, InlineLateBind &state)
     ++state.attempts;
     state.last_attempt = now;
     const VoiceInput::Target owner = CaptureVoiceTarget();
-    std::lock_guard<std::mutex> send_lock(g_send_mutex);
-    if (g_voice_session != voice_session || !g_recording.load() || g_stream_inline_this_session.load() ||
+    std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+    if (g_session.id != voice_session || !g_session.recording.load() || g_session.composition.streaming.load() ||
         owner.client == 0 || owner.epoch == 0 || !OwnerRouteValid(owner))
     {
         return;
     }
-    g_inline_owner = owner;
-    g_inline_owner_session = voice_session;
-    g_last_inline_preedit.clear();
-    g_stream_inline_this_session.store(true);
+    g_session.composition.owner = owner;
+    g_session.composition.owner_session = voice_session;
+    g_session.composition.last_preedit.clear();
+    g_session.composition.streaming.store(true);
     // From here the text goes into the field; the overlay keeps only the level.
-    g_overlay.set_show_transcript(false);
-    g_overlay.set_transcript(L"");
+    g_host.overlay.set_show_transcript(false);
+    g_host.overlay.set_transcript(L"");
 }
 
-// Shared teardown of the inline preedit state. Must be called under g_send_mutex.
+// Shared teardown of the inline preedit state. Must be called under g_session.composition.send_mutex.
 void ResetInlinePreeditState()
 {
-    g_inline_owner = VoiceInput::Target{};
-    g_inline_owner_session = 0;
-    g_last_inline_preedit.clear();
-    g_stream_inline_this_session.store(false);
+    g_session.composition.owner = VoiceInput::Target{};
+    g_session.composition.owner_session = 0;
+    g_session.composition.last_preedit.clear();
+    g_session.composition.streaming.store(false);
 }
 
 // Cancellation-only reconciliation. `current` was captured outside
-// g_send_mutex. The focus generation is deliberately ignored here: a Win+.
+// g_session.composition.send_mutex. The focus generation is deliberately ignored here: a Win+.
 // round-trip bumps it while the DLL keeps the composition and pipe epoch. Every
 // other SameTarget field, including the UIA runtime ID and the full client /
 // epoch / focus-token route, must still match, and the captured target must
 // still pass the no-COM fast window check with the old route still active.
-// Must be called under g_send_mutex. The local owner is cleared on both a sent
+// Must be called under g_session.composition.send_mutex. The local owner is cleared on both a sent
 // cancel and an identity mismatch, so it can never be reused for a new field.
 void CancelInlinePreeditFor(const VoiceInput::Target &current)
 {
-    if (g_inline_owner.client != 0 && g_inline_owner.epoch != 0 &&
-        VoiceInput::SameCompositionOwner(g_inline_owner, current) && VoiceInput::IsTargetCurrentFast(current) &&
-        IsPipeRouteCurrent(g_inline_owner))
+    if (g_session.composition.owner.client != 0 && g_session.composition.owner.epoch != 0 &&
+        VoiceInput::SameCompositionOwner(g_session.composition.owner, current) &&
+        VoiceInput::IsTargetCurrentFast(current) && IsPipeRouteCurrent(g_session.composition.owner))
     {
-        SendToTsfWorkerThreadClientViaNamedpipe(g_inline_owner.client, g_inline_owner.epoch,
+        SendToTsfWorkerThreadClientViaNamedpipe(g_session.composition.owner.client, g_session.composition.owner.epoch,
                                                 Global::DataFromServerMsgTypeToTsfWorkerThread::CancelVoiceComposition,
                                                 L"");
     }
@@ -1268,22 +1124,23 @@ bool CancelInlinePreeditOnControlThread(std::uint64_t expected_session)
     VoiceInput::Target owner;
     std::uint64_t owner_session = 0;
     {
-        std::lock_guard<std::mutex> lock(g_send_mutex);
-        owner = g_inline_owner;
-        owner_session = g_inline_owner_session;
+        std::lock_guard<std::mutex> lock(g_session.composition.send_mutex);
+        owner = g_session.composition.owner;
+        owner_session = g_session.composition.owner_session;
     }
     if (owner.client == 0 || owner.epoch == 0)
     {
         return false;
     }
-    if (expected_session != 0 && (owner_session != expected_session || g_voice_session != expected_session))
+    if (expected_session != 0 && (owner_session != expected_session || g_session.id != expected_session))
     {
         return false;
     }
     const VoiceInput::Target current = CaptureVoiceTarget();
-    std::lock_guard<std::mutex> lock(g_send_mutex);
-    if ((expected_session != 0 && g_voice_session != expected_session) || g_inline_owner_session != owner_session ||
-        !VoiceInput::SameCompositionOwner(owner, g_inline_owner))
+    std::lock_guard<std::mutex> lock(g_session.composition.send_mutex);
+    if ((expected_session != 0 && g_session.id != expected_session) ||
+        g_session.composition.owner_session != owner_session ||
+        !VoiceInput::SameCompositionOwner(owner, g_session.composition.owner))
     {
         return false;
     }
@@ -1325,22 +1182,22 @@ bool SendTextViaTsf(const std::wstring &text, const VoiceInput::Target &route, s
     }
     for (const auto chunk : chunks)
     {
-        const auto receipt = confirms ? g_voice_insert_receipts.Begin(route.client, 1) : 0;
+        const auto receipt = confirms ? g_session.composition.receipts.Begin(route.client, 1) : 0;
         const auto payload =
             confirms ? FanyImeVoiceInsert::Encode(receipt, route.focus_token, chunk) : std::wstring(chunk);
         if (!OwnerRouteValid(route) ||
             !SendToTsfWorkerThreadClientViaNamedpipe(route.client, route.epoch, opcode, payload))
         {
             if (confirms)
-                g_voice_insert_receipts.Forget(receipt);
+                g_session.composition.receipts.Forget(receipt);
             return false;
         }
         if (!confirms)
             continue;
         send_lock.unlock();
-        const bool written = g_voice_insert_receipts.Wait(receipt, kVoiceInsertReceiptTimeout);
+        const bool written = g_session.composition.receipts.Wait(receipt, kVoiceInsertReceiptTimeout);
         send_lock.lock();
-        if (!written || g_voice_session != voice_session)
+        if (!written || g_session.id != voice_session)
             return false;
     }
     return true;
@@ -1354,7 +1211,7 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
     {
         return;
     }
-    if (g_voice_session.load() != voice_session)
+    if (g_session.id.load() != voice_session)
     {
         return; // Cheap pre-check; the authoritative one runs inside the lock.
     }
@@ -1362,8 +1219,8 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
     // cross-process query is slow and the lock stays lean (no COM under it).
     const VoiceInput::Target final_target = CaptureVoiceTarget();
 
-    std::unique_lock<std::mutex> send_lock(g_send_mutex);
-    if (g_voice_session != voice_session)
+    std::unique_lock<std::mutex> send_lock(g_session.composition.send_mutex);
+    if (g_session.id != voice_session)
     {
         return;
     }
@@ -1376,7 +1233,7 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
     ctx.fast_valid = VoiceInput::IsTargetCurrentFast(final_target) &&
                      (!VoiceInput::HasBoundRoute(final_target) || IsPipeRouteCurrent(final_target));
     ctx.stream_inline_this_session = stream_inline;
-    ctx.inline_owner_matches = stream_inline && VoiceInput::SameTarget(g_inline_owner, final_target);
+    ctx.inline_owner_matches = stream_inline && VoiceInput::SameTarget(g_session.composition.owner, final_target);
     ctx.has_bound_route = IsPipeRouteCurrent(final_target);
     ctx.mode = NormalizeCommitMode(config.commit_mode);
 
@@ -1387,11 +1244,18 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
         }
         // Both windows share this recording's bottom anchor. Hide the status
         // before showing the card so its entrance never overlaps the old bar.
-        g_overlay.hide();
-        g_result_card.show(voice_session, card_text);
+        g_host.overlay.hide();
+        g_host.result_card.show(voice_session, card_text);
     };
 
-    switch (VoiceInput::DecideVoiceCommit(ctx))
+    const VoiceInput::VoiceCommitAction action = VoiceInput::DecideVoiceCommit(ctx);
+    // Ctrl+V 上屏自己会把文字放进剪贴板，且要在重新核对目标之后才动剪贴板；没贴成时再补这一次。
+    if (config.copy_to_clipboard && action != VoiceInput::VoiceCommitAction::CommitCtrlV)
+    {
+        CopyUnicodeTextToClipboard(text);
+    }
+
+    switch (action)
     {
     case VoiceInput::VoiceCommitAction::ShowCard:
         show_card(text);
@@ -1399,7 +1263,7 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
     case VoiceInput::VoiceCommitAction::CommitComposition:
         // Only reached when the final target is still the bound inline owner
         // with a current route; commit through that owner.
-        if (SendVoiceCompositionToOwner(g_inline_owner,
+        if (SendVoiceCompositionToOwner(g_session.composition.owner,
                                         Global::DataFromServerMsgTypeToTsfWorkerThread::CommitVoiceComposition, text))
         {
             ResetInlinePreeditState();
@@ -1417,7 +1281,7 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
         {
             CancelInlinePreeditFor(final_target);
         }
-        if (!SendTextViaTsf(text, final_target, send_lock, voice_session) && g_voice_session == voice_session)
+        if (!SendTextViaTsf(text, final_target, send_lock, voice_session) && g_session.id == voice_session)
             show_card(text);
         return;
     case VoiceInput::VoiceCommitAction::CommitSendInput:
@@ -1436,6 +1300,10 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
         {
             return;
         }
+        if (config.copy_to_clipboard)
+        {
+            CopyUnicodeTextToClipboard(text);
+        }
         show_card(text);
         return;
     }
@@ -1443,7 +1311,7 @@ void CommitRecognizedText(const std::string &utf8, const VoiceInputConfig &confi
 
 void AudioCallback(const float *samples, std::size_t frames)
 {
-    if (!samples || !g_recording)
+    if (!samples || !g_session.recording)
         return;
     double sum = 0.0;
     // Widen before squaring. float * float is evaluated at float precision and only then converted,
@@ -1456,15 +1324,15 @@ void AudioCallback(const float *samples, std::size_t frames)
     constexpr float noise_floor = 0.004f;
     const float speech_level = (std::max)(0.0f, rms - noise_floor);
     const float normalized = (std::min)(1.0f, speech_level * 14.0f);
-    g_overlay.set_input_level(std::pow(normalized, 0.55f));
-    g_recorded_frames += frames;
-    if (g_stream_asr)
+    g_host.overlay.set_input_level(std::pow(normalized, 0.55f));
+    g_session.recorded_frames += frames;
+    if (g_session.stream_asr)
     {
-        g_stream_asr->PushFloatSamples(samples, frames);
+        g_session.stream_asr->PushFloatSamples(samples, frames);
         return;
     }
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_samples.insert(g_samples.end(), samples, samples + frames);
+    std::lock_guard<std::mutex> lock(g_session.samples_mutex);
+    g_session.samples.insert(g_session.samples.end(), samples, samples + frames);
 }
 
 // Every session invalidation path (cancel, short audio, start failure, overlay
@@ -1473,21 +1341,21 @@ void AudioCallback(const float *samples, std::size_t frames)
 // re-show a card or commit into a newer session.
 void InvalidateVoiceSession()
 {
-    const std::uint64_t session = g_voice_session.load();
+    const std::uint64_t session = g_session.id.load();
     // Capture outside the send lock; the helper re-checks the owner snapshot,
     // its session and the live route after re-taking the lock.
     CancelInlinePreeditOnControlThread(session);
-    std::lock_guard<std::mutex> send_lock(g_send_mutex);
-    if (g_voice_session != session)
+    std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+    if (g_session.id != session)
     {
         // Another invalidation or a new recording already advanced the
         // session while the cancellation capture ran. Never disturb it.
         return;
     }
-    ++g_voice_session;
-    g_result_card.reset(g_voice_session);
-    g_last_inline_preedit.clear();
-    g_stream_inline_this_session.store(false);
+    ++g_session.id;
+    g_host.result_card.reset(g_session.id);
+    g_session.composition.last_preedit.clear();
+    g_session.composition.streaming.store(false);
 }
 
 // UI-thread cancellation can only touch atomics/lock-protected state. It
@@ -1499,19 +1367,20 @@ void EnqueueCancelFromUi()
     {
         // Keep invalidation and queue insertion atomic with Stop's session
         // snapshot. A Stop queued earlier must never adopt this new cookie.
-        std::lock_guard<std::mutex> control_lock(g_control_mutex);
-        std::lock_guard<std::mutex> send_lock(g_send_mutex);
-        const std::uint64_t session_cookie = ++g_voice_session;
-        if (g_starting.load())
-            g_abort_start = true;
-        g_result_card.reset(g_voice_session);
-        g_last_inline_preedit.clear();
-        g_stream_inline_this_session.store(false);
-        VoiceInput::ControlPolicy::Enqueue(g_control_commands,
-                                           ControlRequest{ControlCommand::Cancel, session_cookie, CurrentLockTicket()},
-                                           g_recording.load(), g_starting.load());
+        std::lock_guard<std::mutex> control_lock(g_session.control.mutex);
+        std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+        const std::uint64_t session_cookie = ++g_session.id;
+        if (g_session.starting.load())
+            g_session.abort_start = true;
+        g_host.result_card.reset(g_session.id);
+        g_session.composition.last_preedit.clear();
+        g_session.composition.streaming.store(false);
+        VoiceInput::ControlPolicy::Enqueue(
+            g_session.control.commands,
+            ControlRequest{ControlCommand::Cancel, session_cookie, g_session.lock.CurrentTicket()},
+            g_session.recording.load(), g_session.starting.load());
     }
-    g_control_cv.notify_one();
+    g_session.control.cv.notify_one();
 }
 
 void AbortPendingStart(const char *reason)
@@ -1519,10 +1388,10 @@ void AbortPendingStart(const char *reason)
     (void)reason;
     // The control loop owns the startup/completion flags.
     InvalidateVoiceSession();
-    if (g_stream_asr)
+    if (g_session.stream_asr)
     {
-        g_stream_asr->Cancel();
-        g_stream_asr.reset();
+        g_session.stream_asr->Cancel();
+        g_session.stream_asr.reset();
     }
 }
 
@@ -1536,17 +1405,17 @@ void ShowVoiceNotice(std::wstring message, VoiceNoticeKind kind)
 
 bool StartRecording()
 {
-    if (g_recording)
+    if (g_session.recording)
         return true;
-    if (!g_ime_active)
+    if (!g_session.ime_active)
         return false;
-    if (g_abort_start.exchange(false))
+    if (g_session.abort_start.exchange(false))
         return false;
     const VoiceInputConfig config = GetConfiguredVoiceInput();
     // Deactivation or a queued Cancel may arrive while this Start waits for
     // configuration; it must not begin a capture after that point.
-    const bool aborted_after_config = g_abort_start.exchange(false);
-    if (!g_ime_active || aborted_after_config)
+    const bool aborted_after_config = g_session.abort_start.exchange(false);
+    if (!g_session.ime_active || aborted_after_config)
         return false;
     if (!config.enabled)
         return false;
@@ -1568,10 +1437,10 @@ bool StartRecording()
         return false;
     }
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_samples.clear();
+        std::lock_guard<std::mutex> lock(g_session.samples_mutex);
+        g_session.samples.clear();
     }
-    g_recorded_frames = 0;
+    g_session.recorded_frames = 0;
     const bool use_streaming = UsesStreamingAsr(config);
     const bool want_inline = ShouldStreamInlinePreedit(config);
     const VoiceOverlayAnchor overlay_anchor = CaptureVoiceOverlayAnchor();
@@ -1581,13 +1450,13 @@ bool StartRecording()
     // deliberately does not require that cookie to equal the old owner session.
     CancelInlinePreeditOnControlThread(0);
     {
-        std::lock_guard<std::mutex> send_lock(g_send_mutex);
-        voice_session = ++g_voice_session;
-        g_dismissed_overlay_session = 0;
-        g_result_card.reset(voice_session);
-        g_overlay.hide();
-        g_overlay.set_anchor(overlay_anchor);
-        g_result_card.set_anchor(overlay_anchor);
+        std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+        voice_session = ++g_session.id;
+        g_session.dismissed_overlay_id = 0;
+        g_host.result_card.reset(voice_session);
+        g_host.overlay.hide();
+        g_host.overlay.set_anchor(overlay_anchor);
+        g_host.result_card.set_anchor(overlay_anchor);
     }
     if (want_inline)
     {
@@ -1597,45 +1466,45 @@ bool StartRecording()
         // the lock (still current focus + live route) after the capture, and
         // only bound when this session is still the one that captured it.
         const VoiceInput::Target owner = CaptureVoiceTarget();
-        std::lock_guard<std::mutex> send_lock(g_send_mutex);
-        if (owner.client != 0 && owner.epoch != 0 && g_voice_session == voice_session && OwnerRouteValid(owner))
+        std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+        if (owner.client != 0 && owner.epoch != 0 && g_session.id == voice_session && OwnerRouteValid(owner))
         {
-            g_inline_owner = owner;
-            g_inline_owner_session = voice_session;
-            g_stream_inline_this_session.store(true);
+            g_session.composition.owner = owner;
+            g_session.composition.owner_session = voice_session;
+            g_session.composition.streaming.store(true);
         }
     }
-    g_overlay.set_show_transcript(!g_stream_inline_this_session.load());
-    g_overlay.set_compact_status(WaveOverlay::CompactStatus::None);
+    g_host.overlay.set_show_transcript(!g_session.composition.streaming.load());
+    g_host.overlay.set_compact_status(WaveOverlay::CompactStatus::None);
     // 录音中就把取消/确认按钮亮出来。长按 RAlt 时松手事件可能因为切换输入法、
     // Alt-Tab 或别的低级键盘钩子而丢失，而提示条是 HWND_TOPMOST 的独立窗口，
     // 没有按钮就等于没有任何办法把它关掉。
-    g_overlay.set_actions_visible(true);
-    g_overlay.set_transcript(L"");
+    g_host.overlay.set_actions_visible(true);
+    g_host.overlay.set_transcript(L"");
     if (use_streaming)
     {
         // 识别中的文字：inline 时写进光标处的预编辑，否则显示在提示条上。
         // 开录那一刻没绑上 inline（路由还在激活、焦点状态还没报上来）时，前几次出字再各试一次。
         auto late_bind = std::make_shared<InlineLateBind>();
         auto on_partial = [voice_session, want_inline, late_bind](const std::string &text) {
-            if (g_voice_session != voice_session)
+            if (g_session.id != voice_session)
                 return;
             const std::wstring wide = string_to_wstring(text);
             if (want_inline)
                 TryLateBindInlineOwner(voice_session, *late_bind);
-            std::lock_guard<std::mutex> send_lock(g_send_mutex);
-            if (g_voice_session != voice_session)
+            std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+            if (g_session.id != voice_session)
                 return;
-            if (!g_stream_inline_this_session.load())
-                g_overlay.set_transcript(wide);
+            if (!g_session.composition.streaming.load())
+                g_host.overlay.set_transcript(wide);
             PushInlinePreedit(wide);
         };
         if (use_doubao)
-            g_stream_asr = std::make_unique<DoubaoAsrClient>(config, asr_token, std::move(on_partial));
+            g_session.stream_asr = std::make_unique<DoubaoAsrClient>(config, asr_token, std::move(on_partial));
         else
-            g_stream_asr = std::make_unique<local_asr::StreamingSession>(config.local_asr_model, config.language,
-                                                                         std::move(on_partial));
-        if (!g_stream_asr->Start())
+            g_session.stream_asr = std::make_unique<local_asr::StreamingSession>(
+                config.local_asr_model, config.language, std::move(on_partial));
+        if (!g_session.stream_asr->Start())
         {
             AbortPendingStart("asr start failed");
             ShowVoiceNotice(use_doubao ? L"无法启动豆包流式语音识别。请检查 config.toml。"
@@ -1643,12 +1512,12 @@ bool StartRecording()
             return false;
         }
     }
-    if (!g_ime_active || g_abort_start.exchange(false))
+    if (!g_session.ime_active || g_session.abort_start.exchange(false))
     {
         AbortPendingStart("aborted before capture");
         return false;
     }
-    if (!g_capture.start(AudioCallback))
+    if (!g_session.capture.start(AudioCallback))
     {
         AbortPendingStart("capture start failed");
         ShowVoiceNotice(L"无法启动麦克风。");
@@ -1656,27 +1525,27 @@ bool StartRecording()
     }
     bool aborted_after_capture = false;
     {
-        std::lock_guard<std::mutex> send_lock(g_send_mutex);
-        if (!g_ime_active || g_abort_start.exchange(false))
+        std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+        if (!g_session.ime_active || g_session.abort_start.exchange(false))
         {
             aborted_after_capture = true;
         }
         else
         {
-            g_recording = true;
+            g_session.recording = true;
         }
     }
     if (aborted_after_capture)
     {
-        g_capture.stop();
+        g_session.capture.stop();
         AbortPendingStart("aborted after capture start");
         return false;
     }
-    g_overlay.set_input_level(0.0f);
-    g_overlay.set_listening(true);
-    g_overlay.show();
+    g_host.overlay.set_input_level(0.0f);
+    g_host.overlay.set_listening(true);
+    g_host.overlay.show();
     if (config.start_sound)
-        g_cue_player.play_start();
+        g_host.cue_player.play_start();
     MuteSystemAudioIfEnabled(config);
     return true;
 }
@@ -1685,34 +1554,34 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
 {
     bool stream_inline = false;
     {
-        std::lock_guard<std::mutex> send_lock(g_send_mutex);
-        if (!g_recording || g_voice_session != voice_session)
+        std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+        if (!g_session.recording || g_session.id != voice_session)
         {
-            ClearLockForRequest(lock_ticket);
+            g_session.lock.ClearForRequest(lock_ticket);
             return;
         }
-        ClearRecordingLock(lock_ticket);
-        g_recording = false;
-        stream_inline = g_stream_inline_this_session.load();
+        g_session.lock.ClearForRecordingEnd(lock_ticket);
+        g_session.recording = false;
+        stream_inline = g_session.composition.streaming.load();
     }
     const VoiceInputConfig config = GetConfiguredVoiceInput();
     // Stop the visible recording state before any blocking capture: the UIA
     // query can take RPC time, and the overlay must not keep showing live input
     // while the recording is already over.
-    g_overlay.set_listening(false);
-    g_overlay.set_input_level(0.0f);
+    g_host.overlay.set_listening(false);
+    g_host.overlay.set_input_level(0.0f);
     // 先收掉提示条再关设备：WASAPI 的 stop() 可能阻塞（设备被独占或驱动挂住），
     // 阻塞时不能让置顶的录音条留在屏幕上。正常路径下 stop 只需几毫秒，这一次
     // hide 不会被看见，下面的识别态会立刻把它重新显示出来。
-    g_overlay.hide();
+    g_host.overlay.hide();
     // Decision snapshot pinned to the input target that owns focus when the
     // recording ends; taken before the capture teardown and transcription so a
     // later focus change never moves the destination. The session is already
     // pinned and the recording flag is already off, so no further preedit is
     // pushed while this query runs. This still happens before capture.stop().
     const VoiceInput::Target stop_target = CaptureVoiceTarget();
-    g_capture.stop();
-    if (g_capture.callback_failed())
+    g_session.capture.stop();
+    if (g_session.capture.callback_failed())
     {
         DiscardRecording(config);
         ShowVoiceNotice(L"录音中断，请重试。");
@@ -1720,50 +1589,51 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
     }
     RestoreSystemAudioIfMuted();
     if (config.end_sound)
-        g_cue_player.play_end();
-    auto stream_asr = std::move(g_stream_asr);
+        g_host.cue_player.play_end();
+    auto stream_asr = std::move(g_session.stream_asr);
     const bool batch_recognition = !stream_asr;
     if (!stream_inline)
     {
-        g_overlay.set_compact_status(batch_recognition ? WaveOverlay::CompactStatus::Recognizing
-                                                       : WaveOverlay::CompactStatus::None);
-        g_overlay.set_show_transcript(true);
-        g_overlay.set_transcript(batch_recognition ? L"" : L"正在识别…");
-        g_overlay.set_actions_visible(batch_recognition);
-        g_overlay.show();
+        g_host.overlay.set_compact_status(batch_recognition ? WaveOverlay::CompactStatus::Recognizing
+                                                            : WaveOverlay::CompactStatus::None);
+        g_host.overlay.set_show_transcript(true);
+        g_host.overlay.set_transcript(batch_recognition ? L"" : L"正在识别…");
+        g_host.overlay.set_actions_visible(batch_recognition);
+        g_host.overlay.show();
     }
     else
     {
-        g_overlay.set_compact_status(WaveOverlay::CompactStatus::Recognizing);
-        g_overlay.set_actions_visible(true);
-        g_overlay.show();
+        g_host.overlay.set_compact_status(WaveOverlay::CompactStatus::Recognizing);
+        g_host.overlay.set_actions_visible(true);
+        g_host.overlay.show();
     }
-    const std::size_t recorded_frames = g_recorded_frames;
+    const std::size_t recorded_frames = g_session.recorded_frames;
     std::vector<float> samples;
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        samples.swap(g_samples);
+        std::lock_guard<std::mutex> lock(g_session.samples_mutex);
+        samples.swap(g_session.samples);
     }
     if (recorded_frames < kSampleRate / 4)
     {
         DIAG_LOGF(L"voice: recording shorter than 0.25s ({} frames), treating as no speech", recorded_frames);
         InvalidateVoiceSession();
-        g_overlay.hide();
-        g_overlay.set_actions_visible(false);
-        g_overlay.set_transcript(L"");
+        g_host.overlay.hide();
+        g_host.overlay.set_actions_visible(false);
+        g_host.overlay.set_transcript(L"");
         if (stream_asr)
         {
-            g_network_tasks.emplace_back(
+            g_session.network_tasks.emplace_back(
                 std::async(std::launch::async, [client = std::move(stream_asr)]() mutable { client->Cancel(); }));
         }
         return;
     }
-    g_network_tasks.erase(std::remove_if(g_network_tasks.begin(), g_network_tasks.end(),
-                                         [](std::future<void> &task) {
-                                             return task.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-                                         }),
-                          g_network_tasks.end());
-    g_network_tasks.emplace_back(
+    g_session.network_tasks.erase(std::remove_if(g_session.network_tasks.begin(), g_session.network_tasks.end(),
+                                                 [](std::future<void> &task) {
+                                                     return task.wait_for(std::chrono::seconds(0)) ==
+                                                            std::future_status::ready;
+                                                 }),
+                                  g_session.network_tasks.end());
+    g_session.network_tasks.emplace_back(
         std::async(std::launch::async, [samples = std::move(samples), client = std::move(stream_asr), config,
                                         batch_recognition, stream_inline, voice_session, stop_target]() mutable {
             RecognitionResult recognition;
@@ -1781,22 +1651,22 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
             {
                 // Session changes and overlay updates share the send lock, so
                 // an old callback cannot repaint or hide a newer recording.
-                std::lock_guard<std::mutex> send_lock(g_send_mutex);
-                if (g_voice_session != voice_session)
+                std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+                if (g_session.id != voice_session)
                     return;
                 if (!batch_recognition && !stream_inline)
                 {
                     if (!recognition.error.empty())
-                        g_overlay.set_transcript(string_to_wstring(recognition.error));
+                        g_host.overlay.set_transcript(string_to_wstring(recognition.error));
                     else if (!recognition.text.empty())
-                        g_overlay.set_transcript(string_to_wstring(recognition.text));
+                        g_host.overlay.set_transcript(string_to_wstring(recognition.text));
                 }
                 if (polishing)
                 {
-                    g_overlay.set_compact_status(WaveOverlay::CompactStatus::Processing);
-                    g_overlay.set_actions_visible(true);
-                    if (g_dismissed_overlay_session != voice_session)
-                        g_overlay.show();
+                    g_host.overlay.set_compact_status(WaveOverlay::CompactStatus::Processing);
+                    g_host.overlay.set_actions_visible(true);
+                    if (g_session.dismissed_overlay_id != voice_session)
+                        g_host.overlay.show();
                 }
             }
             // 识别失败（静音、没说出话、服务商对空音频报错等）保持静默：
@@ -1810,25 +1680,25 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
             }
             const std::string text = recognition.error.empty() ? Polish(recognition.text, config) : std::string();
             {
-                std::lock_guard<std::mutex> send_lock(g_send_mutex);
-                if (g_voice_session != voice_session)
+                std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+                if (g_session.id != voice_session)
                     return;
                 if (!batch_recognition && !polishing && !stream_inline && !text.empty())
-                    g_overlay.set_transcript(string_to_wstring(text));
+                    g_host.overlay.set_transcript(string_to_wstring(text));
             }
-            if (!text.empty() && g_voice_session == voice_session)
+            if (!text.empty() && g_session.id == voice_session)
                 CommitRecognizedText(text, config, stream_inline, stop_target, voice_session);
             {
-                std::lock_guard<std::mutex> send_lock(g_send_mutex);
-                if (g_voice_session != voice_session)
+                std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+                if (g_session.id != voice_session)
                     return;
                 if (batch_recognition || stream_inline || polishing)
                 {
-                    g_overlay.set_compact_status(WaveOverlay::CompactStatus::None);
-                    g_overlay.set_actions_visible(false);
-                    g_overlay.hide();
+                    g_host.overlay.set_compact_status(WaveOverlay::CompactStatus::None);
+                    g_host.overlay.set_actions_visible(false);
+                    g_host.overlay.hide();
                     if (polishing)
-                        g_overlay.set_transcript(L"");
+                        g_host.overlay.set_transcript(L"");
                 }
             }
             if (text.empty() && stream_inline)
@@ -1837,34 +1707,34 @@ void StopRecording(std::uint64_t voice_session, std::uintptr_t lock_ticket)
                 // advanced the session during recognition must not tear down a
                 // newer session's composition.
                 const VoiceInput::Target current = CaptureVoiceTarget();
-                std::lock_guard<std::mutex> send_lock(g_send_mutex);
-                if (g_voice_session == voice_session)
+                std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+                if (g_session.id == voice_session)
                 {
                     CancelInlinePreeditFor(current);
                 }
             }
             // Keep the finalized result visible briefly without delaying the commit.
             Sleep(recognition.error.empty() ? 160 : 1200);
-            std::lock_guard<std::mutex> send_lock(g_send_mutex);
-            if (g_voice_session == voice_session && !g_recording)
+            std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+            if (g_session.id == voice_session && !g_session.recording)
             {
-                g_overlay.set_compact_status(WaveOverlay::CompactStatus::None);
-                g_overlay.set_actions_visible(false);
-                g_overlay.hide();
-                g_overlay.set_transcript(L"");
+                g_host.overlay.set_compact_status(WaveOverlay::CompactStatus::None);
+                g_host.overlay.set_actions_visible(false);
+                g_host.overlay.hide();
+                g_host.overlay.set_transcript(L"");
             }
         }));
 }
 
 void CancelRecordingForSession(std::uint64_t session_cookie, std::uintptr_t lock_ticket)
 {
-    if (g_voice_session != session_cookie)
+    if (g_session.id != session_cookie)
     {
-        ClearLockForRequest(lock_ticket);
+        g_session.lock.ClearForRequest(lock_ticket);
         return;
     }
-    ClearRecordingLock(lock_ticket);
-    if (g_recording)
+    g_session.lock.ClearForRecordingEnd(lock_ticket);
+    if (g_session.recording)
     {
         // This cookie still names the live recording, so the normal cancel
         // owns capture teardown. A stale cookie never reaches this branch.
@@ -1875,32 +1745,33 @@ void CancelRecordingForSession(std::uint64_t session_cookie, std::uintptr_t lock
     VoiceInput::Target owner;
     std::uint64_t owner_session = 0;
     {
-        std::lock_guard<std::mutex> send_lock(g_send_mutex);
-        if (g_voice_session != session_cookie)
+        std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+        if (g_session.id != session_cookie)
             return;
-        owner = g_inline_owner;
-        owner_session = g_inline_owner_session;
+        owner = g_session.composition.owner;
+        owner_session = g_session.composition.owner_session;
     }
 
     if (owner.client != 0 && owner.epoch != 0)
     {
         const VoiceInput::Target current = CaptureVoiceTarget();
-        std::lock_guard<std::mutex> send_lock(g_send_mutex);
-        if (g_voice_session != session_cookie)
+        std::lock_guard<std::mutex> send_lock(g_session.composition.send_mutex);
+        if (g_session.id != session_cookie)
             return;
-        if (g_inline_owner_session == owner_session && VoiceInput::SameCompositionOwner(owner, g_inline_owner))
+        if (g_session.composition.owner_session == owner_session &&
+            VoiceInput::SameCompositionOwner(owner, g_session.composition.owner))
         {
             // Reuse the owner/route check; it also clears a stale local owner.
             CancelInlinePreeditFor(current);
         }
     }
 
-    if (g_voice_session != session_cookie)
+    if (g_session.id != session_cookie)
         return;
-    g_overlay.set_compact_status(WaveOverlay::CompactStatus::None);
-    g_overlay.set_actions_visible(false);
-    g_overlay.hide();
-    g_overlay.set_transcript(L"");
+    g_host.overlay.set_compact_status(WaveOverlay::CompactStatus::None);
+    g_host.overlay.set_actions_visible(false);
+    g_host.overlay.hide();
+    g_host.overlay.set_transcript(L"");
 }
 
 void CancelRecording(std::uintptr_t lock_ticket)
@@ -1908,51 +1779,51 @@ void CancelRecording(std::uintptr_t lock_ticket)
     // Cancel terminates the request it was created for, including one whose
     // Lock message has not reached the control thread yet. Applied locks are
     // always part of the recording being cancelled.
-    ClearRecordingLock(lock_ticket);
-    if (!g_recording)
+    g_session.lock.ClearForRecordingEnd(lock_ticket);
+    if (!g_session.recording)
     {
         // Explicit cancel owns the current composition even if the UI already
         // advanced the session. Capture once here, on the control thread.
         CancelInlinePreeditOnControlThread(0);
         InvalidateVoiceSession();
-        g_overlay.set_compact_status(WaveOverlay::CompactStatus::None);
-        g_overlay.set_actions_visible(false);
-        g_overlay.hide();
-        g_overlay.set_transcript(L"");
+        g_host.overlay.set_compact_status(WaveOverlay::CompactStatus::None);
+        g_host.overlay.set_actions_visible(false);
+        g_host.overlay.hide();
+        g_host.overlay.set_transcript(L"");
         return;
     }
     const VoiceInputConfig config = GetConfiguredVoiceInput();
-    g_recording = false;
+    g_session.recording = false;
     DiscardRecording(config);
 }
 
-// g_recording 已经置为 false 之后的取消收尾。StopRecording 在录音回调失败时也走这里：
-// 那时 g_recording 已清掉，再调 CancelRecording 只会进上面的早退分支，系统静音和豆包连接都收不掉。
+// g_session.recording 已经置为 false 之后的取消收尾。StopRecording 在录音回调失败时也走这里：
+// 那时 g_session.recording 已清掉，再调 CancelRecording 只会进上面的早退分支，系统静音和豆包连接都收不掉。
 void DiscardRecording(const VoiceInputConfig &config)
 {
     // Explicit cancellation/abort: reconcile the composition before advancing
-    // the session. The capture runs here, never under g_send_mutex.
+    // the session. The capture runs here, never under g_session.composition.send_mutex.
     CancelInlinePreeditOnControlThread(0);
     InvalidateVoiceSession();
-    g_overlay.set_listening(false);
-    g_overlay.set_input_level(0.0f);
-    g_overlay.set_compact_status(WaveOverlay::CompactStatus::None);
-    g_overlay.set_actions_visible(false);
-    // 取消是最后一道退出通道，必须先让提示条消失再关设备：g_capture.stop()
+    g_host.overlay.set_listening(false);
+    g_host.overlay.set_input_level(0.0f);
+    g_host.overlay.set_compact_status(WaveOverlay::CompactStatus::None);
+    g_host.overlay.set_actions_visible(false);
+    // 取消是最后一道退出通道，必须先让提示条消失再关设备：g_session.capture.stop()
     // 一旦阻塞，置顶的窗口就会一直留在屏幕上，而且它没有标题栏、没有任务栏项、
     // 也不接受焦点，用户拿它没有任何办法。
-    g_overlay.hide();
-    g_overlay.set_transcript(L"");
-    g_capture.stop();
+    g_host.overlay.hide();
+    g_host.overlay.set_transcript(L"");
+    g_session.capture.stop();
     RestoreSystemAudioIfMuted();
     if (config.end_sound)
-        g_cue_player.play_end();
-    auto stream_asr = std::move(g_stream_asr);
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_samples.clear();
+        g_host.cue_player.play_end();
+    auto stream_asr = std::move(g_session.stream_asr);
+    std::lock_guard<std::mutex> lock(g_session.samples_mutex);
+    g_session.samples.clear();
     if (stream_asr)
     {
-        g_network_tasks.emplace_back(
+        g_session.network_tasks.emplace_back(
             std::async(std::launch::async, [client = std::move(stream_asr)]() mutable { client->Cancel(); }));
     }
 }
@@ -1960,12 +1831,12 @@ void DiscardRecording(const VoiceInputConfig &config)
 
 void VoiceInput::RecordTsfInsertReceipt(std::uint64_t client, std::uint64_t receipt, bool accepted)
 {
-    g_voice_insert_receipts.Record(client, receipt, accepted);
+    g_session.composition.receipts.Record(client, receipt, accepted);
 }
 
 void VoiceInput::AbandonTsfInsertReceipts(std::uint64_t client)
 {
-    g_voice_insert_receipts.Abandon(client);
+    g_session.composition.receipts.Abandon(client);
 }
 
 namespace VoiceInput::Detail
@@ -1978,7 +1849,7 @@ LRESULT CALLBACK KeyboardHookProc(int code, WPARAM wparam, LPARAM lparam)
 
 bool VoiceInput::Initialize()
 {
-    if (g_initialized)
+    if (g_host.initialized)
         return true;
     if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
         return false;
@@ -1987,31 +1858,31 @@ bool VoiceInput::Initialize()
     // control thread actually exists; Shutdown cannot be reused here because it
     // unconditionally enqueues Exit.
     const auto cleanup_failed_init = [&]() {
-        if (g_control_thread.joinable())
+        if (g_session.control.thread.joinable())
         {
             EnqueueControlCommand(ControlCommand::Exit);
-            g_control_thread.join();
+            g_session.control.thread.join();
         }
-        if (g_keyboard_hook)
+        if (g_host.keyboard_hook)
         {
-            UnhookWindowsHookEx(g_keyboard_hook);
-            g_keyboard_hook = nullptr;
+            UnhookWindowsHookEx(g_host.keyboard_hook);
+            g_host.keyboard_hook = nullptr;
         }
-        if (g_message_window)
+        if (g_host.message_window)
         {
-            DestroyWindow(g_message_window);
-            g_message_window = nullptr;
+            DestroyWindow(g_host.message_window);
+            g_host.message_window = nullptr;
         }
-        g_cue_player.shutdown();
-        g_result_card.shutdown();
-        g_overlay.shutdown();
+        g_host.cue_player.shutdown();
+        g_host.result_card.shutdown();
+        g_host.overlay.shutdown();
         VoiceInput::ShutdownTargetTracking();
         curl_global_cleanup();
-        g_initialized = false;
+        g_host.initialized = false;
     };
 
     const HINSTANCE instance = GetModuleHandleW(nullptr);
-    if (!g_overlay.init(instance, [](WaveOverlay::Action action) {
+    if (!g_host.overlay.init(instance, [](WaveOverlay::Action action) {
             if (action == WaveOverlay::Action::Cancel)
             {
                 // Fence the session now, then queue cleanup directly with the
@@ -2020,15 +1891,15 @@ bool VoiceInput::Initialize()
                 EnqueueCancelFromUi();
                 return;
             }
-            if (g_recording)
+            if (g_session.recording)
             {
-                if (g_message_window)
-                    PostRecordingControlMessage(kStopRecordingMessage, CurrentLockTicket());
+                if (g_host.message_window)
+                    PostRecordingControlMessage(kStopRecordingMessage, g_session.lock.CurrentTicket());
                 return;
             }
-            g_dismissed_overlay_session = g_voice_session.load();
-            g_overlay.set_actions_visible(false);
-            g_overlay.hide();
+            g_session.dismissed_overlay_id = g_session.id.load();
+            g_host.overlay.set_actions_visible(false);
+            g_host.overlay.hide();
         }))
     {
         cleanup_failed_init();
@@ -2036,9 +1907,9 @@ bool VoiceInput::Initialize()
     }
     // The result card is optional: failure must not disable existing voice
     // delivery to editable targets. Its model still retains unsent results.
-    if (!g_result_card.init(instance))
+    if (!g_host.result_card.init(instance))
     {
-        g_result_card.shutdown();
+        g_host.result_card.shutdown();
         DIAG_LOGF(L"[voice] result card initialization failed; normal delivery remains available");
     }
     // Focus tracking hooks are installed on the pumping UI thread. A failed
@@ -2046,7 +1917,7 @@ bool VoiceInput::Initialize()
     // card, so live voice input still works without tracking.
     VoiceInput::InitializeTargetTracking();
     // 开着语音输入时和原先一样立刻打开，第一次录音的提示音不晚到；关着时推迟到第一次播放。
-    g_cue_player.init(ResolveCuePath(L"start.mp3"), ResolveCuePath(L"end.mp3"), GetConfiguredVoiceInput().enabled);
+    g_host.cue_player.init(ResolveCuePath(L"start.mp3"), ResolveCuePath(L"end.mp3"), GetConfiguredVoiceInput().enabled);
     RestoreOtherSystemAudio();
 
     WNDCLASSW window_class{};
@@ -2058,42 +1929,42 @@ bool VoiceInput::Initialize()
         cleanup_failed_init();
         return false;
     }
-    g_message_window =
+    g_host.message_window =
         CreateWindowExW(0, kMessageWindowClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr);
-    if (!g_message_window)
+    if (!g_host.message_window)
     {
         cleanup_failed_init();
         return false;
     }
-    g_control_thread = std::thread(ControlLoop);
+    g_session.control.thread = std::thread(ControlLoop);
     if (ShouldInstallKeyboardHook(GetConfiguredVoiceInput()))
     {
-        g_keyboard_hook = SetWindowsHookExW(WH_KEYBOARD_LL, VoiceInput::Detail::KeyboardHookProc, instance, 0);
-        if (!g_keyboard_hook)
+        g_host.keyboard_hook = SetWindowsHookExW(WH_KEYBOARD_LL, VoiceInput::Detail::KeyboardHookProc, instance, 0);
+        if (!g_host.keyboard_hook)
         {
             cleanup_failed_init();
             return false;
         }
     }
-    g_initialized = true;
+    g_host.initialized = true;
     return true;
 }
 
 void VoiceInput::RefreshKeyboardHook()
 {
-    if (!g_initialized)
+    if (!g_host.initialized)
         return;
 
     const VoiceInputConfig config = GetConfiguredVoiceInput();
-    const bool release_ralt = g_suppress_ralt_until_up;
-    const bool stop_recording = g_active_hold_shortcut != HoldShortcut::None || (!config.enabled && g_recording);
+    const bool release_ralt = g_hotkey.SuppressingRAlt();
+    const bool stop_recording = g_hotkey.HasActiveHold() || (!config.enabled && g_session.recording);
 
-    if (g_keyboard_hook)
+    if (g_host.keyboard_hook)
     {
-        UnhookWindowsHookEx(g_keyboard_hook);
-        g_keyboard_hook = nullptr;
+        UnhookWindowsHookEx(g_host.keyboard_hook);
+        g_host.keyboard_hook = nullptr;
     }
-    if (!config.enabled && !g_recording)
+    if (!config.enabled && !g_session.recording)
     {
         // Cancel covers a Start that is still queued or already marked as
         // starting. The control queue filters it when only an ASR result
@@ -2102,7 +1973,7 @@ void VoiceInput::RefreshKeyboardHook()
     }
     else if (stop_recording)
     {
-        EnqueueControlCommand(ControlCommand::Stop, CurrentLockTicket());
+        EnqueueControlCommand(ControlCommand::Stop, g_session.lock.CurrentTicket());
     }
     ResetKeyboardShortcutState();
     if (release_ralt)
@@ -2110,19 +1981,19 @@ void VoiceInput::RefreshKeyboardHook()
 
     if (ShouldInstallKeyboardHook(config))
     {
-        g_keyboard_hook =
+        g_host.keyboard_hook =
             SetWindowsHookExW(WH_KEYBOARD_LL, VoiceInput::Detail::KeyboardHookProc, GetModuleHandleW(nullptr), 0);
     }
 }
 
 void VoiceInput::SetImeActive(bool active)
 {
-    const bool was_active = g_ime_active.exchange(active);
+    const bool was_active = g_session.ime_active.exchange(active);
     if (active || !was_active)
         return;
 
-    g_active_hold_shortcut = HoldShortcut::None;
-    g_lock_state = 0;
+    g_hotkey.ForgetActiveHold();
+    g_session.lock.state = 0;
     // Cancel covers a queued or starting capture. The control queue filters it
     // when only an ASR result remains, preserving the finished transcript.
     EnqueueControlCommand(ControlCommand::Cancel);
@@ -2130,7 +2001,7 @@ void VoiceInput::SetImeActive(bool active)
 
 void VoiceInput::ToggleRecording()
 {
-    EnqueueControlCommand(ControlCommand::Toggle, CurrentLockTicket());
+    EnqueueControlCommand(ControlCommand::Toggle, g_session.lock.CurrentTicket());
 }
 
 void VoiceInput::StartRecording()
@@ -2140,54 +2011,54 @@ void VoiceInput::StartRecording()
 
 void VoiceInput::StopRecording()
 {
-    EnqueueControlCommand(ControlCommand::Stop, CurrentLockTicket());
+    EnqueueControlCommand(ControlCommand::Stop, g_session.lock.CurrentTicket());
 }
 
 void VoiceInput::CancelRecording()
 {
-    EnqueueControlCommand(ControlCommand::Cancel, CurrentLockTicket());
+    EnqueueControlCommand(ControlCommand::Cancel, g_session.lock.CurrentTicket());
 }
 
 bool VoiceInput::IsRecording()
 {
-    return g_recording;
+    return g_session.recording;
 }
 
 void VoiceInput::Shutdown()
 {
-    const bool release_ralt = g_suppress_ralt_until_up;
-    if (g_keyboard_hook)
+    const bool release_ralt = g_hotkey.SuppressingRAlt();
+    if (g_host.keyboard_hook)
     {
-        UnhookWindowsHookEx(g_keyboard_hook);
-        g_keyboard_hook = nullptr;
+        UnhookWindowsHookEx(g_host.keyboard_hook);
+        g_host.keyboard_hook = nullptr;
     }
-    if (g_recording)
-        EnqueueControlCommand(ControlCommand::Stop, CurrentLockTicket());
+    if (g_session.recording)
+        EnqueueControlCommand(ControlCommand::Stop, g_session.lock.CurrentTicket());
     EnqueueControlCommand(ControlCommand::Exit);
-    if (g_control_thread.joinable())
-        g_control_thread.join();
+    if (g_session.control.thread.joinable())
+        g_session.control.thread.join();
     // After the control thread has stopped no new session can start; invalidate
     // before waiting on the network tasks so a late recognition callback can
     // neither show a card nor commit into a stale session during shutdown.
     InvalidateVoiceSession();
     RestoreOtherSystemAudio();
-    g_muted_system_audio = false;
-    for (auto &task : g_network_tasks)
+    g_session.muted_system_audio = false;
+    for (auto &task : g_session.network_tasks)
         task.wait();
-    g_network_tasks.clear();
-    if (g_message_window)
+    g_session.network_tasks.clear();
+    if (g_host.message_window)
     {
-        DestroyWindow(g_message_window);
-        g_message_window = nullptr;
+        DestroyWindow(g_host.message_window);
+        g_host.message_window = nullptr;
     }
-    g_cue_player.shutdown();
-    g_overlay.shutdown();
-    g_result_card.shutdown();
+    g_host.cue_player.shutdown();
+    g_host.overlay.shutdown();
+    g_host.result_card.shutdown();
     VoiceInput::ShutdownTargetTracking();
     ResetKeyboardShortcutState();
     if (release_ralt)
         ForceReleaseRAlt();
-    if (g_initialized)
+    if (g_host.initialized)
         curl_global_cleanup();
-    g_initialized = false;
+    g_host.initialized = false;
 }

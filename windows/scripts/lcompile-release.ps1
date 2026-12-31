@@ -22,6 +22,13 @@ try {
         cmake "--preset=for$Architecture-release"
         if ($LASTEXITCODE -ne 0) { throw "TSF $Architecture configure failed ($LASTEXITCODE)" }
     }
-    cmake --build $buildDirectory --config Release --target $Target --parallel
+    # --parallel only runs independent projects side by side; within one project the Visual Studio
+    # generator hands every source to a single cl.exe. cl reads extra options from the CL variable,
+    # and /MP makes it compile them side by side. UseMultiToolTask is not a substitute: it misreads
+    # the tracking logs of earlier builds and skips objects that are missing.
+    $savedCl = $env:CL
+    $env:CL = "/MP $savedCl".Trim()
+    try { cmake --build $buildDirectory --config Release --target $Target --parallel }
+    finally { $env:CL = $savedCl }
     if ($LASTEXITCODE -ne 0) { throw "TSF $Architecture build failed ($LASTEXITCODE)" }
 } finally { Pop-Location }
