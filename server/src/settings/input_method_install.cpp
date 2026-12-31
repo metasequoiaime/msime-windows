@@ -54,8 +54,7 @@ bool SetUserDataDir(const std::wstring &path)
 bool ClearUserDataDir()
 {
     HKEY key = nullptr;
-    const LSTATUS open_status =
-        RegOpenKeyExW(HKEY_CURRENT_USER, kDataDirKey, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, &key);
+    const LSTATUS open_status = RegOpenKeyExW(HKEY_CURRENT_USER, kDataDirKey, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, &key);
     if (open_status == ERROR_FILE_NOT_FOUND)
         return true;
     if (open_status != ERROR_SUCCESS)

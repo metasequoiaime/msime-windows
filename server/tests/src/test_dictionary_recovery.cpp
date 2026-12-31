@@ -169,8 +169,8 @@ TEST_CASE(dictionary_recovery_rebuilds_from_shared_seed_without_deleting_it)
     const DataDir dir(L"shared-seed-rebuild");
     const fs::path install_root = dir.path() / L"install-root";
     const fs::path tools_dir = install_root / L"server";
-    const fs::path shared_source =
-        install_root / dictionary_recovery::kSharedSeedDirectory / dictionary_recovery::kSharedDictionarySourceDirectory;
+    const fs::path shared_source = install_root / dictionary_recovery::kSharedSeedDirectory /
+                                   dictionary_recovery::kSharedDictionarySourceDirectory;
     fs::create_directories(tools_dir);
     fs::create_directories(shared_source);
 
