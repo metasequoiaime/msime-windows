@@ -1,4 +1,4 @@
-# 词库生成失败时安装不能半途而废（#1593）：放弃重试后要继续后面的步骤，并把文本源留给 Server 重建。
+﻿# 词库生成失败时安装不能半途而废（#1593）：放弃重试后要继续后面的步骤，并把文本源留给 Server 重建。
 # 把生产的 KeepDictionarySource / BuildDictionaries / ReplayUserDictionary 原样编进探针安装器静默真跑；
 # 只替换结束进程的函数和还原程序的路径，不碰本机装好的输入法。
 param([string]$Iscc = '')
@@ -33,7 +33,7 @@ if ($iss -notmatch "(?s)function IsRuntimeAppDataItem\(.*?CompareText\(FileName,
 }
 
 function Get-Routine([string]$Name) {
-    $routine = [regex]::Match($iss, "(?s)procedure $Name;.*?\r?\nend;").Value
+    $routine = [regex]::Match($iss, "(?s)(?:function|procedure)\s+$Name\b.*?\r?\nend;").Value
     if (-not $routine) { throw "msime_setup.iss is missing $Name" }
     return $routine
 }
@@ -41,7 +41,14 @@ $toolPath = "ExpandConstant(`r`n    '{commonpf64}\metasequoiaime\server\{#MyDict
 $build = (Get-Routine 'BuildDictionaries') -replace '\r?\n', "`r`n"
 if (-not $build.Contains($toolPath)) { throw 'BuildDictionaries no longer resolves the build tool the way this probe replaces it' }
 $build = $build.Replace($toolPath, "GetEnv('MSIME_PROBE_TOOL')")
-$routines = @((Get-Routine 'KeepDictionarySource'), $build, (Get-Routine 'ReplayUserDictionary')) -join "`r`n`r`n"
+$routines = @(
+    (Get-Routine 'IsReparsePoint'),
+    (Get-Routine 'PathOrAncestorIsReparsePoint'),
+    (Get-Routine 'SubtreeHasReparsePoint'),
+    (Get-Routine 'KeepDictionarySource'),
+    $build,
+    (Get-Routine 'ReplayUserDictionary')
+) -join "`r`n`r`n"
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('msime-dictionary-failure-' + [Guid]::NewGuid().ToString('N'))
 try {
@@ -66,8 +73,14 @@ OutputBaseFilename=dictionary-failure-probe
 [Files]
 Source: "$work\source\*"; DestDir: "{tmp}\dictionary_source"; Flags: ignoreversion deleteafterinstall
 [Code]
+const
+  MsimeInvalidFileAttributes = `$FFFFFFFF;
+
 var
   DictionaryBuildFailed: Boolean;
+
+function GetFileAttributesW(lpFileName: String): Cardinal;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
 
 function GetDataDir(Param: String): String;
 begin
@@ -132,6 +145,35 @@ end;
                 throw "$($case.Name)：没有把 $name 留给 Server"
             }
         }
+    }
+
+    # 目标目录是目录联接时，必须拒绝通过联接把文本源写到外部目录。
+    $junctionData = Join-Path $work 'data junction'
+    $externalDir = Join-Path $work 'external-target'
+    New-Item -ItemType Directory -Force -Path $junctionData, $externalDir | Out-Null
+    $junctionTarget = Join-Path $junctionData $keptName
+    New-Item -ItemType Junction -Path $junctionTarget -Target $externalDir | Out-Null
+    try {
+        [IO.File]::WriteAllText((Join-Path $junctionData 'msime_user.db'), 'journal')
+        $env:MSIME_PROBE_DATA = $junctionData
+        $env:MSIME_PROBE_TOOL = Join-Path $work 'quarantined.exe'
+        try {
+            $process = Start-Process (Join-Path $work 'dictionary-failure-probe.exe') -PassThru -ArgumentList @(
+                '/VERYSILENT', '/SUPPRESSMSGBOXES', "/LOG=`"$(Join-Path $work 'junction.log')`"")
+            if (-not $process.WaitForExit(60000)) { $process.Kill($true); throw 'junction：探针没有结束' }
+        } finally {
+            Remove-Item Env:MSIME_PROBE_DATA, Env:MSIME_PROBE_TOOL -ErrorAction SilentlyContinue
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $junctionData 'continued-failed.txt'))) {
+            throw 'junction：词库生成失败后，安装没有继续后面的步骤'
+        }
+        foreach ($name in $sources) {
+            if (Test-Path -LiteralPath (Join-Path $externalDir $name)) {
+                throw "junction：KeepDictionarySource 通过目录联接写入了 $name"
+            }
+        }
+    } finally {
+        if (Test-Path -LiteralPath $junctionTarget) { [IO.Directory]::Delete($junctionTarget) }
     }
 
     Write-Host 'dictionary build failure keeps the install going: ok'
