@@ -237,7 +237,7 @@ const
     'https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170';
   { 微软给的「最新受支持 v14 x64 运行库」固定直链。}
   VCRuntimeDirectUrl = 'https://aka.ms/vc14/vc_redist.x64.exe';
-  { 见 VCRuntimeInstalledInView 上方的说明。}
+  { 见 VCRuntimeProblems 上方的说明。}
   VCRuntimeMinMinor = 40;
 
 var
@@ -256,24 +256,52 @@ var
 // 起不来，而故障现场在安装结束之后，用户看不到任何解释，所以在安装开始前查一遍，
 // 把原因当场说清楚。
 //
-// 用注册表判定，而不是去 System32 里找 vcruntime140.dll：Setup.exe 是 32 位进程，
-// Pascal Script 的 FileExists 会被 WOW64 重定向到 SysWOW64（[Files] 和 Exec 里的
-// {sys} 由 Inno 自己处理，脚本函数不管），结果查的是 x86 运行库——只装了 x64 redist
-// 的机器会被误判成缺少 x64 运行库。绕开重定向的两个办法都不可移植：
-// EnableFsRedirection 在 Inno Setup 7 里已被移除，而它的替代品在 6.x 里还不存在；
-// {sysnative} 对 64 位安装器又不可用。注册表访问没有这个问题，HKLM32 / HKLM64
-// 两个视图都是显式指定的。
+// 能不能用以 64 位 System32 里的 DLL 为准，不看注册表：安装记录会和文件对不上。记录残缺而
+// DLL 完好时，用户会被引去重装，再被微软的安装程序以 0x80070666 拒绝；记录还在而 DLL 丢了时，
+// 又什么都不提示。注册表只用来决定建议「下载」还是「修复」。
 //
-// x64 redist 的安装状态就记在这个键里。要求 14.40 以上：server_exe 里的 exe 都用
-// MSVC 14.40+（VS 2022 17.10 起）编译并导入 msvcp140.dll，这一版起 std::mutex 的
-// 构造函数改成了 constexpr，配上 14.40 之前的 msvcp140.dll 会在第一次加锁时访问冲突，
-// 进程无声闪退（设置页打不开就是这个样子）。装了 2019 / 早期 2022 运行库的机器
-// 同样有 Installed=1，所以必须比版本号，不能只看装没装。
+// 这三个就是 server 目录里的 exe 和 DLL 导入的全部运行库文件。要求 14.40 以上：它们用
+// MSVC 14.40+（VS 2022 17.10 起）编译，这一版起 std::mutex 的构造函数改成了 constexpr，
+// 配上 14.40 之前的 msvcp140.dll 会在第一次加锁时访问冲突，进程无声闪退
+// （设置页打不开就是这个样子）。
 // 32 位 TSF DLL 用的是静态 CRT（windows/CMakeLists.txt 里的
 // CMAKE_MSVC_RUNTIME_LIBRARY），所以不必检查 x86 redist。
-// 注意：Inno Setup 的花括号注释不能嵌套，上面提到的常量会提前闭合 { } 注释，
-// 所以这一段只能用行注释。
-function VCRuntimeInstalledInView(RootKey: Integer): Boolean;
+// 返回空串表示可用，否则是给用户看的问题清单。
+function VCRuntimeProblems(const Dir: String): String;
+var
+  Names: array[0..2] of String;
+  Index: Integer;
+  Path: String;
+  Major, Minor, Revision, Build: Word;
+begin
+  Result := '';
+  Names[0] := 'msvcp140.dll';
+  Names[1] := 'vcruntime140.dll';
+  Names[2] := 'vcruntime140_1.dll';
+  for Index := 0 to 2 do
+  begin
+    Path := AddBackslash(Dir) + Names[Index];
+    if not FileExists(Path) then
+      Result := Result + '   缺少 ' + Names[Index] + #13#10
+    else if not GetVersionComponents(Path, Major, Minor, Revision, Build) then
+      Result := Result + '   ' + Names[Index] + ' 已损坏' + #13#10
+    else if (Major < 14) or ((Major = 14) and (Minor < VCRuntimeMinMinor)) then
+      Result := Result + '   ' + Names[Index] + ' 版本过旧（' +
+        IntToStr(Major) + '.' + IntToStr(Minor) + '.' + IntToStr(Revision) + '）' + #13#10;
+  end;
+end;
+
+// 本进程能直接访问的 64 位 System32，两个大版本的差别见 TsfRoot64。
+function System64Dir: String;
+begin
+#if Ver >= EncodeVer(7, 0, 0)
+  Result := ApplyPathRedirRulesForCurrentProcess(True, ExpandConstant('{sys}'));
+#else
+  Result := ExpandConstant('{sys}');
+#endif
+end;
+
+function VCRuntimeRegisteredInView(RootKey: Integer): Boolean;
 var
   Installed: Cardinal;
   Major: Cardinal;
@@ -287,25 +315,40 @@ begin
     ((Major > 14) or ((Major = 14) and (Minor >= VCRuntimeMinMinor)));
 end;
 
-{ redist 的安装包是 32 位的，键通常落在 WOW6432Node 下，但较新的版本两个视图都写，
-  所以两边都查。}
-function VCRuntimeIsInstalled: Boolean;
+{ 系统登记过够新的运行库。redist 的安装包是 32 位的，键通常落在 WOW6432Node 下，
+  但较新的版本两个视图都写，所以两边都查。}
+function VCRuntimeIsRegistered: Boolean;
 begin
   Result :=
-    VCRuntimeInstalledInView(HKLM32) or VCRuntimeInstalledInView(HKLM64);
+    VCRuntimeRegisteredInView(HKLM32) or VCRuntimeRegisteredInView(HKLM64);
 end;
 
-{ 只用于日志和提示文字，不参与判定。}
-function ReadVCRuntimeVersion: String;
+{ 登记过却不能用时，再下载一次多半会被微软的安装程序拒绝，要让用户去修复。}
+function VCRuntimePrompt(const Problems: String; Registered: Boolean): String;
 begin
-  Result := '';
-  if not RegQueryStringValue(HKLM32, VCRuntimeKey, 'Version', Result) then
-    if not RegQueryStringValue(HKLM64, VCRuntimeKey, 'Version', Result) then
-      Result := '';
-  Result := Trim(Result);
+  Result := '水杉需要的系统组件「Visual C++ 运行库（x64）」不可用：' + #13#10 + #13#10 +
+    Problems + #13#10 +
+    '不处理的话，输入法可能无法启动，设置页也可能打不开。' + #13#10 + #13#10;
+  if Registered then
+    Result := Result +
+      '系统里登记过这个组件，但文件不完整，需要修复：' + #13#10 +
+      '1. 在「已安装的应用」里搜索 Visual C++，找到名称带「v14」或「2015-2022」，并且带「x64」的一项；' + #13#10 +
+      '2. 点「修改」，再点「修复」，完成后重启电脑；' + #13#10 +
+      '3. 修复不了就卸载这一项，重启后从这里重新安装：' + #13#10 +
+      '   ' + VCRuntimeDirectUrl + #13#10 + #13#10 +
+      '点「是」打开「已安装的应用」并结束本次安装，修好后重新运行本安装程序；' + #13#10
+  else
+    Result := Result +
+      '下载地址：' + VCRuntimeDirectUrl + #13#10 +
+      '说明页面：' + VCRuntimeDownloadUrl + #13#10 + #13#10 +
+      '如果微软的安装程序提示「已安装这个产品的另一个版本」（0x80070666），关掉它，重新运行本安装程序：' + #13#10 +
+      '不再出现本提示，说明运行库可以用了；仍然出现，请在系统的「已安装的应用」里修复它。' + #13#10 + #13#10 +
+      '点「是」下载该组件并结束本次安装，装好后重新运行本安装程序；' + #13#10;
+  Result := Result +
+    '点「否」继续安装，之后再自行处理。';
 end;
 
-procedure OpenDownloadPage(const Url: String);
+procedure OpenAsOriginalUser(const Url: String);
 var
   ErrorCode: Integer;
 begin
@@ -317,45 +360,34 @@ end;
 
 function InitializeSetup: Boolean;
 var
-  NeedsVCRuntime: Boolean;
-  VCRuntimeVersion: String;
-  Prompt: String;
+  Problems: String;
+  Registered: Boolean;
 begin
   Result := True;
 
-  NeedsVCRuntime := not VCRuntimeIsInstalled;
-  { 有版本号却没通过判定，就是装了但太旧，提示里要和「没装」分开说。}
-  VCRuntimeVersion := ReadVCRuntimeVersion;
-  if NeedsVCRuntime then
-    Log('Prerequisite missing or outdated: Visual C++ 2015-2022 Redistributable (x64), found "' +
-      VCRuntimeVersion + '", need 14.' + IntToStr(VCRuntimeMinMinor) + ' or later.')
-  else
-    Log('Visual C++ runtime found: ' + VCRuntimeVersion);
-
-  if not NeedsVCRuntime then
+  Problems := VCRuntimeProblems(System64Dir);
+  if Problems = '' then
+  begin
+    Log('Visual C++ runtime (x64) is usable.');
     exit;
+  end;
 
-  Prompt := '这台电脑缺少输入法用到的系统组件，或版本过旧：' + #13#10 + #13#10 +
-    '● Visual C++ 2015-2022 可再发行组件包（x64），需要 14.' +
-    IntToStr(VCRuntimeMinMinor) + ' 或更高版本' + #13#10;
-  if VCRuntimeVersion <> '' then
-    Prompt := Prompt +
-      '   当前已安装 ' + VCRuntimeVersion + '，版本过旧，设置页等程序会启动即闪退。' + #13#10
+  Registered := VCRuntimeIsRegistered;
+  if Registered then
+    Log('Visual C++ runtime (x64) is registered but not usable:' + #13#10 + Problems)
   else
-    Prompt := Prompt +
-      '   缺少它输入法主程序根本无法启动（提示找不到 VCRUNTIME140.dll 之类）。' + #13#10;
-  Prompt := Prompt +
-    '   直接下载：' + VCRuntimeDirectUrl + #13#10 +
-    '   说明页面：' + VCRuntimeDownloadUrl + #13#10 + #13#10 +
-    '点击「是」直接下载该组件并结束本次安装，装好后重新运行本安装程序；' + #13#10 +
-    '点击「否」继续安装（装完仍需自行补齐该组件，输入法才能正常使用）。';
+    Log('Visual C++ runtime (x64) is missing or outdated:' + #13#10 + Problems);
 
   { 静默安装（CI、企业批量部署）不该被一个对话框卡住：默认继续，缺什么已经写进日志了。}
   if
-    SuppressibleMsgBox(Prompt, mbConfirmation, MB_YESNO, IDNO) = IDYES
+    SuppressibleMsgBox(
+      VCRuntimePrompt(Problems, Registered), mbConfirmation, MB_YESNO, IDNO) = IDYES
   then
   begin
-    OpenDownloadPage(VCRuntimeDirectUrl);
+    if Registered then
+      OpenAsOriginalUser('ms-settings:appsfeatures')
+    else
+      OpenAsOriginalUser(VCRuntimeDirectUrl);
     Result := False;
   end;
 end;

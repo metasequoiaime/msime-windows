@@ -155,9 +155,9 @@ Windows CI 运行 `installer/tests/cloud-choice.ps1`，用 Inno Setup 跑八个�
 
 安装包不携带 VC 运行库，它是系统级共享组件。缺了它 Server 起不来，而这个故障出现在安装结束之后，用户看不到任何解释。所以 `msime_setup.iss` 的 `InitializeSetup` 在安装开始前先查一遍，缺了就当场说清楚，并给出下载地址。界面全部由 `msimeui` 以 Direct2D 绘制，不再依赖 WebView2 Runtime；旧版本留下的 WebView2 用户数据（`ProgramData\metasequoiaime\webview2`、`webview2-settings`，以及 `%LOCALAPPDATA%\metasequoiaime` 下的同名回退目录）由安装器在升级和卸载时清掉。
 
-- **Visual C++ 2015–2022 可再发行组件包（x64）**：读 `Software\Microsoft\VisualStudio\14.0\VC\Runtimes\x64` 的 `Installed` / `Major` / `Minor`，`HKLM32` 和 `HKLM64` 两个视图都查。要求 **14.40 以上**（常量 `VCRuntimeMinMinor`）：`server_exe\` 里的 exe 用 MSVC 14.40+（VS 2022 17.10 起）编译并导入 `msvcp140.dll`，这一版起 `std::mutex` 的构造函数是 constexpr，配上更旧的 `msvcp140.dll` 会在第一次加锁时访问冲突、无声闪退——设置页「点了没反应」就是这个现象。装了 2019 / 早期 2022 运行库的机器同样有 `Installed=1`，所以必须比版本号。构建工具链升级到要求更高 redist 时同步调高这个常量。32 位 TSF DLL 用静态 CRT（`windows/CMakeLists.txt` 的 `CMAKE_MSVC_RUNTIME_LIBRARY`），所以不检查 x86 redist
-- **不要改成查 `System32` 里的 DLL，也不要在 Pascal Script 里用 `ApplyPathRedirRulesForCurrentProcess`。** 那是 Inno Setup 7 的 support function，CI 的 6.7.1 没有它，ISCC 会报 `Unknown identifier`（#925 引入后第一次在 hosted runner 上编安装包就炸了，#55e1127a 改回直接展开 `{sys}`）。Setup 在 x64/ARM64 上是 64 位进程，`{sys}` 本来就不经重定向；需要 32 位视图时用 `{syswow64}`
-- 缺组件或版本过旧时弹一次对话框，区分「没装」和「已装 x.y 但过旧」，列出直接下载链接（`https://aka.ms/vc14/vc_redist.x64.exe`）和说明页：选「是」直接下载安装包并结束安装，选「否」继续装。**不阻断安装**——用户可能马上就要去补组件，也可能只是在准备环境。静默安装（CI、批量部署）用 `SuppressibleMsgBox` 默认「否」直接继续，缺什么已经写进安装日志（`/LOG=`）
+- **能不能用以 64 位 `System32` 里的 DLL 为准**：`server_exe\` 导入的 `msvcp140.dll`、`vcruntime140.dll`、`vcruntime140_1.dll` 都要在，且版本 **14.40 以上**（常量 `VCRuntimeMinMinor`）。`server_exe\` 里的 exe 用 MSVC 14.40+（VS 2022 17.10 起）编译，这一版起 `std::mutex` 的构造函数是 constexpr，配上更旧的 `msvcp140.dll` 会在第一次加锁时访问冲突、无声闪退——设置页「点了没反应」就是这个现象。构建工具链升级到要求更高 redist 时同步调高这个常量；导入的运行库文件变了，同步改 `VCRuntimeProblems` 的名单。32 位 TSF DLL 用静态 CRT（`windows/CMakeLists.txt` 的 `CMAKE_MSVC_RUNTIME_LIBRARY`），所以不检查 x86 redist
+- **访问 `System32` 要走 `System64Dir`，不要直接展开 `{sys}`。** Inno Setup 7 编出的安装器会被重定向到 `SysWOW64`，查到的是 x86 运行库，要用 `ApplyPathRedirRulesForCurrentProcess` 换路径；CI 的 6.7.1 没有这个函数，直接写会报 `Unknown identifier`，所以用 `#if Ver` 分开
+- 不可用时弹一次对话框，列出缺了、坏了或过旧的文件。注册表（`Software\Microsoft\VisualStudio\14.0\VC\Runtimes\x64`，两个视图都查）只用来决定建议：登记过够新的版本，就引导去「已安装的应用」里修复，因为再下载一次多半会被微软的安装程序以 `0x80070666` 拒绝；否则给下载链接（`https://aka.ms/vc14/vc_redist.x64.exe`）。选「是」打开对应页面并结束安装，选「否」继续装。**不阻断安装**——用户可能马上就要去补组件，也可能只是在准备环境。静默安装（CI、批量部署）用 `SuppressibleMsgBox` 默认「否」直接继续，缺什么已经写进安装日志（`/LOG=`）。`tests/vc-runtime-check.ps1` 用探针真跑这段判断
 
 ## 依赖
 

@@ -359,6 +359,8 @@ jobs:
         run: ./installer/tests/retired-models.ps1
       - name: Test that a failed dictionary build still finishes the install
         run: ./installer/tests/dictionary-build-failure.ps1
+      - name: Test that the VC runtime check looks at the DLLs, not the registry
+        run: ./installer/tests/vc-runtime-check.ps1
       - name: Stop local packaging after failed component builds
         run: ./installer/tests/build-failures.ps1
       - name: Test local Server test entrypoints in a moved checkout
