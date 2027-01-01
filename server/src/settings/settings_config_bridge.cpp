@@ -393,6 +393,7 @@ std::wstring BuildConfigMessage(const SkinCatalogView &skins)
             {"polish_endpoint", voice.polish_endpoint},
             {"polish_model", voice.polish_model},
             {"polish_thinking", voice.polish_thinking},
+            {"polish_timeout_ms", voice.polish_timeout_ms},
             {"polish_prompt_id", voice.polish_prompt_id},
             {"polish_prompt", voice.polish_prompt},
             {"polish_prompt_custom_1", voice.polish_prompt_custom_1},

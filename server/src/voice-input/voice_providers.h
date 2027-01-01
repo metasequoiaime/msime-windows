@@ -62,6 +62,14 @@ ChatVendor VendorForRequest(std::string_view provider, std::string_view endpoint
 // Same question as UsesDeepSeekThinking, but resolved from the endpoint that will really be
 // called, so a mislabelled slot cannot turn thinking on (or off) for the wrong service.
 bool UsesDeepSeekThinking(std::string_view provider, std::string_view endpoint, std::string_view level);
+// Voice polish waiting limits (milliseconds). DeepSeek thinking keeps its 30-second
+// floor even when the configured value is smaller; non-thinking requests use the
+// configured value directly. This is what the real voice polish path applies.
+inline constexpr int kPolishTimeoutDefaultMs = 3000;
+inline constexpr int kPolishTimeoutMinMs = 1000;
+inline constexpr int kPolishTimeoutMaxMs = 120000;
+inline constexpr long kPolishThinkingTimeoutMs = 30000L;
+long PolishTimeoutMs(const VoiceInputConfig &config);
 // Resolves an explicit doubao_auth_mode, falling back to inferring the legacy console from a
 // usable App ID when the key is absent (configs written before the setting existed).
 std::string NormalizeDoubaoAuthMode(std::string_view mode, std::string_view app_key);

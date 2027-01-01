@@ -100,6 +100,7 @@ class VoicePageScene
                                   {{"voice_input",
                                     {{"asr_provider", provider},
                                      {"asr_endpoint", endpoint},
+                                     {"polish_timeout_ms", 3000},
                                      {"local_asr_model", model},
                                      {"local_asr_catalog", Catalog()},
                                      {"local_asr_status", statuses},
@@ -181,6 +182,15 @@ class VoicePageScene
         for (const Json &message : Sent("configUpdate"))
             if (message["data"].value("path", std::string()) == path &&
                 message["data"].value("value", std::string()) == value)
+                return true;
+        return false;
+    }
+
+    bool ConfigWrittenInt(const std::string &path, int value)
+    {
+        for (const Json &message : Sent("configUpdate"))
+            if (message["data"].value("path", std::string()) == path && message["data"]["value"].is_number_integer() &&
+                message["data"]["value"].get<int>() == value)
                 return true;
         return false;
     }
@@ -343,4 +353,22 @@ TEST_CASE(voice_page_switching_polish_to_groq_fills_the_current_default_model)
     scene.harness.Key(VK_UP);
     scene.harness.Key(VK_RETURN);
     REQUIRE(scene.ConfigWritten("voice_input.polish_model", "qwen/qwen3.8-27b"));
+}
+
+TEST_CASE(voice_page_polish_timeout_stepper_writes_integer)
+{
+    auto &scene = VoicePageScene::Create();
+    scene.Snapshot("doubao", "", Json::object());
+    native_settings::NumberStepper *timeout = nullptr;
+    for (auto *stepper : scene.Visible<native_settings::NumberStepper>())
+        if (stepper->GetValue() == 3000)
+            timeout = stepper;
+    REQUIRE(timeout != nullptr);
+
+    scene.sent.clear();
+    scene.harness.GiveWindowKeyboardFocus();
+    const auto rect = timeout->GetBounds();
+    scene.harness.Click(rect.x + 20.0f, rect.y + rect.height * 0.5f);
+    scene.harness.Key(VK_UP);
+    REQUIRE(scene.ConfigWrittenInt("voice_input.polish_timeout_ms", 4000));
 }

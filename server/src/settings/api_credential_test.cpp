@@ -272,6 +272,17 @@ ApiCredentialTest::Result TestPolish(const ApiCredentialTest::Request &request)
     config.polish_prompt_custom_2 = Value(request, "polish_prompt_custom_2");
     config.polish_prompt_custom_3 = Value(request, "polish_prompt_custom_3");
     config.polish_thinking = Value(request, "polish_thinking");
+    const std::string timeout = Value(request, "polish_timeout_ms");
+    if (!timeout.empty())
+    {
+        try
+        {
+            config.polish_timeout_ms = std::stoi(timeout);
+        }
+        catch (...)
+        {
+        }
+    }
     const std::string model = VoiceInput::ResolvePolishModel(config);
     if (model.empty())
         return {false, "请先填写模型名。"};

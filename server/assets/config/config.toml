@@ -703,6 +703,9 @@ polish_endpoint = "https://api.siliconflow.cn/v1/chat/completions"
 polish_model = ""
 # DeepSeek 思考强度: disabled | low | high | max，仅 DeepSeek 生效。开启后润色明显变慢。
 polish_thinking = "disabled"
+# 语音润色等待上限（毫秒），范围 1000-120000；超时后直接上屏原始识别文本。
+# 开启 DeepSeek 思考时至少等待 30000 毫秒，实际取两者中较大的值。
+polish_timeout_ms = 3000
 # 润色提示词: cleanup | faithful | zh2en | casual | custom_1 | custom_2 | custom_3
 polish_prompt_id = "cleanup"
 # 旧版单槽位提示词，升级时作为“自定义一”的回退值。

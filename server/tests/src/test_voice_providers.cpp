@@ -128,3 +128,31 @@ TEST_CASE(voice_providers_empty_custom_falls_back_to_cleanup)
     const std::string prompt = VoiceInput::ResolvePolishSystemPrompt(config);
     REQUIRE(prompt.find("整理助手") != std::string::npos);
 }
+
+TEST_CASE(voice_polish_timeout_uses_configured_value_and_keeps_thinking_floor)
+{
+    VoiceInputConfig config;
+    REQUIRE_EQ(VoiceInput::PolishTimeoutMs(config), 3000L);
+
+    // A local OpenAI-compatible gateway is not DeepSeek, even when the provider label says so.
+    config.polish_provider = "deepseek";
+    config.polish_endpoint = "http://127.0.0.1:3425/v1/chat/completions";
+    config.polish_thinking = "high";
+    REQUIRE_EQ(VoiceInput::PolishTimeoutMs(config), 3000L);
+    config.polish_timeout_ms = 10000;
+    REQUIRE_EQ(VoiceInput::PolishTimeoutMs(config), 10000L);
+
+    // DeepSeek thinking keeps its old 30-second floor and lets a larger configured value win.
+    config.polish_endpoint = "https://api.deepseek.com/chat/completions";
+    config.polish_timeout_ms = 3000;
+    REQUIRE_EQ(VoiceInput::PolishTimeoutMs(config), 30000L);
+    config.polish_timeout_ms = 45000;
+    REQUIRE_EQ(VoiceInput::PolishTimeoutMs(config), 45000L);
+    config.polish_thinking = "disabled";
+    REQUIRE_EQ(VoiceInput::PolishTimeoutMs(config), 45000L);
+
+    config.polish_timeout_ms = 500;
+    REQUIRE_EQ(VoiceInput::PolishTimeoutMs(config), 1000L);
+    config.polish_timeout_ms = 999999;
+    REQUIRE_EQ(VoiceInput::PolishTimeoutMs(config), 120000L);
+}

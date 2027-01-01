@@ -2843,6 +2843,60 @@ TEST_CASE(deepseek_thinking_levels_default_disabled_and_round_trip)
     fs::remove_all(unique_root, ec);
 }
 
+// 语音润色超时：出厂模板带键且默认 3000，范围外的值在读取时收敛，写入越界被拒且不落盘。
+TEST_CASE(voice_polish_timeout_defaults_clamps_and_round_trips)
+{
+    {
+        std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+        REQUIRE(static_cast<bool>(input));
+        const std::string installed((std::istreambuf_iterator<char>(input)), {});
+        const auto parsed = toml::parse(installed);
+        REQUIRE_EQ(parsed["voice_input"]["polish_timeout_ms"].value_or(0), 3000);
+    }
+
+    namespace fs = std::filesystem;
+    const fs::path unique_root = MakeProfileRoot();
+    const fs::path local_app_data = unique_root / L"本地";
+    const fs::path data_dir = local_app_data / L"metasequoiaime";
+
+    std::error_code ec;
+    fs::remove_all(unique_root, ec);
+    SeedTemplate(data_dir);
+
+    {
+        ScopedConfigLocation local_app_data_env(local_app_data);
+
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredVoiceInput().polish_timeout_ms, 3000);
+
+        WriteText(data_dir / L"config.toml", "[voice_input]\npolish_timeout_ms = 10000\n");
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredVoiceInput().polish_timeout_ms, 10000);
+
+        WriteText(data_dir / L"config.toml", "[voice_input]\npolish_timeout_ms = 500\n");
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredVoiceInput().polish_timeout_ms, 1000);
+
+        WriteText(data_dir / L"config.toml", "[voice_input]\npolish_timeout_ms = 999999\n");
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredVoiceInput().polish_timeout_ms, 120000);
+
+        REQUIRE(SetConfiguredVoiceInputInt("polish_timeout_ms", 2500));
+        REQUIRE_EQ(toml::parse(ReadText(data_dir / L"config.toml"))["voice_input"]["polish_timeout_ms"].value_or(0),
+                   2500);
+        InitImeConfig();
+        REQUIRE_EQ(GetConfiguredVoiceInput().polish_timeout_ms, 2500);
+
+        const std::string before_invalid_set = ReadText(data_dir / L"config.toml");
+        REQUIRE(!SetConfiguredVoiceInputInt("polish_timeout_ms", 999));
+        REQUIRE(!SetConfiguredVoiceInputInt("polish_timeout_ms", 120001));
+        REQUIRE_EQ(GetConfiguredVoiceInput().polish_timeout_ms, 2500);
+        REQUIRE_EQ(ReadText(data_dir / L"config.toml"), before_invalid_set);
+    }
+
+    fs::remove_all(unique_root, ec);
+}
+
 TEST_CASE(credential_protection_round_trips_and_rejects_foreign_ciphertext)
 {
     const std::string secret = "sk-测试-0123456789";

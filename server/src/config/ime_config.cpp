@@ -1045,6 +1045,9 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         voice.polish_thinking = tbl["voice_input"]["polish_thinking"].value_or(std::string("disabled"));
         if (!VoiceInput::IsValidThinkingLevel(voice.polish_thinking))
             voice.polish_thinking = "disabled";
+        voice.polish_timeout_ms =
+            std::clamp(tbl["voice_input"]["polish_timeout_ms"].value_or(VoiceInput::kPolishTimeoutDefaultMs),
+                       VoiceInput::kPolishTimeoutMinMs, VoiceInput::kPolishTimeoutMaxMs);
         voice.polish_prompt = tbl["voice_input"]["polish_prompt"].value_or(std::string());
         voice.polish_prompt_id = tbl["voice_input"]["polish_prompt_id"].value_or(std::string("cleanup"));
         if (voice.polish_prompt_id == "custom")
