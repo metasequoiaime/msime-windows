@@ -896,6 +896,15 @@ bool FloatingToolbarPresenter::HitDragHandle(POINT clientPoint) const
            dip.y >= impl_->dragHandleRect.y && dip.y < impl_->dragHandleRect.y + impl_->dragHandleRect.height;
 }
 
+bool FloatingToolbarPresenter::HitImageBackground(POINT clientPoint) const
+{
+    if (!bound_ || !impl_ || !impl_->window || !impl_->UsesImageLayout())
+    {
+        return false;
+    }
+    return HitCaptionDrag(clientPoint);
+}
+
 HRGN FloatingToolbarPresenter::ShapeRegion() const
 {
     if (!bound_ || !impl_)

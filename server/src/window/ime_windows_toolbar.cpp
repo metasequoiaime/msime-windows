@@ -50,11 +50,11 @@ struct FloatingToolbarController
     // handle to keep the full toolbar open while still docked.
     FanyImeUi::FloatingToolbarDockState dock;
     bool drag_handle_hovered = false;
-    // 拖动条按下后先由宿主跟踪：移动超过系统拖动阈值再交给系统移动循环，
-    // 未移动松开则作为点击切换固定展开。
-    bool handle_pressed = false;
-    POINT handle_press_screen{};
-    bool handle_drag_handoff = false;
+    // 拖动条或图片皮肤空白背景按下后先由宿主跟踪：移动超过系统拖动阈值再交给
+    // 系统移动循环，未移动松开则作为点击切换固定展开。
+    bool dock_click_pressed = false;
+    POINT dock_click_press_screen{};
+    bool dock_click_drag_handoff = false;
 };
 FloatingToolbarController g_toolbar;
 } // namespace
@@ -940,25 +940,26 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
 
     if ((message == WM_NCLBUTTONDOWN || message == WM_NCLBUTTONDBLCLK) && wParam == HTCAPTION)
     {
-        if (g_toolbar.handle_drag_handoff)
+        if (g_toolbar.dock_click_drag_handoff)
         {
-            g_toolbar.handle_drag_handoff = false;
+            g_toolbar.dock_click_drag_handoff = false;
         }
         else
         {
             POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
             ScreenToClient(hwnd, &point);
-            if (FloatingToolbarPresenter::Instance().HitDragHandle(point))
+            if (FloatingToolbarPresenter::Instance().HitDragHandle(point) ||
+                (g_toolbar.dock.docked && FloatingToolbarPresenter::Instance().HitImageBackground(point)))
             {
-                g_toolbar.handle_pressed = true;
-                GetCursorPos(&g_toolbar.handle_press_screen);
+                g_toolbar.dock_click_pressed = true;
+                GetCursorPos(&g_toolbar.dock_click_press_screen);
                 SetCapture(hwnd);
                 return 0;
             }
         }
     }
 
-    if (g_toolbar.handle_pressed)
+    if (g_toolbar.dock_click_pressed)
     {
         if (message == WM_MOUSEMOVE || message == WM_NCMOUSEMOVE)
         {
@@ -967,11 +968,11 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
             {
                 const int threshold_x = (std::max)(1, GetSystemMetrics(SM_CXDRAG));
                 const int threshold_y = (std::max)(1, GetSystemMetrics(SM_CYDRAG));
-                if (std::abs(cursor.x - g_toolbar.handle_press_screen.x) >= threshold_x ||
-                    std::abs(cursor.y - g_toolbar.handle_press_screen.y) >= threshold_y)
+                if (std::abs(cursor.x - g_toolbar.dock_click_press_screen.x) >= threshold_x ||
+                    std::abs(cursor.y - g_toolbar.dock_click_press_screen.y) >= threshold_y)
                 {
-                    g_toolbar.handle_pressed = false;
-                    g_toolbar.handle_drag_handoff = true;
+                    g_toolbar.dock_click_pressed = false;
+                    g_toolbar.dock_click_drag_handoff = true;
                     ReleaseCapture();
                     SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(cursor.x, cursor.y));
                     return 0;
@@ -981,29 +982,32 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
         }
         if (message == WM_LBUTTONUP || message == WM_NCLBUTTONUP)
         {
-            g_toolbar.handle_pressed = false;
+            g_toolbar.dock_click_pressed = false;
             if (GetCapture() == hwnd)
             {
                 ReleaseCapture();
             }
             POINT cursor{};
             bool on_handle = false;
+            bool on_image_background = false;
             if (GetCursorPos(&cursor))
             {
                 ScreenToClient(hwnd, &cursor);
                 on_handle = FloatingToolbarPresenter::Instance().HitDragHandle(cursor);
+                on_image_background = !on_handle && g_toolbar.dock.docked &&
+                                      FloatingToolbarPresenter::Instance().HitImageBackground(cursor);
             }
-            if (on_handle && g_toolbar.dock.docked)
+            if ((on_handle || on_image_background) && g_toolbar.dock.docked)
             {
                 g_toolbar.dock = FanyImeUi::FloatingToolbarDockAfterClick(g_toolbar.dock);
-                ApplyFloatingToolbarDockPresentation(L"handle-click");
+                ApplyFloatingToolbarDockPresentation(on_image_background ? L"image-background-click" : L"handle-click");
             }
             UpdateFloatingToolbarHandleHoverFromCursor();
             return 0;
         }
         if (message == WM_CAPTURECHANGED)
         {
-            g_toolbar.handle_pressed = false;
+            g_toolbar.dock_click_pressed = false;
             return 0;
         }
     }

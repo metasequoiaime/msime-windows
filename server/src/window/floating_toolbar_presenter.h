@@ -41,6 +41,8 @@ class FloatingToolbarPresenter
     void SetDockPresentation(bool docked, bool collapsed, bool hovered);
     bool HitCaptionDrag(POINT clientPoint) const;
     bool HitDragHandle(POINT clientPoint) const;
+    // 图片皮肤展开态里不含按钮的背景区域：按下后拖动仍移动窗口，未移动松开则折叠。
+    bool HitImageBackground(POINT clientPoint) const;
     // Physical px per side of transparent margin (shadow, or the stroke slack
     // when the shadow is off) that may hang off a
     // screen edge (KeepRectOnVisibleScreens' offscreenInsets), for a host of
