@@ -636,6 +636,9 @@ bool SetConfiguredFloatingToolbarFontSize(int font_size);
 // Fade the toolbar out after it has been shown this many seconds (1–60,
 // default 5) without hover; a CN/EN-style state change shows it again.
 bool GetConfiguredFloatingToolbarAutoHide();
+// Collapse to the drag handle when the toolbar is docked at the right edge of
+// the work area (default on). Other edges and leaving the edge show the full bar.
+bool GetConfiguredFloatingToolbarEdgeHide();
 int GetConfiguredFloatingToolbarAutoHideDelay();
 bool SetConfiguredFloatingToolbarAutoHideDelay(int seconds);
 // Draw the toolbar's drop shadow (default on). Either way the bar itself can

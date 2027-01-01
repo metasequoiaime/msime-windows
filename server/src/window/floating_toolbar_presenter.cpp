@@ -12,6 +12,7 @@
 #include "utils/window_utils.h"
 #include "window/small_windows.h"
 #include "window/floating_toolbar_icon_button.h"
+#include "window/floating_toolbar_dock_policy.h"
 #include "window/floating_toolbar_image_layout.h"
 #include "window/floating_toolbar_skin.h"
 #include "window/host_pointer_dispatch.h"
@@ -113,6 +114,16 @@ class ToolbarDragHandle : public msimeui::Visual
         SetWidth(width_);
     }
 
+    void SetGlyph(FanyImeUi::FloatingToolbarHandleGlyph glyph)
+    {
+        if (glyph_ == glyph)
+        {
+            return;
+        }
+        glyph_ = glyph;
+        InvalidateVisual();
+    }
+
     SizeF Measure(const SizeF &availableSize) override
     {
         (void)availableSize;
@@ -132,11 +143,30 @@ class ToolbarDragHandle : public msimeui::Visual
         {
             return;
         }
-        const float x = bounds_.x + (bounds_.width - barWidth_) * 0.5f;
-        const float y = bounds_.y + (bounds_.height - barHeight_) * 0.5f;
-        const float radius = std::max(1.0f, barWidth_ * 0.8f);
-        const auto rounded = D2D1::RoundedRect(D2D1::RectF(x, y, x + barWidth_, y + barHeight_), radius, radius);
-        target->FillRoundedRectangle(rounded, brush);
+        if (glyph_ == FanyImeUi::FloatingToolbarHandleGlyph::Grip)
+        {
+            const float x = bounds_.x + (bounds_.width - barWidth_) * 0.5f;
+            const float y = bounds_.y + (bounds_.height - barHeight_) * 0.5f;
+            const float radius = std::max(1.0f, barWidth_ * 0.8f);
+            const auto rounded = D2D1::RoundedRect(D2D1::RectF(x, y, x + barWidth_, y + barHeight_), radius, radius);
+            target->FillRoundedRectangle(rounded, brush);
+            return;
+        }
+        const float centerX = bounds_.x + bounds_.width * 0.5f;
+        const float centerY = bounds_.y + bounds_.height * 0.5f;
+        const float halfHeight = std::max(3.0f, barHeight_ * 0.36f);
+        const float halfWidth = std::max(2.0f, barHeight_ * 0.24f);
+        const float stroke = std::max(1.0f, barWidth_ * 0.65f);
+        const float direction = glyph_ == FanyImeUi::FloatingToolbarHandleGlyph::ChevronRight ? 1.0f : -1.0f;
+        const D2D1_POINT_2F top = {centerX - direction * halfWidth, centerY - halfHeight};
+        const D2D1_POINT_2F tip = {centerX + direction * halfWidth, centerY};
+        const D2D1_POINT_2F bottom = {centerX - direction * halfWidth, centerY + halfHeight};
+        target->DrawLine(top, tip, brush, stroke);
+        target->DrawLine(tip, bottom, brush, stroke);
+        const float capRadius = stroke * 0.5f;
+        target->FillEllipse(D2D1::Ellipse(top, capRadius, capRadius), brush);
+        target->FillEllipse(D2D1::Ellipse(tip, capRadius, capRadius), brush);
+        target->FillEllipse(D2D1::Ellipse(bottom, capRadius, capRadius), brush);
     }
 
     bool OnMouseDown(const POINT &point, WPARAM keyState) override
@@ -157,6 +187,7 @@ class ToolbarDragHandle : public msimeui::Visual
     float barWidth_ = 2.5f;
     float barHeight_ = 14.0f;
     D2D1_COLOR_F color_ = ColorFromRgb(0x8E8CD8);
+    FanyImeUi::FloatingToolbarHandleGlyph glyph_ = FanyImeUi::FloatingToolbarHandleGlyph::Grip;
 };
 
 class ToolbarDivider : public msimeui::Visual
@@ -278,6 +309,12 @@ struct FloatingToolbarPresenter::Impl
     // 皮肤的图片模式（[toolbar] mode = "image"）：一整张背景图，按钮按皮肤的坐标摆在上面，
     // 不画底色、描边、阴影、把手与分隔线，窗口裁成背景图不透明部分的形状。
     bool imageMode = false;
+    // 停靠右侧屏幕边缘时的呈现：收起后只保留拖动条；固定展开时恢复整条工具栏。
+    bool dockDocked = false;
+    bool dockCollapsed = false;
+    bool dockHovered = false;
+    std::shared_ptr<ToolbarDragHandle> dragHandle;
+    RectF dragHandleRect = {};
     std::wstring packageRoot;
     std::wstring imagePath;
     float imageWidthDip = 0.0f;
@@ -302,6 +339,16 @@ struct FloatingToolbarPresenter::Impl
     std::unique_ptr<FanyImeUi::ShadowOverlay> overlay;
     bool overlayUnavailable = false;
     msimeui::ShadowCache overlayShadow;
+
+    bool DockCollapsed() const
+    {
+        return dockDocked && dockCollapsed;
+    }
+
+    bool UsesImageLayout() const
+    {
+        return imageMode && !DockCollapsed();
+    }
 
     ~Impl()
     {
@@ -366,105 +413,113 @@ void FloatingToolbarPresenter::RebuildScene()
 
     // 当前要显示的按钮，按工具栏上的顺序：中/英状态总在，其余跟设置页的开关走。
     std::vector<ToolbarButtonSpec> specs;
-    if (impl_->capsLock == 1)
+    const bool dockCollapsed = impl_->DockCollapsed();
+    if (!dockCollapsed)
     {
-        specs.push_back(TextSpec("status", "caps", L"A", false, [this]() {
-            if (impl_->englishInputMode == 1)
+        if (impl_->capsLock == 1)
+        {
+            specs.push_back(TextSpec("status", "caps", L"A", false, [this]() {
+                if (impl_->englishInputMode == 1)
+                {
+                    FanyNamedPipe::EnqueueExitEnglishInputModeTask();
+                }
+                else
+                {
+                    FanyNamedPipe::EnqueueToolbarLanguageToggleTask(impl_->cnEn == 1);
+                }
+            }));
+        }
+        else if (impl_->cnEn != 1)
+        {
+            specs.push_back(
+                GlyphSpec("status", "en", kIconEn, []() { FanyNamedPipe::EnqueueToolbarLanguageToggleTask(false); }));
+        }
+        else if (impl_->englishInputMode == 1)
+        {
+            specs.push_back(TextSpec("status", "en-candidate", L"En", true,
+                                     []() { FanyNamedPipe::EnqueueExitEnglishInputModeTask(); }));
+        }
+        else if (impl_->japaneseInputMode == 1)
+        {
+            specs.push_back(
+                GlyphSpec("status", "ja", kIconJa, []() { FanyNamedPipe::EnqueueToolbarLanguageToggleTask(true); }));
+        }
+        else
+        {
+            specs.push_back(
+                GlyphSpec("status", "cn", kIconCn, []() { FanyNamedPipe::EnqueueToolbarLanguageToggleTask(true); }));
+        }
+
+        const FloatingToolbarItemsConfig &items = GetConfiguredFloatingToolbarItems();
+        if (items.fullwidth)
+        {
+            if (impl_->doubleSingleByte == 1)
             {
-                FanyNamedPipe::EnqueueExitEnglishInputModeTask();
+                specs.push_back(GlyphSpec("fullwidth", "full", kIconFullWidth, []() {
+                    SendWorker(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchToHalfwidth);
+                }));
             }
             else
             {
-                FanyNamedPipe::EnqueueToolbarLanguageToggleTask(impl_->cnEn == 1);
+                specs.push_back(GlyphSpec("fullwidth", "half", kIconHalfWidth, []() {
+                    SendWorker(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchToFullwidth);
+                }));
             }
-        }));
-    }
-    else if (impl_->cnEn != 1)
-    {
-        specs.push_back(
-            GlyphSpec("status", "en", kIconEn, []() { FanyNamedPipe::EnqueueToolbarLanguageToggleTask(false); }));
-    }
-    else if (impl_->englishInputMode == 1)
-    {
-        specs.push_back(TextSpec("status", "en-candidate", L"En", true,
-                                 []() { FanyNamedPipe::EnqueueExitEnglishInputModeTask(); }));
-    }
-    else if (impl_->japaneseInputMode == 1)
-    {
-        specs.push_back(
-            GlyphSpec("status", "ja", kIconJa, []() { FanyNamedPipe::EnqueueToolbarLanguageToggleTask(true); }));
-    }
-    else
-    {
-        specs.push_back(
-            GlyphSpec("status", "cn", kIconCn, []() { FanyNamedPipe::EnqueueToolbarLanguageToggleTask(true); }));
-    }
-
-    const FloatingToolbarItemsConfig &items = GetConfiguredFloatingToolbarItems();
-    if (items.fullwidth)
-    {
-        if (impl_->doubleSingleByte == 1)
-        {
-            specs.push_back(GlyphSpec("fullwidth", "full", kIconFullWidth, []() {
-                SendWorker(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchToHalfwidth);
-            }));
         }
-        else
+        if (items.punctuation)
         {
-            specs.push_back(GlyphSpec("fullwidth", "half", kIconHalfWidth, []() {
-                SendWorker(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchToFullwidth);
-            }));
+            if (impl_->punctuation == 1)
+            {
+                specs.push_back(GlyphSpec("punctuation", "cn", kIconPuncCn, []() {
+                    SendWorker(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchToPuncEn);
+                }));
+            }
+            else
+            {
+                specs.push_back(GlyphSpec("punctuation", "en", kIconPuncEn, []() {
+                    SendWorker(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchToPuncCn);
+                }));
+            }
         }
-    }
-    if (items.punctuation)
-    {
-        if (impl_->punctuation == 1)
+        if (items.character_set)
         {
-            specs.push_back(GlyphSpec("punctuation", "cn", kIconPuncCn, []() {
-                SendWorker(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchToPuncEn);
-            }));
+            const bool traditional = GetConfiguredCharacterSet() == "traditional";
+            specs.push_back(GlyphSpec("character_set", traditional ? "traditional" : "simplified",
+                                      traditional ? kIconTraditional : kIconSimplified, []() {
+                                          const std::string next = GetConfiguredCharacterSet() == "traditional"
+                                                                       ? "simplified"
+                                                                       : "traditional";
+                                          if (!SetConfiguredCharacterSet(next))
+                                              return;
+                                          if (next == "traditional")
+                                              ChineseConverter::PreloadInBackground();
+                                          // 组字途中切换时，候选列表由任务线程按新字形换写法。
+                                          FanyNamedPipe::EnqueueRefreshCandidatePageTask();
+                                      }));
         }
-        else
+        if (items.emoji)
         {
-            specs.push_back(GlyphSpec("punctuation", "en", kIconPuncEn, []() {
-                SendWorker(Global::DataFromServerMsgTypeToTsfWorkerThread::SwitchToPuncCn);
-            }));
+            specs.push_back(GlyphSpec("emoji", "", kIconEmoji, []() { OpenEmojiPanelApplication(); }));
         }
-    }
-    if (items.character_set)
-    {
-        const bool traditional = GetConfiguredCharacterSet() == "traditional";
-        specs.push_back(GlyphSpec("character_set", traditional ? "traditional" : "simplified",
-                                  traditional ? kIconTraditional : kIconSimplified, []() {
-                                      const std::string next =
-                                          GetConfiguredCharacterSet() == "traditional" ? "simplified" : "traditional";
-                                      if (!SetConfiguredCharacterSet(next))
-                                          return;
-                                      if (next == "traditional")
-                                          ChineseConverter::PreloadInBackground();
-                                      // 组字途中切换时，候选列表由任务线程按新字形换写法。
-                                      FanyNamedPipe::EnqueueRefreshCandidatePageTask();
-                                  }));
-    }
-    if (items.emoji)
-    {
-        specs.push_back(GlyphSpec("emoji", "", kIconEmoji, []() { OpenEmojiPanelApplication(); }));
-    }
-    if (items.screen_keyboard)
-    {
-        specs.push_back(GlyphSpec("screen_keyboard", "", kIconKeyboard, []() { OpenKeyboardPanelApplication(); }));
-    }
-    if (items.handwriting)
-    {
-        specs.push_back(GlyphSpec("handwriting", "", kIconHandwriting, []() { OpenHandwritingPanelApplication(); }));
-    }
-    if (items.settings)
-    {
-        specs.push_back(GlyphSpec("settings", "", kIconSettings, []() { OpenSettingsApplication(); }));
+        if (items.screen_keyboard)
+        {
+            specs.push_back(GlyphSpec("screen_keyboard", "", kIconKeyboard, []() { OpenKeyboardPanelApplication(); }));
+        }
+        if (items.handwriting)
+        {
+            specs.push_back(
+                GlyphSpec("handwriting", "", kIconHandwriting, []() { OpenHandwritingPanelApplication(); }));
+        }
+        if (items.settings)
+        {
+            specs.push_back(GlyphSpec("settings", "", kIconSettings, []() { OpenSettingsApplication(); }));
+        }
     }
 
     impl_->imageButtons.clear();
-    if (impl_->imageMode)
+    impl_->dragHandle.reset();
+    impl_->dragHandleRect = {};
+    if (impl_->imageMode && !dockCollapsed)
     {
         // 背景图铺满，按钮按 LayoutToolbarImageButtons 摆在上面（与设置页的预览同一份规则）。窗口按背景图与
         // 按钮合起来的范围开，按钮排到图外也不会被裁掉。
@@ -522,25 +577,36 @@ void FloatingToolbarPresenter::RebuildScene()
 
     auto handle =
         std::make_shared<ToolbarDragHandle>(padLeft + 10.0f * s, barHeight, 2.5f * s, 14.0f * s, impl_->handle);
-    auto divider = std::make_shared<ToolbarDivider>(1.2f * s, barHeight, impl_->divider);
-    auto leading = std::make_shared<msimeui::HorizontalStackPanel>(2.0f * s);
-    leading->SetVerticalContentAlignment(msimeui::VerticalAlignment::Center);
-    leading->AddChild(handle);
-    leading->AddChild(divider);
-    impl_->dragLimit = divider;
-    auto icons = std::make_shared<msimeui::HorizontalStackPanel>(gap);
-    icons->SetVerticalContentAlignment(msimeui::VerticalAlignment::Center);
-
-    for (ToolbarButtonSpec &spec : specs)
+    handle->SetGlyph(FanyImeUi::ResolveFloatingToolbarHandleGlyph(
+        {impl_->dockDocked, impl_->dockDocked && !impl_->dockCollapsed}, impl_->dockHovered));
+    impl_->dragHandle = handle;
+    if (dockCollapsed)
     {
-        auto button = MakeToolbarButton(spec, iconSize, iconSize);
-        button->SetColors(impl_->glyph, impl_->hover, iconRadius);
-        button->SetOnClick(std::move(spec.click));
-        icons->AddChild(button);
+        row->AddChild(handle);
+        impl_->dragLimit.reset();
     }
+    else
+    {
+        auto divider = std::make_shared<ToolbarDivider>(1.2f * s, barHeight, impl_->divider);
+        auto leading = std::make_shared<msimeui::HorizontalStackPanel>(2.0f * s);
+        leading->SetVerticalContentAlignment(msimeui::VerticalAlignment::Center);
+        leading->AddChild(handle);
+        leading->AddChild(divider);
+        impl_->dragLimit = divider;
+        auto icons = std::make_shared<msimeui::HorizontalStackPanel>(gap);
+        icons->SetVerticalContentAlignment(msimeui::VerticalAlignment::Center);
 
-    row->AddChild(leading);
-    row->AddChild(icons);
+        for (ToolbarButtonSpec &spec : specs)
+        {
+            auto button = MakeToolbarButton(spec, iconSize, iconSize);
+            button->SetColors(impl_->glyph, impl_->hover, iconRadius);
+            button->SetOnClick(std::move(spec.click));
+            icons->AddChild(button);
+        }
+
+        row->AddChild(leading);
+        row->AddChild(icons);
+    }
 
     msimeui::Brush brush;
     brush.fill = impl_->fill;
@@ -673,6 +739,34 @@ void FloatingToolbarPresenter::ApplyAppearance()
     RelayoutHost();
 }
 
+void FloatingToolbarPresenter::SetDockPresentation(bool docked, bool collapsed, bool hovered)
+{
+    if (!impl_)
+    {
+        return;
+    }
+    collapsed = docked && collapsed;
+    const bool stateChanged = impl_->dockDocked != docked || impl_->dockCollapsed != collapsed;
+    const bool hoverChanged = impl_->dockHovered != hovered;
+    if (!stateChanged && !hoverChanged)
+    {
+        return;
+    }
+    impl_->dockDocked = docked;
+    impl_->dockCollapsed = collapsed;
+    impl_->dockHovered = hovered;
+    if (stateChanged)
+    {
+        ApplyAppearance();
+    }
+    else if (impl_->dragHandle && impl_->DockCollapsed())
+    {
+        impl_->dragHandle->SetGlyph(FanyImeUi::ResolveFloatingToolbarHandleGlyph(
+            {impl_->dockDocked, impl_->dockDocked && !impl_->dockCollapsed}, impl_->dockHovered));
+        Present();
+    }
+}
+
 FloatingToolbarHostGeometry &FloatingToolbarPresenter::HostGeometry()
 {
     return geometry_;
@@ -686,7 +780,7 @@ void FloatingToolbarPresenter::RelayoutHost(FLOAT scaleOverride, const RECT *sug
     }
     impl_->root->InvalidateMeasure();
     // 条形高不过 240；图片模式按皮肤的图开窗口，上限与 image_height_dip 相同。
-    const SizeF measured = impl_->root->MeasureInLayout({2000.0f, impl_->imageMode ? 2000.0f : 240.0f});
+    const SizeF measured = impl_->root->MeasureInLayout({2000.0f, impl_->UsesImageLayout() ? 2000.0f : 240.0f});
     impl_->root->InvalidateArrange();
     impl_->root->ArrangeInLayout({0.0f, 0.0f, measured.width, measured.height});
     geometry_.content_width_dip = measured.width;
@@ -717,8 +811,26 @@ void FloatingToolbarPresenter::RelayoutHost(FLOAT scaleOverride, const RECT *sug
     const int heightPx = (std::max)(1, static_cast<int>(std::ceil(heightDip * scale)));
     const RECT insets = ShadowInsetsPx(widthPx, heightPx, scale);
     impl_->layoutScale = scale;
-    const POINT pos = PlaceResizedHost(hwnd_, widthPx, heightPx, suggestedRect, insets,
-                                       geometry_.insets_px ? &*geometry_.insets_px : nullptr);
+    POINT pos = PlaceResizedHost(hwnd_, widthPx, heightPx, suggestedRect, insets,
+                                 geometry_.insets_px ? &*geometry_.insets_px : nullptr);
+    if (impl_->dockDocked && !IsWindowInMoveSizeLoop(hwnd_))
+    {
+        // 停靠在右边缘时，宽度变化（收起/展开、缩放、字体、DPI）以右边缘为锚点，
+        // 让可见工具栏始终贴住当前工作区的右边缘。
+        const POINT center{anchor.left + (anchor.right - anchor.left) / 2,
+                           anchor.top + (anchor.bottom - anchor.top) / 2};
+        const MonitorCoordinates work = GetMonitorCoordinatesFromPoint(center);
+        pos.x = work.right - widthPx + insets.right;
+        const int insetTop = static_cast<int>(insets.top);
+        const int insetBottom = static_cast<int>(insets.bottom);
+        const int visibleHeight = heightPx - insetTop - insetBottom;
+        if (visibleHeight > 0)
+        {
+            const int minTop = work.top - insetTop;
+            const int maxTop = work.bottom - visibleHeight - insetTop;
+            pos.y = static_cast<LONG>((std::max)(minTop, (std::min)(static_cast<int>(pos.y), maxTop)));
+        }
+    }
     SetWindowPos(hwnd_, nullptr, pos.x, pos.y, widthPx, heightPx, SWP_NOZORDER | SWP_NOACTIVATE);
     geometry_.insets_px = insets;
     // 背景图画在 (0, 0) 起、皮肤声明的大小上（窗口可能因按钮排到图外而更大）；形状要和它在屏幕上的像素一一对上。
@@ -728,16 +840,28 @@ void FloatingToolbarPresenter::RelayoutHost(FLOAT scaleOverride, const RECT *sug
     ClipWindowToVisibleScreens(hwnd_, ScreenArea::WorkArea, ShapeRegion());
     impl_->resources.EnsureForComposition(hwnd_);
     impl_->captionRect = {};
-    if (impl_->imageMode)
+    impl_->dragHandleRect = {};
+    if (impl_->UsesImageLayout())
     {
         // 整张图都能拖，按钮除外（见 HitCaptionDrag）。
         impl_->captionRect = {0.0f, 0.0f, measured.width, measured.height};
+    }
+    else if (impl_->card && impl_->DockCollapsed())
+    {
+        // 收起后整条只剩拖动条，点按拖动条即可固定展开。
+        const RectF card = impl_->card->GetBounds();
+        impl_->captionRect = card;
+        impl_->dragHandleRect = card;
     }
     else if (impl_->card && impl_->dragLimit)
     {
         const RectF card = impl_->card->GetBounds();
         const RectF limit = impl_->dragLimit->GetBounds();
         impl_->captionRect = {0.0f, card.y, limit.x + limit.width, card.height};
+        if (impl_->dragHandle)
+        {
+            impl_->dragHandleRect = impl_->dragHandle->GetBounds();
+        }
     }
     Present();
 }
@@ -761,13 +885,24 @@ bool FloatingToolbarPresenter::HitCaptionDrag(POINT clientPoint) const
            dip.y >= impl_->captionRect.y && dip.y < impl_->captionRect.y + impl_->captionRect.height;
 }
 
+bool FloatingToolbarPresenter::HitDragHandle(POINT clientPoint) const
+{
+    if (!bound_ || !impl_ || !impl_->window || impl_->dragHandleRect.width <= 0.0f)
+    {
+        return false;
+    }
+    const PointF dip = impl_->window->ClientPixelsToDips(clientPoint);
+    return dip.x >= impl_->dragHandleRect.x && dip.x < impl_->dragHandleRect.x + impl_->dragHandleRect.width &&
+           dip.y >= impl_->dragHandleRect.y && dip.y < impl_->dragHandleRect.y + impl_->dragHandleRect.height;
+}
+
 HRGN FloatingToolbarPresenter::ShapeRegion() const
 {
     if (!bound_ || !impl_)
     {
         return nullptr;
     }
-    if (impl_->imageMode)
+    if (impl_->UsesImageLayout())
     {
         return impl_->shape;
     }
@@ -858,7 +993,7 @@ void FloatingToolbarPresenter::InvalidateShadowOverlay()
 
 void FloatingToolbarPresenter::UpdateShape(int imageWidthPx, int imageHeightPx, float scale)
 {
-    if (!impl_->imageMode || imageWidthPx <= 0 || imageHeightPx <= 0)
+    if (!impl_->imageMode || impl_->DockCollapsed() || imageWidthPx <= 0 || imageHeightPx <= 0)
     {
         return;
     }
@@ -906,7 +1041,7 @@ void FloatingToolbarPresenter::UpdateShape(int imageWidthPx, int imageHeightPx, 
 RECT FloatingToolbarPresenter::ShadowInsetsPx(int hostWidthPx, int hostHeightPx, FLOAT scale) const
 {
     // 图片模式没有阴影与描边；图里的透明边由窗口形状处理，不当成可以伸出屏幕的边距。
-    if (!impl_ || scale <= 0.0f || impl_->imageMode)
+    if (!impl_ || scale <= 0.0f || impl_->UsesImageLayout())
     {
         return {};
     }

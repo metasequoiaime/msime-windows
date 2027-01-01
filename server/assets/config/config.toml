@@ -38,6 +38,8 @@ floating_toolbar_font_size = 22
 floating_toolbar_auto_hide = false
 # 自动隐藏延时（秒），可选：1–60
 floating_toolbar_auto_hide_delay = 5
+# 贴边自动收起隐藏：悬浮工具栏停靠右侧屏幕边缘时只显示拖动条，点击拖动条固定展开；顶部、底部和左侧边缘不收起
+floating_toolbar_edge_hide = true
 # 悬浮工具栏阴影（与候选窗一致的柔和阴影）
 floating_toolbar_shadow = true
 # 悬浮工具栏上次拖到的位置（屏幕像素，工具栏左上角），拖动后自动记录；[] 表示放在默认的右下角

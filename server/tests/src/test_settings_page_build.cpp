@@ -417,6 +417,49 @@ TEST_CASE(FloatingToolbarCheckboxesWriteTheirKeysInScreenOrder)
     REQUIRE(paths == expected);
 }
 
+TEST_CASE(FloatingToolbarEdgeHideToggleIsPresentAndWritesItsKey)
+{
+    SettingsWindowHarness window(96.0f, {800.0f, 3000.0f});
+    NullHost host(window.Window());
+    std::vector<std::string> sent;
+    SettingsModel model([&sent](const std::string &message) { sent.push_back(message); });
+    model.Receive(native_settings::Json{
+        {"type", "configSnapshot"},
+        {"data", {{"general", {{"floating_toolbar", true}, {"floating_toolbar_edge_hide", true}}}}}}
+                      .dump());
+    PageContext context(model, host);
+    window.SetRoot(native_settings::BuildFloatingToolbarPage(context));
+    window.Layout();
+    sent.clear();
+
+    REQUIRE(PageShowsText(window, 3000.0f, L"贴边自动收起隐藏"));
+    REQUIRE(PageShowsText(window, 3000.0f, L"悬浮工具栏停靠右侧屏幕边缘时自动收起为拖动条"));
+
+    native_settings::Label *title = nullptr;
+    for (float y = 0.0f; y < 3000.0f && !title; y += 3.0f)
+        for (float x : {120.0f, 300.0f, 500.0f})
+            if (auto *label = dynamic_cast<native_settings::Label *>(window.VisualAt(x, y));
+                label && label->GetText() == L"贴边自动收起隐藏")
+            {
+                title = label;
+                break;
+            }
+    REQUIRE(title != nullptr);
+    const msimeui::RectF label = title->GetBounds();
+    native_settings::ToggleSwitch *edgeToggle = nullptr;
+    for (float y = label.y - 12.0f; y < label.y + label.height + 12.0f && !edgeToggle; y += 2.0f)
+        for (float x = label.x; x < 800.0f && !edgeToggle; x += 4.0f)
+            edgeToggle = dynamic_cast<native_settings::ToggleSwitch *>(window.VisualAt(x, y));
+    REQUIRE(edgeToggle != nullptr);
+    REQUIRE(edgeToggle->IsChecked());
+
+    const msimeui::RectF toggle = edgeToggle->GetBounds();
+    window.Click(toggle.x + toggle.width * 0.5f, toggle.y + toggle.height * 0.5f);
+    const std::vector<std::string> paths = ConfigUpdatePaths(sent);
+    REQUIRE_EQ(paths.size(), size_t{1});
+    REQUIRE(paths[0].rfind("general.floating_toolbar_edge_hide=", 0) == 0);
+}
+
 TEST_CASE(VoicePageKeptVolumeFollowsTheMuteSwitchAndWritesAnInteger)
 {
     SettingsWindowHarness window(96.0f, {800.0f, 4000.0f});

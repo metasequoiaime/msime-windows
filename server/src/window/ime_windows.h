@@ -53,5 +53,8 @@ void RevealAutoHiddenFloatingToolbar(const wchar_t *reason);
 // these fields tell the two apart.
 std::wstring DescribeTrayMenuHostState();
 void ApplyConfiguredFloatingToolbarSize();
+// Re-evaluate whether the toolbar is docked at the right work-area edge and
+// apply the collapsed/pinned presentation (config change, display change, ...).
+void RefreshFloatingToolbarDock(const wchar_t *reason);
 void ApplyConfiguredInputScheme();
 void ApplyConfiguredShuangpinSchema();

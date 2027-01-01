@@ -36,7 +36,11 @@ class FloatingToolbarPresenter
     void RelayoutHost(FLOAT scaleOverride = 0.0f, const RECT *suggestedRect = nullptr);
     void SyncUi(int cnEn, int doubleSingleByte, int punctuation, int englishInputMode, int capsLock,
                 int japaneseInputMode);
+    // 停靠右侧边缘时的展示状态：docked && !pinned 时只保留拖动条。
+    // hovered 只影响收起状态下拖动条的箭头方向。
+    void SetDockPresentation(bool docked, bool collapsed, bool hovered);
     bool HitCaptionDrag(POINT clientPoint) const;
+    bool HitDragHandle(POINT clientPoint) const;
     // Physical px per side of transparent margin (shadow, or the stroke slack
     // when the shadow is off) that may hang off a
     // screen edge (KeepRectOnVisibleScreens' offscreenInsets), for a host of
