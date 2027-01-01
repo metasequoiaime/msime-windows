@@ -91,7 +91,7 @@ jobs:
       - name: Recover releases from previously merged pull requests
         if: ${{ github.event_name == 'push' }}
         id: release_pr
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5
         with:
           # release-please reads and writes the repository's default branch unless told otherwise, and that is now develop. The release branch is main: without this the version pull request, the changelog and the tag all land on develop, and the branch this workflow waits for (release-please--branches--main--*) is never created.
           target-branch: main
@@ -103,7 +103,7 @@ jobs:
         # release PR in the same run. That PR belongs to the next main push.
         if: ${{ github.event_name == 'push' && steps.release_pr.outputs.release_created != 'true' }}
         id: release_update
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5
         with:
           target-branch: main
           # A trusted credential starts normal PR checks without manual workflow approval.
@@ -120,7 +120,7 @@ jobs:
       - name: Create the release for the merged pull request
         if: ${{ github.event_name == 'push' }}
         id: release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5
         with:
           target-branch: main
           # Creating a tag at a historical workflow-changing commit needs workflows:write.
@@ -653,7 +653,7 @@ jobs:
       - name: Sign the payload binaries with SignPath
         id: signed_payload
         if: ${{ steps.signing.outputs.signing_provider == 'signpath' }}
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -716,7 +716,7 @@ jobs:
       - name: Sign the installer with SignPath
         id: signed_installer
         if: ${{ steps.signing.outputs.signing_provider == 'signpath' }}
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
