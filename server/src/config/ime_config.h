@@ -57,6 +57,9 @@ struct VoiceInputConfig
     std::string polish_model;
     // DeepSeek reasoning effort: disabled | low | high | max. Other providers ignore it.
     std::string polish_thinking = "disabled";
+    // Maximum wait for a voice polish response, in milliseconds. Clamped to
+    // [VoiceInput::kPolishTimeoutMinMs, VoiceInput::kPolishTimeoutMaxMs].
+    int polish_timeout_ms = 3000;
     // cleanup | faithful | zh2en | casual | custom_1 | custom_2 | custom_3
     std::string polish_prompt_id = "cleanup";
     // Legacy single custom prompt. Retained for config compatibility.

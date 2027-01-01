@@ -5,6 +5,7 @@
 #include "voice-input/voice_providers.h"
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <string>
 
 namespace ApiCredentialTest::detail
@@ -39,14 +40,12 @@ inline long ChatProbeTimeoutMs(const AiAssistantConfig &config)
 // 润色探测发出去的一句话。真实润色发的是用户的转录文本，探测只需要一句不会改变判定结果的话。
 inline constexpr const char *kPolishProbeText = "今天天气不错，我们去公园走走吧。";
 
-// 润色探测的超时。真实润色普通档只有 3 秒、开思考时 30 秒，那 3 秒是「等不到就回退原文」的
-// 交互取舍，不是服务能力上限，探测照搬会把正常服务判成超时。这里普通档放宽到 15 秒、
-// 思考档跟真实路径一样给 30 秒。
+// 润色探测的超时。真实润色默认只有 3 秒，那是对输入体验的取舍，不是服务能力上限，探测照搬会把
+// 正常服务判成超时。探测普通档至少放宽到 15 秒；用户在设置里调大了真实超时（或开了思考）时，
+// 探测也至少等到同样的时限，避免真实请求能完成、测试却先超时。
 inline long PolishProbeTimeoutMs(const VoiceInputConfig &config)
 {
-    return VoiceInput::UsesDeepSeekThinking(config.polish_provider, config.polish_endpoint, config.polish_thinking)
-               ? ChatCompletions::kReasoningTimeoutMs
-               : 15000L;
+    return (std::max)(15000L, VoiceInput::PolishTimeoutMs(config));
 }
 
 // 与 engine/voice/src/provider_protocol.cpp 的 make_polish_request 同形：只有 system 与

@@ -1,5 +1,6 @@
 #include "voice_providers.h"
 
+#include <algorithm>
 #include <map>
 #include <nlohmann/json.hpp>
 
@@ -167,6 +168,14 @@ bool UsesDeepSeekThinking(std::string_view provider, std::string_view endpoint, 
 {
     return VendorForRequest(provider, endpoint) == ChatVendor::DeepSeek && IsValidThinkingLevel(level) &&
            level != "disabled";
+}
+
+long PolishTimeoutMs(const VoiceInputConfig &config)
+{
+    const long configured = std::clamp(config.polish_timeout_ms, kPolishTimeoutMinMs, kPolishTimeoutMaxMs);
+    if (UsesDeepSeekThinking(config.polish_provider, config.polish_endpoint, config.polish_thinking))
+        return (std::max)(configured, kPolishThinkingTimeoutMs);
+    return configured;
 }
 
 std::string NormalizeDoubaoAuthMode(std::string_view mode, std::string_view app_key)

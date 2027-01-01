@@ -157,12 +157,25 @@ bool SetConfiguredVoiceInputString(const std::string &key, const std::string &va
 
 bool SetConfiguredVoiceInputInt(const std::string &key, int value)
 {
-    if (key != "duck_volume_percent" || value < 0 || value > 90)
+    int VoiceInputConfig::*target = nullptr;
+    if (key == "duck_volume_percent")
+    {
+        if (value < 0 || value > 90)
+            return false;
+        target = &VoiceInputConfig::duck_volume_percent;
+    }
+    else if (key == "polish_timeout_ms")
+    {
+        if (value < VoiceInput::kPolishTimeoutMinMs || value > VoiceInput::kPolishTimeoutMaxMs)
+            return false;
+        target = &VoiceInputConfig::polish_timeout_ms;
+    }
+    else
         return false;
     return EditImeSettings([&](ImeSettings &settings) {
         if (!WriteConfiguredValue("voice_input", key, std::to_string(value)))
             return false;
-        settings.voice.duck_volume_percent = value;
+        settings.voice.*target = value;
         return true;
     });
 }

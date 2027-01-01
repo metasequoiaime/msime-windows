@@ -443,7 +443,8 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             {"polish_prompt", config.GetString("voice_input.polish_prompt")},
             {"polish_prompt_custom_1", config.GetString("voice_input.polish_prompt_custom_1")},
             {"polish_prompt_custom_2", config.GetString("voice_input.polish_prompt_custom_2")},
-            {"polish_prompt_custom_3", config.GetString("voice_input.polish_prompt_custom_3")}};
+            {"polish_prompt_custom_3", config.GetString("voice_input.polish_prompt_custom_3")},
+            {"polish_timeout_ms", std::to_string(config.GetInt("voice_input.polish_timeout_ms", 3000))}};
     }
 
     // 查询模型清单。端点只认 Token 与接口地址，所以直接复用 PolishTestConfig 里那几项，
@@ -1122,6 +1123,13 @@ struct VoicePage : std::enable_shared_from_this<VoicePage>
             thinkingField->Add(FieldDescription(
                 L"仅 DeepSeek 生效。开启后润色更细致，但上屏前要多等几秒到几十秒，超过 30 秒直接上屏原文。"));
             grid->Add(thinkingField);
+
+            auto timeout = BindStepper(context, "voice_input.polish_timeout_ms", VoiceInput::kPolishTimeoutMinMs,
+                                       VoiceInput::kPolishTimeoutMaxMs, 1000);
+            auto timeoutField = std::make_shared<Field>(L"润色超时（毫秒）", timeout, true);
+            timeoutField->Add(FieldDescription(
+                L"等待润色结果的最长时间；超时后直接上屏原始识别文本。开启 DeepSeek 思考时至少等待 30 秒。"));
+            grid->Add(timeoutField, true);
 
             InputBox::Options tokenOptions = FadedInput();
             tokenOptions.height = 32.0f;

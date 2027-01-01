@@ -380,3 +380,20 @@ TEST_CASE(polish_requests_follow_moonshot_model_rules)
         }
     }
 }
+
+TEST_CASE(polish_probe_timeout_respects_configured_timeout)
+{
+    VoiceInputConfig config;
+    config.polish_provider = "deepseek";
+    config.polish_endpoint = "http://127.0.0.1:3425/v1/chat/completions";
+    config.polish_thinking = "high";
+    REQUIRE_EQ(ApiCredentialTest::detail::PolishProbeTimeoutMs(config), 15000L);
+
+    config.polish_timeout_ms = 60000;
+    REQUIRE_EQ(ApiCredentialTest::detail::PolishProbeTimeoutMs(config), 60000L);
+
+    config.polish_endpoint = "https://api.deepseek.com/chat/completions";
+    REQUIRE_EQ(ApiCredentialTest::detail::PolishProbeTimeoutMs(config), 60000L);
+    config.polish_timeout_ms = 3000;
+    REQUIRE_EQ(ApiCredentialTest::detail::PolishProbeTimeoutMs(config), 30000L);
+}

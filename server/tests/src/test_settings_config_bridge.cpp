@@ -192,6 +192,27 @@ TEST_CASE(EverySettingsSnapshotValueWritesBackToItsOwnSetting)
     test::Check(problems.empty(), problems);
 }
 
+TEST_CASE(SettingsBridgeRoundTripsPolishTimeout)
+{
+    const test::IsolatedConfig config(L"settings-bridge-polish-timeout");
+    std::ifstream shipped(std::filesystem::u8path(MSIME_DEFAULT_CONFIG_PATH), std::ios::binary);
+    test::Check(static_cast<bool>(shipped), "cannot open config.default.toml");
+    const std::string file{std::istreambuf_iterator<char>(shipped), std::istreambuf_iterator<char>()};
+    config.Load(file);
+
+    test::Check(
+        settings_config_bridge::ApplyConfigUpdate({{"path", "voice_input.polish_timeout_ms"}, {"value", 10000}}),
+        "cannot set polish timeout");
+    test::Check(GetConfiguredVoiceInput().polish_timeout_ms == 10000, "polish timeout was not stored");
+    const json::object shown = SnapshotData(config);
+    test::Check(shown.at("voice_input").as_object().at("polish_timeout_ms").as_int64() == 10000,
+                "snapshot did not expose polish timeout");
+
+    test::Check(!settings_config_bridge::ApplyConfigUpdate({{"path", "voice_input.polish_timeout_ms"}, {"value", 999}}),
+                "out-of-range polish timeout must be rejected");
+    test::Check(GetConfiguredVoiceInput().polish_timeout_ms == 10000, "rejected update changed the setting");
+}
+
 TEST_CASE(SettingsSnapshotNeverExposesSyncSecrets)
 {
     const test::IsolatedConfig config(L"settings-bridge-sync-secrets");
