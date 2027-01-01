@@ -136,6 +136,11 @@ bool GetConfiguredFloatingToolbarAutoHide()
     return GetConfiguredBool(BoolConfig::FloatingToolbarAutoHide);
 }
 
+bool GetConfiguredFloatingToolbarEdgeHide()
+{
+    return GetConfiguredBool(BoolConfig::FloatingToolbarEdgeHide);
+}
+
 int GetConfiguredFloatingToolbarAutoHideDelay()
 {
     return CurrentImeSettings()->floating_toolbar_auto_hide_delay;

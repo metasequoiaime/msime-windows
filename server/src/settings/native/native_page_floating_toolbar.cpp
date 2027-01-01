@@ -153,6 +153,13 @@ VisualPtr BuildFloatingToolbarPage(PageContext &context)
         Thickness{48.0f, 20.0f, 24.0f, 20.0f});
     toolbarCard->Add(delay);
 
+    auto edgeHide = SettingBand(std::make_shared<SettingRow>(
+        OptionTitle(L"贴边自动收起隐藏",
+                    L"悬浮工具栏停靠右侧屏幕边缘时自动收起为拖动条，点击拖动条可固定展开；顶部、底部和左侧边缘不收起"),
+        BindToggle(context, "general.floating_toolbar_edge_hide")));
+    edgeHide->SetTopRule(DividerColor);
+    toolbarCard->Add(edgeHide);
+
     auto shadowRow =
         SettingBand(std::make_shared<SettingRow>(OptionTitle(L"工具栏阴影", L"在工具栏周围显示与候选窗一致的柔和阴影"),
                                                  BindToggle(context, "general.floating_toolbar_shadow")));

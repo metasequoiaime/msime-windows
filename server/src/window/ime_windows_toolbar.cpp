@@ -10,12 +10,14 @@
 #include "defines/globals.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cwchar>
 #include <filesystem>
 #include <string>
 #include <fmt/xchar.h>
 #include "utils/window_utils.h"
 #include "window/floating_toolbar_placement_policy.h"
+#include "window/floating_toolbar_dock_policy.h"
 #include "window/floating_toolbar_size_policy.h"
 #include "window/floating_toolbar_visibility_policy.h"
 #include "log/ftb_diag_log.h"
@@ -44,6 +46,15 @@ struct FloatingToolbarController
     ULONGLONG auto_hide_fade_start = 0;
     // Set when a finished fade hid the host at alpha 0; the next show owes it 255.
     bool alpha_cleared = false;
+    // Right-edge dock state (issue #205). pinned means the user clicked the
+    // handle to keep the full toolbar open while still docked.
+    FanyImeUi::FloatingToolbarDockState dock;
+    bool drag_handle_hovered = false;
+    // 拖动条或图片皮肤空白背景按下后先由宿主跟踪：移动超过系统拖动阈值再交给
+    // 系统移动循环，未移动松开则作为点击切换固定展开。
+    bool dock_click_pressed = false;
+    POINT dock_click_press_screen{};
+    bool dock_click_drag_handoff = false;
 };
 FloatingToolbarController g_toolbar;
 } // namespace
@@ -155,6 +166,85 @@ void RememberFloatingToolbarPosition(HWND hwnd)
     {
         FTB_DIAG_LOGF(L"ftb position save failed ({},{})", x, y);
     }
+}
+
+void UpdateFloatingToolbarHandleHoverFromCursor()
+{
+    if (!::host_windows.toolbar)
+    {
+        return;
+    }
+    bool hovered = false;
+    if (FanyImeUi::IsFloatingToolbarDockCollapsed(g_toolbar.dock) && FloatingToolbarPresenter::Instance().IsBound() &&
+        IsWindowVisible(::host_windows.toolbar) && !IsWindowInMoveSizeLoop(::host_windows.toolbar))
+    {
+        POINT cursor{};
+        RECT rect{};
+        if (GetCursorPos(&cursor) && GetWindowRect(::host_windows.toolbar, &rect) && PtInRect(&rect, cursor))
+        {
+            POINT client = cursor;
+            ScreenToClient(::host_windows.toolbar, &client);
+            hovered = FloatingToolbarPresenter::Instance().HitDragHandle(client);
+        }
+    }
+    if (g_toolbar.drag_handle_hovered == hovered)
+    {
+        return;
+    }
+    g_toolbar.drag_handle_hovered = hovered;
+    if (FloatingToolbarPresenter::Instance().IsBound())
+    {
+        FloatingToolbarPresenter::Instance().SetDockPresentation(
+            g_toolbar.dock.docked, FanyImeUi::IsFloatingToolbarDockCollapsed(g_toolbar.dock), hovered);
+    }
+}
+
+void ApplyFloatingToolbarDockPresentation(const wchar_t *reason)
+{
+    if (!::host_windows.toolbar || !FloatingToolbarPresenter::Instance().IsBound())
+    {
+        return;
+    }
+    FTB_DIAG_LOGF(L"ftb dock reason={} docked={} collapsed={}", reason, g_toolbar.dock.docked ? 1 : 0,
+                  FanyImeUi::IsFloatingToolbarDockCollapsed(g_toolbar.dock) ? 1 : 0);
+    g_toolbar.drag_handle_hovered = false;
+    FloatingToolbarPresenter::Instance().SetDockPresentation(
+        g_toolbar.dock.docked, FanyImeUi::IsFloatingToolbarDockCollapsed(g_toolbar.dock), false);
+    UpdateFloatingToolbarHandleHoverFromCursor();
+    RememberFloatingToolbarPosition(::host_windows.toolbar);
+}
+
+void ReconcileFloatingToolbarDock(const wchar_t *reason, bool after_drag = false)
+{
+    if (!::host_windows.toolbar || !FloatingToolbarPresenter::Instance().IsBound())
+    {
+        return;
+    }
+    RECT rect{};
+    if (!GetWindowRect(::host_windows.toolbar, &rect))
+    {
+        return;
+    }
+    const RECT insets = FloatingToolbarShadowInsetsPx(rect.right - rect.left, rect.bottom - rect.top,
+                                                      GetWindowScale(::host_windows.toolbar));
+    const int left = rect.left + insets.left;
+    const int top = rect.top + insets.top;
+    const int right = rect.right - insets.right;
+    const int bottom = rect.bottom - insets.bottom;
+    const POINT center{(left + right) / 2, (top + bottom) / 2};
+    const MonitorCoordinates work = GetMonitorCoordinatesFromPoint(center);
+    const bool at_right_edge =
+        FanyImeUi::IsFloatingToolbarAtRightEdge(left, top, right, bottom, work.left, work.top, work.right, work.bottom);
+    const bool enabled = GetConfiguredFloatingToolbarEdgeHide();
+    const FanyImeUi::FloatingToolbarDockState next =
+        after_drag ? FanyImeUi::FloatingToolbarDockAfterDrag(g_toolbar.dock, enabled, at_right_edge)
+                   : FanyImeUi::ReconcileFloatingToolbarDock(g_toolbar.dock, enabled, at_right_edge);
+    if (next.docked == g_toolbar.dock.docked && next.pinned == g_toolbar.dock.pinned)
+    {
+        return;
+    }
+    g_toolbar.dock = next;
+    ApplyFloatingToolbarDockPresentation(reason);
 }
 
 // Recompute FTB outer HWND from design DIPs * current DPI. Placement used to be
@@ -281,6 +371,7 @@ void ScheduleFloatingToolbarDpiRemeasure(HWND hwnd)
 void PlaceFloatingToolbarOnScreen(HWND hwnd)
 {
     LayoutFloatingToolbar(hwnd, true);
+    ReconcileFloatingToolbarDock(L"place");
 }
 
 void ScheduleFloatingToolbarRestore(HWND hwnd)
@@ -456,6 +547,15 @@ void RestartFloatingToolbarAutoHide(const wchar_t *reason)
     g_toolbar.auto_hidden = false;
     DisarmFloatingToolbarAutoHide();
     ApplyConfiguredFloatingToolbarVisibility(reason);
+}
+
+void RefreshFloatingToolbarDock(const wchar_t *reason)
+{
+    if (!::host_windows.toolbar || IsWindowInMoveSizeLoop(::host_windows.toolbar))
+    {
+        return;
+    }
+    ReconcileFloatingToolbarDock(reason, false);
 }
 
 void RevealAutoHiddenFloatingToolbar(const wchar_t *reason)
@@ -814,6 +914,7 @@ void RestoreFloatingToolbarToUserPosition(HWND hwnd)
     LayoutFloatingToolbar(hwnd, true);
     RemeasureFloatingToolbarAfterDpiChange(hwnd);
     LayoutFloatingToolbar(hwnd, true);
+    ReconcileFloatingToolbarDock(L"restore-position");
 }
 } // namespace
 
@@ -837,6 +938,80 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
         return HTCLIENT;
     }
 
+    if ((message == WM_NCLBUTTONDOWN || message == WM_NCLBUTTONDBLCLK) && wParam == HTCAPTION)
+    {
+        if (g_toolbar.dock_click_drag_handoff)
+        {
+            g_toolbar.dock_click_drag_handoff = false;
+        }
+        else
+        {
+            POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            ScreenToClient(hwnd, &point);
+            if (FloatingToolbarPresenter::Instance().HitDragHandle(point) ||
+                (g_toolbar.dock.docked && FloatingToolbarPresenter::Instance().HitImageBackground(point)))
+            {
+                g_toolbar.dock_click_pressed = true;
+                GetCursorPos(&g_toolbar.dock_click_press_screen);
+                SetCapture(hwnd);
+                return 0;
+            }
+        }
+    }
+
+    if (g_toolbar.dock_click_pressed)
+    {
+        if (message == WM_MOUSEMOVE || message == WM_NCMOUSEMOVE)
+        {
+            POINT cursor{};
+            if (GetCursorPos(&cursor))
+            {
+                const int threshold_x = (std::max)(1, GetSystemMetrics(SM_CXDRAG));
+                const int threshold_y = (std::max)(1, GetSystemMetrics(SM_CYDRAG));
+                if (std::abs(cursor.x - g_toolbar.dock_click_press_screen.x) >= threshold_x ||
+                    std::abs(cursor.y - g_toolbar.dock_click_press_screen.y) >= threshold_y)
+                {
+                    g_toolbar.dock_click_pressed = false;
+                    g_toolbar.dock_click_drag_handoff = true;
+                    ReleaseCapture();
+                    SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(cursor.x, cursor.y));
+                    return 0;
+                }
+            }
+            return 0;
+        }
+        if (message == WM_LBUTTONUP || message == WM_NCLBUTTONUP)
+        {
+            g_toolbar.dock_click_pressed = false;
+            if (GetCapture() == hwnd)
+            {
+                ReleaseCapture();
+            }
+            POINT cursor{};
+            bool on_handle = false;
+            bool on_image_background = false;
+            if (GetCursorPos(&cursor))
+            {
+                ScreenToClient(hwnd, &cursor);
+                on_handle = FloatingToolbarPresenter::Instance().HitDragHandle(cursor);
+                on_image_background = !on_handle && g_toolbar.dock.docked &&
+                                      FloatingToolbarPresenter::Instance().HitImageBackground(cursor);
+            }
+            if ((on_handle || on_image_background) && g_toolbar.dock.docked)
+            {
+                g_toolbar.dock = FanyImeUi::FloatingToolbarDockAfterClick(g_toolbar.dock);
+                ApplyFloatingToolbarDockPresentation(on_image_background ? L"image-background-click" : L"handle-click");
+            }
+            UpdateFloatingToolbarHandleHoverFromCursor();
+            return 0;
+        }
+        if (message == WM_CAPTURECHANGED)
+        {
+            g_toolbar.dock_click_pressed = false;
+            return 0;
+        }
+    }
+
     if (FloatingToolbarPresenter::Instance().HandleMessage(message, wParam, lParam))
     {
         return message == WM_ERASEBKGND ? 1 : 0;
@@ -844,6 +1019,22 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
 
     switch (message)
     {
+    case WM_NCMOUSEMOVE:
+        if (FanyImeUi::IsFloatingToolbarDockCollapsed(g_toolbar.dock))
+        {
+            TRACKMOUSEEVENT tracking{};
+            tracking.cbSize = sizeof(tracking);
+            tracking.dwFlags = TME_LEAVE | TME_NONCLIENT;
+            tracking.hwndTrack = hwnd;
+            TrackMouseEvent(&tracking);
+            UpdateFloatingToolbarHandleHoverFromCursor();
+        }
+        return DefWindowProc(hwnd, message, wParam, lParam);
+
+    case WM_NCMOUSELEAVE:
+        UpdateFloatingToolbarHandleHoverFromCursor();
+        break;
+
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
 
@@ -873,7 +1064,7 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
                                                wParam != 0 ? L"1" : L"0");
         break;
 
-    case WM_EXITSIZEMOVE:
+    case WM_EXITSIZEMOVE: {
         // Native caption dragging runs a modal move loop. Clamp only after that
         // loop ends so movement remains smooth and crossing to another monitor
         // is never blocked. A remeasure still pending from a mid-drag DPI change
@@ -884,15 +1075,19 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
             RemeasureFloatingToolbarAfterDpiChange(hwnd);
         }
         KeepFloatingToolbarInsideVisibleScreens(hwnd);
-        if (g_toolbar.placement.DragEnded())
+        const bool moved = g_toolbar.placement.DragEnded();
+        if (moved)
         {
             RememberFloatingToolbarPosition(hwnd);
+            ReconcileFloatingToolbarDock(L"drag-end", true);
         }
         if (g_toolbar.placement.RestorePending())
         {
             ScheduleFloatingToolbarRestore(hwnd);
         }
+        UpdateFloatingToolbarHandleHoverFromCursor();
         return 0;
+    }
 
     case WM_ENTERSIZEMOVE:
         g_toolbar.placement.DragStarted();
@@ -974,6 +1169,7 @@ LRESULT CALLBACK WndProcFtbWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM
         {
             KillTimer(hwnd, TIMER_ID_FTB_DPI_REMEASURE);
             RemeasureFloatingToolbarAfterDpiChange(hwnd);
+            ReconcileFloatingToolbarDock(L"dpi-remeasure");
             break;
         }
         if (wParam == TIMER_ID_FTB_DISPLAY_SETTLE)

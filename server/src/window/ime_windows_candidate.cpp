@@ -302,6 +302,7 @@ struct ConfigSyncSnapshot
     double floating_toolbar_scale = GetConfiguredFloatingToolbarScale();
     int floating_toolbar_font_size = GetConfiguredFloatingToolbarFontSize();
     bool floating_toolbar_auto_hide = GetConfiguredFloatingToolbarAutoHide();
+    bool floating_toolbar_edge_hide = GetConfiguredFloatingToolbarEdgeHide();
     int floating_toolbar_auto_hide_delay = GetConfiguredFloatingToolbarAutoHideDelay();
     bool floating_toolbar_shadow = GetConfiguredFloatingToolbarShadow();
     bool cloud_candidates = GetConfiguredCloudCandidatesEnabled();
@@ -456,6 +457,10 @@ void SyncConfiguredState(HWND hwnd, bool apply_input_scheme)
              previous->floating_toolbar_auto_hide_delay != GetConfiguredFloatingToolbarAutoHideDelay())
     {
         RestartFloatingToolbarAutoHide(L"config-sync-auto-hide");
+    }
+    if (previous->floating_toolbar_edge_hide != GetConfiguredFloatingToolbarEdgeHide())
+    {
+        RefreshFloatingToolbarDock(L"config-sync-edge-hide");
     }
     if (previous->caret_state_indicator != GetConfiguredCaretStateIndicatorEnabled() &&
         !GetConfiguredCaretStateIndicatorEnabled() && ::host_windows.caret_state)
